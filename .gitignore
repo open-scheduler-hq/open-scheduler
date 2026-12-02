@@ -1,5 +1,6 @@
 # Private / local context (never commit)
 CLAUDE.local.md
+private/
 .claude/settings.local.json
 
 # Secrets and environment files (commit only *.example)
