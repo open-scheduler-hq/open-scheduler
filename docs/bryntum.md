@@ -37,8 +37,22 @@ paid-tier code; Bryntum is a peer dependency of our TypeScript packages.
   Grid and Core) plus **exactly one** theme from the same package: `svalbard`, `stockholm`, `material3`, `fluent2`,
   `high-contrast` or `visby`, each also in `-light` and `-dark` variants. Two themes on one page fight over the same
   CSS variables.
-- Font Awesome icons are optional, from `@bryntum/core-community/fontawesome/css/{fontawesome,solid}.css`.
 - When combining several Bryntum products, use the `*.thin.css` files of each product instead, plus one theme.
+- Sizes in 8.0.2: `scheduler.css` 362 KB, `svalbard.css` 11 KB. No theme loads web fonts from another host.
+- **Bryntum's CSS check calls CDNs.** With `detectCSSCompatibilityIssues` on (the default), a widget that finds no
+  Font Awesome face in `document.fonts`, or no structural CSS or theme, adds `<link>`s to cdnjs or Bryntum's CDN and
+  logs a warning. A self-hosted product must never do that: we set `detectCSSCompatibilityIssues: false` and load
+  everything ourselves.
+- **Icons are Font Awesome 6 Free, solid only:** Bryntum's CSS uses `--b-widget-icon-font-family: "Font Awesome 6
+  Free"` at weight 900. The face is `@bryntum/core-community/fontawesome/webfonts/fa-solid-900.woff2` (158 KB);
+  `fontawesome.css` (the `.fa-*` classes, 84 KB) isn't needed for Bryntum's own icons. Browsers ignore `@font-face`
+  inside a shadow root, so register the face on the document:
+  `document.fonts.add(new FontFace('Font Awesome 6 Free', 'url(…) format("woff2")', { weight: '900' }))`.
+- **Class names are kebab-case in 8.x:** `b-grid-sub-grid-locked` and `b-grid-sub-grid-normal` (not
+  `b-grid-subgrid-*`), `b-event-editor` (not `b-eventeditor`). Rows carry `data-id`; bars carry `data-event-id` and
+  `data-assignment-id`. A per-event `cls` lands on the inner `.b-sch-event`, not on the `.b-sch-event-wrap`.
+- **Constructable stylesheets work:** `<os-timeline>` parses Bryntum's CSS once into a `CSSStyleSheet` and adopts it
+  in every shadow root (`adoptedStyleSheets`); the theme's `:host(...)` selectors apply there.
 
 ## Community features
 
@@ -74,14 +88,60 @@ scheduler.on('beforeEventDropFinalize', ({ context }) => {
 });
 ```
 
+- **Drop:** the context has `resourceRecord` (the row dragged from), `newResource` (the row dropped on),
+  `assignmentRecords` (only the dragged assignment), `startDate` and `endDate`. After `finalize(true)` Bryntum moves the
+  event's times on all of its rows and swaps only the dragged assignment's resource.
+- **Resize:** the listener gets `context` (with `async` and `finalize`) and also top-level copies of its fields; use
+  `context`.
+- **Refusing rows while dragging:** `eventDrag.validatorFn({ newResource, … })` and
+  `eventDragCreate.validatorFn({ resourceRecord, … })` returning `false` mark the drop invalid; the finalize events
+  don't fire for it. Both also accept `{ valid: false, message }` (the drag-create typings say `boolean` only); the
+  message goes into the drag tooltip **as HTML**, so encode it.
+- **Bryntum refuses some drops by itself,** before the validator and before `beforeEventDropFinalize`: a drop on a
+  resource the event is already assigned to (with its own tooltip text). `afterEventDrop` then fires with
+  `valid: false`; its `context.newResource` is the row it was dropped on.
+- **Ctrl-drag copies** by default (`copyKey: 'CTRL'`), creating events only in the browser. `eventDrag.copyKey: ''`
+  turns copying off: Bryntum maps ordinary keys to `'no-special-key'`, never to `''`.
+- **Infinite scroll:** with `infiniteScroll: true` the time axis moves as you scroll near its ends, rows are as wide as
+  Bryntum's buffer (about 13,000 px at 100 px per day, mostly off-screen), and `visibleDateRangeChange` reports what's
+  visible.
+
+**The editor (`EventEdit`):** `items: { nameField: null, resourceField: null, myField: { type: 'combo', name:
+'bookingTypeId', … } }` removes and adds fields; a field's `name` binds it to the event record's field of that name.
+`beforeEventSave({ eventRecord, values, context })` takes `context.async = true` and `context.finalize(ok)`;
+`finalize(false)` keeps the editor open. `values` holds the editor's values (dates as `Date`, plus `duration`).
+Drag-create opens the editor on a provisional event (`eventRecord.isCreating`), which Cancel removes.
+
+**Event menu items:** `editEvent`, `showDetails` (shown in 8.0.2 even for editable events, although the docs say
+otherwise), `unassignEvent` (only for events with several assignments), `copyEvent`, `cutEvent`, `deleteEvent`; set
+one to `false` to remove it. `processItems` returning `false` shows no menu. `beforeEventDelete`: return `false`, then
+call `context.finalize(ok)` when the asynchronous decision is made; `finalize(true)` removes the event and its
+assignments.
+
+**Features that change data only in the browser,** which we turn off because every change must go through our API:
+`cellEdit` (renames rows in the tree column), `cellMenu`, the schedule menu's `addEvent`, the event menu's
+`unassignEvent`, `copyEvent` and `cutEvent`, and Ctrl-drag copying.
+
+**Loading data:** `project.loadInlineData({ resources, events, assignments })`. The older `resourcesData`,
+`eventsData` and `assignmentsData` keys still work in 8.x but log a deprecation warning (removed in 9.0).
+
 **Busy blocks and other read-only bars:** per-event `draggable: false` and `resizable: false` fields, plus `cls` for
 styling.
+
+**HTML escaping:** tree cells and combo list items are escaped by Bryntum. Our own `eventRenderer` and tooltip
+templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`).
 
 **Shadow DOM:** widgets accept `rootElement?: ShadowRoot | HTMLElement`; inside a web component, set it to the shadow
 root so floating widgets (tooltips, menus, the editor) render inside it. Load the CSS inside the shadow root too.
 
-**Locales:** the files are `locales/scheduler.locale.<Code>.js` in the package (`De`, `En`, …), applied through
-`LocaleManager` from `@bryntum/core-community`. The locale is global to the page.
+**Grid classes register on import.** Scheduler's entry doesn't import Grid's, so `TreeColumn` and the `Tree` feature
+exist only once `@bryntum/grid-community` is imported (`import { Tree, TreeColumn } from '@bryntum/grid-community'`).
+Without it: `Invalid type name "tree" passed to Column factory`.
+
+**Locales:** for ES modules, import `@bryntum/scheduler-community/lib/Scheduler/localization/De.js` (it publishes
+itself, together with Grid's and Engine's texts) and call `LocaleManager.applyLocale('De')` from
+`@bryntum/core-community`. The files in `locales/` are UMD bundles for `<script>` tags. The locale is global to the
+page.
 
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
@@ -108,4 +168,5 @@ root so floating widgets (tooltips, menus, the editor) render inside it. Load th
 | 2026-12-02 | 8.0.2 | Package names, licenses, dependencies | npm registry metadata | Community packages are MIT; `-core` and `-enterprise` are Commercial; scheduler pins core, grid and engine at the same version |
 | 2026-12-02 | 8.0.2 | `AssignmentStore`, Grid `Tree` and `TreeColumn`, async finalize on drop, resize and drag-create, `rootElement` for shadow roots, `De` locale, per-event `draggable` and `resizable` | grep of the typings and package files | All present in Community |
 | 2026-12-02 | 8.0.2 | Feature tiers | Bryntum's feature-availability guide | Matches the lists above |
-| Pending (M1, Task 10) | 8.0.2 | Runtime: bookings with several resources on several rows, async finalize, shadow DOM including popups and theme CSS, customizing `EventEdit` | Real browser | |
+| 2026-12-02 | 8.0.2 | `<os-timeline>` (standalone bundle) against a fake API: tree, two-resource bookings, busy blocks, tooltip escaping, move with `If-Match`, conflict snap-back, a drop on a resource already in the booking, group rows, resource swap, delete, drag-create through the editor, a refused save, 412 reload, German, scrolling past the loaded window, `view` and `date` changes | Throwaway Playwright run, headless Chromium | **All pass**; no request to another host. Found: Bryntum refuses duplicate-assignment drops itself; `*Data` keys of `loadInlineData` are deprecated |
+| 2026-12-02 | 8.0.2 | Runtime spike (spec §6.6): an event with two assignments on two tree rows; async finalize of drag, resize and drag-create (refused → unchanged, accepted → applied); a row swap changes only the dragged assignment; shadow DOM with the CSS, tooltip, menu and editor inside it; `validatorFn` on group rows; customized `EventEdit` with an async `beforeEventSave`; `De` locale; Font Awesome registered on `document.fonts` | Throwaway page, headless Chromium (Playwright 1.65) | **All pass.** Found on the way: Grid must be imported for `TreeColumn`; `StringHelper` is in core; the CSS check would load Font Awesome from cdnjs (we turn it off); class names are kebab-case |

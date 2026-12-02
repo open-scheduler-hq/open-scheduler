@@ -133,6 +133,11 @@ describe('TimelineController', () => {
     });
   });
 
+  it("knows the workspace's booking types after loading, for the editor", async () => {
+    const { controller } = await loaded(() => jsonResponse({}));
+    expect(controller.bookingTypes.map((type) => [type.id, type.name])).toEqual([[TYPE, 'Instrument time']]);
+  });
+
   it('gives the rows of one booking, for updating the stores after an edit', async () => {
     const { controller } = await loaded(() => jsonResponse({}));
     const rows = controller.rowsFor(booking({ resources: [{ resource_id: R3, amount: null }] }));

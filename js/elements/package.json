@@ -1,0 +1,46 @@
+{
+  "name": "@open-scheduler/elements",
+  "version": "0.1.0-dev.0",
+  "description": "Framework-free web components for Open Scheduler: <os-timeline>, built on Bryntum Scheduler Community.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-scheduler-hq/open-scheduler.git",
+    "directory": "js/elements"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./standalone": "./dist/standalone/os-elements.js"
+  },
+  "scripts": {
+    "build": "vite build && vite build --mode standalone && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@open-scheduler/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@bryntum/core-community": "8.0.2",
+    "@bryntum/grid-community": "8.0.2",
+    "@bryntum/scheduler-community": "8.0.2"
+  },
+  "devDependencies": {
+    "@bryntum/core-community": "8.0.2",
+    "@bryntum/grid-community": "8.0.2",
+    "@bryntum/scheduler-community": "8.0.2",
+    "@types/node": "^24.19.4",
+    "happy-dom": "^21.0.4",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,33 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest';
+import { emit } from '../src/events';
+
+describe('emit', () => {
+  it('dispatches a CustomEvent that leaves the shadow root and bubbles to the document', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const inner = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('span'));
+    const seen: CustomEvent[] = [];
+    document.addEventListener('os-booking-deleted', (event) => seen.push(event as CustomEvent));
+
+    const event = emit(inner, 'os-booking-deleted', { id: 'b1' });
+
+    expect(event).toBeInstanceOf(CustomEvent);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.detail).toEqual({ id: 'b1' });
+    expect(seen[0]?.bubbles).toBe(true);
+    expect(seen[0]?.composed).toBe(true);
+    host.remove();
+  });
+
+  it('carries the problem and its message for rejections and errors', () => {
+    const target = document.createElement('div');
+    const problem = { status: 409, title: 'Conflict', code: 'booking.conflict', detail: 'x', params: {} };
+    let detail: unknown;
+    target.addEventListener('os-booking-rejected', (event) => {
+      detail = (event as CustomEvent).detail;
+    });
+    emit(target, 'os-booking-rejected', { problem, message: 'Microscope is already booked.' });
+    expect(detail).toEqual({ problem, message: 'Microscope is already booked.' });
+  });
+});

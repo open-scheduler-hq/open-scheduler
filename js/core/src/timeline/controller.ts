@@ -91,6 +91,11 @@ export class TimelineController {
     return toSchedulerData(timeline, this.#mapping);
   }
 
+  /** The workspace's booking types from the last load, in the server's order. */
+  get bookingTypes(): readonly BookingType[] {
+    return [...this.#types.values()];
+  }
+
   /** The last version of a booking this controller has seen. */
   known(id: string): Booking | undefined {
     return this.#bookings.get(id);

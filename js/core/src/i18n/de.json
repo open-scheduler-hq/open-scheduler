@@ -33,5 +33,14 @@
   "booking.over_capacity": "Überbucht von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short}: {load, number} gebucht, {capacity, number} verfügbar.",
   "network.error": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "http.error": "Der Server hat mit einem Fehler geantwortet ({status}).",
-  "unknown": "Etwas ist schiefgelaufen."
+  "unknown": "Etwas ist schiefgelaufen.",
+  "ui.name": "Name",
+  "ui.type": "Art",
+  "ui.description": "Beschreibung",
+  "ui.amount": "Menge",
+  "ui.full_capacity": "Volle Kapazität",
+  "ui.busy": "Belegt",
+  "ui.busy_load": "In anderen Arbeitsbereichen gebucht: {load, number}",
+  "ui.group_not_bookable": "Eine Gruppe kann nicht gebucht werden. Verwenden Sie eine ihrer Ressourcen.",
+  "ui.close": "Schließen"
 }

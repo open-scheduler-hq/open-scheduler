@@ -33,5 +33,14 @@
   "booking.over_capacity": "Over capacity from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}: {load, number} booked, {capacity, number} available.",
   "network.error": "The server can’t be reached. Check your connection and try again.",
   "http.error": "The server answered with an error ({status}).",
-  "unknown": "Something went wrong."
+  "unknown": "Something went wrong.",
+  "ui.name": "Name",
+  "ui.type": "Type",
+  "ui.description": "Description",
+  "ui.amount": "Amount",
+  "ui.full_capacity": "Full capacity",
+  "ui.busy": "Busy",
+  "ui.busy_load": "Booked in other workspaces: {load, number}",
+  "ui.group_not_bookable": "A group can’t be booked. Use one of its resources.",
+  "ui.close": "Close"
 }

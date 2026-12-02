@@ -1,0 +1,54 @@
+/** The attributes of `<os-timeline>` (spec §6.3), read into typed options with the documented defaults. */
+import type { Locale } from '@open-scheduler/core';
+
+export type View = 'week' | 'month';
+
+export interface TimelineOptions {
+  /** Where the host mounted the API. */
+  apiBase: string;
+  workspaceId: string;
+  locale: Locale;
+  view: View;
+  /** Local midnight of the day to start at. */
+  date: Date;
+  credentials: RequestCredentials;
+}
+
+export const ATTRIBUTES = ['api-base', 'workspace', 'locale', 'view', 'date', 'credentials'] as const;
+
+const REQUIRED = ['api-base', 'workspace'] as const;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export type ReadResult = { options: TimelineOptions } | { missing: string[] };
+
+/** `de`, `de-AT` or `DE` mean German; anything else English. */
+export function parseLocale(value: string | null): Locale {
+  return value?.trim().toLowerCase().split('-')[0] === 'de' ? 'de' : 'en';
+}
+
+/** `YYYY-MM-DD` as local midnight; anything else (including impossible dates) means today. */
+export function parseDate(value: string | null, today: Date): Date {
+  const match = DATE.exec(value?.trim() ?? '');
+  if (match) {
+    const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date;
+  }
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+export function readOptions(read: (name: string) => string | null, today: Date = new Date()): ReadResult {
+  const text = (name: string) => read(name)?.trim() ?? '';
+  const missing = REQUIRED.filter((name) => text(name) === '');
+  if (missing.length > 0) return { missing };
+  return {
+    options: {
+      apiBase: text('api-base'),
+      workspaceId: text('workspace'),
+      locale: parseLocale(read('locale')),
+      view: text('view').toLowerCase() === 'week' ? 'week' : 'month',
+      date: parseDate(read('date'), today),
+      credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
+    },
+  };
+}

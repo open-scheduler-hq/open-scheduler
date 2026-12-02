@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { parseDate, parseLocale, readOptions } from '../src/options';
+
+const TODAY = new Date(2026, 11, 2, 15, 30);
+
+function reader(attributes: Record<string, string>) {
+  return (name: string) => attributes[name] ?? null;
+}
+
+describe('readOptions', () => {
+  it('needs api-base and workspace, and defaults everything else', () => {
+    expect(readOptions(reader({ 'api-base': '/scheduler', workspace: 'w1' }), TODAY)).toEqual({
+      options: {
+        apiBase: '/scheduler',
+        workspaceId: 'w1',
+        locale: 'en',
+        view: 'month',
+        date: new Date(2026, 11, 2),
+        credentials: 'same-origin',
+      },
+    });
+  });
+
+  it('names the required attributes that are missing or blank', () => {
+    expect(readOptions(reader({}), TODAY)).toEqual({ missing: ['api-base', 'workspace'] });
+    expect(readOptions(reader({ 'api-base': ' ', workspace: 'w1' }), TODAY)).toEqual({ missing: ['api-base'] });
+  });
+
+  it('reads every attribute', () => {
+    const attributes = {
+      'api-base': ' https://api.example.com/scheduler ',
+      workspace: ' w1 ',
+      locale: 'de',
+      view: 'week',
+      date: '2027-02-28',
+      credentials: 'include',
+    };
+    expect(readOptions(reader(attributes), TODAY)).toEqual({
+      options: {
+        apiBase: 'https://api.example.com/scheduler',
+        workspaceId: 'w1',
+        locale: 'de',
+        view: 'week',
+        date: new Date(2027, 1, 28),
+        credentials: 'include',
+      },
+    });
+  });
+
+  it('falls back to the defaults for values it does not know', () => {
+    const attributes = { 'api-base': '/s', workspace: 'w1', view: 'day', credentials: 'omit', locale: 'fr' };
+    expect(readOptions(reader(attributes), TODAY)).toMatchObject({
+      options: { view: 'month', credentials: 'same-origin', locale: 'en' },
+    });
+    expect(readOptions(reader({ ...attributes, view: 'WEEK' }), TODAY)).toMatchObject({ options: { view: 'week' } });
+  });
+});
+
+describe('parseLocale', () => {
+  it.each([
+    ['de', 'de'],
+    ['DE', 'de'],
+    ['de-AT', 'de'],
+    ['en-GB', 'en'],
+    ['fr', 'en'],
+    [null, 'en'],
+  ])('%s → %s', (value, locale) => {
+    expect(parseLocale(value)).toBe(locale);
+  });
+});
+
+describe('parseDate', () => {
+  it('reads YYYY-MM-DD as local midnight', () => {
+    expect(parseDate('2026-12-14', TODAY)).toEqual(new Date(2026, 11, 14));
+  });
+
+  it.each(['2026-02-30', '2026-13-01', '2026-1-5', '14.12.2026', '', null])('uses today for %j', (value) => {
+    expect(parseDate(value, TODAY)).toEqual(new Date(2026, 11, 2));
+  });
+});

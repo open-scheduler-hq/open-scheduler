@@ -45,6 +45,19 @@ const CODES = [
   'unknown',
 ];
 
+/** Labels of `<os-timeline>`: the tree column, the editor's fields, busy blocks and the toasts. */
+const UI = [
+  'ui.name',
+  'ui.type',
+  'ui.description',
+  'ui.amount',
+  'ui.full_capacity',
+  'ui.busy',
+  'ui.busy_load',
+  'ui.group_not_bookable',
+  'ui.close',
+];
+
 const SAMPLE_PARAMS = {
   resource_id: 'r1',
   resource_name: 'Microscope',
@@ -59,17 +72,26 @@ const SAMPLE_PARAMS = {
   status: 502,
 };
 
+describe('labels', () => {
+  it('differ between the languages', () => {
+    const en = createTranslator('en');
+    const de = createTranslator('de');
+    expect([en.t('ui.type'), de.t('ui.type')]).toEqual(['Type', 'Art']);
+    expect(de.t('ui.busy_load', { load: 1.5 })).toContain('1,5');
+  });
+});
+
 describe('messages', () => {
-  it.each(LOCALES)('%s has a message for every code and nothing else', (locale) => {
-    expect(Object.keys(messages[locale]).sort()).toEqual([...CODES].sort());
+  it.each(LOCALES)('%s has a message for every code and label, and nothing else', (locale) => {
+    expect(Object.keys(messages[locale]).sort()).toEqual([...CODES, ...UI].sort());
   });
 
   it.each(LOCALES)('%s formats every message with its params', (locale) => {
     const { t } = createTranslator(locale);
-    for (const code of CODES) {
+    for (const code of [...CODES, ...UI]) {
       const text = t(code, SAMPLE_PARAMS, ['fields', 'serial']);
       expect(text, code).not.toMatch(/[{}]/);
-      expect(text.length, code).toBeGreaterThan(5);
+      expect(text.length, code).toBeGreaterThan(code.startsWith('ui.') ? 1 : 5);
     }
   });
 });
