@@ -9,7 +9,7 @@ the query that loads the existing bookings.
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -19,7 +19,7 @@ from ..engine import Allocation, Blocks, BookingSpec, OnConflict
 from ..engine.fields import FieldDef, Issue, validate_values, visible_values
 from ..errors import Conflict, NotFound, Stale, ValidationFailed
 from ..ids import uuid7
-from ..plugins import Finding
+from ..plugins import BookingCheck, Finding
 from ..schemas import (
     AllocationIn,
     AllocationOut,
@@ -339,7 +339,15 @@ class Bookings:
         ]
         owners = {str(b.id): b.workspace_id for b, _ in rows}
         capacities = {str(r): resources[r].capacity for r in ids}
-        findings = self._ctx.plugins.validate_booking(candidate, existing, capacities)
+        check = BookingCheck(
+            candidate=candidate,
+            stored=None,
+            existing=existing,
+            capacities=capacities,
+            now=datetime.now(UTC),
+            user=self._ctx.user,
+        )
+        findings = self._ctx.plugins.validate_booking(check)
         rejecting = [f for f in findings if f.reject]
         if rejecting:
             raise self._conflict(rejecting[0], findings, owners, workspace_id, resources)

@@ -9,7 +9,7 @@ from pluggy import PluginValidationError
 
 import open_scheduler.plugins.manager as manager
 from open_scheduler.engine import BookingSpec, OnConflict
-from open_scheduler.plugins import Finding, IncompatiblePluginError, Plugins, hookimpl
+from open_scheduler.plugins import BookingCheck, Finding, IncompatiblePluginError, Plugins, hookimpl
 
 from ..engine.helpers import booking, caps, t
 
@@ -18,10 +18,8 @@ class CustomRule:
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
 
     @hookimpl
-    def validate_booking(
-        self, candidate: BookingSpec, existing: Sequence[BookingSpec], capacities: Mapping[str, Decimal]
-    ) -> list[Finding]:
-        return [Finding("booking.custom", reject=False, params={"id": candidate.id})]
+    def validate_booking(self, check: BookingCheck) -> list[Finding]:
+        return [Finding("booking.custom", reject=False, params={"id": check.candidate.id})]
 
 
 class FutureRule(CustomRule):
@@ -30,7 +28,19 @@ class FutureRule(CustomRule):
 
 class NoVersionRule:
     @hookimpl
-    def validate_booking(self, candidate: BookingSpec) -> list[Finding]:
+    def validate_booking(self, check: BookingCheck) -> list[Finding]:
+        return []
+
+
+class M1Rule:
+    """A plugin written for M1's three arguments; the hook now takes one object."""
+
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    @hookimpl
+    def validate_booking(
+        self, candidate: BookingSpec, existing: Sequence[BookingSpec], capacities: Mapping[str, Decimal]
+    ) -> list[Finding]:
         return []
 
 
@@ -38,15 +48,22 @@ class TypoRule:
     OPEN_SCHEDULER_REQUIRES = ">=0"
 
     @hookimpl
-    def validate_bookings(self, candidate: BookingSpec) -> list[Finding]:
+    def validate_bookings(self, check: BookingCheck) -> list[Finding]:
         return []
 
 
-OVERLAP = (booking("b", 30, 90, ("scope", 1)), [booking("a", 0, 60, ("scope", 1))], caps(scope=1))
+def booking_check(
+    candidate: BookingSpec, existing: Sequence[BookingSpec], capacities: Mapping[str, Decimal]
+) -> BookingCheck:
+    return BookingCheck(candidate=candidate, stored=None, existing=existing, capacities=capacities, now=t(0))
+
+
+OVERLAP = booking_check(booking("b", 30, 90, ("scope", 1)), [booking("a", 0, 60, ("scope", 1))], caps(scope=1))
+BUILT_IN = {"open_scheduler.capacity", "open_scheduler.rules", "open_scheduler.blocked_periods"}
 
 
 def test_builtin_capacity_check_is_registered() -> None:
-    [finding] = Plugins(load_entry_points=False).validate_booking(*OVERLAP)
+    [finding] = Plugins(load_entry_points=False).validate_booking(OVERLAP)
     assert finding == Finding(
         "booking.conflict",
         reject=True,
@@ -64,16 +81,21 @@ def test_builtin_capacity_check_is_registered() -> None:
 def test_warn_overflow_becomes_an_over_capacity_warning() -> None:
     candidate = booking("b", 30, 90, ("scope", 1), on_conflict=OnConflict.WARN)
     existing = [booking("a", 0, 60, ("scope", 1), on_conflict=OnConflict.WARN)]
-    [finding] = Plugins(load_entry_points=False).validate_booking(candidate, existing, caps(scope=1))
+    [finding] = Plugins(load_entry_points=False).validate_booking(booking_check(candidate, existing, caps(scope=1)))
     assert (finding.code, finding.reject) == ("booking.over_capacity", False)
 
 
 def test_no_findings_without_overflow() -> None:
-    assert Plugins(load_entry_points=False).validate_booking(booking("b", 0, 10, "scope"), [], caps(scope=1)) == []
+    assert (
+        Plugins(load_entry_points=False).validate_booking(
+            booking_check(booking("b", 0, 10, "scope"), [], caps(scope=1))
+        )
+        == []
+    )
 
 
 def test_extra_plugin_findings_are_merged_after_the_builtin_ones() -> None:
-    findings = Plugins([CustomRule()], load_entry_points=False).validate_booking(*OVERLAP)
+    findings = Plugins([CustomRule()], load_entry_points=False).validate_booking(OVERLAP)
     assert [f.code for f in findings] == ["booking.conflict", "booking.custom"]
 
 
@@ -97,6 +119,11 @@ def test_plugin_with_an_invalid_version_range_raises() -> None:
 def test_hook_name_typo_is_refused() -> None:
     with pytest.raises(PluginValidationError):
         Plugins([TypoRule()], load_entry_points=False)
+
+
+def test_a_plugin_for_the_m1_signature_is_refused_at_startup() -> None:
+    with pytest.raises(PluginValidationError, match="candidate"):
+        Plugins([M1Rule()], load_entry_points=False)
 
 
 class FakeEntryPoint:
@@ -129,7 +156,7 @@ def test_entry_point_plugins_are_discovered(monkeypatch: pytest.MonkeyPatch) -> 
     plugins = Plugins()
     assert groups == ["open_scheduler.plugins"]
     assert "custom-rule" in plugins.names
-    assert [f.code for f in plugins.validate_booking(*OVERLAP)] == ["booking.conflict", "booking.custom"]
+    assert [f.code for f in plugins.validate_booking(OVERLAP)] == ["booking.conflict", "booking.custom"]
 
 
 def test_incompatible_entry_point_plugin_fails_startup(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,4 +171,4 @@ def test_discovery_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(manager, "entry_points", serving(entry_point))
     plugins = Plugins(load_entry_points=False)
     assert not entry_point.loaded
-    assert plugins.names == ["open_scheduler.capacity"]
+    assert set(plugins.names) == BUILT_IN

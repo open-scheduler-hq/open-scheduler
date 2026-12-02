@@ -1,7 +1,6 @@
 """Plugin discovery and registration. A plugin that doesn't support this core version stops startup (spec §4.8)."""
 
-from collections.abc import Mapping, Sequence
-from decimal import Decimal
+from collections.abc import Sequence
 from importlib.metadata import entry_points
 from typing import cast
 
@@ -10,9 +9,8 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 
 from .. import __version__
-from ..engine import BookingSpec
-from . import builtin_capacity
-from .spec import PROJECT, Finding, HookSpec
+from . import builtin_blocked, builtin_capacity, builtin_rules
+from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
 __all__ = ["ENTRY_POINT_GROUP", "IncompatiblePluginError", "Plugins"]
 
@@ -51,6 +49,9 @@ class Plugins:
     def __init__(self, extra: Sequence[object] = (), *, load_entry_points: bool = True) -> None:
         self._manager = pluggy.PluginManager(PROJECT)
         self._manager.add_hookspecs(HookSpec)
+        # pluggy calls the last registered first, so the built-ins run as: capacity, rules, blocked periods.
+        self._register(builtin_blocked, "open_scheduler.blocked_periods")
+        self._register(builtin_rules, "open_scheduler.rules")
         self._register(builtin_capacity, "open_scheduler.capacity")
         if load_entry_points:
             for entry_point in entry_points(group=ENTRY_POINT_GROUP):
@@ -67,12 +68,8 @@ class Plugins:
     def names(self) -> list[str]:
         return [name for name, _ in self._manager.list_name_plugin()]
 
-    def validate_booking(
-        self, candidate: BookingSpec, existing: Sequence[BookingSpec], capacities: Mapping[str, Decimal]
-    ) -> list[Finding]:
-        """Every plugin's findings, the built-in capacity check's first."""
-        results = cast(
-            list[list[Finding]],
-            self._manager.hook.validate_booking(candidate=candidate, existing=existing, capacities=capacities),
-        )
+    def validate_booking(self, check: BookingCheck) -> list[Finding]:
+        """Every plugin's findings: the built-in capacity check's, then the booking-type rules', the blocked
+        periods', and the other plugins'."""
+        results = cast(list[list[Finding]], self._manager.hook.validate_booking(check=check))
         return [finding for result in results for finding in result]

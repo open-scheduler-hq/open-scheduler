@@ -2,13 +2,18 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 import pluggy
 
 from ..engine import BookingSpec
+from ..engine.calendars import Calendar
+from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
+from ..hooks import User
 
-__all__ = ["PROJECT", "Finding", "HookSpec", "hookimpl", "hookspec"]
+__all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "hookimpl", "hookspec"]
 
 PROJECT = "open_scheduler"
 hookspec = pluggy.HookspecMarker(PROJECT)
@@ -17,25 +22,47 @@ hookimpl = pluggy.HookimplMarker(PROJECT)
 
 @dataclass(frozen=True, slots=True)
 class Finding:
-    """A rule's verdict on a booking: `reject` findings stop the save (409), the others become warnings."""
+    """A rule's verdict on a booking (spec §8.1).
+
+    A rejecting `conflict` finding stops the save with 409 (the capacity check's kind); a rejecting `rule` finding with
+    422, its `path` pointing at the part of the request that breaks the rule. Findings that don't reject become
+    warnings.
+    """
 
     code: str
     reject: bool
     params: Mapping[str, object] = field(default_factory=dict[str, object])
+    kind: Literal["conflict", "rule"] = "conflict"
+    path: tuple[str | int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BookingCheck:
+    """Everything a rule gets about a booking about to be saved (spec §8.2). Later versions may add fields.
+
+    - `candidate`: the booking as it would be saved; `stored`: as it is stored (None on a create).
+    - `existing`: the bookings that overlap the candidate on any of its resources (including the stored version on an
+      update); `capacities`: every resource of the candidate, with its capacity.
+    - `booking_type`: the candidate's type's granularity, step and rules.
+    - `calendars`: every resource of the candidate, with its resolved calendar, or None if it works all the time.
+    - `time_zone`: the workspace's zone; `now`: the current time; `user`: who makes the change.
+    - `blocked_periods`: the workspace's blocked periods that overlap the candidate, with the resources they cover.
+    """
+
+    candidate: BookingSpec
+    stored: BookingSpec | None
+    existing: Sequence[BookingSpec]
+    capacities: Mapping[str, Decimal]
+    now: datetime
+    booking_type: TypeRules = NO_RULES
+    calendars: Mapping[str, Calendar | None] = field(default_factory=dict[str, Calendar | None])
+    time_zone: str = "UTC"
+    user: User | None = None
+    blocked_periods: Sequence[BlockedPeriodSpec] = ()
 
 
 class HookSpec:
     @hookspec
-    def validate_booking(  # pyright: ignore[reportUnusedParameter]
-        self,
-        candidate: BookingSpec,
-        existing: Sequence[BookingSpec],
-        capacities: Mapping[str, Decimal],
-    ) -> list[Finding]:
-        """Check a booking about to be saved.
-
-        `candidate` is the booking as it would be saved; `existing` holds the bookings that overlap it on any of its
-        resources (including the candidate's stored version on an update); `capacities` maps every resource id of the
-        candidate to its capacity. Return conflicts (`reject=True`) and warnings; an empty list means no objection.
-        """
+    def validate_booking(self, check: BookingCheck) -> list[Finding]:  # pyright: ignore[reportUnusedParameter]
+        """Check a booking about to be saved. Return findings; an empty list means no objection."""
         raise NotImplementedError
