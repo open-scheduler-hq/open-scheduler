@@ -1,0 +1,93 @@
+"""Errors the service raises. Each maps to one HTTP status and a stable `code` (spec §5.6)."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
+
+from .engine.fields import Issue
+
+__all__ = [
+    "Conflict",
+    "ExternalIdTaken",
+    "Forbidden",
+    "InUse",
+    "Issue",
+    "NotFound",
+    "SchedulerError",
+    "Stale",
+    "Unauthenticated",
+    "ValidationFailed",
+]
+
+
+class SchedulerError(Exception):
+    """Base class: `status`, `code`, an English `detail` for developers and JSON-ready `params`."""
+
+    status: ClassVar[int] = 500
+    default_code: ClassVar[str] = "internal_error"
+
+    def __init__(self, detail: str, *, code: str | None = None, params: Mapping[str, Any] | None = None) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.code = code or self.default_code
+        self.params: dict[str, Any] = dict(params or {})
+
+
+class Unauthenticated(SchedulerError):
+    status = 401
+    default_code = "unauthenticated"
+
+
+class Forbidden(SchedulerError):
+    status = 403
+    default_code = "forbidden"
+
+
+class NotFound(SchedulerError):
+    status = 404
+    default_code = "not_found"
+
+
+class Conflict(SchedulerError):
+    """The capacity check (or a plugin rule) rejected a booking. `conflicts` lists every overflow (spec §5.6)."""
+
+    status = 409
+    default_code = "booking.conflict"
+
+    def __init__(
+        self,
+        detail: str,
+        *,
+        code: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        conflicts: Sequence[Mapping[str, Any]] = (),
+    ) -> None:
+        super().__init__(detail, code=code, params=params)
+        self.conflicts = [dict(c) for c in conflicts]
+
+
+class InUse(SchedulerError):
+    """A delete is blocked: `resource.in_use`, `resource_type.in_use`, `booking_type.in_use` or `node.in_use`."""
+
+    status = 409
+
+
+class ExternalIdTaken(SchedulerError):
+    status = 409
+    default_code = "external_id.taken"
+
+
+class Stale(SchedulerError):
+    status = 412
+    default_code = "booking.stale"
+
+
+class ValidationFailed(SchedulerError):
+    """The request is invalid; `issues` lists each problem with its code, path and params."""
+
+    status = 422
+    default_code = "validation_failed"
+
+    def __init__(self, issues: Sequence[Issue], detail: str | None = None) -> None:
+        self.issues = list(issues)
+        first = self.issues[0] if self.issues else None
+        super().__init__(detail or (f"{first.code} at {list(first.path)}" if first else "the request is invalid"))

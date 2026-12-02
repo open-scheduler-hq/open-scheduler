@@ -1,0 +1,166 @@
+"""Workspace tree operations (spec §2.2): dense sibling positions, moves without cycles, subtree deletes."""
+
+import uuid
+from typing import Any
+
+from sqlalchemy import ColumnElement, delete, select
+
+from ..engine.fields import Issue
+from ..errors import InUse, ValidationFailed
+from ..schemas import NodeIn, NodeOut, NodePatch
+from ..storage.models import Booking, BookingResource, Resource, Workspace, WorkspaceNode
+from ..storage.tenant import OSSession
+from .context import Context, get_or_404, lookup, raise_issues
+from .convert import node_out, workspace_out
+
+__all__ = ["Nodes"]
+
+
+def _under(parent_id: uuid.UUID | None) -> ColumnElement[bool]:
+    return WorkspaceNode.parent_id.is_(None) if parent_id is None else WorkspaceNode.parent_id == parent_id
+
+
+def _children(s: OSSession, workspace_id: uuid.UUID, parent_id: uuid.UUID | None) -> list[WorkspaceNode]:
+    statement = select(WorkspaceNode).where(WorkspaceNode.workspace_id == workspace_id, _under(parent_id))
+    return list(s.scalars(statement.order_by(WorkspaceNode.position, WorkspaceNode.id)))
+
+
+def _check_parent(
+    s: OSSession, workspace_id: uuid.UUID, parent_id: uuid.UUID | None, issues: list[Issue]
+) -> WorkspaceNode | None:
+    if parent_id is None:
+        return None
+    parent = lookup(s, WorkspaceNode, parent_id, ("parent_id",), issues)
+    if parent is not None and parent.workspace_id != workspace_id:
+        issues.append(Issue("node.parent_other_workspace", ("parent_id",)))
+    return parent
+
+
+def _insert_at(siblings: list[WorkspaceNode], position: int | None) -> int:
+    """Make room among `siblings` (the node itself excluded) and return the dense position to use."""
+    target = len(siblings) if position is None else min(position, len(siblings))
+    for sibling in siblings:
+        if sibling.position >= target:
+            sibling.position += 1
+    return target
+
+
+def _close_gap(siblings: list[WorkspaceNode], removed_position: int, count: int = 1) -> None:
+    for sibling in siblings:
+        if sibling.position > removed_position:
+            sibling.position -= count
+
+
+class Nodes:
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def list(self, workspace_id: uuid.UUID) -> list[NodeOut]:
+        """The whole tree as a flat list; `parent_id` and `position` give the shape."""
+        with self._ctx.read() as s:
+            workspace = get_or_404(s, Workspace, workspace_id)
+            self._ctx.authorize("workspace.view", workspace_out(workspace))
+            statement = select(WorkspaceNode).where(WorkspaceNode.workspace_id == workspace_id)
+            return [node_out(n) for n in s.scalars(statement.order_by(WorkspaceNode.position, WorkspaceNode.id))]
+
+    def create(self, workspace_id: uuid.UUID, data: NodeIn) -> NodeOut:
+        with self._ctx.write() as s:
+            workspace = get_or_404(s, Workspace, workspace_id)
+            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            if (data.resource_id is None) == (data.label is None):
+                raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
+            issues: list[Issue] = []
+            if data.resource_id is not None:
+                lookup(s, Resource, data.resource_id, ("resource_id",), issues)
+            _check_parent(s, workspace_id, data.parent_id, issues)
+            raise_issues(issues)
+            if data.resource_id is not None:
+                taken = select(WorkspaceNode.id).where(
+                    WorkspaceNode.workspace_id == workspace_id, WorkspaceNode.resource_id == data.resource_id
+                )
+                if s.scalar(taken.limit(1)) is not None:
+                    raise ValidationFailed([Issue("node.duplicate_resource", ("resource_id",))])
+            position = _insert_at(_children(s, workspace_id, data.parent_id), data.position)
+            node = WorkspaceNode(
+                workspace_id=workspace_id,
+                parent_id=data.parent_id,
+                resource_id=data.resource_id,
+                label=data.label,
+                position=position,
+            )
+            s.add(node)
+            s.flush()
+            return node_out(node)
+
+    def update(self, node_id: uuid.UUID, patch: NodePatch) -> NodeOut:
+        with self._ctx.write() as s:
+            node = get_or_404(s, WorkspaceNode, node_id)
+            workspace = get_or_404(s, Workspace, node.workspace_id)
+            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            changes: dict[str, Any] = patch.changes()
+            issues: list[Issue] = []
+            new_parent_id: uuid.UUID | None = changes.get("parent_id", node.parent_id)
+            if "parent_id" in changes:
+                _check_parent(s, node.workspace_id, new_parent_id, issues)
+            raise_issues(issues)
+            if "label" in changes and node.resource_id is not None:
+                raise ValidationFailed([Issue("node.invalid_kind", ("label",), {"reason": "resource_node"})])
+            if "parent_id" in changes and self._would_cycle(s, node, new_parent_id):
+                raise ValidationFailed([Issue("node.cycle", ("parent_id",))])
+            if "label" in changes:
+                node.label = changes["label"]
+            if "parent_id" in changes or "position" in changes:
+                self._move(s, node, new_parent_id, changes.get("position"))
+            s.flush()
+            return node_out(node)
+
+    @staticmethod
+    def _would_cycle(s: OSSession, node: WorkspaceNode, new_parent_id: uuid.UUID | None) -> bool:
+        current = new_parent_id
+        while current is not None:
+            if current == node.id:
+                return True
+            current = s.scalar(select(WorkspaceNode.parent_id).where(WorkspaceNode.id == current))
+        return False
+
+    @staticmethod
+    def _move(s: OSSession, node: WorkspaceNode, parent_id: uuid.UUID | None, position: int | None) -> None:
+        old_siblings = [n for n in _children(s, node.workspace_id, node.parent_id) if n.id != node.id]
+        _close_gap(old_siblings, node.position)
+        if parent_id == node.parent_id and position is None:
+            position = node.position  # nothing to move
+        new_siblings = [n for n in _children(s, node.workspace_id, parent_id) if n.id != node.id]
+        node.position = _insert_at(new_siblings, position)
+        node.parent_id = parent_id
+
+    def delete(self, node_id: uuid.UUID) -> None:
+        """Delete a node and its subtree; the resources themselves stay (spec §2.2)."""
+        with self._ctx.write() as s:
+            node = get_or_404(s, WorkspaceNode, node_id)
+            workspace = get_or_404(s, Workspace, node.workspace_id)
+            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            subtree = [node]
+            frontier = [node.id]
+            while frontier:
+                children = list(s.scalars(select(WorkspaceNode).where(WorkspaceNode.parent_id.in_(frontier))))
+                subtree.extend(children)
+                frontier = [c.id for c in children]
+            resource_ids = [n.resource_id for n in subtree if n.resource_id is not None]
+            if resource_ids:
+                self._ctx.db.lock_resources(s, resource_ids)
+                used = (
+                    select(BookingResource.id)
+                    .join(Booking, Booking.id == BookingResource.booking_id)
+                    .where(Booking.workspace_id == node.workspace_id, BookingResource.resource_id.in_(resource_ids))
+                )
+                if s.scalar(used.limit(1)) is not None:
+                    raise InUse("a resource in this subtree has bookings in this workspace", code="node.in_use")
+            siblings = [n for n in _children(s, node.workspace_id, node.parent_id) if n.id != node.id]
+            _close_gap(siblings, node.position)
+            ids = [n.id for n in subtree]
+            s.flush()
+            for item in subtree:
+                s.expunge(item)
+            s.execute(
+                delete(WorkspaceNode).where(WorkspaceNode.id.in_(ids)).execution_options(synchronize_session=False)
+            )

@@ -1,0 +1,111 @@
+"""The timeline: everything one view needs, plus busy blocks from other workspaces (spec §5.3).
+
+Busy blocks are a step function of the load other workspaces' `everywhere` and `shared` bookings put on each resource
+of this tree. They carry only resource, start, end and load: no ids, types, fields or booking boundaries.
+"""
+
+import uuid
+from collections import defaultdict
+from datetime import datetime
+from decimal import Decimal
+from itertools import pairwise
+
+from sqlalchemy import select
+
+from ..engine import Blocks
+from ..schemas import BusyBlock, TimelineOut
+from ..storage.models import Booking, BookingResource, BookingType, Resource, ResourceType, Workspace, WorkspaceNode
+from .context import Context, check_window, field_defs, get_or_404
+from .convert import booking_out, booking_type_out, node_out, resource_out, resource_type_out, workspace_out
+
+__all__ = ["build_timeline", "busy_blocks"]
+
+
+def busy_blocks(
+    resource_id: uuid.UUID, loads: list[tuple[datetime, datetime, Decimal]], start: datetime, end: datetime
+) -> list[BusyBlock]:
+    """Sum `loads` into constant stretches above zero, clipped to `[start, end)`; equal neighbours merge."""
+    deltas: dict[datetime, Decimal] = defaultdict(Decimal)
+    for begin, finish, amount in loads:
+        begin, finish = max(begin, start), min(finish, end)
+        if begin < finish:
+            deltas[begin] += amount
+            deltas[finish] -= amount
+    blocks: list[BusyBlock] = []
+    load = Decimal(0)
+    points = sorted(deltas)
+    for moment, following in pairwise(points):
+        load += deltas[moment]
+        if load <= 0:
+            continue
+        previous = blocks[-1] if blocks else None
+        if previous is not None and previous.end == moment and previous.load == load:
+            blocks[-1] = previous.model_copy(update={"end": following})
+        else:
+            blocks.append(BusyBlock(resource_id=resource_id, start=moment, end=following, load=load))
+    return blocks
+
+
+def build_timeline(ctx: Context, workspace_id: uuid.UUID, start: datetime | None, end: datetime | None) -> TimelineOut:
+    with ctx.read() as s:
+        workspace = get_or_404(s, Workspace, workspace_id)
+        workspace_view = workspace_out(workspace)
+        ctx.authorize("workspace.view", workspace_view)
+        start, end = check_window(start, end)
+
+        nodes = list(
+            s.scalars(
+                select(WorkspaceNode)
+                .where(WorkspaceNode.workspace_id == workspace_id)
+                .order_by(WorkspaceNode.position, WorkspaceNode.id)
+            )
+        )
+        resource_ids = [n.resource_id for n in nodes if n.resource_id is not None]
+        resources = list(s.scalars(select(Resource).where(Resource.id.in_(resource_ids)).order_by(Resource.id)))
+        type_ids = {r.resource_type_id for r in resources}
+        resource_types = list(
+            s.scalars(select(ResourceType).where(ResourceType.id.in_(type_ids)).order_by(ResourceType.id))
+        )
+        resource_defs = {t.id: field_defs(t.field_defs) for t in resource_types}
+        booking_types = list(
+            s.scalars(select(BookingType).where(BookingType.workspace_id == workspace_id).order_by(BookingType.id))
+        )
+        booking_defs = {t.id: field_defs(t.field_defs) for t in booking_types}
+        bookings = list(
+            s.scalars(
+                select(Booking)
+                .where(Booking.workspace_id == workspace_id, Booking.start_at < end, Booking.end_at > start)
+                .order_by(Booking.start_at, Booking.id)
+            )
+        )
+
+        capacities = {r.id: r.capacity for r in resources}
+        using = select(BookingResource.booking_id).where(BookingResource.resource_id.in_(resource_ids))
+        others = s.scalars(
+            select(Booking)
+            .join(BookingType, BookingType.id == Booking.booking_type_id)
+            .where(
+                Booking.workspace_id != workspace_id,
+                BookingType.blocks.in_([Blocks.EVERYWHERE.value, Blocks.SHARED.value]),
+                Booking.id.in_(using),
+                Booking.start_at < end,
+                Booking.end_at > start,
+            )
+        )
+        loads: dict[uuid.UUID, list[tuple[datetime, datetime, Decimal]]] = defaultdict(list)
+        for other in others:
+            for allocation in other.allocations:
+                if allocation.resource_id in capacities:
+                    amount = capacities[allocation.resource_id] if allocation.amount is None else allocation.amount
+                    loads[allocation.resource_id].append((other.start_at, other.end_at, amount))
+        busy = [block for r in resources for block in busy_blocks(r.id, loads.get(r.id, []), start, end)]
+
+        return TimelineOut(
+            workspace=workspace_view,
+            nodes=[node_out(n) for n in nodes],
+            resources=[resource_out(r, resource_defs[r.resource_type_id]) for r in resources],
+            resource_types=[resource_type_out(t) for t in resource_types],
+            booking_types=[booking_type_out(t) for t in booking_types],
+            bookings=[booking_out(b, booking_defs[b.booking_type_id]) for b in bookings],
+            busy=busy,
+        )

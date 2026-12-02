@@ -1,0 +1,78 @@
+"""Workspace operations (spec §2.2). Deleting a workspace also deletes its tree, booking types and bookings."""
+
+import uuid
+
+from sqlalchemy import delete, select
+
+from ..schemas import Page, WorkspaceIn, WorkspaceOut, WorkspacePatch
+from ..storage.models import Booking, BookingResource, BookingType, Workspace, WorkspaceNode
+from .context import Context, ensure_external_id_free, get_or_404, paginate
+from .convert import workspace_out
+
+__all__ = ["Workspaces"]
+
+
+class Workspaces:
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def list(
+        self, *, limit: int = 100, cursor: str | None = None, external_id: str | None = None
+    ) -> Page[WorkspaceOut]:
+        """The workspaces the user may view (`workspace.view`)."""
+        with self._ctx.read() as s:
+            base = select(Workspace)
+            if external_id is not None:
+                base = base.where(Workspace.external_id == external_id)
+            return paginate(
+                s,
+                base,
+                Workspace,
+                limit=limit,
+                cursor=cursor,
+                convert=workspace_out,
+                keep=lambda w: self._ctx.allowed("workspace.view", w),
+            )
+
+    def get(self, id: uuid.UUID) -> WorkspaceOut:
+        with self._ctx.read() as s:
+            out = workspace_out(get_or_404(s, Workspace, id))
+        self._ctx.authorize("workspace.view", out)
+        return out
+
+    def create(self, data: WorkspaceIn) -> WorkspaceOut:
+        with self._ctx.write() as s:
+            self._ctx.authorize("tenant.admin", None)
+            ensure_external_id_free(s, Workspace, data.external_id)
+            workspace = Workspace(
+                name=data.name, description=data.description, meta=data.metadata, external_id=data.external_id
+            )
+            s.add(workspace)
+            s.flush()
+            return workspace_out(workspace)
+
+    def update(self, id: uuid.UUID, patch: WorkspacePatch) -> WorkspaceOut:
+        with self._ctx.write() as s:
+            workspace = get_or_404(s, Workspace, id)
+            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            changes = patch.changes()
+            if "external_id" in changes:
+                ensure_external_id_free(s, Workspace, changes["external_id"], workspace.id)
+            for name, value in changes.items():
+                setattr(workspace, "meta" if name == "metadata" else name, value)
+            s.flush()
+            return workspace_out(workspace)
+
+    def delete(self, id: uuid.UUID) -> None:
+        with self._ctx.write() as s:
+            workspace = get_or_404(s, Workspace, id)
+            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            bookings = select(Booking.id).where(Booking.workspace_id == id)
+            no_sync = {"synchronize_session": False}
+            s.execute(
+                delete(BookingResource).where(BookingResource.booking_id.in_(bookings)).execution_options(**no_sync)
+            )
+            s.execute(delete(Booking).where(Booking.workspace_id == id).execution_options(**no_sync))
+            s.execute(delete(BookingType).where(BookingType.workspace_id == id).execution_options(**no_sync))
+            s.execute(delete(WorkspaceNode).where(WorkspaceNode.workspace_id == id).execution_options(**no_sync))
+            s.delete(workspace)

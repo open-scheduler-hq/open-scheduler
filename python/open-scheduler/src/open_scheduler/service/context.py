@@ -1,0 +1,205 @@
+"""What every operation shares: the tenant's sessions, authorization, lookups, pagination and window checks."""
+
+import base64
+import binascii
+import uuid
+from collections.abc import Callable, Generator, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, TypeVar
+
+from sqlalchemy import Select, select
+from sqlalchemy.exc import IntegrityError
+
+from ..engine.fields import FieldDef, Issue
+from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
+from ..hooks import AuthCheck, Hooks, User
+from ..plugins import Plugins
+from ..schemas import Page
+from ..storage import Database, OSSession
+from ..storage.base import MainEntity, Record
+
+__all__ = ["MAX_LIMIT", "MAX_WINDOW", "Context"]
+
+MAX_LIMIT = 1000
+MAX_WINDOW = timedelta(days=400)
+
+M = TypeVar("M", bound=Record)
+Out = TypeVar("Out")
+
+
+@dataclass(frozen=True)
+class Context:
+    db: Database
+    tenant_id: str
+    user: User
+    hooks: Hooks | None
+    plugins: Plugins
+
+    # --- transactions -------------------------------------------------------------------------------------------
+
+    @contextmanager
+    def read(self) -> Generator[OSSession]:
+        s = self.db.session(self.tenant_id)
+        try:
+            yield s
+        finally:
+            s.close()
+
+    @contextmanager
+    def write(self) -> Generator[OSSession]:
+        """One write transaction: BEGIN IMMEDIATE / READ COMMITTED first, commit on success, rollback otherwise."""
+        s = self.db.session(self.tenant_id)
+        try:
+            self.db.begin_write(s)
+            yield s
+            s.commit()
+        except IntegrityError as error:
+            s.rollback()
+            if "external_id" in str(error.orig):
+                raise ExternalIdTaken("this external_id is already used") from error
+            raise
+        except BaseException:
+            s.rollback()
+            raise
+        finally:
+            s.close()
+
+    # --- authorization ------------------------------------------------------------------------------------------
+
+    def allowed(self, action: str, target: object | None) -> bool:
+        if self.hooks is None:
+            return True
+        return bool(self.hooks.authorize(AuthCheck(self.tenant_id, self.user, action, target)))
+
+    def authorize(self, action: str, target: object | None) -> None:
+        if not self.allowed(action, target):
+            raise Forbidden(f"{action} is not allowed")
+
+
+# --- lookups ----------------------------------------------------------------------------------------------------------
+
+
+def get_or_404(s: OSSession, model: type[M], id: uuid.UUID) -> M:
+    found = s.get(model, id)
+    if found is None:
+        raise NotFound(f"{model.__name__} {id} not found")
+    return found
+
+
+def lookup(s: OSSession, model: type[M], id: uuid.UUID, path: tuple[str | int, ...], issues: list[Issue]) -> M | None:
+    """A record named in the body: missing (or another tenant's) adds `reference.not_found`."""
+    found = s.get(model, id)
+    if found is None:
+        issues.append(Issue("reference.not_found", path, {"id": str(id)}))
+    return found
+
+
+def raise_issues(issues: Sequence[Issue]) -> None:
+    if issues:
+        raise ValidationFailed(issues)
+
+
+def ensure_external_id_free(
+    s: OSSession, model: type[MainEntity], external_id: str | None, own_id: uuid.UUID | None = None
+) -> None:
+    if external_id is None:
+        return
+    statement = select(model.id).where(model.external_id == external_id)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType,reportUnknownArgumentType]
+    if own_id is not None:
+        statement = statement.where(model.id != own_id)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    if s.scalar(statement.limit(1)) is not None:
+        raise ExternalIdTaken("this external_id is already used")
+
+
+def field_defs(stored: Sequence[dict[str, Any]]) -> list[FieldDef]:
+    return [FieldDef.model_validate(item) for item in stored]
+
+
+def dump_field_defs(defs: Sequence[FieldDef]) -> list[dict[str, Any]]:
+    return [d.model_dump(mode="json", exclude_none=True) for d in defs]
+
+
+# --- pagination -------------------------------------------------------------------------------------------------------
+
+
+def encode_cursor(id: uuid.UUID) -> str:
+    return base64.urlsafe_b64encode(id.bytes).rstrip(b"=").decode()
+
+
+def decode_cursor(cursor: str | None) -> uuid.UUID | None:
+    if cursor is None:
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        if len(raw) != 16:
+            raise ValueError("wrong length")
+        return uuid.UUID(bytes=raw)
+    except (ValueError, binascii.Error) as error:
+        raise ValidationFailed([Issue("value.invalid", ("cursor",), {"reason": "invalid_cursor"})]) from error
+
+
+def check_limit(limit: int) -> None:
+    if not 1 <= limit <= MAX_LIMIT:
+        raise ValidationFailed([Issue("value.invalid", ("limit",), {"min": 1, "max": MAX_LIMIT})])
+
+
+def paginate(
+    s: OSSession,
+    base: Select[M],
+    model: type[M],
+    *,
+    limit: int,
+    cursor: str | None,
+    convert: Callable[[M], Out],
+    keep: Callable[[Out], bool] | None = None,
+) -> Page[Out]:
+    """Items in id order after `cursor`. With `keep`, rows are scanned until `limit` items pass the filter."""
+    check_limit(limit)
+    after = decode_cursor(cursor)
+    items: list[Out] = []
+    last_seen: uuid.UUID | None = None
+    has_more = False
+
+    def rows() -> Iterator[M]:
+        last = after
+        while True:
+            statement = base.order_by(model.id).limit(limit + 1)
+            if last is not None:
+                statement = statement.where(model.id > last)
+            batch = list(s.scalars(statement))
+            yield from batch
+            if len(batch) < limit + 1:
+                return
+            last = batch[-1].id
+
+    for row in rows():
+        if len(items) == limit:
+            has_more = True
+            break
+        last_seen = row.id
+        item = convert(row)
+        if keep is None or keep(item):
+            items.append(item)
+    return Page[Out](items=items, next_cursor=encode_cursor(last_seen) if has_more and last_seen else None)
+
+
+# --- time windows -----------------------------------------------------------------------------------------------------
+
+
+def check_window(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
+    """`from`/`to` of lists and the timeline: both with an offset, `to` after `from`, at most 400 days apart."""
+    issues: list[Issue] = []
+    for name, value in (("from", start), ("to", end)):
+        if value is None:
+            issues.append(Issue("value.invalid", (name,), {"reason": "required"}))
+        elif value.tzinfo is None or value.utcoffset() is None:
+            issues.append(Issue("time.missing_offset", (name,)))
+    raise_issues(issues)
+    assert start is not None and end is not None
+    if end <= start:
+        raise ValidationFailed([Issue("value.invalid", ("to",), {"reason": "not_after_from"})])
+    if end - start > MAX_WINDOW:
+        raise ValidationFailed([Issue("time.window_too_large", ("to",), {"max_days": MAX_WINDOW.days})])
+    return start, end

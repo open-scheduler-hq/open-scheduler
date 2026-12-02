@@ -1,0 +1,74 @@
+"""The service layer: every operation with its rules and its own transaction (spec §4.2).
+
+    scheduler = Scheduler("sqlite:///scheduler.db", hooks)
+    with scheduler.session(tenant_id="acme", user=user) as s:
+        s.bookings.create(BookingIn(...))
+
+Without hooks, `authorize` always allows (scripts and tests). With hooks, every operation asks `hooks.authorize`.
+"""
+
+import uuid
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from datetime import datetime
+
+from sqlalchemy import Engine
+
+from ..hooks import Hooks, User
+from ..plugins import Plugins
+from ..schemas import TimelineOut
+from ..storage import Database
+from .booking_types import BookingTypes
+from .bookings import Bookings
+from .context import Context
+from .nodes import Nodes
+from .resource_types import ResourceTypes
+from .resources import Resources
+from .timeline import build_timeline
+from .workspaces import Workspaces
+
+__all__ = ["Scheduler", "SchedulerSession"]
+
+
+class SchedulerSession:
+    """The operations for one tenant and one user. Each call runs in its own transaction."""
+
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+        self.workspaces = Workspaces(ctx)
+        self.resource_types = ResourceTypes(ctx)
+        self.resources = Resources(ctx)
+        self.nodes = Nodes(ctx)
+        self.booking_types = BookingTypes(ctx)
+        self.bookings = Bookings(ctx)
+
+    @property
+    def tenant_id(self) -> str:
+        return self._ctx.tenant_id
+
+    @property
+    def user(self) -> User:
+        return self._ctx.user
+
+    def timeline(self, workspace_id: uuid.UUID, *, start: datetime, end: datetime) -> TimelineOut:
+        """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3)."""
+        return build_timeline(self._ctx, workspace_id, start, end)
+
+
+class Scheduler:
+    def __init__(
+        self,
+        db: Database | Engine | str,
+        hooks: Hooks | None = None,
+        *,
+        plugins: Sequence[object] = (),
+        load_entry_points: bool = True,
+    ) -> None:
+        self.db = db if isinstance(db, Database) else Database(db)
+        self.hooks = hooks
+        self.plugins = Plugins(plugins, load_entry_points=load_entry_points)
+
+    @contextmanager
+    def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:
+        self.db.session(tenant_id).close()  # validates the tenant id
+        yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins))

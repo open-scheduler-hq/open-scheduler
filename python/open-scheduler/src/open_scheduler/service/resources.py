@@ -1,0 +1,133 @@
+"""Resource operations (spec §2.2, §2.3). Resources belong to the tenant; workspaces place them in their trees."""
+
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+
+from ..engine.fields import Issue, validate_values, visible_values
+from ..errors import InUse
+from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
+from ..storage.models import BookingResource, Resource, ResourceType, WorkspaceNode
+from ..storage.tenant import OSSession
+from .context import Context, ensure_external_id_free, field_defs, get_or_404, lookup, paginate, raise_issues
+from .convert import resource_out
+
+__all__ = ["Resources", "remove_node_keep_children"]
+
+
+def _like_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _siblings(s: OSSession, node: WorkspaceNode) -> list[WorkspaceNode]:
+    parent = WorkspaceNode.parent_id.is_(None) if node.parent_id is None else WorkspaceNode.parent_id == node.parent_id
+    statement = select(WorkspaceNode).where(
+        WorkspaceNode.workspace_id == node.workspace_id, parent, WorkspaceNode.id != node.id
+    )
+    return list(s.scalars(statement.order_by(WorkspaceNode.position)))
+
+
+def remove_node_keep_children(s: OSSession, node: WorkspaceNode) -> None:
+    """Delete one node; its children move up to its parent, at its position (spec §2.2)."""
+    children = list(
+        s.scalars(select(WorkspaceNode).where(WorkspaceNode.parent_id == node.id).order_by(WorkspaceNode.position))
+    )
+    shift = len(children) - 1
+    for sibling in _siblings(s, node):
+        if sibling.position > node.position:
+            sibling.position += shift
+    for index, child in enumerate(children):
+        child.parent_id = node.parent_id
+        child.position = node.position + index
+    s.flush()
+    s.delete(node)
+    s.flush()
+
+
+class Resources:
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def list(
+        self,
+        *,
+        limit: int = 100,
+        cursor: str | None = None,
+        resource_type_id: uuid.UUID | None = None,
+        external_id: str | None = None,
+        q: str | None = None,
+    ) -> Page[ResourceOut]:
+        with self._ctx.read() as s:
+            base = select(Resource)
+            if resource_type_id is not None:
+                base = base.where(Resource.resource_type_id == resource_type_id)
+            if external_id is not None:
+                base = base.where(Resource.external_id == external_id)
+            if q:
+                base = base.where(Resource.name.ilike(f"%{_like_escape(q)}%", escape="\\"))
+            return paginate(s, base, Resource, limit=limit, cursor=cursor, convert=resource_out)
+
+    def get(self, id: uuid.UUID) -> ResourceOut:
+        with self._ctx.read() as s:
+            return resource_out(get_or_404(s, Resource, id))
+
+    def create(self, data: ResourceIn) -> ResourceOut:
+        with self._ctx.write() as s:
+            self._ctx.authorize("tenant.admin", None)
+            issues: list[Issue] = []
+            resource_type = lookup(s, ResourceType, data.resource_type_id, ("resource_type_id",), issues)
+            raise_issues(issues)
+            assert resource_type is not None
+            defs = field_defs(resource_type.field_defs)
+            raise_issues(validate_values(defs, data.fields))
+            ensure_external_id_free(s, Resource, data.external_id)
+            resource = Resource(
+                resource_type_id=resource_type.id,
+                name=data.name,
+                capacity=resource_type.default_capacity if data.capacity is None else data.capacity,
+                fields=visible_values(defs, data.fields),
+                description=data.description,
+                meta=data.metadata,
+                external_id=data.external_id,
+            )
+            s.add(resource)
+            s.flush()
+            return resource_out(resource, defs)
+
+    def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
+        with self._ctx.write() as s:
+            resource = get_or_404(s, Resource, id)
+            self._ctx.authorize("tenant.admin", None)
+            changes: dict[str, Any] = patch.changes()
+            issues: list[Issue] = []
+            resource_type = resource.resource_type
+            type_changed = "resource_type_id" in changes and changes["resource_type_id"] != resource.resource_type_id
+            if type_changed:
+                found = lookup(s, ResourceType, changes["resource_type_id"], ("resource_type_id",), issues)
+                raise_issues(issues)
+                assert found is not None
+                resource_type = found
+            defs = field_defs(resource_type.field_defs)
+            if "fields" in changes or type_changed:
+                values = changes["fields"] if "fields" in changes else visible_values(defs, resource.fields)
+                raise_issues(validate_values(defs, values))
+                changes["fields"] = visible_values(defs, values)
+            if "external_id" in changes:
+                ensure_external_id_free(s, Resource, changes["external_id"], resource.id)
+            for name, value in changes.items():
+                setattr(resource, "meta" if name == "metadata" else name, value)
+            s.flush()
+            s.expire(resource, ["resource_type"])
+            return resource_out(resource, defs)
+
+    def delete(self, id: uuid.UUID) -> None:
+        with self._ctx.write() as s:
+            resource = get_or_404(s, Resource, id)
+            self._ctx.authorize("tenant.admin", None)
+            self._ctx.db.lock_resources(s, [id])
+            if s.scalar(select(BookingResource.id).where(BookingResource.resource_id == id).limit(1)) is not None:
+                raise InUse("bookings still use this resource", code="resource.in_use")
+            for node in list(s.scalars(select(WorkspaceNode).where(WorkspaceNode.resource_id == id))):
+                remove_node_keep_children(s, node)
+            s.delete(resource)
