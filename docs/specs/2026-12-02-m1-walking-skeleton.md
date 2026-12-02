@@ -1,6 +1,7 @@
 # M1: Walking skeleton
 
-> **Status:** reviewed (2026-12-02; independent review findings applied, see §12). Part of the
+> **Status:** implemented (2026-12-02), in final review; the spec was reviewed before that (findings applied, see
+> §12). Part of the
 > [v1 roadmap](../roadmap.md). The overall design is in [`CLAUDE.md`](../../CLAUDE.md); this spec adds the detail M1
 > needs and doesn't repeat it.
 
@@ -172,7 +173,8 @@ In each checked pool, with B's new values in place of its stored ones:
    existing overflow is therefore never rejected for the overflow that remains.
 3. An **overflow** as reported is a maximal continuous time interval of overflow moments **per resource**, merged
    across the checked pools. It carries its start and end, the peak load, the capacity, whether any of its moments is
-   rejecting, and the **involved** bookings: those that count in a checked pool and overlap the interval, B excluded.
+   rejecting, and the **involved** bookings: those that cover an overflowing moment in a pool where they count, B
+   excluded.
 
 The outcome:
 
@@ -535,8 +537,9 @@ Framework-free; it has no UI framework dependency.
     non-working time.
   - We don't use Bryntum's CrudManager or its load/sync protocol.
 - **Edits the server confirms (the snap-back):**
-  - Bryntum's drag, resize and drag-create can wait for an asynchronous check before a change becomes final. We hook
-    in there and call the API.
+  - Bryntum's drag and resize, and its editor's save, can wait for an asynchronous check before a change becomes
+    final. We hook in there and call the API. Drawing a booking opens the editor, so a new booking goes to the server
+    when the editor saves it.
   - 2xx: the change stays; warnings appear as a toast.
   - 409 or 412: the bar snaps back to where it was, with the translated message. After a 412 the view reloads.
   - The bar moves for good only once the server has accepted the change.
@@ -572,7 +575,7 @@ Framework-free; it has no UI framework dependency.
   - delete a booking from its right-click menu
   - edit a booking in Bryntum's built-in editor, limited to type, start, end and description, plus the amount for a
     booking with one resource. Drag-create opens the editor; on a rejection the editor stays open and shows the
-    message.
+    message. A drawn booking starts with its type's default amount, and an empty amount means the full capacity.
 - **Limit in M1:** the editor has no custom fields, so a booking type with a required field can only be booked
   through the API until `<os-booking-form>` arrives in M5. The editor shows the field error message if you try.
 - **DOM events:** `os-booking-saved` (with the booking and its warnings), `os-booking-deleted`, `os-booking-rejected`
@@ -664,8 +667,8 @@ Microscope 1 and 2 laptops.
 | Types | pyright (strict) | TypeScript (strict) |
 | Tests | pytest + Hypothesis | Vitest + Playwright |
 
-- `just setup | dev | test | test-pg | lint | gen-client | demo`. `just test-pg` starts a throwaway PostgreSQL in
-  Docker.
+- `just setup | dev | build | test | test-pg | e2e | lint | fmt | gen-client | demo`. `just test-pg` starts a throwaway
+  PostgreSQL in Docker.
 - GitHub Actions on every push and pull request:
   - the oldest and the newest supported Python (3.11 and 3.15), each on SQLite and on PostgreSQL service containers
     (the oldest and newest supported: 15 and 19)
@@ -684,13 +687,14 @@ open-scheduler/
 │  └─ open-scheduler/           the library
 ├─ js/
 │  ├─ package.json, pnpm-workspace.yaml
+│  ├─ .npmrc                    @bryntum scope → public npm registry
 │  ├─ core/                     @open-scheduler/core
-│  └─ elements/                 @open-scheduler/elements
-├─ examples/fastapi/            demo host and sample data
+│  ├─ elements/                 @open-scheduler/elements
+│  └─ e2e/                      Playwright tests against the demo host
+├─ examples/fastapi/            demo host and sample data (its own uv project, like an outside app)
 ├─ docs/                        roadmap.md, getting-started.md, specs/
 ├─ openapi.json                 generated, committed
 ├─ justfile
-├─ .npmrc                       @bryntum scope → public npm registry
 └─ .github/workflows/ci.yml
 ```
 

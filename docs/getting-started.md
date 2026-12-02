@@ -1,0 +1,252 @@
+# Getting started
+
+Open Scheduler is a scheduling engine you build into your own app: a Python library with a REST API that you mount
+next to your own routes, and a timeline web component, `<os-timeline>`, for your pages. This guide shows the three
+ways to use the library and how to put the timeline on a page.
+
+> **Status:** M1, the walking skeleton. Nothing is on PyPI or npm yet, so install from a checkout of this repository.
+> Names and APIs may still change before 0.1.0.
+
+## Try the demo first
+
+You need [uv](https://docs.astral.sh/uv/), Node 24 or newer, [pnpm](https://pnpm.io/) 10 and
+[just](https://just.systems/):
+
+```sh
+just setup   # Python and JS dependencies, and the Chromium that the end-to-end tests drive
+just demo    # sample data on http://127.0.0.1:8000
+```
+
+The demo host, [`examples/fastapi`](../examples/fastapi), is a small app built the way this guide describes.
+
+## Install
+
+Python 3.11 or newer, with SQLite or PostgreSQL 15 or newer:
+
+```sh
+pip install -e path/to/open-scheduler/python/open-scheduler               # SQLite
+pip install -e "path/to/open-scheduler/python/open-scheduler[postgres]"   # PostgreSQL too (psycopg 3)
+```
+
+With uv: `uv add --editable path/to/open-scheduler/python/open-scheduler`.
+
+## Create the tables
+
+All tables are named `os_*`, and the migration history has a table of its own, `os_alembic_version`. So they can live
+in your app's database without touching your tables or your own migrations. Running the migrations again is safe:
+run them on every deploy.
+
+```sh
+open-scheduler db upgrade --url sqlite:///scheduler.db   # or set OPEN_SCHEDULER_DATABASE_URL
+```
+
+Or from code:
+
+```python
+from sqlalchemy import create_engine
+
+from open_scheduler.storage import migrate
+
+migrate(create_engine("sqlite:///scheduler.db"))
+```
+
+## 1. Mount the API in your app
+
+Your app keeps its own login. It answers three questions through *hooks*: which tenant a request belongs to, who is
+calling, and whether they may do what they ask.
+
+```python
+from fastapi import FastAPI, Request
+
+from open_scheduler.api import create_app
+from open_scheduler.hooks import AuthCheck, User
+
+ADMINS = {"alice"}
+
+
+class MyHooks:
+    def get_tenant_id(self, request: Request) -> str:
+        return "default"  # an app with a single tenant uses one fixed id
+
+    def get_current_user(self, request: Request) -> User | None:
+        user_id = request.session.get("user_id")  # set by your login, e.g. with Starlette's SessionMiddleware
+        return User(id=user_id) if user_id else None  # None: the API answers 401
+
+    def authorize(self, check: AuthCheck) -> bool:
+        # check.action: tenant.admin, workspace.view, workspace.admin, booking.create, booking.update or
+        # booking.delete. check.target: the record, or the booking as it would be saved.
+        return check.action != "tenant.admin" or check.user.id in ADMINS
+
+
+app = FastAPI()
+app.mount("/scheduler", create_app("sqlite:///scheduler.db", MyHooks()))
+```
+
+The API is now at `/scheduler/v1/…`, for example `GET /scheduler/v1/workspaces`. `create_app` also takes your own
+SQLAlchemy engine instead of a URL, so both share one connection pool. Starlette mounts it the same way; examples for
+Django (ASGI routing) and Flask (an adapter) come later.
+
+Tenants are kept apart: every query on the library's tables is filtered by the tenant your hook returns, and another
+tenant's records answer 404, as if they didn't exist.
+
+## 2. Call it without HTTP
+
+`Scheduler` offers the same operations, with the same rules and transactions, to scripts, background jobs, tests and
+Django or Flask views. The caller names the tenant and the user. With the hooks from above:
+
+```python
+from datetime import UTC, datetime
+
+from open_scheduler.errors import Conflict
+from open_scheduler.hooks import User
+from open_scheduler.schemas import (
+    AllocationIn,
+    BookingIn,
+    BookingTypeIn,
+    NodeIn,
+    ResourceIn,
+    ResourceTypeIn,
+    WorkspaceIn,
+)
+from open_scheduler.service import Scheduler
+
+scheduler = Scheduler("sqlite:///scheduler.db", MyHooks())
+alice = User(id="alice", display_name="Alice")
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    device = s.resource_types.create(ResourceTypeIn(name="Device"))  # capacity 1, unless a resource says otherwise
+    microscope = s.resources.create(ResourceIn(resource_type_id=device.id, name="Microscope 1"))
+    lab = s.workspaces.create(WorkspaceIn(name="Lab equipment"))
+    s.nodes.create(lab.id, NodeIn(resource_id=microscope.id))  # a row on the lab's timeline
+    lab_booking = s.booking_types.create(BookingTypeIn(workspace_id=lab.id, name="Booking"))  # refuses overbooking
+
+    def book(start_hour: int, end_hour: int) -> None:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=lab_booking.id,
+                start=datetime(2026, 12, 14, start_hour, tzinfo=UTC),  # times need an offset; they're kept in UTC
+                end=datetime(2026, 12, 14, end_hour, tzinfo=UTC),
+                resources=[AllocationIn(resource_id=microscope.id)],
+            )
+        )
+
+    book(9, 12)
+    book(12, 13)  # starts when the other one ends: no conflict
+    try:
+        book(11, 14)
+    except Conflict as error:  # error.code is "booking.conflict"; error.conflicts lists each time span and its load
+        print(error.detail)  # Microscope 1 is over capacity from 2026-12-14T11:00:00Z to 2026-12-14T13:00:00Z.
+```
+
+`Scheduler` also takes your SQLAlchemy engine. Without hooks, `Scheduler("sqlite:///scheduler.db")` allows every
+operation, which suits scripts and tests.
+
+## 3. Use the engine alone
+
+The capacity check is plain Python, with no database and no web code. Give it the booking to check, the bookings that
+already exist and the capacities:
+
+```python
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from open_scheduler.engine import Allocation, Blocks, BookingSpec, OnConflict, check_capacity
+
+
+def laptops(id: str, start_hour: int, end_hour: int, amount: int) -> BookingSpec:
+    return BookingSpec(
+        id=id,
+        workspace_id="lab",
+        blocks=Blocks.SHARED,
+        on_conflict=OnConflict.REJECT,
+        start=datetime(2026, 12, 14, start_hour, tzinfo=UTC),
+        end=datetime(2026, 12, 14, end_hour, tzinfo=UTC),
+        allocations=(Allocation("laptops", Decimal(amount)),),
+    )
+
+
+workshop = laptops("workshop", 9, 17, 8)
+[overflow] = check_capacity(laptops("loan", 13, 15, 3), [workshop], {"laptops": Decimal(10)})
+assert (overflow.start.hour, overflow.end.hour, overflow.peak_load) == (13, 15, 11)  # 11 of 10 laptops
+assert overflow.reject  # the loan's type rejects overbooking, so it can't be saved
+```
+
+`blocks` says what a booking type takes away: `everywhere` (the resource in every workspace, like a vacation), `shared`
+(the capacity that all `shared` bookings share, like project allocations) or `workspace` (capacity only within its own
+workspace, like an on-call shift). `on_conflict` says what happens when a resource would go over its capacity:
+`reject` refuses the booking, `warn` saves it with a warning.
+
+## 4. Put `<os-timeline>` on a page
+
+`<os-timeline>` shows one workspace: its tree of resources as rows, its bookings as bars, and the bookings that other
+workspaces have on the same resources as grey busy blocks, without their details. People can drag, resize and draw
+bookings. The element waits for the server before it accepts a change; if the server refuses, the bar goes back and
+the reason is shown.
+
+`just build` writes a standalone bundle, with Bryntum Scheduler Community inside, to
+`js/elements/dist/standalone/os-elements.js`. Serve that file from your app and load it with a script tag:
+
+```html
+<script type="module" src="/static/os-elements.js"></script>
+
+<os-timeline api-base="/scheduler" workspace="WORKSPACE-ID" locale="de" view="week" date="2026-12-14"></os-timeline>
+```
+
+An app with its own bundler imports the package instead, once it's on npm: `import '@open-scheduler/elements';`
+defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and
+`@bryntum/scheduler-community`, 8.0.2) are peer dependencies, so the app keeps a single copy of Bryntum.
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `api-base` | where you mounted the API (required) | |
+| `workspace` | the workspace's id (required) | |
+| `locale` | `en` or `de` (`de-AT` and other German variants count as German) | `en` |
+| `view` | `week` or `month` | `month` |
+| `date` | the first day to show, `YYYY-MM-DD` | today |
+| `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
+
+The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
+in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
+
+It dispatches DOM events that bubble out of its shadow root:
+
+| Event | `detail` |
+|---|---|
+| `os-booking-saved` | `{ booking, warnings, created }`: the server saved it; `warnings` holds e.g. `booking.over_capacity` |
+| `os-booking-deleted` | `{ id }` |
+| `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
+| `os-error` | `{ problem, message }`: something else failed, such as loading the timeline |
+
+```js
+document.querySelector('os-timeline').addEventListener('os-booking-saved', (event) => {
+  console.log(event.detail.created ? 'created' : 'changed', event.detail.booking.id);
+});
+```
+
+## The REST API
+
+- [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
+  has a typed client generated from it.
+- Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
+  types, bookings and the timeline (`/v1/workspaces/{id}/timeline?from=&to=`).
+- JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
+  (`2026-12-14T08:00:00Z`).
+- Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as
+  `booking.conflict`. `@open-scheduler/core` turns them into English or German messages.
+- Every booking has a `version`, which is also its `ETag`. Send `If-Match: "3"` with a `PATCH` or `DELETE` to change it
+  only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`.
+
+The overall design is in [`CLAUDE.md`](../CLAUDE.md), and M1's details are in
+[its spec](specs/2026-12-02-m1-walking-skeleton.md).
+
+## Working on Open Scheduler
+
+| Command | What it does |
+|---|---|
+| `just setup` | install everything |
+| `just lint` | ruff, pyright, Biome and the TypeScript checks |
+| `just test` | the Python tests on SQLite, the demo host's tests and the JS unit tests |
+| `just test-pg` | the Python tests on SQLite and on a throwaway PostgreSQL in Docker |
+| `just e2e` | the end-to-end tests in Chromium |
+| `just gen-client` | regenerate `openapi.json` and the TypeScript types |
+| `just demo` | the demo on <http://127.0.0.1:8000> |

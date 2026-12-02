@@ -1,0 +1,26 @@
+"""The Python examples in docs/getting-started.md run as written: in order, in one namespace (spec §9).
+
+A `print(...)` in an example carries its output as a comment on the same line, and the output must match.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+GUIDE = Path(__file__).resolve().parents[3] / "docs" / "getting-started.md"
+PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```", re.DOTALL | re.MULTILINE)
+PRINT_WITH_OUTPUT = re.compile(r"^\s*print\(.*\)  # (.*)$", re.MULTILINE)
+
+
+def test_the_getting_started_examples_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
+    assert len(blocks) >= 4, "expected the examples for migrations, mounting, calls without HTTP and the engine"
+    monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
+    namespace: dict[str, object] = {"__name__": "getting_started"}
+    for number, block in enumerate(blocks, 1):
+        exec(compile(block, f"{GUIDE.name}, Python example {number}", "exec"), namespace)
+        printed = capsys.readouterr().out.splitlines()
+        assert printed == PRINT_WITH_OUTPUT.findall(block), f"Python example {number} printed something else"

@@ -55,6 +55,17 @@ build:
 e2e *ARGS: build
     cd js/e2e && pnpm exec playwright test {{ARGS}}
 
+# Work on <os-timeline>: serve the demo with fresh sample data and rebuild the element's bundle on every change (reload
+# the page to see it; restart for Python changes). Not secure, like `just demo`.
+dev port="8000": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    (cd js/elements && exec node_modules/.bin/vite build --mode standalone --watch --logLevel warn) &
+    trap "kill $! 2>/dev/null || true" EXIT
+    cd examples/fastapi
+    uv run demo-seed --fresh --db demo.db
+    uv run demo-host --db demo.db --port {{port}}
+
 # Run the demo on http://127.0.0.1:8000 with fresh sample data in examples/fastapi/demo.db (not secure).
 demo port="8000": build
     cd examples/fastapi && uv run demo-seed --fresh --db demo.db

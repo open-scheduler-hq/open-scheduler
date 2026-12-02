@@ -1,8 +1,9 @@
 """Errors as RFC 9457 problems (`application/problem+json`) with a stable `code` and `params` (spec §5.6).
 
-`type` is left out, which means `about:blank`; `title` is the HTTP status phrase. Validation errors from FastAPI and
-Pydantic become 422 `validation_failed`, one item per problem: our own codes (`time.missing_offset`, `value.invalid`)
-stay, every other Pydantic error becomes `value.invalid` with the Pydantic type as `params.reason`.
+`type` is left out, which means `about:blank`; `title` is the HTTP status phrase as RFC 9110 names it. Validation
+errors from FastAPI and Pydantic become 422 `validation_failed`, one item per problem: our own codes
+(`time.missing_offset`, `value.invalid`) stay, every other Pydantic error becomes `value.invalid` with the Pydantic
+type as `params.reason`.
 """
 
 from collections.abc import Mapping, Sequence
@@ -27,6 +28,20 @@ PROBLEM_JSON = "application/problem+json"
 _OWN_CODES = frozenset({"time.missing_offset", "value.invalid"})
 _SOURCES = frozenset({"body", "query", "path", "header", "cookie"})
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
+
+# Python 3.13 renamed these reason phrases to RFC 9110's names. We use RFC 9110's names on every Python, so titles,
+# codes and openapi.json don't change with the Python version the server runs on.
+_RFC_9110_PHRASES = {
+    413: "Content Too Large",
+    414: "URI Too Long",
+    416: "Range Not Satisfiable",
+    422: "Unprocessable Content",
+}
+
+
+def status_phrase(status: int) -> str:
+    """The reason phrase of an HTTP status, as RFC 9110 names it."""
+    return _RFC_9110_PHRASES.get(status) or HTTPStatus(status).phrase
 
 
 class ProblemItem(BaseModel):
@@ -59,7 +74,7 @@ def problem_response(
 ) -> JSONResponse:
     body: dict[str, Any] = {
         "status": status,
-        "title": HTTPStatus(status).phrase,
+        "title": status_phrase(status),
         "code": code,
         "detail": detail,
         "params": to_json_value(dict(params or {})),
@@ -120,7 +135,7 @@ async def _request_validation_error(request: Request, error: Exception) -> JSONR
 async def _http_error(request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, StarletteHTTPException)
     status = error.status_code
-    code = _HTTP_CODES.get(status, HTTPStatus(status).phrase.lower().replace(" ", "_"))
+    code = _HTTP_CODES.get(status, status_phrase(status).lower().replace(" ", "_"))
     return problem_response(status, code, str(error.detail), headers=error.headers)
 
 

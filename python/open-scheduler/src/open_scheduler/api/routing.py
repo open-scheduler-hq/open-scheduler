@@ -6,7 +6,6 @@ a malformed body, and a body that isn't JSON is 415 before anything else looks a
 
 import re
 from collections.abc import Callable, Coroutine, Iterator
-from http import HTTPStatus
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -18,7 +17,7 @@ from ..errors import Unauthenticated, UnsupportedMediaType, ValidationFailed
 from ..hooks import Hooks
 from ..schemas import UtcDateTime
 from ..service import Scheduler, SchedulerSession
-from .problems import PROBLEM_JSON
+from .problems import PROBLEM_JSON, status_phrase
 
 __all__ = [
     "Cursor",
@@ -135,6 +134,6 @@ _ALWAYS = (401, 403, 404, 422)
 def problems(*statuses: int) -> dict[int | str, dict[str, Any]]:
     """OpenAPI `responses` for the problem statuses a route can return, besides 401/403/404/422."""
     return {
-        status: {"description": HTTPStatus(status).phrase, "content": {PROBLEM_JSON: {"schema": PROBLEM_REF}}}
+        status: {"description": status_phrase(status), "content": {PROBLEM_JSON: {"schema": PROBLEM_REF}}}
         for status in sorted({*_ALWAYS, *statuses})
     }

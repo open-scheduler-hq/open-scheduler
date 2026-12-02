@@ -1,6 +1,6 @@
 """Conventions every endpoint shares (spec §5.1, §5.6): 401 first, 415, problems, validation items, mounting."""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from open_scheduler.api import create_app
@@ -109,3 +109,26 @@ def test_errors_are_documented_as_problems_in_openapi(client: TestClient) -> Non
         content = operation["responses"][status]["content"]
         assert content[PROBLEM_JSON]["schema"] == {"$ref": "#/components/schemas/Problem"}
     assert "HTTPValidationError" not in spec["components"]["schemas"]
+
+
+def test_status_phrases_are_rfc_9110s_on_every_python(client: TestClient) -> None:
+    """Python 3.13 renamed the phrases of 413, 414, 416 and 422. Titles and openapi.json use RFC 9110's names on every
+    Python, so they don't change with the Python version the server runs on."""
+    body = problem(client.post("/v1/workspaces", json={}), 422, "validation_failed")
+    assert body["title"] == "Unprocessable Content"
+    app = client.app
+    assert isinstance(app, FastAPI)
+    responses = app.openapi()["paths"]["/v1/bookings"]["post"]["responses"]
+    assert responses["422"]["description"] == "Unprocessable Content"
+
+
+def test_an_http_error_without_a_code_of_its_own_is_named_after_its_rfc_9110_phrase(client: TestClient) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+
+    @app.get("/v1/too-large")
+    def too_large() -> None:  # pyright: ignore[reportUnusedFunction]
+        raise HTTPException(status_code=413)
+
+    body = problem(client.get("/v1/too-large"), 413, "content_too_large")
+    assert body["title"] == "Content Too Large"

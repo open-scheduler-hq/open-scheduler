@@ -3,8 +3,9 @@
 **One timeline for people and things.** An open-source, self-hostable scheduling platform you can configure for
 vacation planning, equipment booking, project staffing and more, or embed in your own product as a library.
 
-> **Status: early development.** There's nothing to install yet. Star or watch the repo to follow along. The technical
-> design is in [`CLAUDE.md`](./CLAUDE.md).
+> **Status: early development.** Nothing is on PyPI or npm yet, but the first milestone runs: see
+> [Getting started](docs/getting-started.md) to try the demo or build it into your own app. Star or watch the repo to
+> follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## What it will be
 
