@@ -49,3 +49,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Executor workspaces (superpowers)
+.superpowers/

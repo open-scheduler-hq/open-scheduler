@@ -1,0 +1,48 @@
+# Open Scheduler task runner. `just --list` shows every recipe.
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+default:
+    @just --list
+
+# Install Python and JS dependencies.
+setup:
+    cd python && uv sync
+    cd js && pnpm install
+
+# Lint, format check and type check everything.
+lint:
+    cd python && uv run ruff check . && uv run ruff format --check . && uv run pyright
+    cd js && pnpm lint && pnpm typecheck
+
+# Apply formatting and safe lint fixes.
+fmt:
+    cd python && uv run ruff format . && uv run ruff check --fix .
+    cd js && pnpm format
+
+# Run the Python tests on SQLite and the JS unit tests.
+test:
+    cd python && uv run pytest
+    cd js && pnpm test
+
+# Run the Python tests on SQLite and on a throwaway PostgreSQL container.
+test-pg *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+    name="os-test-pg-$port"
+    docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=os -e POSTGRES_DB=os_test \
+        -p "127.0.0.1:$port:5432" "postgres:${OS_TEST_POSTGRES_VERSION:-17}" >/dev/null
+    trap 'docker rm -f "$name" >/dev/null' EXIT
+    for _ in $(seq 60); do docker exec "$name" pg_isready -U postgres -d os_test >/dev/null 2>&1 && break; sleep 0.5; done
+    cd python
+    OS_TEST_POSTGRES_URL="postgresql+psycopg://postgres:os@127.0.0.1:$port/os_test" uv run pytest {{ARGS}}
+
+# Regenerate openapi.json from the code and the TypeScript types from openapi.json.
+gen-client:
+    cd python && uv run open-scheduler openapi > ../openapi.json
+    cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.d.ts
+
+# Build the JS packages.
+build:
+    cd js && pnpm build
+

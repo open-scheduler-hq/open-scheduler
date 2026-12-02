@@ -1,0 +1,51 @@
+# uv workspace for the Python packages (CLAUDE.md §4.10). Dev tools and their settings live here.
+[tool.uv.workspace]
+members = ["open-scheduler"]
+
+[tool.uv.sources]
+open-scheduler = { workspace = true }
+
+[project]
+name = "open-scheduler-workspace"
+version = "0"
+requires-python = ">=3.11"
+dependencies = ["open-scheduler[postgres]"]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "hypothesis>=6.130",
+    "ruff>=0.15",
+    "pyright>=1.1.400",
+    "httpx>=0.28",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyright]
+include = ["open-scheduler/src", "open-scheduler/tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
+[[tool.pyright.executionEnvironments]]
+root = "open-scheduler/tests"
+reportPrivateUsage = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+reportMissingTypeStubs = false
+
+[tool.pytest.ini_options]
+testpaths = ["open-scheduler/tests"]
+markers = ["postgres: needs a PostgreSQL server (OS_TEST_POSTGRES_URL)"]
+addopts = "-q"
