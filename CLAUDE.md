@@ -1,7 +1,8 @@
 # Open Scheduler: project context
 
 > **Status: design phase.** This file is the agreed technical design. Implementation follows in milestones, each with
-> its own plan, because v1 is too big for a single plan.
+> its own plan, because v1 is too big for a single plan. The milestones are in [`docs/roadmap.md`](docs/roadmap.md);
+> each milestone's spec is in [`docs/specs/`](docs/specs/).
 
 ## 1. Vision
 
@@ -24,7 +25,8 @@
   - Each resource exists **once per tenant**.
   - Each workspace picks which resources it includes and arranges **its own tree**.
   - Every booking type declares **what it blocks**: the resource everywhere (vacation), shared capacity (a project
-    allocation uses part of a person's capacity), or only its own resource (a desk booking uses the desk, not the person).
+    allocation uses part of a person's capacity), or capacity only within its own workspace (an on-call shift doesn't
+    use the person's project capacity).
   - **Privacy:** other workspaces see **busy/free only** by default, never the details or the reason. Sick leave is
     health data under GDPR.
 - **Booking types** have custom fields, a color and rules: needs approval, min/max length, capacity use, counts against a quota.
