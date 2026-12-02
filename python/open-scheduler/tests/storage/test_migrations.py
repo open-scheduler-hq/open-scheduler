@@ -1,38 +1,18 @@
 """Migrations: our own history and table prefix, living next to a host's tables (spec §4.2)."""
 
-from pathlib import Path
-
-import pytest
-from sqlalchemy import Column, Integer, MetaData, String, Table, UniqueConstraint, create_engine, inspect, text
+from alembic.script import ScriptDirectory
+from sqlalchemy import Column, Integer, MetaData, String, Table, UniqueConstraint, inspect, text
 from sqlalchemy.engine import Engine
 
 from open_scheduler.storage import migrate
 from open_scheduler.storage.base import Base
-from open_scheduler.storage.migrate import VERSION_TABLE, schema_diff
+from open_scheduler.storage.migrate import VERSION_TABLE, alembic_config, schema_diff
+
+HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 
 host_metadata = MetaData()
 host_users = Table("users", host_metadata, Column("id", Integer, primary_key=True), Column("email", String(200)))
 host_versions = Table("alembic_version", host_metadata, Column("version_num", String(32), primary_key=True))
-
-
-@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
-def empty_engine(request: pytest.FixtureRequest, tmp_path: Path) -> Engine:
-    if request.param == "sqlite":
-        return create_engine(f"sqlite:///{tmp_path / 'host.db'}")
-    url: str = request.getfixturevalue("postgres_url")
-    engine = create_engine(url)
-    with engine.begin() as connection:  # the session schema is already migrated; start from nothing
-        for table in reversed(Base.metadata.sorted_tables):
-            connection.execute(text(f"DROP TABLE IF EXISTS {table.name} CASCADE"))
-        connection.execute(text(f"DROP TABLE IF EXISTS {VERSION_TABLE}"))
-    request.addfinalizer(lambda: _restore(engine))
-    return engine
-
-
-def _restore(engine: Engine) -> None:
-    host_metadata.drop_all(engine)
-    migrate(engine)
-    engine.dispose()
 
 
 def test_migrate_creates_exactly_the_models(empty_engine: Engine) -> None:
@@ -59,7 +39,7 @@ def test_host_tables_and_host_alembic_history_are_left_alone(empty_engine: Engin
     with empty_engine.connect() as connection:
         assert connection.execute(text("SELECT email FROM users")).scalar_one() == "host@example.org"
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "host_head"
-        assert connection.execute(text(f"SELECT version_num FROM {VERSION_TABLE}")).scalar_one() == "0001"
+        assert connection.execute(text(f"SELECT version_num FROM {VERSION_TABLE}")).scalar_one() == HEAD
 
 
 def test_every_table_has_the_tenant_keys() -> None:

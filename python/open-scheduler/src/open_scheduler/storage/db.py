@@ -9,7 +9,7 @@ from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
-from .models import Booking, Resource, Workspace
+from .models import Booking, Calendar, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
 __all__ = ["Database"]
@@ -67,6 +67,14 @@ class Database:
             return
         statement = select(Resource.id).where(Resource.id.in_(sorted(set(ids)))).order_by(Resource.id)
         s.execute(statement.with_for_update()).all()
+
+    def lock_calendars(self, s: OSSession) -> None:
+        """Lock all of the tenant's calendars in id order, so changes to calendar parents take turns (M2 spec §3.2).
+
+        A new calendar's row isn't locked, but nothing can point at it before its transaction commits. On SQLite,
+        BEGIN IMMEDIATE already serializes writers.
+        """
+        s.execute(select(Calendar.id).order_by(Calendar.id).with_for_update()).all()
 
     def lock_booking(self, s: OSSession, booking_id: uuid.UUID) -> None:
         s.execute(select(Booking.id).where(Booking.id == booking_id).with_for_update()).all()

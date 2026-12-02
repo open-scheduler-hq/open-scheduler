@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from open_scheduler import __version__
 from open_scheduler.api import openapi_document
 from open_scheduler.cli import ENV_URL, main
+from open_scheduler.storage.migrate import alembic_config
 
 
 def test_openapi_prints_the_document(capsys: pytest.CaptureFixture[str]) -> None:
@@ -21,7 +23,7 @@ def test_openapi_prints_the_document(capsys: pytest.CaptureFixture[str]) -> None
 def test_db_upgrade_creates_the_tables_and_can_run_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     url = f"sqlite:///{tmp_path / 'scheduler.db'}"
     assert main(["db", "upgrade", "--url", url]) == 0
-    assert "0001" in capsys.readouterr().out
+    assert f"revision {ScriptDirectory.from_config(alembic_config()).get_current_head()}" in capsys.readouterr().out
     assert main(["db", "upgrade", "--url", url]) == 0
     engine = create_engine(url)
     try:

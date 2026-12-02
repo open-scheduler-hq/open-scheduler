@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, event, select, text
 
 from open_scheduler.storage import Database
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys
-from open_scheduler.storage.models import Resource, ResourceType
+from open_scheduler.storage.models import Calendar, Resource, ResourceType
 
 
 def make_resource(db: Database) -> Resource:
@@ -99,3 +99,54 @@ def test_host_engine_gets_no_listeners(tmp_path: Path) -> None:
     assert not event.contains(host_engine, "connect", _enable_sqlite_foreign_keys)
     with host_engine.connect() as connection:
         assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 0
+
+
+def test_calendar_writers_take_turns(db: Database) -> None:
+    """A write that changes a calendar's parent locks all of the tenant's calendars first (M2 spec §3.2)."""
+    with db.session("a") as s:
+        s.add_all([Calendar(name="Office", time_zone="Europe/Berlin"), Calendar(name="Lab", time_zone="UTC")])
+        s.commit()
+    order: list[str] = []
+    first_has_lock = threading.Event()
+
+    def first() -> None:
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_calendars(s)
+            first_has_lock.set()
+            time.sleep(0.3)
+            order.append("first commits")
+            s.commit()
+
+    def second() -> None:
+        first_has_lock.wait()
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_calendars(s)
+            order.append("second has lock")
+            s.commit()
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert order == ["first commits", "second has lock"]
+
+
+def test_calendar_lock_leaves_other_tenants_alone(db: Database) -> None:
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite serializes all writers")
+    for tenant in ("a", "b"):
+        with db.session(tenant) as s:
+            s.add(Calendar(name="Office", time_zone="UTC"))
+            s.commit()
+    with db.session("a") as holder:
+        db.begin_write(holder)
+        db.lock_calendars(holder)
+        with db.session("b") as other:
+            db.begin_write(other)
+            other.execute(text("SET LOCAL lock_timeout = '2s'"))
+            db.lock_calendars(other)  # would time out if tenant a's lock covered tenant b's calendars
+            other.commit()
+        holder.commit()

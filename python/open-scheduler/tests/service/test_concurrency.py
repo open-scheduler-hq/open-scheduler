@@ -7,18 +7,16 @@ are tested.
 
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from datetime import datetime
-from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 from starlette.requests import Request
 
-from open_scheduler.engine import BookingSpec
 from open_scheduler.errors import Conflict, SchedulerError, Stale, ValidationFailed
 from open_scheduler.hooks import AuthCheck, User
-from open_scheduler.plugins import Finding, hookimpl
+from open_scheduler.plugins import BookingCheck, Finding, hookimpl
 from open_scheduler.schemas import (
     AllocationIn,
     BookingOut,
@@ -138,9 +136,7 @@ class Gates:
     OPEN_SCHEDULER_REQUIRES = ">=0"
 
     @hookimpl
-    def validate_booking(
-        self, candidate: BookingSpec, existing: Sequence[BookingSpec], capacities: Mapping[str, Decimal]
-    ) -> list[Finding]:
+    def validate_booking(self, check: BookingCheck) -> list[Finding]:
         if threading.current_thread().name == "T1":
             self.t1_checking.set()
             assert self.release.wait(10)
