@@ -2,10 +2,12 @@
 
 Open Scheduler is a scheduling engine you build into your own app: a Python library with a REST API that you mount
 next to your own routes, and a timeline web component, `<os-timeline>`, for your pages. This guide shows the three
-ways to use the library and how to put the timeline on a page.
+ways to use the library, how to say when resources work and what bookings may do, and how to put the timeline on a
+page.
 
-> **Status:** M1, the walking skeleton. Nothing is on PyPI or npm yet, so install from a checkout of this repository.
-> Names and APIs may still change before 0.1.0.
+> **Status:** M2 under way: M1's walking skeleton, plus calendars, time zones, booking rules and blocked periods.
+> Nothing is on PyPI or npm yet, so install from a checkout of this repository. Names and APIs may still change before
+> 0.1.0.
 
 ## Try the demo first
 
@@ -208,12 +210,127 @@ assert overflow.reject  # the loan's type rejects overbooking, so it can't be sa
 workspace, like an on-call shift). `on_conflict` says what happens when a resource would go over its capacity:
 `reject` refuses the booking, `warn` saves it with a warning.
 
-## 4. Put `<os-timeline>` on a page
+## 4. Calendars
+
+A calendar says when something works: weekly hours, public holidays and dated exceptions, all read in the calendar's
+own time zone. A calendar can inherit from another: it keeps its own week and takes its parent's zone, holidays and
+exceptions. A resource uses its own calendar, or else its type's; without either it works around the clock.
+
+```python
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from open_scheduler.schemas import CalendarExceptionIn, CalendarIn, HolidayRegionIn, HoursIn, IntervalOut, WeekPatternIn
+
+BERLIN = ZoneInfo("Europe/Berlin")
+nine_to_five = [HoursIn(start="09:00", end="17:00")]
+
+
+def shown(spans: list[IntervalOut]) -> list[str]:
+    return [f"{span.start.astimezone(BERLIN):%a %H:%M}–{span.end.astimezone(BERLIN):%H:%M}" for span in spans]
+
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    germany = s.calendars.create(
+        CalendarIn(
+            name="Germany (Bavaria)",
+            time_zone="Europe/Berlin",  # a calendar without a parent needs a zone
+            weeks=[WeekPatternIn(days={day: nine_to_five for day in ("mon", "tue", "wed", "thu", "fri")})],
+            holidays=[HolidayRegionIn(country="DE", subdivision="BY")],  # from the `holidays` package
+            exceptions=[
+                CalendarExceptionIn(
+                    start_date="2026-12-24",
+                    end_date="2026-12-24",
+                    hours=[HoursIn(start="09:00", end="12:00")],
+                    name="Christmas Eve",
+                )
+            ],
+        )
+    )
+    part_time = s.calendars.create(  # its own week; Germany's zone, holidays and exceptions
+        CalendarIn(
+            name="Part-time (Mon–Wed)",
+            parent_id=germany.id,
+            weeks=[WeekPatternIn(days={day: nine_to_five for day in ("mon", "tue", "wed")})],
+        )
+    )
+    christmas = s.calendars.working_time(
+        germany.id, start=datetime(2026, 12, 24, tzinfo=BERLIN), end=datetime(2026, 12, 27, tzinfo=BERLIN), locale="en"
+    )
+    one_week = s.calendars.working_time(
+        part_time.id, start=datetime(2026, 12, 14, tzinfo=BERLIN), end=datetime(2026, 12, 21, tzinfo=BERLIN)
+    )
+
+days_off = sorted({span.name for span in christmas.non_working if span.name})
+print(shown(christmas.working))  # ['Thu 09:00–12:00']
+print(days_off)  # ['Christmas Day', 'Christmas Eve', 'Second Day of Christmas']
+print(shown(one_week.working))  # ['Mon 09:00–17:00', 'Tue 09:00–17:00', 'Wed 09:00–17:00']
+```
+
+`non_working` says why each stretch is off: `off` (outside the week's hours), `holiday` or `exception`, with its name.
+Holiday names come in the language of `locale`, or else in the country's own. Over HTTP it's `POST /v1/calendars` and
+`GET /v1/calendars/{id}/working-time?from=&to=&locale=`. Set `calendar_id` on a resource type for all its resources,
+or on one resource, such as a part-timer.
+
+## 5. Booking rules
+
+A booking type says where its bookings start and end, in the workspace's zone: `granularity` `any`, `minute` (on a
+multiple of `minute_step` minutes), `half_day` or `day`. It can carry rules: `duration`, `notice` (how far ahead),
+`working_time` (within each resource's working time) and `overlap` (no other booking of the listed types on the same
+resource). A broken rule refuses the booking (`on_violation: "reject"`, the default) or saves it with a warning
+(`"warn"`). Continuing the example:
+
+```python
+from open_scheduler.errors import ValidationFailed
+from open_scheduler.schemas import DurationRuleIn, ResourcePatch, WorkingTimeRuleIn, WorkspacePatch
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    s.workspaces.update(lab.id, WorkspacePatch(time_zone="Europe/Berlin"))  # grids and durations follow it
+    s.resources.update(microscope.id, ResourcePatch(calendar_id=germany.id))
+    instrument_time = s.booking_types.create(
+        BookingTypeIn(
+            workspace_id=lab.id,
+            name="Instrument time",
+            granularity="minute",
+            minute_step=30,  # on the hour or the half hour
+            rules=[
+                DurationRuleIn(kind="duration", min="PT30M", max="PT4H"),
+                WorkingTimeRuleIn(kind="working_time"),  # all of it, on every resource
+            ],
+        )
+    )
+    try:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=instrument_time.id,
+                start=datetime(2026, 12, 15, 16, 10, tzinfo=BERLIN),  # Tuesday 16:10 to 21:10
+                end=datetime(2026, 12, 15, 21, 10, tzinfo=BERLIN),
+                resources=[AllocationIn(resource_id=microscope.id)],
+            )
+        )
+    except ValidationFailed as error:  # 422 over HTTP, listing every broken rule with where it is
+        refused = [(issue.code, *issue.path) for issue in error.issues]
+
+print(refused[:2])  # [('booking.misaligned', 'start'), ('booking.misaligned', 'end')]
+print(refused[2:])  # [('booking.too_long', 'end'), ('booking.outside_working_time', 'resources', 0)]
+```
+
+The start and the end are off the half-hour grid, the booking is longer than four hours, and the microscope stops
+working at 17:00. Each issue's `params` hold the details, such as the times outside working time, and
+`@open-scheduler/core` turns them into English or German messages. A rule set to `warn` saves the booking and lists
+the issue under `warnings`. A blocked period (`POST /v1/blocked-periods`) closes a workspace, or
+some branches of its tree, to some or all booking types for a while, such as a year-end closing for vacations.
+
+## 6. Put `<os-timeline>` on a page
 
 `<os-timeline>` shows one workspace: its tree of resources as rows, its bookings as bars, and the bookings that other
 workspaces have on the same resources as grey busy blocks, without their details. People can drag, resize and draw
 bookings. The element waits for the server before it accepts a change; if the server refuses, the bar goes back and
 the reason is shown.
+
+Each row is shaded where its resource doesn't work, and hatched where a blocked period closes it; hovering shows the
+holiday's, exception's or blocked period's name. A line marks the current time. A drag snaps to the grid of the
+booking's type, and bookings of `day` types show and edit whole days.
 
 `just build` writes a standalone bundle, with Bryntum Scheduler Community inside, to
 `js/elements/dist/standalone/os-elements.js`. Serve that file from your app and load it with a script tag:
@@ -235,10 +352,16 @@ defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@
 | `locale` | `en` or `de` (`de-AT` and other German variants count as German) | `en` |
 | `view` | `week` or `month` | `month` |
 | `date` | the first day to show, `YYYY-MM-DD` | today |
+| `time-zone` | the zone to show times in: an IANA name such as `America/New_York`, or `local` for the browser's | the workspace's |
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
+The shading takes its colours from `--os-non-working-color`, `--os-holiday-color`, `--os-blocked-color` and
+`--os-now-color`.
+
+Bryntum lays out its time axis in the browser's own zone. When the zone shown is another one, on the days the
+browser's clocks change one hour of the zone shown is missing or shown twice.
 
 It dispatches DOM events that bubble out of its shadow root:
 
@@ -260,7 +383,8 @@ document.querySelector('os-timeline').addEventListener('os-booking-saved', (even
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
-  types, bookings and the timeline (`/v1/workspaces/{id}/timeline?from=&to=`).
+  types, bookings, calendars (with `/v1/calendars/{id}/working-time`), blocked periods and the timeline
+  (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also holds each row's non-working time.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
   (`2026-12-14T08:00:00Z`).
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as
@@ -268,8 +392,8 @@ document.querySelector('os-timeline').addEventListener('os-booking-saved', (even
 - Every booking has a `version`, which is also its `ETag`. Send `If-Match: "3"` with a `PATCH` or `DELETE` to change it
   only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`.
 
-The overall design is in [`CLAUDE.md`](../CLAUDE.md), and M1's details are in
-[its spec](specs/2026-12-02-m1-walking-skeleton.md).
+The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
+[its spec](specs/2026-12-02-m1-walking-skeleton.md), and M2's in [its spec](specs/2026-12-02-m2-rules-engine.md).
 
 ## Working on Open Scheduler
 
@@ -277,7 +401,7 @@ The overall design is in [`CLAUDE.md`](../CLAUDE.md), and M1's details are in
 |---|---|
 | `just setup` | install everything |
 | `just lint` | ruff, pyright, Biome and the TypeScript checks |
-| `just test` | the Python tests on SQLite, the demo host's tests and the JS unit tests |
+| `just test` | the Python tests on SQLite, the demo host's tests and the JS unit tests (the time-zone ones under four process zones) |
 | `just test-pg` | the Python tests on SQLite and on a throwaway PostgreSQL in Docker |
 | `just e2e` | the end-to-end tests in Chromium |
 | `just gen-client` | regenerate `openapi.json` and the TypeScript types |

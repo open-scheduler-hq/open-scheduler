@@ -241,7 +241,10 @@ export class OsTimeline extends HTMLElement {
     const before = this.#options;
     this.#options = options;
     this.#checkZone(options.timeZone);
-    if (before?.locale !== options.locale) this.#applyLocale(options.locale);
+    if (before?.locale !== options.locale) {
+      this.#applyLocale(options.locale);
+      if (before) this.#loaded = undefined; // holiday names come in the page's language: load them again
+    }
     if (this.#rebuildClient || !this.#controller) {
       this.#rebuildClient = false;
       const client = createApiClient({
@@ -440,7 +443,7 @@ export class OsTimeline extends HTMLElement {
     if (!controller || !scheduler) return;
     const token = ++this.#loadToken;
     try {
-      const data = await controller.load(window.start, window.end);
+      const data = await controller.load(window.start, window.end, { locale: this.#options?.locale ?? 'en' });
       if (token !== this.#loadToken || this.#scheduler !== scheduler) return; // a newer load or a teardown won
       this.#types.data = controller.bookingTypes.map((type) => ({ id: type.id, name: type.name, color: type.color }));
       this.#ranges = data.ranges;

@@ -232,9 +232,10 @@ the same `If-Match`: exactly one succeeds, and the other gets 412.
 ### 3.6 Known limits in M1
 
 - Two overlapping vacations of the same person only produce a warning. A "no overlap within the same type" rule can
-  come in M2 as a booking-rule plugin.
+  come in M2 as a booking-rule plugin. (Done in M2 as the built-in `overlap` rule: [M2 spec §4.2](2026-12-02-m2-rules-engine.md#42-rules).)
 - Lowering a capacity doesn't reject existing bookings. Bookings with an empty amount follow the new capacity.
-- Capacity is constant over time; working hours and part-time schedules come in M2.
+- Capacity is constant over time; working hours and part-time schedules come in M2. (M2 adds them as calendars, which
+  rules and the timeline read: [M2 spec §3](2026-12-02-m2-rules-engine.md#3-calendars-and-availability). Capacity itself stays constant.)
 - A `shared` booking and a `workspace` booking never see each other, even in the same workspace and even when both are
   `reject`, because they count in different pools. Templates use one or the other for a resource, not both.
 
@@ -547,7 +548,9 @@ Framework-free; it has no UI framework dependency.
   - Bookings go into the event store, and their resources into the assignment store, so a booking with several
     resources appears on each of its rows.
   - Busy blocks become grey events that can't be dragged, resized or edited. M2 uses the same technique for
-    non-working time.
+    non-working time. (M2 draws non-working time and blocked periods differently, as a layer of its own on each row,
+    painted on Bryntum's `renderRow`: [M2 spec §10.3](2026-12-02-m2-rules-engine.md#103-non-working-time-blocked-periods-and-the-current-time)
+    and [`docs/bryntum.md`](../bryntum.md).)
   - We don't use Bryntum's CrudManager or its load/sync protocol.
 - **Edits the server confirms (the snap-back):**
   - Bryntum's drag and resize, and its editor's save, can wait for an asynchronous check before a change becomes
@@ -602,7 +605,8 @@ Framework-free; it has no UI framework dependency.
   `intl-messageformat`. Every error, item and warning code in §5.6 has a message in both languages; the message uses
   the code's `params`.
 - Bryntum's own texts use its built-in English and German locales.
-- Times show in the browser's time zone in M1. Time zone settings come in M2.
+- Times show in the browser's time zone in M1. Time zone settings come in M2. (M2 shows the workspace's zone, or the
+  one the `time-zone` attribute names: [M2 spec §10.2](2026-12-02-m2-rules-engine.md#102-display-time-zone).)
 
 ### 6.5 Bryntum dependency
 

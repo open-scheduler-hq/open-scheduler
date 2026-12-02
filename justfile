@@ -23,11 +23,12 @@ fmt:
     cd examples/fastapi && uv run ruff format . && uv run ruff check --fix .
     cd js && pnpm format
 
-# Run the Python tests on SQLite (library and demo host) and the JS unit tests.
+# Run the Python tests on SQLite (library and demo host) and the JS unit tests, the time-zone ones under four
+# process zones.
 test:
     cd python && uv run pytest
     cd examples/fastapi && uv run pytest
-    cd js && pnpm test
+    cd js && pnpm test && pnpm -C core test:zones
 
 # Run the Python tests on SQLite and on a throwaway PostgreSQL container.
 test-pg *ARGS:

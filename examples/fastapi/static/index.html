@@ -58,6 +58,8 @@
         <select id="view"><option value="week" data-text="week">Week</option><option value="month" data-text="month">Month</option></select></label>
       <label><span data-text="language">Language</span>
         <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+      <label><span data-text="timeZone">Time zone</span>
+        <select id="zone"><option value="" data-text="workspaceZone">The workspace’s</option><option value="local" data-text="browserZone">This browser’s</option><option value="America/New_York">America/New_York</option><option value="Asia/Kolkata">Asia/Kolkata</option></select></label>
       <span id="who"></span>
       <button type="button" id="sign-out" data-text="signOut">Sign out</button>
     </div>
@@ -87,6 +89,9 @@
         week: 'Week',
         month: 'Month',
         language: 'Language',
+        timeZone: 'Time zone',
+        workspaceZone: 'The workspace’s',
+        browserZone: 'This browser’s',
         noWorkspaces: 'No workspaces yet. Load the sample data with: just demo',
         unreachable: 'The demo server can’t be reached.',
       },
@@ -102,20 +107,27 @@
         week: 'Woche',
         month: 'Monat',
         language: 'Sprache',
+        timeZone: 'Zeitzone',
+        workspaceZone: 'Die des Arbeitsbereichs',
+        browserZone: 'Die dieses Browsers',
         noWorkspaces: 'Noch keine Arbeitsbereiche. Beispieldaten laden mit: just demo',
         unreachable: 'Der Demo-Server ist nicht erreichbar.',
       },
     };
     const EVENTS = ['os-booking-saved', 'os-booking-deleted', 'os-booking-rejected', 'os-error'];
+    // The `time-zone` attribute's choices: none (the workspace's zone), the browser's, and two far-away zones.
+    const ZONES = ['local', 'America/New_York', 'Asia/Kolkata'];
     const $ = (id) => document.getElementById(id);
 
-    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14), so a view can be bookmarked.
+    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local), so a view can be
+    // bookmarked.
     const params = new URLSearchParams(location.search);
     const state = {
       locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
       view: params.get('view') === 'month' ? 'month' : 'week',
       workspace: params.get('workspace'),
       date: params.get('date'),
+      zone: ZONES.includes(params.get('zone')) ? params.get('zone') : '',
     };
     let user = null;
     let timeline = null;
@@ -131,6 +143,7 @@
       if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
       $('locale').value = state.locale;
       $('view').value = state.view;
+      $('zone').value = state.zone;
     }
 
     function remember() {
@@ -139,6 +152,7 @@
       next.set('locale', state.locale);
       next.set('view', state.view);
       if (state.date) next.set('date', state.date);
+      if (state.zone) next.set('zone', state.zone);
       history.replaceState(null, '', `?${next}`);
     }
 
@@ -221,7 +235,13 @@
       timeline.setAttribute('locale', state.locale);
       timeline.setAttribute('view', state.view);
       if (state.date) timeline.setAttribute('date', state.date);
+      showZone();
       if (!timeline.isConnected) $('main').append(timeline);
+    }
+
+    function showZone() {
+      if (state.zone) timeline?.setAttribute('time-zone', state.zone);
+      else timeline?.removeAttribute('time-zone');
     }
 
     function logEvent(event) {
@@ -250,6 +270,11 @@
       remember();
       applyTexts();
       timeline?.setAttribute('locale', state.locale);
+    });
+    $('zone').addEventListener('change', () => {
+      state.zone = $('zone').value;
+      remember();
+      showZone();
     });
     $('sign-out').addEventListener('click', async () => {
       await fetch('/demo/logout', { method: 'POST' });

@@ -2,8 +2,9 @@
  * End-to-end tests: <os-timeline> in the FastAPI demo host (examples/fastapi), in Chromium (spec §8).
  *
  * The web server loads the sample data into a fresh SQLite file, around a fixed day, and serves it on a free port.
- * Server and browser both run in UTC, so positions and messages don't depend on the machine. The element's bundle
- * must be built first: `just e2e` does both.
+ * The sample's workspaces keep Berlin time, which the timeline shows; server and browser run in UTC (one test runs the
+ * browser in New York), so positions and messages don't depend on the machine. The element's bundle must be built
+ * first: `just e2e` does both.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';

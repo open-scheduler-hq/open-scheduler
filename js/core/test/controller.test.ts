@@ -31,6 +31,16 @@ describe('TimelineController', () => {
     expect(controller.known(B1)?.version).toBe(3);
   });
 
+  it("asks for holiday names in the language it's given, and else leaves the language to the server", async () => {
+    const server = fakeFetch(() => jsonResponse(timeline()));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO, { locale: 'de' });
+    await controller.load(FROM, TO);
+    const locales = server.requests.map((request) => new URL(request.url).searchParams.get('locale'));
+    expect(locales).toEqual(['de', null]);
+  });
+
   it('sends If-Match with the version it knows, and remembers the new one', async () => {
     const { controller, requests } = await loaded(async (request) => {
       const patch = await request.json();

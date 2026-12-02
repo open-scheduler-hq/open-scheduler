@@ -1,100 +1,26 @@
 /**
- * <os-timeline> in the demo host, with the sample data around Wednesday 2026-12-16 (examples/fastapi/README.md).
- * The week view draws a day as 100 px. Bookings are found through the API by their description, and their bars by
- * booking and resource.
+ * <os-timeline> in the demo host: the M1 flows on the sample data (helpers.ts). The workspaces keep Berlin time and
+ * the timeline shows it, while the browser runs in UTC.
  */
-import { expect, type Locator, type Page, test } from '@playwright/test';
-
-const DAY = 100;
-const HOUR = DAY / 24;
-const THIS_WEEK = 'locale=en&view=week&date=2026-12-14';
-const NEXT_WEEK = 'locale=en&view=week&date=2026-12-21';
-
-interface Booking {
-  id: string;
-  description: string | null;
-  start: string;
-  end: string;
-  resources: { resource_id: string; amount: number | null }[];
-  version: number;
-}
-
-interface Point {
-  x: number;
-  y: number;
-}
-
-/** Opens the page and signs in as Alice; the page keeps its state in the address. */
-async function open(page: Page, query: string): Promise<void> {
-  await page.goto(`/?${query}`);
-  await page.getByRole('button', { name: 'Alice' }).click();
-  await expect(treeRows(page).first()).toBeVisible();
-}
-
-async function showWorkspace(page: Page, name: string, rows: string[]): Promise<void> {
-  await page.locator('#workspace').selectOption({ label: name });
-  await expect(treeRows(page)).toHaveText(rows);
-}
-
-function treeRows(page: Page): Locator {
-  return page.locator('os-timeline .b-grid-sub-grid-locked .b-grid-row');
-}
-
-/** A row's id: a resource's row has the resource's id. */
-async function rowId(page: Page, name: string): Promise<string> {
-  const id = await treeRows(page)
-    .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })
-    .getAttribute('data-id');
-  if (!id) throw new Error(`no row "${name}"`);
-  return id;
-}
-
-async function row(page: Page, name: string): Promise<Locator> {
-  return page.locator(`os-timeline .b-grid-sub-grid-normal .b-grid-row[data-id="${await rowId(page, name)}"]`);
-}
-
-/** A booking's bar on one resource's row. */
-async function bar(page: Page, booking: Booking, resource: string): Promise<Locator> {
-  const resourceId = await rowId(page, resource);
-  return page.locator(`os-timeline .b-sch-event-wrap[data-event-id="${booking.id}"][data-resource-id="${resourceId}"]`);
-}
-
-/** A booking of the sample data, by its description. */
-async function booking(page: Page, workspace: string, description: string): Promise<Booking> {
-  const workspaces = (await (await page.request.get('/scheduler/v1/workspaces')).json()) as {
-    items: { id: string; name: string }[];
-  };
-  const workspaceId = workspaces.items.find((item) => item.name === workspace)?.id;
-  const window = 'from=2026-12-01T00:00:00Z&to=2027-01-31T00:00:00Z';
-  const bookings = (await (
-    await page.request.get(`/scheduler/v1/bookings?workspace_id=${workspaceId}&${window}`)
-  ).json()) as { items: Booking[] };
-  const found = bookings.items.find((item) => item.description === description);
-  if (!found) throw new Error(`no booking "${description}" in ${workspace}`);
-  return found;
-}
-
-async function center(locator: Locator): Promise<Point> {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error('not on screen');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-async function drag(page: Page, from: Point, to: Point): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 });
-  await page.mouse.move(to.x, to.y, { steps: 8 });
-  await page.mouse.up();
-}
-
-function nextWrite(page: Page, method: 'POST' | 'PATCH') {
-  return page.waitForResponse((response) => response.request().method() === method);
-}
-
-function toast(page: Page): Locator {
-  return page.locator('os-timeline .os-toast-text');
-}
+import { expect, test } from '@playwright/test';
+import {
+  bar,
+  booking,
+  center,
+  DAY,
+  drag,
+  HOUR,
+  NEXT_WEEK,
+  nextWrite,
+  open,
+  row,
+  rowId,
+  showWorkspace,
+  THIS_WEEK,
+  toast,
+  treeRows,
+  warning,
+} from './helpers';
 
 test('signing in shows the Lab equipment tree', async ({ page }) => {
   await page.goto(`/?${THIS_WEEK}`);
@@ -158,7 +84,8 @@ test('a booking moved to a free time stays there', async ({ page }) => {
   const moved = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x + DAY, y: before.y });
   expect((await moved).status()).toBe(200);
-  expect((await booking(page, 'Lab equipment', 'Live-cell time lapse')).start).toBe('2026-12-16T13:00:00Z');
+  // 13:00 in Berlin
+  expect((await booking(page, 'Lab equipment', 'Live-cell time lapse')).start).toBe('2026-12-16T12:00:00Z');
 
   await page.reload();
   await expect(treeRows(page).first()).toBeVisible();
@@ -232,7 +159,7 @@ test('a booking over capacity of a warn type is saved, with a warning', async ({
   const saved = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x + DAY, y: before.y });
   expect((await saved).status()).toBe(200);
-  await expect(page.locator('os-timeline .os-toast-warning .os-toast-text')).toHaveText(
+  await expect(warning(page)).toHaveText(
     'Over capacity from Dec 17, 2026 12:00 AM to Dec 20, 2026 12:00 AM: 120 booked, 100 available.',
   );
   await expect.poll(async () => Math.round((await center(target)).x - before.x)).toBe(DAY);

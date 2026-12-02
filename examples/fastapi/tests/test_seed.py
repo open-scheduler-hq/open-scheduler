@@ -6,17 +6,18 @@ from pathlib import Path
 from typing import TypeAlias
 
 import pytest
-from open_scheduler.errors import Conflict
-from open_scheduler.schemas import AllocationIn, BookingIn, NodeOut
+from open_scheduler.errors import Conflict, ValidationFailed
+from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut
 from open_scheduler.service import Scheduler, SchedulerSession
 
 from demo_host.hooks import TENANT_ID
 from demo_host.seed import AlreadySeeded, SeedReport, main, seed
 
-from .conftest import READER, local
+from .conftest import READER, berlin
 
 TODAY = date(2026, 12, 16)  # a Wednesday
 MONDAY = date(2026, 12, 14)
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"]
 
 
 def day(n: int) -> date:
@@ -37,6 +38,17 @@ def tree(nodes: list[NodeOut], names: dict[uuid.UUID, str], parent: uuid.UUID | 
     return result
 
 
+def every(days: list[str], start: str, end: str) -> dict[str, list[tuple[str, str]]]:
+    return {name: [(start, end)] for name in days}
+
+
+def hours(calendar: CalendarOut) -> dict[str, list[tuple[str, str]]]:
+    """A calendar's only week pattern, as day → [(start, end)]."""
+    [week] = calendar.weeks
+    assert week.valid_from is None
+    return {name: [(h.start, h.end) for h in day_hours] for name, day_hours in week.days.items()}
+
+
 @pytest.fixture
 def report(scheduler: Scheduler) -> SeedReport:
     return seed(scheduler, today=TODAY)
@@ -48,6 +60,10 @@ def open_session(scheduler: Scheduler) -> AbstractContextManager[SchedulerSessio
 
 def resource_ids(s: SchedulerSession) -> dict[str, uuid.UUID]:
     return {r.name: r.id for r in s.resources.list().items}
+
+
+def calendars(s: SchedulerSession) -> dict[str, CalendarOut]:
+    return {c.name: c for c in s.calendars.list().items}
 
 
 def test_four_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
@@ -63,42 +79,123 @@ def test_four_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report
     assert set(report.workspaces) == set(trees)
 
 
-def test_booking_types_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
+def test_every_workspace_keeps_berlin_time(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        zones = {w.name: w.time_zone for w in s.workspaces.list().items}
+    assert zones == dict.fromkeys(["Lab equipment", "Vacation", "Projects", "On-call"], "Europe/Berlin")
+
+
+def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
         types = {
-            w.name: [(t.name, t.blocks, t.on_conflict, t.default_amount) for t in s.booking_types.list(w.id).items]
+            w.name: [
+                (
+                    t.name,
+                    t.blocks,
+                    t.on_conflict,
+                    t.default_amount,
+                    t.granularity,
+                    t.minute_step,
+                    [rule.model_dump(mode="json") for rule in t.rules],
+                )
+                for t in s.booking_types.list(w.id).items
+            ]
             for w in s.workspaces.list().items
         }
+    duration = {"kind": "duration", "min": "PT30M", "max": "PT8H", "on_violation": "reject"}
+    working_time = {"kind": "working_time", "scope": "entire", "on_violation": "reject"}
+    overlap = {"kind": "overlap", "booking_type_ids": [], "on_violation": "reject"}
     assert types == {
-        "Lab equipment": [("Booking", "shared", "reject", Decimal(1)), ("Maintenance", "everywhere", "reject", None)],
-        "Vacation": [("Vacation", "everywhere", "warn", None)],
-        "Projects": [("Allocation", "shared", "warn", Decimal(50))],
-        "On-call": [("On-call", "workspace", "warn", None)],
+        "Lab equipment": [
+            ("Booking", "shared", "reject", Decimal(1), "minute", 30, [duration, working_time]),
+            ("Maintenance", "everywhere", "reject", None, "any", 1, []),
+        ],
+        "Vacation": [("Vacation", "everywhere", "warn", None, "half_day", 1, [overlap])],
+        "Projects": [("Allocation", "shared", "warn", Decimal(50), "day", 1, [])],
+        "On-call": [("On-call", "workspace", "warn", None, "any", 1, [])],
     }
 
 
-def test_people_and_devices(scheduler: Scheduler, report: SeedReport) -> None:
+def test_calendars_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
-        types = {t.name: t for t in s.resource_types.list().items}
-        resources = {r.name: r for r in s.resources.list().items}
-    person, device = types["Person"], types["Device"]
-    assert (person.capacity_unit, person.default_capacity) == ("%", Decimal(100))
-    assert [f.key for f in person.field_defs] == ["department", "role"]
-    assert (device.capacity_unit, device.default_capacity) == ("units", Decimal(1))
-    assert [f.key for f in device.field_defs] == ["serial_number"]
-    assert {name: r.capacity for name, r in resources.items()} == {
-        "Microscope 1": 1,
-        "Microscope 2": 1,
-        "Laptops": 10,
-        "Alice": 100,
-        "Bob": 100,
-        "Chris": 100,
+        found = calendars(s)
+        types = {t.name: t.calendar_id for t in s.resource_types.list().items}
+        own = {r.name: r.calendar_id for r in s.resources.list().items}
+    assert set(found) == {"Germany (Bavaria)", "Lab hours", "Part-time (Mon–Wed)"}
+    germany, lab, part_time = found["Germany (Bavaria)"], found["Lab hours"], found["Part-time (Mon–Wed)"]
+    assert (germany.parent_id, germany.time_zone) == (None, "Europe/Berlin")
+    assert hours(germany) == every(WEEKDAYS, "09:00", "17:00")
+    assert [(h.country, h.subdivision) for h in germany.holidays] == [("DE", "BY")]
+    exceptions = [
+        (e.name, e.start_date, e.end_date, [(h.start, h.end) for h in e.hours], e.day_value) for e in germany.exceptions
+    ]
+    assert exceptions == [
+        (name, on, on, [("09:00", "12:00")], Decimal("0.5"))
+        for year in (2026, 2027)
+        for name, on in (("Christmas Eve", date(year, 12, 24)), ("New Year's Eve", date(year, 12, 31)))
+    ]
+    assert (lab.parent_id, lab.time_zone, lab.holidays, lab.exceptions) == (germany.id, None, [], [])
+    assert hours(lab) == every(WEEKDAYS, "08:00", "18:00")
+    assert (part_time.parent_id, part_time.time_zone, part_time.holidays, part_time.exceptions) == (
+        germany.id,
+        None,
+        [],
+        [],
+    )
+    assert hours(part_time) == every(["mon", "tue", "wed"], "09:00", "17:00")
+    assert types == {"Person": germany.id, "Device": lab.id}
+    assert own == {
+        "Alice": None,
+        "Bob": None,
+        "Chris": part_time.id,
+        "Microscope 1": None,
+        "Microscope 2": None,
+        "Laptops": None,
     }
-    assert {name: resources[name].fields["department"] for name in ("Alice", "Bob", "Chris")} == {
-        "Alice": "engineering",
-        "Bob": "engineering",
-        "Chris": "design",
-    }
+
+
+def test_the_lab_works_8_to_18_and_only_the_morning_of_christmas_eve(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        lab = calendars(s)["Lab hours"].id
+        start, end = berlin(date(2026, 12, 23)), berlin(date(2026, 12, 26))
+        time = s.calendars.working_time(lab, start=start, end=end, locale="en")
+        german = s.calendars.working_time(lab, start=start, end=end)  # without a locale: the country's language
+    assert [(i.start, i.end) for i in time.working] == [
+        (berlin(date(2026, 12, 23), 8), berlin(date(2026, 12, 23), 18)),
+        (berlin(date(2026, 12, 24), 9), berlin(date(2026, 12, 24), 12)),
+    ]
+    named = {(n.kind, n.name) for n in time.non_working if n.name}
+    assert named == {("exception", "Christmas Eve"), ("holiday", "Christmas Day")}
+    assert ("holiday", "Erster Weihnachtstag") in {(n.kind, n.name) for n in german.non_working}
+
+
+def test_chris_works_monday_to_wednesday(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        part_time = calendars(s)["Part-time (Mon–Wed)"].id
+        time = s.calendars.working_time(part_time, start=berlin(MONDAY), end=berlin(day(7)))
+    assert [(i.start, i.end) for i in time.working] == [(berlin(day(n), 9), berlin(day(n), 17)) for n in range(3)]
+
+
+def test_a_year_end_closing_stops_vacations_with_a_warning(scheduler: Scheduler, report: SeedReport) -> None:
+    vacation = report.workspaces["Vacation"]
+    with open_session(scheduler) as s:
+        [closing] = s.blocked_periods.list(vacation.id).items
+        [vacation_type] = s.booking_types.list(vacation.id).items
+        saved = s.bookings.create(
+            BookingIn(
+                booking_type_id=vacation_type.id,
+                start=berlin(date(2026, 12, 29)),
+                end=berlin(date(2026, 12, 31)),
+                resources=[AllocationIn(resource_id=resource_ids(s)["Bob"])],
+            )
+        )
+    assert (closing.name, closing.start, closing.end) == (
+        "Year-end closing",
+        berlin(date(2026, 12, 28)),
+        berlin(date(2027, 1, 1)),
+    )
+    assert (closing.booking_type_ids, closing.node_ids, closing.on_violation) == ([vacation_type.id], [], "warn")
+    assert [w.code for w in saved.warnings] == ["booking.blocked"]
 
 
 def test_the_microscope_kit_is_one_booking_of_a_microscope_and_two_laptops(
@@ -110,10 +207,16 @@ def test_the_microscope_kit_is_one_booking_of_a_microscope_and_two_laptops(
     assert {names[a.resource_id]: a.amount for a in kit.resources} == {"Microscope 1": 1, "Laptops": 2}
 
 
-def test_bookings_lie_in_this_week_and_the_next(report: SeedReport) -> None:
+def test_bookings_lie_in_this_week_and_the_next_at_berlin_times(report: SeedReport) -> None:
+    def times(booking: BookingWrite) -> tuple[object, object]:
+        return booking.start, booking.end
+
     starts = sorted(b.start for b in report.bookings.values())
-    assert starts[0] == local(MONDAY)
-    assert starts[-1] < local(day(14))
+    assert report.monday == MONDAY
+    assert starts[0] == berlin(MONDAY)
+    assert starts[-1] < berlin(day(14))
+    assert times(report.bookings["microscope_1_imaging"]) == (berlin(day(1), 9), berlin(day(1), 12))
+    assert times(report.bookings["chris_vacation"]) == (berlin(day(7)), berlin(day(9), 12))  # a half day at the end
 
 
 def test_each_warning_case_shows_once(report: SeedReport) -> None:
@@ -129,33 +232,56 @@ def test_each_warning_case_shows_once(report: SeedReport) -> None:
 def test_projects_shows_alices_vacation_as_busy(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
         alice = resource_ids(s)["Alice"]
-        timeline = s.timeline(report.workspaces["Projects"].id, start=local(day(7)), end=local(day(14)))
+        timeline = s.timeline(report.workspaces["Projects"].id, start=berlin(day(7)), end=berlin(day(14)))
     assert [(b.start, b.end, b.load) for b in timeline.busy if b.resource_id == alice] == [
-        (local(day(7)), local(day(12)), 100)
+        (berlin(day(7)), berlin(day(12)), 100)
     ]
 
 
 def test_the_rules_refuse_what_the_sample_leaves_no_room_for(scheduler: Scheduler, report: SeedReport) -> None:
-    booking_type = report.bookings["laptop_workshop"].booking_type_id
+    lab_booking = report.bookings["laptop_workshop"].booking_type_id
+    vacation = report.bookings["alice_vacation"].booking_type_id
 
-    def book(resource: str, start_hour: int, on: date) -> None:
+    def book(booking_type: uuid.UUID, resource: str, on: date, start_hour: int, end_hour: int) -> None:
         with open_session(scheduler) as s:
             s.bookings.create(
                 BookingIn(
                     booking_type_id=booking_type,
-                    start=local(on, start_hour),
-                    end=local(on, start_hour + 1),
+                    start=berlin(on, start_hour),
+                    end=berlin(on, end_hour),
                     resources=[AllocationIn(resource_id=resource_ids(s)[resource])],
                 )
             )
 
     with pytest.raises(Conflict):
-        book("Laptops", 14, day(8))  # the 11th laptop
+        book(lab_booking, "Laptops", day(8), 14, 15)  # the 11th laptop
     with pytest.raises(Conflict):
-        book("Microscope 1", 10, day(1))  # already booked
+        book(lab_booking, "Microscope 1", day(1), 10, 11)  # already booked
     with pytest.raises(Conflict):
-        book("Microscope 2", 10, day(3))  # in maintenance
-    book("Laptops", 10, day(9))  # a day with laptops to spare
+        book(lab_booking, "Microscope 2", day(3), 10, 11)  # in maintenance
+    with pytest.raises(ValidationFailed) as night:
+        book(lab_booking, "Microscope 1", day(4), 19, 21)  # the lab is closed at night
+    assert [issue.code for issue in night.value.issues] == ["booking.outside_working_time"]
+    with pytest.raises(ValidationFailed) as again:
+        book(vacation, "Alice", day(8), 0, 12)  # Alice is on vacation already
+    assert [issue.code for issue in again.value.issues] == ["booking.overlap"]
+    book(lab_booking, "Laptops", day(9), 10, 11)  # a day with laptops to spare
+
+
+@pytest.mark.parametrize(
+    ("today", "monday"),
+    [
+        (date(2026, 12, 23), date(2026, 12, 21)),  # Christmas Eve is a Thursday: the lab's days are open
+        (date(2027, 1, 5), date(2027, 1, 11)),  # Epiphany is a public holiday in Bavaria, on that Wednesday
+        (date(2025, 12, 31), date(2026, 1, 12)),  # New Year's Eve is a half day, then Epiphany is a Tuesday
+    ],
+)
+def test_the_sample_moves_on_by_weeks_while_a_holiday_would_close_the_lab_on_its_days(
+    scheduler: Scheduler, today: date, monday: date
+) -> None:
+    report = seed(scheduler, today=today)
+    assert report.monday == monday
+    assert min(b.start for b in report.bookings.values()) == berlin(monday)
 
 
 def test_seeding_twice_is_refused(scheduler: Scheduler, report: SeedReport) -> None:
@@ -166,7 +292,9 @@ def test_seeding_twice_is_refused(scheduler: Scheduler, report: SeedReport) -> N
 def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     db = tmp_path / "demo.db"
     assert main(["--db", str(db), "--today", "2026-12-16"]) == 0
-    assert "Lab equipment" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Lab equipment" in out
+    assert "Monday 2026-12-14" in out
     assert main(["--db", str(db), "--today", "2026-12-16"]) == 1
     assert "--fresh" in capsys.readouterr().err
     assert main(["--db", str(db), "--today", "2026-12-16", "--fresh"]) == 0

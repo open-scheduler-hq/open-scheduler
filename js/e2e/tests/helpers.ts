@@ -1,0 +1,148 @@
+/**
+ * What the end-to-end tests share: the demo page, its rows and bars, the API behind it, and the mouse.
+ *
+ * The sample data lies around Wednesday 2026-12-16 (examples/fastapi/README.md). Its workspaces keep Berlin time, and
+ * the timeline shows it. The week view draws a day as 100 px. Bookings are found through the API by their description,
+ * and their bars by booking and resource.
+ */
+import { expect, type Locator, type Page } from '@playwright/test';
+
+export const DAY = 100;
+export const HOUR = DAY / 24;
+export const THIS_WEEK = 'locale=en&view=week&date=2026-12-14';
+export const NEXT_WEEK = 'locale=en&view=week&date=2026-12-21';
+
+export interface Booking {
+  id: string;
+  description: string | null;
+  start: string;
+  end: string;
+  resources: { resource_id: string; amount: number | null }[];
+  version: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** Opens the page and signs in as Alice; the page keeps its state in the address. */
+export async function open(page: Page, query: string): Promise<void> {
+  await page.goto(`/?${query}`);
+  await page.getByRole('button', { name: 'Alice' }).click();
+  await expect(treeRows(page).first()).toBeVisible();
+}
+
+export async function showWorkspace(page: Page, name: string, rows: string[]): Promise<void> {
+  await page.locator('#workspace').selectOption({ label: name });
+  await expect(treeRows(page)).toHaveText(rows);
+}
+
+export function treeRows(page: Page): Locator {
+  return page.locator('os-timeline .b-grid-sub-grid-locked .b-grid-row');
+}
+
+/** A row's id: a resource's row has the resource's id. */
+export async function rowId(page: Page, name: string): Promise<string> {
+  const id = await treeRows(page)
+    .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })
+    .getAttribute('data-id');
+  if (!id) throw new Error(`no row "${name}"`);
+  return id;
+}
+
+export async function row(page: Page, name: string): Promise<Locator> {
+  return page.locator(`os-timeline .b-grid-sub-grid-normal .b-grid-row[data-id="${await rowId(page, name)}"]`);
+}
+
+/** A booking's bar on one resource's row. */
+export async function bar(page: Page, booking: Booking, resource: string): Promise<Locator> {
+  const resourceId = await rowId(page, resource);
+  return page.locator(`os-timeline .b-sch-event-wrap[data-event-id="${booking.id}"][data-resource-id="${resourceId}"]`);
+}
+
+async function items<T>(page: Page, path: string): Promise<T[]> {
+  const response = await page.request.get(`/scheduler/v1/${path}`);
+  expect(response.status(), path).toBe(200);
+  return ((await response.json()) as { items: T[] }).items;
+}
+
+async function workspaceId(page: Page, name: string): Promise<string> {
+  const found = (await items<{ id: string; name: string }>(page, 'workspaces?limit=100')).find(
+    (item) => item.name === name,
+  );
+  if (!found) throw new Error(`no workspace "${name}"`);
+  return found.id;
+}
+
+/** A booking, by its description, from October 2026 to January 2027. */
+export async function booking(page: Page, workspace: string, description: string): Promise<Booking> {
+  const window = 'from=2026-10-01T00:00:00Z&to=2027-01-31T00:00:00Z';
+  const bookings = await items<Booking>(page, `bookings?workspace_id=${await workspaceId(page, workspace)}&${window}`);
+  const found = bookings.find((item) => item.description === description);
+  if (!found) throw new Error(`no booking "${description}" in ${workspace}`);
+  return found;
+}
+
+export interface NewBooking {
+  workspace: string;
+  type: string;
+  resource: string;
+  start: string;
+  end: string;
+  description: string;
+}
+
+/** Makes a booking through the API, for a test that needs one the sample data doesn't have. */
+export async function create(page: Page, input: NewBooking): Promise<Booking> {
+  const workspace = await workspaceId(page, input.workspace);
+  const type = (await items<{ id: string; name: string }>(page, `booking-types?workspace_id=${workspace}`)).find(
+    (item) => item.name === input.type,
+  );
+  const resource = (await items<{ id: string; name: string }>(page, 'resources?limit=100')).find(
+    (item) => item.name === input.resource,
+  );
+  if (!type || !resource) throw new Error(`no type "${input.type}" or resource "${input.resource}"`);
+  const response = await page.request.post('/scheduler/v1/bookings', {
+    data: {
+      booking_type_id: type.id,
+      start: input.start,
+      end: input.end,
+      resources: [{ resource_id: resource.id }],
+      description: input.description,
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()) as Booking;
+}
+
+export async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error('not on screen');
+  return found;
+}
+
+export async function center(locator: Locator): Promise<Point> {
+  const { x, y, width, height } = await box(locator);
+  return { x: x + width / 2, y: y + height / 2 };
+}
+
+export async function drag(page: Page, from: Point, to: Point): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 });
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+export function nextWrite(page: Page, method: 'POST' | 'PATCH') {
+  return page.waitForResponse((response) => response.request().method() === method);
+}
+
+export function toast(page: Page): Locator {
+  return page.locator('os-timeline .os-toast-text');
+}
+
+export function warning(page: Page): Locator {
+  return page.locator('os-timeline .os-toast-warning .os-toast-text');
+}

@@ -16,6 +16,7 @@ export { browserZone, displayZone, fromWallClock, isZone, wallClock } from './ti
 export {
   type EditResult,
   type Failure,
+  type LoadOptions,
   type MoveChange,
   type RemoveResult,
   TimelineController,

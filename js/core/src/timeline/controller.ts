@@ -42,6 +42,11 @@ export interface MoveChange {
   toResourceId?: string;
 }
 
+export interface LoadOptions {
+  /** The language of holiday names, such as `de` (spec §10.1). Left out: the server's default, English. */
+  locale?: string;
+}
+
 export interface TimelineControllerOptions {
   client: ApiClient;
   workspaceId: string;
@@ -122,14 +127,15 @@ export class TimelineController {
    * Until the first load tells the workspace's zone (when it's the one shown), the window is read in the browser's
    * zone and widened by the most that two zones' clocks differ, so it covers the days asked for in any zone.
    */
-  async load(from: Date, to: Date): Promise<SchedulerData> {
+  async load(from: Date, to: Date, options: LoadOptions = {}): Promise<SchedulerData> {
     let answer: Answer<Timeline>;
     const [start, end] = this.#window(from, to);
+    const query = { from: start.toISOString(), to: end.toISOString() };
     try {
       answer = await this.client.GET('/v1/workspaces/{workspace_id}/timeline', {
         params: {
           path: { workspace_id: this.workspaceId },
-          query: { from: start.toISOString(), to: end.toISOString() },
+          query: options.locale ? { ...query, locale: options.locale } : query,
         },
       });
     } catch (error) {

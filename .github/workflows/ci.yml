@@ -129,6 +129,8 @@ jobs:
         run: pnpm typecheck
       - name: Unit tests (Vitest)
         run: pnpm test
+      - name: Time zones (the core's conversion and grids, under four process zones)
+        run: pnpm -C core test:zones
       - name: Build
         run: pnpm build
 

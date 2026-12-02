@@ -1,15 +1,24 @@
-"""The demo's sample data (spec §7), made with `Scheduler` directly, without HTTP.
+"""The demo's sample data (spec §7, M2 spec §11), made with `Scheduler` directly, without HTTP.
 
     demo-seed --db demo.db [--fresh] [--today 2026-12-16]
 
-Four workspaces share three people and three devices. The bookings lie in this week and the next, at local times of
-this machine (the browser that shows them runs here too), and show every case of the capacity rules (spec §3.4):
+Four workspaces share three people and three devices. Every workspace keeps Berlin time, and the bookings lie in this
+week and the next, at Berlin times. They show every case of the capacity rules (spec §3.4) and the booking rules (M2
+spec §4):
 
+- Calendars: Germany (Bavaria) for the people, with its public holidays and half days on Christmas Eve and New Year's
+  Eve; Lab hours for the devices; a part-time week for Chris.
 - Lab equipment: two microscopes; a microscope kit (Microscope 1 with 2 laptops) as one booking; Microscope 2 in
-  maintenance, which blocks it in every workspace; a day when all 10 laptops are out.
+  maintenance, which blocks it in every workspace; a day when all 10 laptops are out. Bookings go in 30-minute steps,
+  last 30 minutes to 8 hours and lie within the lab's hours.
 - Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %.
-- Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows her busy).
+  Allocations are whole days.
+- Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows her busy); Chris's,
+  which ends at noon. Vacations are half days, one person's never overlap, and the year-end closing warns about them.
 - On-call: Bob's weekend, and Alice's, which starts while she's still on vacation (a warning).
+
+The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
+them, the whole sample moves on a week.
 """
 
 import argparse
@@ -21,20 +30,33 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import TypeAlias
+from zoneinfo import ZoneInfo
 
 from open_scheduler.engine.fields import FieldDef, FieldOption, FieldType
 from open_scheduler.engine.types import Blocks, OnConflict
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     AllocationIn,
+    BlockedPeriodIn,
     BookingIn,
     BookingTypeIn,
     BookingTypeOut,
     BookingWrite,
+    CalendarExceptionIn,
+    CalendarIn,
+    DayName,
+    DurationRuleIn,
+    Granularity,
+    HolidayRegionIn,
+    HoursIn,
     NodeIn,
+    OverlapRuleIn,
     ResourceIn,
     ResourceTypeIn,
     ResourceTypeOut,
+    RuleIn,
+    WeekPatternIn,
+    WorkingTimeRuleIn,
     WorkspaceIn,
     WorkspaceOut,
 )
@@ -46,6 +68,12 @@ from .hooks import TENANT_ID
 __all__ = ["AlreadySeeded", "SeedReport", "main", "seed"]
 
 SEED_USER = User(id="demo-seed", display_name="Sample data")
+TIME_ZONE = "Europe/Berlin"
+WEEKDAYS: tuple[DayName, ...] = ("mon", "tue", "wed", "thu", "fri")
+# The days after the sample's Monday when the lab's sample bookings need it open from 9:00 to 17:00.
+LAB_DAYS = (1, 2, 8)
+# How many weeks on the sample may move to find them open; real holidays never take more than a few.
+MAX_WEEKS_ON = 8
 
 # A workspace tree: a resource by its name, a group as (label, children).
 Tree: TypeAlias = list["str | tuple[str, Tree]"]
@@ -59,12 +87,19 @@ class AlreadySeeded(Exception):
 
 @dataclass(frozen=True)
 class SeedReport:
+    monday: date  # the Monday of the sample's first week
     workspaces: dict[str, WorkspaceOut]
     bookings: dict[str, BookingWrite]
 
 
+def berlin(day: date, hour: int = 0) -> datetime:
+    """`hour` o'clock on `day` in the sample's zone, as UTC."""
+    return datetime(day.year, day.month, day.day, hour, tzinfo=ZoneInfo(TIME_ZONE)).astimezone(UTC)
+
+
 def seed(scheduler: Scheduler, *, today: date) -> SeedReport:
-    """Loads the sample data into the `default` tenant, with the bookings around `today`."""
+    """Loads the sample data into the `default` tenant, with the bookings in `today`'s week and the next, or a few
+    weeks later when holidays would close the lab on its sample days."""
     with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
         if s.workspaces.list(limit=1).items:
             raise AlreadySeeded("the database already has workspaces")
@@ -75,38 +110,111 @@ def seed(scheduler: Scheduler, *, today: date) -> SeedReport:
 class _Seed:
     s: SchedulerSession
     monday: date
+    calendars: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     resources: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     workspaces: dict[str, WorkspaceOut] = field(default_factory=dict[str, WorkspaceOut])
     types: dict[str, BookingTypeOut] = field(default_factory=dict[str, BookingTypeOut])
     bookings: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])
 
     def run(self) -> SeedReport:
+        self.make_calendars()
+        self.monday = self.open_week()
         self.people_and_devices()
         self.workspace(
             "Lab equipment",
             [("Erlangen", [("Lab A", ["Microscope 1", "Microscope 2"]), "Laptops"])],
             [
-                BookingTypeDef("Booking", "#2563eb", Blocks.SHARED, OnConflict.REJECT, Decimal(1)),
+                BookingTypeDef(
+                    "Booking",
+                    "#2563eb",
+                    Blocks.SHARED,
+                    OnConflict.REJECT,
+                    Decimal(1),
+                    granularity="minute",
+                    minute_step=30,
+                    rules=(
+                        DurationRuleIn(kind="duration", min="PT30M", max="PT8H"),
+                        WorkingTimeRuleIn(kind="working_time"),  # all of it, on every resource
+                    ),
+                ),
                 BookingTypeDef("Maintenance", "#dc2626", Blocks.EVERYWHERE, OnConflict.REJECT),
             ],
         )
         self.workspace(
             "Vacation",
             [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris"])],
-            [BookingTypeDef("Vacation", "#16a34a", Blocks.EVERYWHERE, OnConflict.WARN)],
+            [
+                BookingTypeDef(
+                    "Vacation",
+                    "#16a34a",
+                    Blocks.EVERYWHERE,
+                    OnConflict.WARN,
+                    granularity="half_day",
+                    rules=(OverlapRuleIn(kind="overlap"),),  # with no types named: another vacation
+                )
+            ],
         )
         self.workspace(
             "Projects",
             ["Alice", "Bob", "Chris"],
-            [BookingTypeDef("Allocation", "#7c3aed", Blocks.SHARED, OnConflict.WARN, Decimal(50))],
+            [BookingTypeDef("Allocation", "#7c3aed", Blocks.SHARED, OnConflict.WARN, Decimal(50), granularity="day")],
         )
         self.workspace(
             "On-call",
             ["Alice", "Bob"],
             [BookingTypeDef("On-call", "#ea580c", Blocks.WORKSPACE, OnConflict.WARN)],
         )
+        self.year_end_closing()
         self.sample_bookings()
-        return SeedReport(workspaces=self.workspaces, bookings=self.bookings)
+        return SeedReport(monday=self.monday, workspaces=self.workspaces, bookings=self.bookings)
+
+    def make_calendars(self) -> None:
+        """Germany (Bavaria) with its public holidays, and two calendars that inherit them (M2 spec §11)."""
+
+        def week(days: Sequence[DayName], start: str, end: str) -> list[WeekPatternIn]:
+            return [WeekPatternIn(days={name: [HoursIn(start=start, end=end)] for name in days})]
+
+        half_days = [
+            CalendarExceptionIn(
+                start_date=on,
+                end_date=on,
+                hours=[HoursIn(start="09:00", end="12:00")],
+                name=name,
+                day_value=Decimal("0.5"),
+            )
+            for year in (self.monday.year, self.monday.year + 1)
+            for name, on in (("Christmas Eve", date(year, 12, 24)), ("New Year's Eve", date(year, 12, 31)))
+        ]
+        germany = self.s.calendars.create(
+            CalendarIn(
+                name="Germany (Bavaria)",
+                time_zone=TIME_ZONE,
+                weeks=week(WEEKDAYS, "09:00", "17:00"),
+                holidays=[HolidayRegionIn(country="DE", subdivision="BY")],
+                exceptions=half_days,
+            )
+        )
+        lab = CalendarIn(name="Lab hours", parent_id=germany.id, weeks=week(WEEKDAYS, "08:00", "18:00"))
+        part_time = CalendarIn(
+            name="Part-time (Mon–Wed)", parent_id=germany.id, weeks=week(("mon", "tue", "wed"), "09:00", "17:00")
+        )
+        self.calendars[germany.name] = germany.id
+        for calendar in (lab, part_time):
+            self.calendars[calendar.name] = self.s.calendars.create(calendar).id
+
+    def open_week(self) -> date:
+        """The first Monday, from this week's on, when the lab is open from 9:00 to 17:00 on each of `LAB_DAYS`."""
+        monday = self.monday
+        for _ in range(MAX_WEEKS_ON):
+            if all(self.lab_open(monday + timedelta(days=day)) for day in LAB_DAYS):
+                return monday
+            monday += timedelta(weeks=1)
+        raise RuntimeError(f"the lab is closed on a sample day in each of the {MAX_WEEKS_ON} weeks from {self.monday}")
+
+    def lab_open(self, day: date) -> bool:
+        start, end = berlin(day, 9), berlin(day, 17)
+        working = self.s.calendars.working_time(self.calendars["Lab hours"], start=start, end=end).working
+        return [(interval.start, interval.end) for interval in working] == [(start, end)]
 
     def people_and_devices(self) -> None:
         person = self.s.resource_types.create(
@@ -114,6 +222,7 @@ class _Seed:
                 name="Person",
                 capacity_unit="%",
                 default_capacity=Decimal(100),
+                calendar_id=self.calendars["Germany (Bavaria)"],
                 field_defs=[
                     FieldDef(
                         key="department",
@@ -133,12 +242,18 @@ class _Seed:
                 name="Device",
                 capacity_unit="units",
                 default_capacity=Decimal(1),
+                calendar_id=self.calendars["Lab hours"],
                 field_defs=[FieldDef(key="serial_number", label="Serial number", type=FieldType.TEXT)],
             )
         )
         self.resource(person, "Alice", fields={"department": "engineering", "role": "Backend developer"})
         self.resource(person, "Bob", fields={"department": "engineering", "role": "Frontend developer"})
-        self.resource(person, "Chris", fields={"department": "design", "role": "Product designer"})
+        self.resource(
+            person,
+            "Chris",
+            fields={"department": "design", "role": "Product designer"},
+            calendar_id=self.calendars["Part-time (Mon–Wed)"],
+        )
         self.resource(device, "Microscope 1", fields={"serial_number": "MS-1001"})
         self.resource(device, "Microscope 2", fields={"serial_number": "MS-1002"})
         self.resource(device, "Laptops", capacity=Decimal(10), description="A pool of 10 identical laptops.")
@@ -151,14 +266,21 @@ class _Seed:
         capacity: Decimal | None = None,
         fields: dict[str, str] | None = None,
         description: str | None = None,
+        calendar_id: uuid.UUID | None = None,
     ) -> None:
-        data = ResourceIn(resource_type_id=resource_type.id, name=name, fields=fields or {}, description=description)
+        data = ResourceIn(
+            resource_type_id=resource_type.id,
+            name=name,
+            fields=fields or {},
+            description=description,
+            calendar_id=calendar_id,
+        )
         if capacity is not None:
             data.capacity = capacity  # left out (not null): the type's default capacity
         self.resources[name] = self.s.resources.create(data).id
 
     def workspace(self, name: str, tree: Tree, types: Sequence["BookingTypeDef"]) -> None:
-        workspace = self.s.workspaces.create(WorkspaceIn(name=name))
+        workspace = self.s.workspaces.create(WorkspaceIn(name=name, time_zone=TIME_ZONE))
         self.workspaces[name] = workspace
         self.tree(workspace.id, tree)
         for definition in types:
@@ -173,10 +295,24 @@ class _Seed:
                 group = self.s.nodes.create(workspace_id, NodeIn(parent_id=parent_id, label=label))
                 self.tree(workspace_id, children, group.id)
 
+    def year_end_closing(self) -> None:
+        """No vacations in the year's last days, the year-end closing; it warns rather than refuses."""
+        year = self.monday.year
+        self.s.blocked_periods.create(
+            BlockedPeriodIn(
+                workspace_id=self.workspaces["Vacation"].id,
+                name="Year-end closing",
+                start=berlin(date(year, 12, 28)),
+                end=berlin(date(year + 1, 1, 1)),
+                booking_type_ids=[self.types["Vacation"].id],
+                on_violation="warn",
+                description="The books close for the year: please plan vacations around it.",
+            )
+        )
+
     def at(self, day: int, hour: int = 0) -> datetime:
-        """`hour` o'clock on the `day`-th day after this week's Monday, in this machine's time zone, as UTC."""
-        when = self.monday + timedelta(days=day)
-        return datetime(when.year, when.month, when.day, hour).astimezone().astimezone(UTC)
+        """`hour` o'clock in Berlin on the `day`-th day after the sample's Monday, as UTC."""
+        return berlin(self.monday + timedelta(days=day), hour)
 
     def book(
         self,
@@ -220,15 +356,15 @@ class _Seed:
         # Next Tuesday afternoon all 10 laptops are out.
         book("laptop_workshop", "Booking", [("Laptops", 8)], at(8, 9), at(8, 17), "Training workshop")
         book("laptop_loan_1", "Booking", ["Laptops"], at(8, 9), at(8, 17), "Laptop loan")
-        book("laptop_loan_2", "Booking", ["Laptops"], at(8, 13), at(9, 13), "Laptop loan")
+        book("laptop_loan_2", "Booking", ["Laptops"], at(8, 13), at(8, 17), "Laptop loan")
         # Projects first, so the vacation below meets Alice's allocation.
         book("alice_apollo", "Allocation", [("Alice", 60)], at(0), at(12), "Project Apollo")
         book("alice_zephyr", "Allocation", [("Alice", 60)], at(2), at(5), "Project Zephyr")  # Alice at 120 %
         book("bob_apollo", "Allocation", ["Bob"], at(0), at(12), "Project Apollo")  # the type's default, 50 %
         book("chris_redesign", "Allocation", [("Chris", 80)], at(0), at(3), "Website redesign")
-        # Vacation: Chris's fits; Alice's lies over her Project Apollo allocation.
-        book("chris_vacation", "Vacation", ["Chris"], at(3), at(5))
-        book("alice_vacation", "Vacation", ["Alice"], at(7), at(12))
+        # Vacation: Chris's fits, and ends at noon; Alice's lies over her Project Apollo allocation.
+        book("chris_vacation", "Vacation", ["Chris"], at(7), at(9, 12), "Moving house")
+        book("alice_vacation", "Vacation", ["Alice"], at(7), at(12), "Family visit")
         # On-call counts only in its own workspace, but vacations count everywhere.
         book("bob_on_call", "On-call", ["Bob"], at(4, 17), at(7, 9))
         book("alice_on_call", "On-call", ["Alice"], at(11, 17), at(14, 9))
@@ -241,6 +377,9 @@ class BookingTypeDef:
     blocks: Blocks
     on_conflict: OnConflict
     default_amount: Decimal | None = None
+    granularity: Granularity = "any"
+    minute_step: int = 1
+    rules: tuple[RuleIn, ...] = ()
 
     def input(self, workspace_id: uuid.UUID) -> BookingTypeIn:
         return BookingTypeIn(
@@ -250,6 +389,9 @@ class BookingTypeDef:
             blocks=self.blocks,
             on_conflict=self.on_conflict,
             default_amount=self.default_amount,
+            granularity=self.granularity,
+            minute_step=self.minute_step,
+            rules=list(self.rules),
         )
 
 
@@ -278,8 +420,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         scheduler.db.engine.dispose()
     warned = sum(1 for booking in report.bookings.values() if booking.warnings)
     print(
-        f"Sample data in {path}: {', '.join(report.workspaces)}; "
-        f"{len(report.bookings)} bookings, {warned} of them over capacity on purpose."
+        f"Sample data in {path}: {', '.join(report.workspaces)}; {len(report.bookings)} bookings in the two weeks "
+        f"from Monday {report.monday.isoformat()}, {warned} of them with a warning on purpose."
     )
     return 0
 

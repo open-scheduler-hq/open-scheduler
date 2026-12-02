@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from open_scheduler.hooks import User
@@ -9,11 +10,12 @@ from open_scheduler.storage import migrate
 from sqlalchemy import create_engine
 
 READER = User(id="reader", display_name="Reader")
+BERLIN = ZoneInfo("Europe/Berlin")
 
 
-def local(day: date, hour: int = 0) -> datetime:
-    """`hour` o'clock on `day` in this machine's time zone, in UTC (the seed's own convention)."""
-    return datetime(day.year, day.month, day.day, hour).astimezone().astimezone(UTC)
+def berlin(day: date, hour: int = 0) -> datetime:
+    """`hour` o'clock on `day` in Berlin, the sample's time zone, in UTC."""
+    return datetime(day.year, day.month, day.day, hour, tzinfo=BERLIN).astimezone(UTC)
 
 
 @pytest.fixture
