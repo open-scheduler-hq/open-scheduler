@@ -142,3 +142,12 @@ def test_an_http_error_without_a_code_of_its_own_is_named_after_its_rfc_9110_phr
 
     body = problem(client.get("/v1/too-large"), 413, "content_too_large")
     assert body["title"] == "Content Too Large"
+
+
+def test_every_schema_has_one_name(client: TestClient) -> None:
+    """A model used in requests and responses alike (e.g. a calendar's exceptions) must document the same JSON both
+    ways; otherwise Pydantic splits it into `-Input` and `-Output` schemas, and the TypeScript names with them."""
+    app = client.app
+    assert isinstance(app, FastAPI)
+    split = [name for name in app.openapi()["components"]["schemas"] if name.endswith(("-Input", "-Output"))]
+    assert split == []

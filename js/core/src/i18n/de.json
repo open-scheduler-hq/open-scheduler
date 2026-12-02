@@ -58,5 +58,7 @@
   "ui.busy": "Belegt",
   "ui.busy_load": "In anderen Arbeitsbereichen gebucht: {load, number}",
   "ui.group_not_bookable": "Eine Gruppe kann nicht gebucht werden. Verwenden Sie eine ihrer Ressourcen.",
-  "ui.close": "Schließen"
+  "ui.close": "Schließen",
+  "ui.blocked": "Gesperrt: {name}",
+  "ui.now": "Jetzt"
 }

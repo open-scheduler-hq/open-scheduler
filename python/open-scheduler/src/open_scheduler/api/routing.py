@@ -24,6 +24,7 @@ __all__ = [
     "ExternalIdFilter",
     "IfMatch",
     "Limit",
+    "Locale",
     "OptionalTimeFrom",
     "OptionalTimeTo",
     "Session",
@@ -101,6 +102,16 @@ TimeFrom = Annotated[UtcDateTime, Query(alias="from", description="Window start,
 TimeTo = Annotated[UtcDateTime, Query(alias="to", description="Window end (exclusive), at most 400 days after `from`.")]
 OptionalTimeFrom = Annotated[UtcDateTime | None, Query(alias="from", description="Window start, with an offset.")]
 OptionalTimeTo = Annotated[UtcDateTime | None, Query(alias="to", description="Window end (exclusive).")]
+Locale = Annotated[
+    str,
+    Query(
+        min_length=2,
+        max_length=35,
+        pattern=r"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+        description="The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no "
+        "names in it, they come in the country's own language.",
+    ),
+]
 IfMatch = Annotated[
     str | None,
     Header(alias="If-Match", description='`"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412.'),

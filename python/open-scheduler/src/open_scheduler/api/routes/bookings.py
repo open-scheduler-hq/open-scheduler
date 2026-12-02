@@ -41,8 +41,9 @@ def list_bookings(
 
 @bookings.post("/bookings", status_code=201, responses=problems(409, 415))
 def create_booking(s: Session, body: BookingIn, response: Response) -> BookingWrite:
-    """The workspace comes from the booking type. 409 `booking.conflict` when the capacity check rejects it;
-    `warnings` lists overflows on types that only warn."""
+    """The workspace comes from the booking type. 422 when the type's grid, its rules or a blocked period reject it
+    (one item per broken rule), else 409 `booking.conflict` when the capacity check does; `warnings` lists what was
+    let through: overflows and broken rules that only warn."""
     created = s.bookings.create(body)
     set_etag(response, created.version)
     return created
@@ -59,7 +60,8 @@ def get_booking(s: Session, booking_id: uuid.UUID, response: Response) -> Bookin
 def update_booking(
     s: Session, booking_id: uuid.UUID, body: BookingPatch, response: Response, if_match: IfMatch = None
 ) -> BookingWrite:
-    """Changes only the properties sent; `resources`, `fields` and `metadata` are replaced as a whole."""
+    """Changes only the properties sent; `resources`, `fields` and `metadata` are replaced as a whole. Rules are
+    checked again when the times, resources, amounts or type change, and only for what the change adds."""
     updated = s.bookings.update(booking_id, body, expected_version=expected_version(if_match))
     set_etag(response, updated.version)
     return updated

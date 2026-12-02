@@ -58,5 +58,7 @@
   "ui.busy": "Busy",
   "ui.busy_load": "Booked in other workspaces: {load, number}",
   "ui.group_not_bookable": "A group can’t be booked. Use one of its resources.",
-  "ui.close": "Close"
+  "ui.close": "Close",
+  "ui.blocked": "Blocked: {name}",
+  "ui.now": "Now"
 }

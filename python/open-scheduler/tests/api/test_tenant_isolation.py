@@ -27,11 +27,26 @@ class Seed:
     group: str
     booking_type: str
     booking: str
+    calendar: str
+    blocked_period: str
 
 
 def seed(client: TestClient) -> Seed:
     workspace = create(client, "/workspaces", {"name": "Acme lab", "external_id": "ws-1"})["id"]
-    resource_type = create(client, "/resource-types", {"name": "Acme device", "external_id": "rt-1"})["id"]
+    calendar = create(
+        client,
+        "/calendars",
+        {
+            "name": "Acme hours",
+            "time_zone": "Europe/Berlin",
+            "weeks": [{"days": {"mon": [{"start": "08:00", "end": "18:00"}]}}],
+            "holidays": [{"country": "DE"}],
+            "external_id": "cal-1",
+        },
+    )["id"]
+    resource_type = create(
+        client, "/resource-types", {"name": "Acme device", "calendar_id": calendar, "external_id": "rt-1"}
+    )["id"]
     resource = create(
         client, "/resources", {"resource_type_id": resource_type, "name": "Acme microscope", "external_id": "r-1"}
     )["id"]
@@ -51,7 +66,20 @@ def seed(client: TestClient) -> Seed:
             "external_id": "b-1",
         },
     )["id"]
-    return Seed(workspace, resource_type, resource, node, group, booking_type, booking)
+    blocked_period = create(
+        client,
+        "/blocked-periods",
+        {
+            "workspace_id": workspace,
+            "name": "Acme closing",
+            "start": at(0, day=20),
+            "end": at(0, day=22),
+            "booking_type_ids": [booking_type],
+            "node_ids": [group],
+            "external_id": "bp-1",
+        },
+    )["id"]
+    return Seed(workspace, resource_type, resource, node, group, booking_type, booking, calendar, blocked_period)
 
 
 def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
@@ -71,6 +99,11 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "bookings": get("/bookings", workspace_id=a.workspace, **window),
         "booking": get(f"/bookings/{a.booking}"),
         "timeline": get(f"/workspaces/{a.workspace}/timeline", **window),
+        "calendars": get("/calendars"),
+        "calendar": get(f"/calendars/{a.calendar}"),
+        "working_time": get(f"/calendars/{a.calendar}/working-time", **window),
+        "blocked_periods": get("/blocked-periods", workspace_id=a.workspace),
+        "blocked_period": get(f"/blocked-periods/{a.blocked_period}"),
     }
 
 
@@ -137,6 +170,8 @@ def _(b: TestClient, a: Seed) -> None:
 @check("POST", "/resource-types")
 def _(b: TestClient, a: Seed) -> None:
     assert create(b, "/resource-types", {"name": "Globex device", "external_id": "rt-1"})["id"] != a.resource_type
+    response = b.post("/v1/resource-types", json={"name": "Mine", "calendar_id": a.calendar})
+    reference_not_found(response, "calendar_id")
 
 
 @check("GET", "/resource-types/{resource_type_id}")
@@ -147,6 +182,9 @@ def _(b: TestClient, a: Seed) -> None:
 @check("PATCH", "/resource-types/{resource_type_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.patch(f"/v1/resource-types/{a.resource_type}", json={"name": "Taken over"}))
+    own = lab(b, "Globex")
+    response = b.patch(f"/v1/resource-types/{own.resource_type}", json={"calendar_id": a.calendar})
+    reference_not_found(response, "calendar_id")
 
 
 @check("DELETE", "/resource-types/{resource_type_id}")
@@ -164,6 +202,11 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     response = b.post("/v1/resources", json={"resource_type_id": a.resource_type, "name": "Mine"})
     reference_not_found(response, "resource_type_id")
+    own = lab(b, "Globex")
+    response = b.post(
+        "/v1/resources", json={"resource_type_id": own.resource_type, "name": "Mine", "calendar_id": a.calendar}
+    )
+    reference_not_found(response, "calendar_id")
 
 
 @check("GET", "/resources/{resource_id}")
@@ -177,6 +220,7 @@ def _(b: TestClient, a: Seed) -> None:
     own = lab(b, "Globex")
     response = b.patch(f"/v1/resources/{own.resource}", json={"resource_type_id": a.resource_type})
     reference_not_found(response, "resource_type_id")
+    reference_not_found(b.patch(f"/v1/resources/{own.resource}", json={"calendar_id": a.calendar}), "calendar_id")
 
 
 @check("DELETE", "/resources/{resource_id}")
@@ -220,6 +264,10 @@ def _(b: TestClient, a: Seed) -> None:
 @check("POST", "/booking-types")
 def _(b: TestClient, a: Seed) -> None:
     reference_not_found(b.post("/v1/booking-types", json={"workspace_id": a.workspace, "name": "Mine"}), "workspace_id")
+    own = lab(b, "Globex")
+    rules = [{"kind": "overlap", "booking_type_ids": [a.booking_type]}]
+    response = b.post("/v1/booking-types", json={"workspace_id": own.workspace, "name": "Mine", "rules": rules})
+    reference_not_found(response, "rules", 0, "booking_type_ids", 0)
 
 
 @check("GET", "/booking-types/{booking_type_id}")
@@ -230,6 +278,10 @@ def _(b: TestClient, a: Seed) -> None:
 @check("PATCH", "/booking-types/{booking_type_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.patch(f"/v1/booking-types/{a.booking_type}", json={"name": "Taken over"}))
+    own = lab(b, "Globex")
+    rules = [{"kind": "overlap", "booking_type_ids": [a.booking_type]}]
+    response = b.patch(f"/v1/booking-types/{own.booking_type}", json={"rules": rules})
+    reference_not_found(response, "rules", 0, "booking_type_ids", 0)
 
 
 @check("DELETE", "/booking-types/{booking_type_id}")
@@ -295,6 +347,95 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/workspaces/{workspace_id}/timeline")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23)}))
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23), "locale": "de"}))
+
+
+@check("GET", "/calendars")
+def _(b: TestClient, a: Seed) -> None:
+    assert ids(b.get("/v1/calendars")) == set()
+    assert ids(b.get("/v1/calendars", params={"external_id": "cal-1"})) == set()
+
+
+@check("POST", "/calendars")
+def _(b: TestClient, a: Seed) -> None:
+    created = create(b, "/calendars", {"name": "Globex hours", "time_zone": "UTC", "external_id": "cal-1"})
+    assert created["id"] != a.calendar  # external ids are unique per tenant only
+    reference_not_found(b.post("/v1/calendars", json={"name": "Mine", "parent_id": a.calendar}), "parent_id")
+
+
+@check("GET", "/calendars/{calendar_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/calendars/{a.calendar}"))
+
+
+@check("PATCH", "/calendars/{calendar_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/calendars/{a.calendar}", json={"name": "Taken over"}))
+    mine = create(b, "/calendars", {"name": "Mine", "time_zone": "UTC"})["id"]
+    reference_not_found(b.patch(f"/v1/calendars/{mine}", json={"parent_id": a.calendar}), "parent_id")
+
+
+@check("DELETE", "/calendars/{calendar_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/calendars/{a.calendar}"))
+
+
+@check("GET", "/calendars/{calendar_id}/working-time")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/calendars/{a.calendar}/working-time", params={"from": at(0), "to": at(23)}))
+
+
+@check("GET", "/blocked-periods")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/blocked-periods", params={"workspace_id": a.workspace}))
+    not_found(b.get("/v1/blocked-periods", params={"workspace_id": a.workspace, "external_id": "bp-1"}))
+    not_found(b.get("/v1/blocked-periods", params={"workspace_id": a.workspace, "from": at(0), "to": at(23)}))
+
+
+@check("POST", "/blocked-periods")
+def _(b: TestClient, a: Seed) -> None:
+    period = {"name": "Mine", "start": at(0, day=20), "end": at(0, day=22)}
+    reference_not_found(b.post("/v1/blocked-periods", json={**period, "workspace_id": a.workspace}), "workspace_id")
+    own = lab(b, "Globex")
+    response = b.post(
+        "/v1/blocked-periods",
+        json={
+            **period,
+            "workspace_id": own.workspace,
+            "booking_type_ids": [a.booking_type],
+            "node_ids": [a.group, a.node],
+        },
+    )
+    assert error_items(response) == [
+        ("reference.not_found", ["booking_type_ids", 0]),
+        ("reference.not_found", ["node_ids", 0]),
+        ("reference.not_found", ["node_ids", 1]),
+    ]
+    assert create(b, "/blocked-periods", {**period, "workspace_id": own.workspace, "external_id": "bp-1"})
+
+
+@check("GET", "/blocked-periods/{blocked_period_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/blocked-periods/{a.blocked_period}"))
+
+
+@check("PATCH", "/blocked-periods/{blocked_period_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/blocked-periods/{a.blocked_period}", json={"name": "Taken over"}))
+    own = lab(b, "Globex")
+    mine = create(
+        b,
+        "/blocked-periods",
+        {"workspace_id": own.workspace, "name": "Mine", "start": at(0, day=20), "end": at(0, day=22)},
+    )["id"]
+    reference_not_found(b.patch(f"/v1/blocked-periods/{mine}", json={"node_ids": [a.group]}), "node_ids", 0)
+    response = b.patch(f"/v1/blocked-periods/{mine}", json={"booking_type_ids": [a.booking_type]})
+    reference_not_found(response, "booking_type_ids", 0)
+
+
+@check("DELETE", "/blocked-periods/{blocked_period_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/blocked-periods/{a.blocked_period}"))
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

@@ -1,10 +1,13 @@
-"""A workspace's tree, booking types and timeline (spec §5.2, §5.3)."""
+"""A workspace's tree, booking types, blocked periods and timeline (spec §5.2, §5.3; M2 spec §4.4, §10.1)."""
 
 import uuid
 
 from fastapi import Response
 
 from ...schemas import (
+    BlockedPeriodIn,
+    BlockedPeriodOut,
+    BlockedPeriodPatch,
     BookingTypeIn,
     BookingTypeOut,
     BookingTypePatch,
@@ -14,12 +17,26 @@ from ...schemas import (
     Page,
     TimelineOut,
 )
-from ..routing import Cursor, ExternalIdFilter, Limit, Session, TimeFrom, TimeTo, make_router, no_content, problems
+from ..routing import (
+    Cursor,
+    ExternalIdFilter,
+    Limit,
+    Locale,
+    OptionalTimeFrom,
+    OptionalTimeTo,
+    Session,
+    TimeFrom,
+    TimeTo,
+    make_router,
+    no_content,
+    problems,
+)
 
-__all__ = ["booking_types", "nodes", "timeline"]
+__all__ = ["blocked_periods", "booking_types", "nodes", "timeline"]
 
 nodes = make_router("tree")
 booking_types = make_router("booking types")
+blocked_periods = make_router("blocked periods")
 timeline = make_router("timeline")
 
 
@@ -67,6 +84,8 @@ def list_booking_types(
 
 @booking_types.post("/booking-types", status_code=201, responses=problems(409, 415))
 def create_booking_type(s: Session, body: BookingTypeIn) -> BookingTypeOut:
+    """`granularity` and `minute_step` set the grid that bookings start and end on, in the workspace's zone; `rules`
+    (at most 20) are checked on every booking, rejecting it or adding a warning."""
     return s.booking_types.create(body)
 
 
@@ -89,6 +108,53 @@ def delete_booking_type(s: Session, booking_type_id: uuid.UUID) -> Response:
     return no_content()
 
 
+# --- blocked periods --------------------------------------------------------------------------------------------------
+
+
+@blocked_periods.get("/blocked-periods", responses=problems())
+def list_blocked_periods(
+    s: Session,
+    workspace_id: uuid.UUID,
+    start: OptionalTimeFrom = None,
+    end: OptionalTimeTo = None,
+    external_id: ExternalIdFilter = None,
+    limit: Limit = 100,
+    cursor: Cursor = None,
+) -> Page[BlockedPeriodOut]:
+    """A workspace's blocked periods; with `from` and `to` (both, at most 400 days apart), those that overlap
+    `[from, to)`."""
+    return s.blocked_periods.list(
+        workspace_id, start=start, end=end, limit=limit, cursor=cursor, external_id=external_id
+    )
+
+
+@blocked_periods.post("/blocked-periods", status_code=201, responses=problems(409, 415))
+def create_blocked_period(s: Session, body: BlockedPeriodIn) -> BlockedPeriodOut:
+    """Rejects (or, with `on_violation: warn`, flags) the bookings that overlap `[start, end)`: of the types in
+    `booking_type_ids` (empty: every type), on the resources under the nodes in `node_ids` (empty: the whole tree).
+    Writing takes `workspace.admin`."""
+    return s.blocked_periods.create(body)
+
+
+@blocked_periods.get("/blocked-periods/{blocked_period_id}", responses=problems())
+def get_blocked_period(s: Session, blocked_period_id: uuid.UUID) -> BlockedPeriodOut:
+    return s.blocked_periods.get(blocked_period_id)
+
+
+@blocked_periods.patch("/blocked-periods/{blocked_period_id}", responses=problems(409, 415))
+def update_blocked_period(s: Session, blocked_period_id: uuid.UUID, body: BlockedPeriodPatch) -> BlockedPeriodOut:
+    """Changes only the properties sent. Bookings already made stay as they are."""
+    return s.blocked_periods.update(blocked_period_id, body)
+
+
+@blocked_periods.delete(
+    "/blocked-periods/{blocked_period_id}", status_code=204, response_class=Response, responses=problems()
+)
+def delete_blocked_period(s: Session, blocked_period_id: uuid.UUID) -> Response:
+    s.blocked_periods.delete(blocked_period_id)
+    return no_content()
+
+
 # --- timeline ---------------------------------------------------------------------------------------------------------
 
 
@@ -98,7 +164,9 @@ def get_timeline(
     workspace_id: uuid.UUID,
     start: TimeFrom,
     end: TimeTo,
+    locale: Locale = "en",
 ) -> TimelineOut:
     """Everything a timeline view of `[from, to)` needs. `busy` carries only the load other workspaces put on
-    resources in this tree: no ids, types or details."""
-    return s.timeline(workspace_id, start=start, end=end)
+    resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
+    calendar a resource in the tree uses; `blocked_periods` those that overlap the window."""
+    return s.timeline(workspace_id, start=start, end=end, locale=locale)

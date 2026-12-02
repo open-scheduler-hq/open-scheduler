@@ -209,7 +209,7 @@ DayValue = Annotated[
     BeforeValidator(_number_only),
     Field(ge=0, le=1, max_digits=5, decimal_places=4),
     PlainSerializer(_json_number, when_used="json"),
-    WithJsonSchema({"type": "number", "minimum": 0, "maximum": 1}, mode="validation"),
+    WithJsonSchema({"type": "number", "minimum": 0, "maximum": 1}),  # both ways: calendars send back what they take
 ]
 DayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 # What a broken rule or blocked period does: fail the request (422), or save and return a warning (M2 spec §4.2).
@@ -450,7 +450,9 @@ class CalendarExceptionIn(_In):
     end_date: LocalDate
     hours: DayHours = Field(default_factory=list[HoursIn])
     name: Annotated[str, Field(max_length=200)] = ""
-    day_value: DayValue = Decimal(1)  # what a whole day off on these dates counts in day quotas
+    # What a whole day off on these dates counts in day quotas. A factory, so that the documented default is the
+    # number 1 both ways (a plain Decimal default is documented as "1" for requests).
+    day_value: DayValue = Field(default_factory=lambda: Decimal(1), json_schema_extra={"default": 1})
 
     @field_validator("end_date")
     @classmethod

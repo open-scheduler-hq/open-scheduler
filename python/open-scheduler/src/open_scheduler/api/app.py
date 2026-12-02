@@ -12,7 +12,8 @@ Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `h
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, FastAPI
@@ -25,8 +26,9 @@ from ..service import Scheduler
 from ..storage import Database
 from .problems import Problem, install_problem_handlers
 from .routes.bookings import bookings
+from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
-from .routes.workspace_parts import booking_types, nodes, timeline
+from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline
 from .routing import STATE_KEY
 
 __all__ = ["create_app", "openapi_document", "render_openapi"]
@@ -40,12 +42,14 @@ def create_app(
     *,
     plugins: Sequence[object] = (),
     load_entry_points: bool = True,
+    clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
-    the discovery of installed plugins."""
+    the discovery of installed plugins; `clock` returns the current time as an aware datetime (default: the system
+    clock), for tests and demos that need a fixed "now"."""
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
-    scheduler = Scheduler(db, hooks, plugins=plugins, load_entry_points=load_entry_points)
+    scheduler = Scheduler(db, hooks, plugins=plugins, load_entry_points=load_entry_points, clock=clock)
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
     # The document itself is `app.openapi()`, and `openapi.json` in every release.
     app = FastAPI(
@@ -61,7 +65,18 @@ def create_app(
     install_problem_handlers(app)
 
     v1 = APIRouter(prefix=API_PREFIX)
-    for router in (workspaces, resource_types, resources, nodes, booking_types, bookings, timeline):
+    routers = (
+        workspaces,
+        resource_types,
+        resources,
+        calendars,
+        nodes,
+        booking_types,
+        blocked_periods,
+        bookings,
+        timeline,
+    )
+    for router in routers:
         v1.include_router(router)
     app.include_router(v1)
 

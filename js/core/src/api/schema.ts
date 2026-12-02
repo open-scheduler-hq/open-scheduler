@@ -130,6 +130,74 @@ export interface paths {
         patch: operations["update_resource"];
         trace?: never;
     };
+    "/v1/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Calendars */
+        get: operations["list_calendars"];
+        put?: never;
+        /**
+         * Create Calendar
+         * @description A calendar without a `parent_id` needs a `time_zone`; one with a parent inherits what it leaves out: its zone,
+         *     its weeks, its holidays, and the exceptions it adds to.
+         */
+        post: operations["create_calendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/calendars/{calendar_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calendar */
+        get: operations["get_calendar"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Calendar
+         * @description 409 `calendar.in_use` while a resource, a resource type or another calendar uses it.
+         */
+        delete: operations["delete_calendar"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Calendar
+         * @description Changes only the properties sent; `weeks`, `holidays`, `exceptions` and `metadata` are replaced as a whole.
+         */
+        patch: operations["update_calendar"];
+        trace?: never;
+    };
+    "/v1/calendars/{calendar_id}/working-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Working Time
+         * @description The calendar's working and non-working time in `[from, to)`, resolved with its ancestors. The window is at
+         *     most 400 days long and lies within the years 2 to 9998.
+         */
+        get: operations["get_working_time"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/nodes": {
         parameters: {
             query?: never;
@@ -188,7 +256,11 @@ export interface paths {
         /** List Booking Types */
         get: operations["list_booking_types"];
         put?: never;
-        /** Create Booking Type */
+        /**
+         * Create Booking Type
+         * @description `granularity` and `minute_step` set the grid that bookings start and end on, in the workspace's zone; `rules`
+         *     (at most 20) are checked on every booking, rejecting it or adding a warning.
+         */
         post: operations["create_booking_type"];
         delete?: never;
         options?: never;
@@ -218,6 +290,55 @@ export interface paths {
         patch: operations["update_booking_type"];
         trace?: never;
     };
+    "/v1/blocked-periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Blocked Periods
+         * @description A workspace's blocked periods; with `from` and `to` (both, at most 400 days apart), those that overlap
+         *     `[from, to)`.
+         */
+        get: operations["list_blocked_periods"];
+        put?: never;
+        /**
+         * Create Blocked Period
+         * @description Rejects (or, with `on_violation: warn`, flags) the bookings that overlap `[start, end)`: of the types in
+         *     `booking_type_ids` (empty: every type), on the resources under the nodes in `node_ids` (empty: the whole tree).
+         *     Writing takes `workspace.admin`.
+         */
+        post: operations["create_blocked_period"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/blocked-periods/{blocked_period_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Blocked Period */
+        get: operations["get_blocked_period"];
+        put?: never;
+        post?: never;
+        /** Delete Blocked Period */
+        delete: operations["delete_blocked_period"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Blocked Period
+         * @description Changes only the properties sent. Bookings already made stay as they are.
+         */
+        patch: operations["update_blocked_period"];
+        trace?: never;
+    };
     "/v1/bookings": {
         parameters: {
             query?: never;
@@ -233,8 +354,9 @@ export interface paths {
         put?: never;
         /**
          * Create Booking
-         * @description The workspace comes from the booking type. 409 `booking.conflict` when the capacity check rejects it;
-         *     `warnings` lists overflows on types that only warn.
+         * @description The workspace comes from the booking type. 422 when the type's grid, its rules or a blocked period reject it
+         *     (one item per broken rule), else 409 `booking.conflict` when the capacity check does; `warnings` lists what was
+         *     let through: overflows and broken rules that only warn.
          */
         post: operations["create_booking"];
         delete?: never;
@@ -260,7 +382,8 @@ export interface paths {
         head?: never;
         /**
          * Update Booking
-         * @description Changes only the properties sent; `resources`, `fields` and `metadata` are replaced as a whole.
+         * @description Changes only the properties sent; `resources`, `fields` and `metadata` are replaced as a whole. Rules are
+         *     checked again when the times, resources, amounts or type change, and only for what the change adds.
          */
         patch: operations["update_booking"];
         trace?: never;
@@ -275,7 +398,8 @@ export interface paths {
         /**
          * Get Timeline
          * @description Everything a timeline view of `[from, to)` needs. `busy` carries only the load other workspaces put on
-         *     resources in this tree: no ids, types or details.
+         *     resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
+         *     calendar a resource in the tree uses; `blocked_periods` those that overlap the window.
          */
         get: operations["get_timeline"];
         put?: never;
@@ -312,6 +436,48 @@ export interface components {
             resource_id: string;
             /** Amount */
             amount: number | null;
+        };
+        /**
+         * BlockedPeriodIn
+         * @description No bookings of `booking_type_ids` (empty: every type) on `node_ids` (empty: the whole tree; a node covers its
+         *     resource and everything below it) in `[start, end)` (M2 spec §4.4).
+         */
+        BlockedPeriodIn: {
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Booking Type Ids */
+            booking_type_ids?: string[];
+            /** Node Ids */
+            node_ids?: string[];
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
+            /** Description */
+            description?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id?: string | null;
         };
         /** BlockedPeriodOut */
         BlockedPeriodOut: {
@@ -364,6 +530,29 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** BlockedPeriodPatch */
+        BlockedPeriodPatch: {
+            /** Name */
+            name?: string | null;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Booking Type Ids */
+            booking_type_ids?: string[] | null;
+            /** Node Ids */
+            node_ids?: string[] | null;
+            /** On Violation */
+            on_violation?: ("reject" | "warn") | null;
+            /** Description */
+            description?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+            /** External Id */
+            external_id?: string | null;
         };
         /**
          * Blocks
@@ -688,6 +877,122 @@ export interface components {
             load: number;
         };
         /**
+         * CalendarExceptionIn
+         * @description Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed.
+         */
+        CalendarExceptionIn: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Hours */
+            hours?: components["schemas"]["HoursIn"][];
+            /**
+             * Name
+             * @default
+             */
+            name?: string;
+            /**
+             * Day Value
+             * @default 1
+             */
+            day_value?: number;
+        };
+        /**
+         * CalendarIn
+         * @description When something works (M2 spec §3.1). Without a parent it needs a `time_zone`; `weeks: []` inherits the parent's
+         *     weeks, or works around the clock without a parent.
+         */
+        CalendarIn: {
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Time Zone */
+            time_zone?: string | null;
+            /** Weeks */
+            weeks?: components["schemas"]["WeekPatternIn"][];
+            /** Holidays */
+            holidays?: components["schemas"]["HolidayRegionIn"][];
+            /** Exceptions */
+            exceptions?: components["schemas"]["CalendarExceptionIn"][];
+            /** Description */
+            description?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id?: string | null;
+        };
+        /** CalendarOut */
+        CalendarOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Time Zone */
+            time_zone: string | null;
+            /** Weeks */
+            weeks: components["schemas"]["WeekPatternIn"][];
+            /** Holidays */
+            holidays: components["schemas"]["HolidayRegionIn"][];
+            /** Exceptions */
+            exceptions: components["schemas"]["CalendarExceptionIn"][];
+            /** Description */
+            description: string | null;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** CalendarPatch */
+        CalendarPatch: {
+            /** Name */
+            name?: string | null;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Time Zone */
+            time_zone?: string | null;
+            /** Weeks */
+            weeks?: components["schemas"]["WeekPatternIn"][] | null;
+            /** Holidays */
+            holidays?: components["schemas"]["HolidayRegionIn"][] | null;
+            /** Exceptions */
+            exceptions?: components["schemas"]["CalendarExceptionIn"][] | null;
+            /** Description */
+            description?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+            /** External Id */
+            external_id?: string | null;
+        };
+        /**
          * DurationRuleIn
          * @description A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone.
          */
@@ -737,6 +1042,53 @@ export interface components {
          * @enum {string}
          */
         FieldType: "text" | "number" | "boolean" | "date" | "select";
+        /**
+         * HolidayRegionIn
+         * @description Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library.
+         */
+        HolidayRegionIn: {
+            /** Country */
+            country: string;
+            /** Subdivision */
+            subdivision?: string | null;
+            /** Categories */
+            categories?: string[];
+            /**
+             * Observed
+             * @default true
+             */
+            observed?: boolean;
+        };
+        /**
+         * HoursIn
+         * @description An interval of local time in a day, `HH:MM`: `start` before `end`, `end` at most `24:00`.
+         */
+        HoursIn: {
+            /**
+             * Start
+             * @example 09:00
+             */
+            start: string;
+            /**
+             * End
+             * @example 17:00
+             * @example 24:00
+             */
+            end: string;
+        };
+        /** IntervalOut */
+        IntervalOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+        };
         /**
          * NodeIn
          * @description A resource node (`resource_id`) or a group node (`label`): exactly one of the two.
@@ -858,6 +1210,13 @@ export interface components {
              */
             on_violation?: "reject" | "warn";
         };
+        /** Page[BlockedPeriodOut] */
+        Page_BlockedPeriodOut_: {
+            /** Items */
+            items: components["schemas"]["BlockedPeriodOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /** Page[BookingOut] */
         Page_BookingOut_: {
             /** Items */
@@ -869,6 +1228,13 @@ export interface components {
         Page_BookingTypeOut_: {
             /** Items */
             items: components["schemas"]["BookingTypeOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** Page[CalendarOut] */
+        Page_CalendarOut_: {
+            /** Items */
+            items: components["schemas"]["CalendarOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -1095,6 +1461,35 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * WeekPatternIn
+         * @description Weekly working hours in force from `from` (null: before every other pattern). A day left out doesn't work.
+         */
+        WeekPatternIn: {
+            /** From */
+            from?: string | null;
+            /** Days */
+            days?: {
+                [key: string]: components["schemas"]["HoursIn"][];
+            };
+        };
+        /**
+         * WorkingTimeOut
+         * @description A calendar's working and non-working time in a window, as resolved with its ancestors (M2 spec §3.3).
+         */
+        WorkingTimeOut: {
+            /**
+             * Calendar Id
+             * Format: uuid
+             */
+            calendar_id: string;
+            /** Time Zone */
+            time_zone: string;
+            /** Working */
+            working: components["schemas"]["IntervalOut"][];
+            /** Non Working */
+            non_working: components["schemas"]["NonWorkingOut"][];
         };
         /**
          * WorkingTimeRuleIn
@@ -2255,6 +2650,414 @@ export interface operations {
             };
         };
     };
+    list_calendars: {
+        parameters: {
+            query?: {
+                /** @description Page size (1–1000). */
+                limit?: number;
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string | null;
+                external_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_CalendarOut_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_calendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_working_time: {
+        parameters: {
+            query: {
+                /** @description Window start, with an offset (e.g. `Z`). */
+                from: string;
+                /** @description Window end (exclusive), at most 400 days after `from`. */
+                to: string;
+                /** @description The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language. */
+                locale?: string;
+            };
+            header?: never;
+            path: {
+                calendar_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkingTimeOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_nodes: {
         parameters: {
             query?: never;
@@ -2864,6 +3667,345 @@ export interface operations {
             };
         };
     };
+    list_blocked_periods: {
+        parameters: {
+            query: {
+                workspace_id: string;
+                /** @description Window start, with an offset. */
+                from?: string | null;
+                /** @description Window end (exclusive). */
+                to?: string | null;
+                external_id?: string | null;
+                /** @description Page size (1–1000). */
+                limit?: number;
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_BlockedPeriodOut_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_blocked_period: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockedPeriodIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedPeriodOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_blocked_period: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                blocked_period_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedPeriodOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_blocked_period: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                blocked_period_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_blocked_period: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                blocked_period_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockedPeriodPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedPeriodOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_bookings: {
         parameters: {
             query: {
@@ -3234,6 +4376,8 @@ export interface operations {
                 from: string;
                 /** @description Window end (exclusive), at most 400 days after `from`. */
                 to: string;
+                /** @description The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language. */
+                locale?: string;
             };
             header?: never;
             path: {

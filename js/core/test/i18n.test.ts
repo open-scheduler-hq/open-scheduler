@@ -72,6 +72,8 @@ const UI = [
   'ui.busy_load',
   'ui.group_not_bookable',
   'ui.close',
+  'ui.blocked',
+  'ui.now',
 ];
 
 const SAMPLE_PARAMS = {
