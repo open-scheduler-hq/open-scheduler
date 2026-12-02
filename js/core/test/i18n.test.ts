@@ -163,6 +163,14 @@ describe('formatProblem', () => {
     expect(createTranslator('de').formatProblem(conflict)).toMatch(/Microscope.*09:00/);
   });
 
+  it('shows times in the zone it’s given, e.g. a timeline’s display zone', () => {
+    const conflict = problem(409, 'booking.conflict', { params: SAMPLE_PARAMS });
+    const kolkata = createTranslator('de', { timeZone: 'Asia/Kolkata' });
+    expect(kolkata.timeZone).toBe('Asia/Kolkata');
+    expect(kolkata.formatProblem(conflict)).toMatch(/14:30.*16:30/);
+    expect(createTranslator('de').timeZone).toBeUndefined();
+  });
+
   it('lists each item of a validation problem', () => {
     const en = createTranslator('en');
     const invalid = problem(422, 'validation_failed', {

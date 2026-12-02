@@ -143,11 +143,14 @@ export class TimelineController {
     return toSchedulerData(timeline, { ...this.#mapping, zone: this.zone ?? timeline.workspace.time_zone });
   }
 
+  /** The UTC window for `[from, to)`, at most as long as the server allows. */
   #window(from: Date, to: Date): [Date, Date] {
     const zone = this.zone;
-    if (zone !== undefined) return [fromWallClock(from, zone), fromWallClock(to, zone)];
-    const start = from.getTime() - WIDEST_GAP_MS;
-    return [new Date(start), new Date(Math.min(to.getTime() + WIDEST_GAP_MS, start + MAX_WINDOW_MS))];
+    const [start, end] =
+      zone === undefined
+        ? [from.getTime() - WIDEST_GAP_MS, to.getTime() + WIDEST_GAP_MS]
+        : [fromWallClock(from, zone).getTime(), fromWallClock(to, zone).getTime()];
+    return [new Date(start), new Date(Math.min(end, start + MAX_WINDOW_MS))];
   }
 
   /** The workspace's booking types from the last load, in the server's order. */
@@ -211,17 +214,39 @@ export class TimelineController {
   }
 
   #movedTimes(known: Booking | undefined, change: MoveChange): { start?: Date; end?: Date } {
-    const start = change.start && this.#utc(change.start, known?.start);
-    const end = change.end && this.#utc(change.end, known?.end);
-    const type = known && this.#types.get(known.booking_type_id);
+    if (!known) {
+      const start = change.start && this.fromDisplay(change.start);
+      const end = change.end && this.fromDisplay(change.end);
+      return { ...(start && { start }), ...(end && { end }) };
+    }
+    const shown = (iso: string) => this.toDisplay(new Date(iso));
+    const times = this.timesToSend(
+      known.booking_type_id,
+      change.start ?? shown(known.start),
+      change.end ?? shown(known.end),
+      known,
+    );
+    return { ...(change.start && { start: times.start }), ...(change.end && { end: times.end }) };
+  }
+
+  /**
+   * The UTC times to send for an edit that shows a booking of type `typeId` from `start` to `end` (display wall
+   * clock), from a drag or from the editor. A time shown where `known` has it keeps its exact value; every other time
+   * goes to the nearest time of the type's grid in the workspace's zone (spec §10.4): both, for a new booking or one
+   * that changes type.
+   */
+  timesToSend(typeId: string, start: Date, end: Date, known?: Booking): { start: Date; end: Date } {
+    const from = this.#utc(start, known?.start);
+    const to = this.#utc(end, known?.end);
+    const type = this.#types.get(typeId);
     const zone = this.#workspaceZone;
-    if (!known || !type || zone === undefined) return { ...(start && { start }), ...(end && { end }) };
+    if (!type || zone === undefined) return { start: from, end: to };
+    const retyped = known === undefined || known.booking_type_id !== typeId;
     const moved = {
-      start: start !== undefined && start.getTime() !== Date.parse(known.start),
-      end: end !== undefined && end.getTime() !== Date.parse(known.end),
+      start: retyped || from.getTime() !== Date.parse(known.start),
+      end: retyped || to.getTime() !== Date.parse(known.end),
     };
-    const aligned = alignEdit(start ?? new Date(known.start), end ?? new Date(known.end), moved, gridOf(type), zone);
-    return { ...(start && { start: aligned.start }), ...(end && { end: aligned.end }) };
+    return alignEdit(from, to, moved, gridOf(type), zone);
   }
 
   /** A shown time as UTC: `knownIso` itself when it's shown there, so an endpoint nobody moved never changes. */

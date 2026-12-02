@@ -7,26 +7,41 @@
  *
  * Bryntum's texts follow one locale per page (its `LocaleManager` is global), so two timelines with different `locale`
  * attributes share the last one's Bryntum texts; our own messages follow each element's attribute.
+ *
+ * Times show in a display zone (M2 spec §10.2): the `time-zone` attribute's, else the workspace's. Each resource row
+ * shades its non-working time and hatches the blocked periods over it, every row has a line at the current time, and
+ * drags and resizes snap to the booking type's grid (§10.3, §10.4).
  */
 import { LocaleManager, type Model, Store, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
 import '@bryntum/grid-community/lib/Grid/column/TreeColumn.js';
 import '@bryntum/grid-community/lib/Grid/feature/Tree.js';
-import type { ColumnStore } from '@bryntum/grid-community';
-import type { AssignmentModel, EventModel, ProjectModelCommunity, ResourceModel } from '@bryntum/scheduler-community';
+import type { ColumnStore, Row } from '@bryntum/grid-community';
+import type {
+  AssignmentModel,
+  EventModel,
+  ProjectModelCommunity,
+  ResourceModel,
+  ViewPreset,
+} from '@bryntum/scheduler-community';
 import { Scheduler } from '@bryntum/scheduler-community';
 // Bryntum's German texts; English is built in.
 import '@bryntum/scheduler-community/lib/Scheduler/localization/De.js';
 import {
   type Booking,
+  type BookingType,
   createApiClient,
   createTranslator,
   type EditResult,
   type Failure,
+  finestGrid,
+  gridOf,
+  isZone,
   type Locale,
   localProblem,
   type Problem,
   ProblemError,
+  type RangeRow,
   type ResourceRow,
   type SchedulerData,
   TimelineController,
@@ -34,10 +49,13 @@ import {
   type Warning,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
+import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
 import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
 import { emit, type OsTimelineEventMap } from './events';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { covers, loadWindow, type Range, visibleRange } from './range';
+import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
+import { putTimes } from './times';
 import { Toasts } from './toast';
 
 export type HeaderSource = () => Record<string, string> | Promise<Record<string, string>>;
@@ -50,6 +68,8 @@ const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
 /** Bryntum's `En` starts weeks on Sunday and `De` on Monday; the week view follows. */
 const WEEK_STARTS: Record<Locale, number> = { en: 0, de: 1 };
 const RANGE_DEBOUNCE_MS = 200;
+/** The current-time line moves every minute. */
+const CLOCK_MS = 60_000;
 
 /** What Bryntum's async finalize hooks hand us (the typings call some of these `object`). */
 interface FinalizeContext {
@@ -84,7 +104,21 @@ interface EditorFields {
   typeField?: { label: string; on: (event: 'change', handler: (change: TypeChange) => void) => void };
   descriptionField?: { label: string };
   amountField?: { label: string; placeholder: string; hidden: boolean; value: number | null };
+  /** Bryntum's date fields, each partnered with a time field: the two share one full Date. */
+  startDateField?: { value: Date | null };
+  endDateField?: { value: Date | null };
+  startTimeField?: { hidden: boolean; step: unknown };
+  endTimeField?: { hidden: boolean; step: unknown };
 }
+
+/** How an accepted edit settles: `provisional` is the bar a new booking was drawn as; `fromEditor`, saved there. */
+interface Settling {
+  provisional?: EventModel;
+  fromEditor?: boolean;
+}
+
+/** The schedule tooltip's hook for a message under its time (missing from Bryntum's config typings). */
+type TipText = (date: Date, event: Event | undefined, resourceRecord: ResourceModel | undefined) => string;
 
 function isBusy(record: Model | undefined): boolean {
   return record?.get('busy') === true;
@@ -129,6 +163,12 @@ export class OsTimeline extends HTMLElement {
   /** The booking in the editor, and the editors whose type field we listen to. */
   #editing: EventModel | undefined;
   readonly #watchedEditors = new WeakSet<object>();
+  /** For a booking in the editor: its fields as the editor opened, and its times. Undefined for a new booking. */
+  #opened: { fields: Span; span: Span } | undefined;
+  /** Non-working time and blocked periods by row id, from the last load. */
+  #ranges: Record<string, RangeRow[]> = {};
+  #clock: ReturnType<typeof setInterval> | undefined;
+  #warnedZone: string | undefined;
 
   constructor() {
     super();
@@ -159,6 +199,8 @@ export class OsTimeline extends HTMLElement {
   disconnectedCallback(): void {
     this.#loadToken++;
     clearTimeout(this.#rangeTimer);
+    clearInterval(this.#clock);
+    this.#clock = undefined;
     this.#toasts.clear();
     this.#scheduler?.destroy();
     this.#scheduler = undefined;
@@ -169,7 +211,7 @@ export class OsTimeline extends HTMLElement {
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (oldValue === newValue) return;
-    if (name === 'api-base' || name === 'workspace' || name === 'credentials') this.#rebuildClient = true;
+    if (['api-base', 'workspace', 'credentials', 'time-zone'].includes(name)) this.#rebuildClient = true;
     this.#schedule();
   }
 
@@ -198,6 +240,7 @@ export class OsTimeline extends HTMLElement {
     const options = read.options;
     const before = this.#options;
     this.#options = options;
+    this.#checkZone(options.timeZone);
     if (before?.locale !== options.locale) this.#applyLocale(options.locale);
     if (this.#rebuildClient || !this.#controller) {
       this.#rebuildClient = false;
@@ -206,7 +249,11 @@ export class OsTimeline extends HTMLElement {
         credentials: options.credentials,
         ...(this.#getHeaders ? { getHeaders: this.#getHeaders } : {}),
       });
-      this.#controller = new TimelineController({ client, workspaceId: options.workspaceId });
+      this.#controller = new TimelineController({
+        client,
+        workspaceId: options.workspaceId,
+        timeZone: options.timeZone,
+      });
       this.#loaded = undefined;
     }
     const visible = visibleRange(options.view, options.date, WEEK_STARTS[options.locale]);
@@ -229,8 +276,22 @@ export class OsTimeline extends HTMLElement {
     return this.#translator.t(code, params);
   }
 
+  /** An unknown zone shows the workspace's (spec §10.2); a host developer gets told once. */
+  #checkZone(zone: string | null): void {
+    if (zone === null || zone.toLowerCase() === 'local' || isZone(zone) || this.#warnedZone === zone) return;
+    this.#warnedZone = zone;
+    console.warn(`<os-timeline> doesn't know the time zone "${zone}"; it shows the workspace's.`);
+  }
+
+  /** Our messages follow the element's locale, and show times in the display zone once it's known. */
+  #syncTranslator(locale: Locale): void {
+    const zone = this.#controller?.zone;
+    if (this.#translator.locale === locale && this.#translator.timeZone === zone) return;
+    this.#translator = createTranslator(locale, zone === undefined ? {} : { timeZone: zone });
+  }
+
   #applyLocale(locale: Locale): void {
-    this.#translator = createTranslator(locale);
+    this.#syncTranslator(locale);
     void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
     const scheduler = this.#scheduler;
     if (!scheduler) return;
@@ -249,11 +310,17 @@ export class OsTimeline extends HTMLElement {
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
       infiniteScroll: true,
+      // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
+      snap: true,
       viewPreset: PRESETS[view],
       startDate: visible.start,
       endDate: visible.end,
       visibleDate: { date: visible.start, block: 'start' },
       resourceStore: { tree: true },
+      listeners: {
+        // In the config, so every row gets its layer. Its `source` is the grid's row manager (docs/bryntum.md).
+        renderRow: ({ row, record }: { row: Row; record: Model }) => this.#paintRow(row, String(record.id)),
+      },
       columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: 220, editable: false }],
       eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) => StringHelper.encodeHtml(eventRecord.name ?? ''),
       features: {
@@ -310,7 +377,20 @@ export class OsTimeline extends HTMLElement {
       beforeEventSave: this.#onSave,
       beforeEventDelete: this.#onDelete,
       visibleDateRangeChange: this.#onRange,
+      // A drag or resize snaps to its booking's type; afterwards, and for drawing, the finest grid applies.
+      beforeEventDrag: this.#snapToType,
+      beforeEventResize: this.#snapToType,
+      eventDragAbort: this.#snapToFinest,
+      eventResizeEnd: this.#snapToFinest,
+      beforeDragCreate: this.#snapToFinest,
+      presetChange: this.#snapToFinest,
     });
+    scheduler.on('afterEventDrop', this.#snapToFinest);
+    // Hovering the empty schedule names the holiday, exception or blocked period under the pointer.
+    const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as { getText: TipText };
+    scheduleTooltip.getText = (date, event, resourceRecord) => this.#rangeText(date, event, resourceRecord);
+    clearInterval(this.#clock);
+    this.#clock = setInterval(this.#repaintRanges, CLOCK_MS);
     return scheduler;
   }
 
@@ -320,7 +400,13 @@ export class OsTimeline extends HTMLElement {
     const when = new Intl.DateTimeFormat(this.#translator.locale, { dateStyle: 'medium', timeStyle: 'short' });
     const lines = [`<strong>${encode(record.name ?? '')}</strong>`];
     if (record.startDate instanceof Date && record.endDate instanceof Date) {
-      lines.push(encode(when.formatRange(record.startDate, record.endDate)));
+      // A day-based type's booking reads as the days it includes (M2 spec §10.4).
+      const granularity = this.#typeOf(record.get('bookingTypeId'))?.granularity;
+      const days = (granularity === 'day' || granularity === 'half_day') && this.#showsWorkspaceZone();
+      const text = days
+        ? daysText(record.startDate, record.endDate, this.#translator.locale)
+        : when.formatRange(record.startDate, record.endDate);
+      lines.push(encode(text));
     }
     const description = record.get('description');
     if (typeof description === 'string' && description !== '') lines.push(encode(description));
@@ -357,8 +443,12 @@ export class OsTimeline extends HTMLElement {
       const data = await controller.load(window.start, window.end);
       if (token !== this.#loadToken || this.#scheduler !== scheduler) return; // a newer load or a teardown won
       this.#types.data = controller.bookingTypes.map((type) => ({ id: type.id, name: type.name, color: type.color }));
+      this.#ranges = data.ranges;
       await (scheduler.project as ProjectModelCommunity).loadInlineData(this.#storeData(data, scheduler));
       this.#loaded = window;
+      this.#syncTranslator(this.#translator.locale);
+      this.#snapToFinest();
+      this.#repaintRanges();
     } catch (error) {
       if (token !== this.#loadToken) return;
       if (!(error instanceof ProblemError)) console.error(error);
@@ -472,17 +562,27 @@ export class OsTimeline extends HTMLElement {
 
   #onEditorShow = ({ editor, eventRecord }: { editor: { widgetMap: EditorFields }; eventRecord: EventModel }) => {
     this.#editing = eventRecord;
-    const { typeField, descriptionField, amountField } = editor.widgetMap;
-    if (typeField && amountField && !this.#watchedEditors.has(editor)) {
+    const fields = editor.widgetMap;
+    const { typeField, descriptionField, amountField } = fields;
+    if (typeField && !this.#watchedEditors.has(editor)) {
       this.#watchedEditors.add(editor);
-      // On a new booking the amount follows the chosen type's default until the user picks an amount.
       typeField.on('change', ({ value, oldValue, userAction }) => {
-        if (!userAction || !this.#editing?.isCreating) return;
-        amountField.value = followTypeDefault(
-          amountField.value,
-          this.#defaultAmount(oldValue),
-          this.#defaultAmount(value),
-        );
+        if (!userAction) return;
+        // On a new booking the amount follows the chosen type's default until the user picks an amount.
+        if (amountField && this.#editing?.isCreating) {
+          amountField.value = followTypeDefault(
+            amountField.value,
+            this.#defaultAmount(oldValue),
+            this.#defaultAmount(value),
+          );
+        }
+        // Switching to or from a day type switches the end between the last day included and the end itself.
+        const after = this.#typeOf(value);
+        const shown = this.#fieldsOf(fields);
+        if (shown) {
+          this.#setFields(fields, refitFields(shown, this.#showsDays(this.#typeOf(oldValue)), this.#showsDays(after)));
+        }
+        this.#fitTimeFields(fields, after);
       });
     }
     if (typeField) typeField.label = this.#t('ui.type');
@@ -492,10 +592,58 @@ export class OsTimeline extends HTMLElement {
       amountField.placeholder = this.#t('ui.full_capacity');
       amountField.hidden = !eventRecord.isCreating && eventRecord.assignments.length > 1;
     }
+    // A day type's editor shows the last day included (M2 spec §10.4). The fields hold what Bryntum loaded.
+    const type = this.#typeOf(eventRecord.get('bookingTypeId'));
+    const span = { start: eventRecord.startDate as Date, end: eventRecord.endDate as Date };
+    if (this.#showsDays(type)) this.#setFields(fields, daysFields(span));
+    this.#opened = eventRecord.isCreating ? undefined : { fields: this.#fieldsOf(fields) ?? span, span };
+    // Bryntum sets the time fields' step from the time resolution after this event (docs/bryntum.md).
+    queueMicrotask(() => this.#fitTimeFields(fields, type));
   };
 
   #defaultAmount(typeId: unknown): number | null {
-    return this.#controller?.bookingTypes.find((type) => type.id === typeId)?.default_amount ?? null;
+    return this.#typeOf(typeId)?.default_amount ?? null;
+  }
+
+  #typeOf(typeId: unknown): BookingType | undefined {
+    return this.#controller?.bookingTypes.find((type) => type.id === typeId);
+  }
+
+  /** Whether the timeline shows the workspace's zone, whose days day-based types are made of. */
+  #showsWorkspaceZone(): boolean {
+    const controller = this.#controller;
+    return controller?.workspaceZone !== undefined && controller.zone === controller.workspaceZone;
+  }
+
+  /**
+   * Whether the editor shows a type's bookings as whole days, with the last day included and no times: `day` types,
+   * in the workspace's zone. In another zone their days don't fall on the shown days, so times show as for others.
+   */
+  #showsDays(type: BookingType | undefined): boolean {
+    return type?.granularity === 'day' && this.#showsWorkspaceZone();
+  }
+
+  #fieldsOf(fields: EditorFields): Span | undefined {
+    const start = fields.startDateField?.value;
+    const end = fields.endDateField?.value;
+    return start instanceof Date && end instanceof Date ? { start, end } : undefined;
+  }
+
+  /** The start first: Bryntum then moves the end to keep the duration, and the end is set after it. */
+  #setFields(fields: EditorFields, span: Span): void {
+    if (fields.startDateField) fields.startDateField.value = new Date(span.start.getTime());
+    if (fields.endDateField) fields.endDateField.value = new Date(span.end.getTime());
+  }
+
+  /** The time fields step by the type's grid (half days: 12 hours), and hide while the editor shows whole days. */
+  #fitTimeFields(fields: EditorFields, type: BookingType | undefined): void {
+    const own = (type && resolutionFor(gridOf(type))) ?? this.#presetResolution();
+    const step = own && own.unit !== 'day' ? `${own.increment}${own.unit}` : undefined;
+    for (const field of [fields.startTimeField, fields.endTimeField]) {
+      if (!field) continue;
+      field.hidden = this.#showsDays(type);
+      if (step) field.step = step;
+    }
   }
 
   #onSave = ({
@@ -511,22 +659,34 @@ export class OsTimeline extends HTMLElement {
   }): void => {
     context.async = true;
     const finalize = (ok: boolean) => context.finalize(ok);
-    const startDate = values.startDate ?? (eventRecord.startDate as Date);
-    const endDate = values.endDate ?? (eventRecord.endDate as Date);
-    if (eventRecord.isCreating) {
-      const resource = resourceRecords?.[0] ?? eventRecord.resource;
-      const input = createInput({ ...values, startDate, endDate }, String(resource?.id ?? ''));
-      void this.#edit((controller) => controller.create(input), finalize, eventRecord);
-      return;
-    }
+    const controller = this.#controller;
     const id = String(eventRecord.id);
-    const known = this.#controller?.known(id);
-    if (!known) {
+    const known = eventRecord.isCreating ? undefined : controller?.known(id);
+    if (!controller || (!eventRecord.isCreating && !known)) {
       finalize(false);
-      this.#reject({ ok: false, problem: localProblem('not_found', 404), reload: true });
+      if (controller) this.#reject({ ok: false, problem: localProblem('not_found', 404), reload: true });
       return;
     }
-    const patch = updatePatch(values, {
+    // The fields show display-zone times, or whole days for a day type; a field left alone keeps the booking's time.
+    // What's sent is UTC, on the type's grid in the workspace's zone (M2 spec §10.2, §10.4).
+    const typeId = values.bookingTypeId || known?.booking_type_id || '';
+    const fields = {
+      start: values.startDate ?? (eventRecord.startDate as Date),
+      end: values.endDate ?? (eventRecord.endDate as Date),
+    };
+    const span = spanFromFields(fields, this.#showsDays(this.#typeOf(typeId)), known ? this.#opened : undefined);
+    const times = controller.timesToSend(typeId, span.start, span.end, known);
+    const edited = { ...values, startDate: times.start, endDate: times.end };
+    if (!known) {
+      const resource = resourceRecords?.[0] ?? eventRecord.resource;
+      const input = createInput(edited, String(resource?.id ?? ''));
+      void this.#edit((controller) => controller.create(input), finalize, {
+        provisional: eventRecord,
+        fromEditor: true,
+      });
+      return;
+    }
+    const patch = updatePatch(edited, {
       bookingTypeId: known.booking_type_id,
       startDate: new Date(known.start),
       endDate: new Date(known.end),
@@ -537,10 +697,14 @@ export class OsTimeline extends HTMLElement {
       })),
     });
     if (Object.keys(patch).length === 0) {
-      finalize(true);
+      // Nothing to send, but Bryntum still writes the fields to the bar (a day type's end on its last day).
+      this.#pendingEdits++;
+      void this.#settle(finalize, known, { fromEditor: true })
+        .catch((error: unknown) => console.error(error))
+        .finally(() => this.#editDone());
       return;
     }
-    void this.#edit((controller) => controller.update(id, patch), finalize);
+    void this.#edit((controller) => controller.update(id, patch), finalize, { fromEditor: true });
   };
 
   #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
@@ -569,7 +733,7 @@ export class OsTimeline extends HTMLElement {
   async #edit(
     send: (controller: TimelineController) => Promise<EditResult>,
     finalize: (ok: boolean) => void,
-    provisional?: EventModel,
+    options: Settling = {},
   ): Promise<void> {
     const controller = this.#controller;
     if (!controller) {
@@ -579,18 +743,18 @@ export class OsTimeline extends HTMLElement {
     this.#pendingEdits++;
     try {
       const result = await send(controller);
-      finalize(result.ok);
       if (!result.ok) {
+        finalize(false);
         this.#reject(result);
         return;
       }
       const { warnings: _warnings, ...booking } = result.booking;
-      this.#applyBooking(booking, provisional);
+      await this.#settle(finalize, booking, options);
       this.#warn(result.warnings);
       emit(this, 'os-booking-saved', {
         booking: result.booking,
         warnings: result.warnings,
-        created: provisional !== undefined,
+        created: options.provisional !== undefined,
       });
     } catch (error) {
       finalize(false);
@@ -609,8 +773,24 @@ export class OsTimeline extends HTMLElement {
     void this.#requestLoad(kind);
   }
 
+  /**
+   * Lets Bryntum keep its edit, then shows the server's version of the booking. Bryntum writes the editor's fields to
+   * the bar as it keeps an edit made there, and they can differ from the server's version (a day type's end on its
+   * last day), so the bar redraws once, with both in.
+   */
+  async #settle(finalize: (ok: boolean) => void, booking: Booking, options: Settling): Promise<void> {
+    const scheduler = options.fromEditor ? this.#scheduler : undefined;
+    scheduler?.suspendRefresh();
+    try {
+      finalize(true);
+      await this.#applyBooking(booking, options.provisional);
+    } finally {
+      if (scheduler && !scheduler.isDestroyed) void scheduler.resumeRefresh(true);
+    }
+  }
+
   /** The server's version of a booking replaces whatever Bryntum shows for it. */
-  #applyBooking(booking: Booking, provisional?: EventModel): void {
+  async #applyBooking(booking: Booking, provisional?: EventModel): Promise<void> {
     const scheduler = this.#scheduler;
     const controller = this.#controller;
     if (!scheduler || !controller) return;
@@ -618,10 +798,11 @@ export class OsTimeline extends HTMLElement {
     if (provisional && provisional.id !== booking.id) eventStore.remove(provisional);
     const rows = controller.rowsFor(booking);
     const [only, ...others] = rows.assignments;
-    const event = { ...rows.event, amount: only && others.length === 0 ? only.amount : null };
+    const { startDate, endDate, ...fields } = rows.event;
+    const event = { ...fields, amount: only && others.length === 0 ? only.amount : null };
     const existing = eventStore.getById(booking.id) as EventModel | undefined;
     if (existing) existing.set(event);
-    else eventStore.add(event);
+    else eventStore.add({ ...event, startDate, endDate });
     const wanted = new Map(rows.assignments.map((row) => [row.id, row.resourceId]));
     const stale = (
       assignmentStore.query(
@@ -630,7 +811,85 @@ export class OsTimeline extends HTMLElement {
     ).filter((assignment) => wanted.get(String(assignment.id)) !== String(assignment.resourceId));
     if (stale.length > 0) assignmentStore.remove(stale);
     assignmentStore.add(rows.assignments.filter((row) => !assignmentStore.getById(row.id)));
+    // Past the engine, which may still hold Bryntum's own version of the edit (docs/bryntum.md).
+    if (existing) await putTimes(scheduler.project as ProjectModelCommunity, existing, startDate, endDate);
   }
+
+  // --- Ranges, the current time and snapping -------------------------------------------------------------------
+
+  /**
+   * Puts the row's layer first in its time-axis cell, behind the bookings (docs/bryntum.md), and paints it. Rows that
+   * render while the scheduler is being built hold no data yet; the first load renders them again.
+   */
+  #paintRow(row: Row, rowId: string): void {
+    const scheduler = this.#scheduler;
+    if (!scheduler) return;
+    const cell = row.getCell(scheduler.timeAxisColumn.id);
+    if (!cell) return;
+    let layer = cell.firstElementChild as HTMLElement | null;
+    if (!layer?.classList.contains('os-ranges')) {
+      layer = cell.ownerDocument.createElement('div');
+      layer.className = 'os-ranges';
+      cell.prepend(layer);
+    }
+    layer.dataset.row = rowId;
+    this.#paintLayer(scheduler, layer);
+  }
+
+  #paintLayer(scheduler: Scheduler, layer: HTMLElement): void {
+    const { startDate, endDate } = scheduler.timeAxis;
+    layer.innerHTML = rangesHtml(
+      this.#ranges[layer.dataset.row ?? ''] ?? [],
+      { start: startDate, end: endDate },
+      (date) => scheduler.getCoordinateFromDate(date, true),
+      this.#controller?.toDisplay(new Date()),
+      this.#t('ui.now'),
+    );
+  }
+
+  /** Every row's layer again: after a load, and every minute for the current-time line. Bryntum's rows stay as they are. */
+  #repaintRanges = (): void => {
+    const scheduler = this.#scheduler;
+    if (!scheduler) return;
+    for (const layer of this.#root.querySelectorAll<HTMLElement>('.os-ranges')) this.#paintLayer(scheduler, layer);
+  };
+
+  /** The name of the holiday, exception or blocked period under the pointer, encoded, or nothing. */
+  #rangeText(date: Date, domEvent: Event | undefined, resource: ResourceModel | undefined): string {
+    const scheduler = this.#scheduler;
+    if (!scheduler || !resource) return '';
+    // Bryntum rounds `date` down to the time resolution; the pointer's own time is exact.
+    const exact = (domEvent && scheduler.getDateFromDomEvent(domEvent)) || date;
+    const range = rangeAt(this.#ranges[String(resource.id)] ?? [], exact);
+    if (!range) return '';
+    return StringHelper.encodeHtml(range.kind === 'blocked' ? this.#t('ui.blocked', { name: range.name }) : range.name);
+  }
+
+  /** The view's own resolution, for types without a grid. */
+  #presetResolution(): Resolution | undefined {
+    const preset = this.#scheduler?.viewPreset as ViewPreset | undefined;
+    return preset?.timeResolution as Resolution | undefined;
+  }
+
+  #setResolution(resolution: Resolution | undefined): void {
+    const scheduler = this.#scheduler;
+    const wanted = resolution ?? this.#presetResolution();
+    if (!scheduler || !wanted) return;
+    const current = scheduler.timeResolution;
+    if (typeof current === 'object' && current.unit === wanted.unit && current.increment === wanted.increment) return;
+    scheduler.timeResolution = { unit: wanted.unit, increment: wanted.increment };
+  }
+
+  /** A drag or resize snaps to its booking's type (M2 spec §10.4). */
+  #snapToType = ({ eventRecord }: { eventRecord: EventModel }): void => {
+    const type = this.#typeOf(eventRecord.get('bookingTypeId'));
+    this.#setResolution(type && resolutionFor(gridOf(type)));
+  };
+
+  /** Drawing snaps to the finest grid among the workspace's types. */
+  #snapToFinest = (): void => {
+    this.#setResolution(resolutionFor(finestGrid(this.#controller?.bookingTypes ?? [])));
+  };
 
   #warn(warnings: readonly Warning[]): void {
     if (warnings.length === 0) return;

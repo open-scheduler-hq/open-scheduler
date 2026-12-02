@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+import type { Grid, RangeRow } from '@open-scheduler/core';
+import { describe, expect, it } from 'vitest';
+import { rangeAt, rangesHtml, resolutionFor } from '../src/ranges';
+
+const HOUR = 3_600_000;
+const AXIS = { start: new Date(2026, 11, 14), end: new Date(2026, 11, 15) };
+/** Ten pixels an hour from the axis start. */
+const x = (date: Date) => ((date.getTime() - AXIS.start.getTime()) / HOUR) * 10;
+const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute);
+
+function drawn(ranges: readonly RangeRow[], now?: Date, place = x, nowLabel?: string) {
+  const layer = document.createElement('div');
+  layer.innerHTML = rangesHtml(ranges, AXIS, place, now, nowLabel);
+  return [...layer.children].map((child) => ({
+    className: child.className,
+    style: child.getAttribute('style'),
+    title: child.getAttribute('title'),
+  }));
+}
+
+describe('rangesHtml', () => {
+  it('draws each range clipped to the time axis, and nothing for ranges outside it', () => {
+    const ranges: RangeRow[] = [
+      { start: at(13, 17), end: at(14, 7), kind: 'off', name: '' },
+      { start: at(14, 12), end: at(14, 13), kind: 'exception', name: 'Staff meeting' },
+      { start: at(14, 17), end: at(15, 7), kind: 'holiday', name: 'Christmas Eve' },
+      { start: at(15, 0), end: at(15, 17), kind: 'blocked', name: 'Inventory' },
+      { start: at(13, 0), end: at(13, 7), kind: 'off', name: '' },
+    ];
+    expect(drawn(ranges)).toEqual([
+      { className: 'os-range os-range-off', style: 'left:0px;width:70px', title: null },
+      { className: 'os-range os-range-exception', style: 'left:120px;width:10px', title: 'Staff meeting' },
+      { className: 'os-range os-range-holiday', style: 'left:170px;width:70px', title: 'Christmas Eve' },
+    ]);
+  });
+
+  it('escapes names', () => {
+    const name = '<img src=x onerror=alert(1)> & "Co" \'s';
+    const ranges: RangeRow[] = [{ start: at(14, 8), end: at(14, 9), kind: 'blocked', name }];
+    expect(rangesHtml(ranges, AXIS, x, undefined)).not.toContain('<img');
+    expect(drawn(ranges)[0]?.title).toBe(name);
+  });
+
+  it('draws a line at the current time when it is on the axis', () => {
+    expect(drawn([], at(14, 8, 30))).toEqual([{ className: 'os-now', style: 'left:85px', title: null }]);
+    expect(drawn([], at(15, 0))).toEqual([]);
+    expect(drawn([], at(13, 23))).toEqual([]);
+    expect(drawn([], undefined)).toEqual([]);
+  });
+
+  it('labels the line, escaped', () => {
+    expect(drawn([], at(14, 8, 30), x, 'Jetzt <"&">')).toEqual([
+      { className: 'os-now', style: 'left:85px', title: 'Jetzt <"&">' },
+    ]);
+  });
+
+  it('places ranges to a hundredth of a pixel, also when later times lie further left', () => {
+    const third = (date: Date) => x(date) / 3;
+    const ranges: RangeRow[] = [{ start: at(14, 1), end: at(14, 2), kind: 'off', name: '' }];
+    expect(drawn(ranges, undefined, third)[0]?.style).toBe('left:3.33px;width:3.33px');
+    const rightToLeft = (date: Date) => 240 - x(date);
+    expect(drawn(ranges, undefined, rightToLeft)[0]?.style).toBe('left:220px;width:10px');
+  });
+});
+
+describe('rangeAt', () => {
+  const ranges: RangeRow[] = [
+    { start: at(14, 0), end: at(14, 8), kind: 'off', name: '' },
+    { start: at(14, 0), end: at(15, 0), kind: 'holiday', name: 'Christmas Eve' },
+    { start: at(14, 12), end: at(14, 14), kind: 'blocked', name: 'Inventory' },
+  ];
+
+  it('finds the range with a name at a time, a blocked period first', () => {
+    expect(rangeAt(ranges, at(14, 7))?.name).toBe('Christmas Eve');
+    expect(rangeAt(ranges, at(14, 12))?.name).toBe('Inventory');
+    expect(rangeAt(ranges, at(14, 14))?.name).toBe('Christmas Eve');
+  });
+
+  it('finds nothing outside the ranges, or in plain time off', () => {
+    expect(rangeAt(ranges, at(15, 0))).toBeUndefined();
+    expect(rangeAt(ranges.slice(0, 1), at(14, 7))).toBeUndefined();
+  });
+});
+
+describe('resolutionFor', () => {
+  it.each([
+    [
+      { granularity: 'minute', minuteStep: 30 },
+      { unit: 'minute', increment: 30 },
+    ],
+    [
+      { granularity: 'minute', minuteStep: 1440 },
+      { unit: 'day', increment: 1 },
+    ],
+    [
+      { granularity: 'half_day', minuteStep: 1 },
+      { unit: 'hour', increment: 12 },
+    ],
+    [
+      { granularity: 'day', minuteStep: 1 },
+      { unit: 'day', increment: 1 },
+    ],
+    [{ granularity: 'any', minuteStep: 1 }, undefined],
+  ])('%j → %j', (grid, resolution) => {
+    expect(resolutionFor(grid as Grid)).toEqual(resolution);
+  });
+});

@@ -23,6 +23,45 @@
   cursor: default;
 }
 
+/* Behind each row's bookings (M2 spec §10.3): a layer in the row's time-axis cell (docs/bryntum.md). Hosts can
+   recolor it through the custom properties, which reach into the shadow root. */
+.os-ranges {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.os-range {
+  position: absolute;
+  inset-block: 0;
+}
+
+.os-range-off {
+  background: var(--os-non-working-color, rgb(0 0 0 / 5%));
+}
+
+.os-range-holiday,
+.os-range-exception {
+  background: var(--os-holiday-color, rgb(0 0 0 / 10%));
+}
+
+.os-range-blocked {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--os-blocked-color, rgb(179 38 30 / 25%)) 0 4px,
+    transparent 4px 10px
+  );
+}
+
+.os-now {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: var(--os-now-color, #d32f2f);
+}
+
 .os-toasts {
   position: absolute;
   z-index: 20000;

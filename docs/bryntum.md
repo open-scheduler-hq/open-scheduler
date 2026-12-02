@@ -119,6 +119,22 @@ event's assignment in the store, because `editEvent` makes it before firing that
 reused: `beforeEventEditShow` hands over `editor.widgetMap`, whose fields take listeners with `field.on('change', fn)`;
 the `change` event carries `userAction: true` only when the user changed the value, not when the editor loads a record.
 
+**The editor's date and time fields** (M2: day types show their last day included):
+
+- `widgetMap` has `startDateField`, `startTimeField`, `endDateField` and `endTimeField`. Each date field is partnered
+  with the time field of the same `name` (`startDate`, `endDate`); the pair holds one full `Date`.
+- Changing the start moves the end to keep the duration, and sets `endDateField.min` and `endTimeField.min` to the
+  start; changing the end recomputes the duration. Set the start first, then the end.
+- A partnered date field keeps its current time when the user picks or types a date; setting `value` in code takes the
+  given `Date`'s time. It's invalid only when `value < min` (equal is fine), compared as full date and time.
+- `values` keeps a date whose time field alone is hidden: it drops a name only when every field with that name is
+  hidden.
+- Bryntum sets the time fields' `step` from `scheduler.timeAxisViewModel.timeResolution` (units hour and minute only)
+  right after `editor.show()`, which is after `beforeEventEditShow`. A step set in that listener gets overwritten. The
+  show runs synchronously (except for drawer editors), so set it in a `queueMicrotask` from the listener.
+- `save()` checks `editor.isValid` before it fires `beforeEventSave`. At `finalize(true)` Bryntum reads the fields
+  again and writes them to the event, `duration` included (`updateRecord` → `record.set(values)`).
+
 **Event menu items:** `editEvent`, `showDetails` (shown in 8.0.2 even for editable events, although the docs say
 otherwise), `unassignEvent` (only for events with several assignments), `copyEvent`, `cutEvent`, `deleteEvent`; set
 one to `false` to remove it. `processItems` returning `false` shows no menu. `beforeEventDelete`: return `false`, then
@@ -165,8 +181,20 @@ page.
   itself.
 - The first rows render before `scheduler.on(...)` runs. Attach the listener in the config's `listeners`, or call
   `refreshRows()` after `on`.
+- The event's `source` is the grid's row manager, not the scheduler: `renderRow` is relayed from it without replacing
+  `source`. Reach the scheduler through your own reference. Rows that render while the scheduler is being built hold no
+  data yet; loading the data renders them again.
 - The current-time line is a 2-pixel element in the same layer of every row. `refreshRows()` moves it; it repaints
-  only the rendered rows, about 20.
+  only the rendered rows, about 20. `<os-timeline>` repaints just its own layers every minute instead, so a bar being
+  dragged is never rendered again mid-drag.
+
+**Hover text for ranges** (the `scheduleTooltip` feature, over empty schedule):
+
+- `getText(date, domEvent, resourceRecord)` returns a message that shows under the default time text. It goes in as
+  **HTML**, so encode it. `ScheduleTooltipConfig`'s typings lack it; we assign it on the feature instance.
+- `date` is rounded down to the time resolution; `scheduler.getDateFromDomEvent(domEvent)` (no rounding method) gives
+  the time under the pointer.
+- The tip's content is generated again only when the rounded date or the resource changes.
 
 **Snapping per drag.** `timeResolution` (`{ unit, increment }`) can be changed while the scheduler runs:
 
@@ -174,6 +202,33 @@ page.
 - Set it back in `afterEventDrop`, `eventDragAbort` and `eventResizeEnd`.
 - With `snap: true` the bar snaps while it moves, not only on the drop.
 - Unit `hour` with increment 12 snaps to the browser's local midnight and noon; unit `day` snaps to local midnight.
+  `TimeAxis.roundDate` rounds relative to the axis start, which is local midnight for day-based presets; unit `day`
+  counts calendar days across daylight-saving changes.
+- A view preset change resets `timeResolution` to the preset's own (`scheduler.viewPreset.timeResolution`). Listen to
+  `presetChange` to set yours again. `beforeDragCreate` fires before drawing starts, in time to set the resolution for
+  drawing.
+- Typings: `scheduler.timeResolution` is a getter and setter for `{ unit, increment }` or a number;
+  `beforeEventDrag` and `beforeEventResize` carry `eventRecord`; `Row.getCell(columnId)` (from
+  `@bryntum/grid-community`) returns the cell element.
+
+**Setting an event's times (the engine).** Community's scheduling engine holds changes to `startDate`, `endDate`
+and `duration` as pending until `project.commitAsync()` works them out, and the commit starts with `await delay(0)`.
+So a `set` right after `finalize(true)` of the editor, a drop or a resize joins Bryntum's own pending change:
+
+- When all three are pending, the engine computes `endDate = startDate + duration`. The editor's save makes all three
+  pending (its values carry `duration`), and `Model.set` compares a new value with the committed one, not the pending
+  one. A server version set right after an editor save therefore lost its end to the editor's duration: a day type's
+  booking ended on its last day.
+- A start that is pending by itself keeps the duration, so the end moves with it, unless it was proposed with
+  `keepDuration` false (`setStartDate(date, false)`). `set({ startDate, endDate })` fills in the duration between the
+  two (`TimeSpan.inSetNormalize`).
+- What Bryntum writes on its own: a drop sets `startDate` (keeping the duration) and commits; a resize calls
+  `setStartDate` or `setEndDate` with `keepDuration` false and commits; the editor sets its values, as above.
+- `putTimes` (`js/elements/src/times.ts`) waits for `project.commitAsync()`, then calls `setStartDate(start, false)`
+  and `setEndDate(end, false)`, and commits. Its tests run Bryntum's own `ProjectModel` under happy-dom.
+- `suspendRefresh()` and `resumeRefresh(true)` stack, and the editor's save uses them too. A pair around
+  `finalize(true)` and `putTimes` makes the bar redraw once, with the server's times, instead of first showing the
+  editor's.
 
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
@@ -203,3 +258,4 @@ page.
 | 2026-12-02 | 8.0.2 | `<os-timeline>` (standalone bundle) against a fake API: tree, two-resource bookings, busy blocks, tooltip escaping, move with `If-Match`, conflict snap-back, a drop on a resource already in the booking, group rows, resource swap, delete, drag-create through the editor, a refused save, 412 reload, German, scrolling past the loaded window, `view` and `date` changes | Throwaway Playwright run, headless Chromium | **All pass**; no request to another host. Found: Bryntum refuses duplicate-assignment drops itself; `*Data` keys of `loadInlineData` are deprecated |
 | 2026-12-02 | 8.0.2 | Runtime spike (spec §6.6): an event with two assignments on two tree rows; async finalize of drag, resize and drag-create (refused → unchanged, accepted → applied); a row swap changes only the dragged assignment; shadow DOM with the CSS, tooltip, menu and editor inside it; `validatorFn` on group rows; customized `EventEdit` with an async `beforeEventSave`; `De` locale; Font Awesome registered on `document.fonts` | Throwaway page, headless Chromium (Playwright 1.65) | **All pass.** Found on the way: Grid must be imported for `TreeColumn`; `StringHelper` is in core; the CSS check would load Font Awesome from cdnjs (we turn it off); class names are kebab-case |
 | 2026-12-02 | 8.0.2 | M2 spike (M2 spec §10.5): ranges drawn in each row's time-axis cell from `renderRow`, in a shadow root, with 300 recycled rows, infinite scroll to February, presets `hourAndDay`, `dayAndWeek` and `weekAndMonth`, collapse and expand; a current-time line in every row; `timeResolution` set per drag in `beforeEventDrag` (30 minutes, 12 hours, 1 day) | Throwaway page, headless Chromium (Playwright 1.65), positions compared with `getCoordinateFromDate` | **All pass**: ranges within 0.01 px of the expected place after every step, each recycled row shows its own ranges, bookings stay on top, row heights unchanged, drops snapped to 09:30, 12:00 and midnight, no console errors |
+| 2026-12-02 | 8.0.2 | `<os-timeline>` with display zones, ranges and per-type snapping (M2 Task 10): M1's end-to-end suite; the engine's handling of pending times | Playwright against the demo host, headless Chromium; unit tests on Bryntum's `ProjectModel` under happy-dom | **All pass.** Found: `renderRow`'s `source` is the row manager (our first build failed every row after the first); the engine mixes a set made right after `finalize(true)` with Bryntum's pending change (see "Setting an event's times") |

@@ -2,7 +2,15 @@
 export { type ApiClient, type ApiClientOptions, createApiClient } from './api/client';
 export { isProblem, localProblem, ProblemError } from './api/problem';
 export type * from './api/types';
-export { createTranslator, LOCALES, type Locale, type Messages, messages, type Translator } from './i18n';
+export {
+  createTranslator,
+  LOCALES,
+  type Locale,
+  type Messages,
+  messages,
+  type Translator,
+  type TranslatorOptions,
+} from './i18n';
 export { alignEdit, finestGrid, type Grid, gridOf, onGrid, roundToGrid } from './time/grid';
 export { browserZone, displayZone, fromWallClock, isZone, wallClock } from './time/zone';
 export {

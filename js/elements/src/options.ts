@@ -1,4 +1,4 @@
-/** The attributes of `<os-timeline>` (spec §6.3), read into typed options with the documented defaults. */
+/** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
 import type { Locale } from '@open-scheduler/core';
 
 export type View = 'week' | 'month';
@@ -12,9 +12,11 @@ export interface TimelineOptions {
   /** Local midnight of the day to start at. */
   date: Date;
   credentials: RequestCredentials;
+  /** The zone to show: an IANA name, or `local` for the browser's; null shows the workspace's zone. */
+  timeZone: string | null;
 }
 
-export const ATTRIBUTES = ['api-base', 'workspace', 'locale', 'view', 'date', 'credentials'] as const;
+export const ATTRIBUTES = ['api-base', 'workspace', 'locale', 'view', 'date', 'credentials', 'time-zone'] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -49,6 +51,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       view: text('view').toLowerCase() === 'week' ? 'week' : 'month',
       date: parseDate(read('date'), today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
+      timeZone: text('time-zone') || null,
     },
   };
 }

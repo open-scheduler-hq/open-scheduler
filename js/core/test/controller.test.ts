@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApiClient } from '../src/api/client';
-import type { Booking } from '../src/api/types';
+import type { Booking, BookingType } from '../src/api/types';
 import { TimelineController } from '../src/timeline/controller';
 import { B1, booking, fakeFetch, jsonResponse, problem, R1, R2, R3, TYPE, timeline, WS } from './fixtures';
 
@@ -239,5 +239,66 @@ describe('TimelineController in a display zone', () => {
     );
     await controller.move(B1, { start: new Date(2027, 9, 31, 2, 30), end: new Date(2027, 9, 31, 5) });
     expect(await requests[1]?.json()).toEqual({ start: '2027-10-31T01:30:00.000Z', end: '2027-10-31T04:00:00.000Z' });
+  });
+});
+
+describe('TimelineController times to send', () => {
+  async function berlin() {
+    const data = timeline();
+    data.workspace.time_zone = 'Europe/Berlin';
+    data.booking_types = data.booking_types.map((type) => ({
+      ...type,
+      granularity: 'minute' as const,
+      minute_step: 30,
+    }));
+    const lab = data.booking_types[0] as BookingType;
+    data.booking_types.push({ ...lab, id: 'free', name: 'Free', granularity: 'any', minute_step: 1 });
+    data.bookings = [booking({ start: '2026-12-14T08:00:00Z', end: '2026-12-14T10:00:00Z' })];
+    const server = fakeFetch(async () => jsonResponse(data));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'Asia/Kolkata' });
+    await controller.load(new Date(2026, 11, 14), new Date(2026, 11, 15));
+    return { controller, requests: server.requests, known: data.bookings[0] };
+  }
+
+  const iso = ({ start, end }: { start: Date; end: Date }) => [start.toISOString(), end.toISOString()];
+
+  it('aligns both times of a new booking to its type’s grid in the workspace’s zone', async () => {
+    const { controller } = await berlin();
+    // 13:40–15:50 in Kolkata is 09:10–11:20 in Berlin.
+    const times = controller.timesToSend(TYPE, new Date(2026, 11, 14, 13, 40), new Date(2026, 11, 14, 15, 50));
+    expect(iso(times)).toEqual(['2026-12-14T08:00:00.000Z', '2026-12-14T10:30:00.000Z']);
+    expect(iso(controller.timesToSend('free', new Date(2026, 11, 14, 13, 40), new Date(2026, 11, 14, 15, 50)))).toEqual(
+      ['2026-12-14T08:10:00.000Z', '2026-12-14T10:20:00.000Z'],
+    );
+  });
+
+  it('keeps the times of a known booking that the edit leaves where they were, and aligns the others', async () => {
+    const { controller, known } = await berlin();
+    const kept = controller.timesToSend(TYPE, new Date(2026, 11, 14, 13, 30), new Date(2026, 11, 14, 16, 5), known);
+    expect(iso(kept)).toEqual(['2026-12-14T08:00:00.000Z', '2026-12-14T10:30:00.000Z']);
+  });
+
+  it('aligns both times of a known booking that changes to a type with a grid', async () => {
+    const { controller, known } = await berlin();
+    const offGrid = { ...(known as Booking), booking_type_id: 'free', start: '2026-12-14T08:10:00Z' };
+    const times = controller.timesToSend(TYPE, new Date(2026, 11, 14, 13, 40), new Date(2026, 11, 14, 15, 30), offGrid);
+    expect(iso(times)).toEqual(['2026-12-14T08:00:00.000Z', '2026-12-14T10:00:00.000Z']);
+  });
+});
+
+describe('TimelineController window', () => {
+  it('never asks for more than 400 days, even when the clocks change in between', async () => {
+    const data = timeline();
+    const server = fakeFetch(async () => jsonResponse(data));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'Europe/Berlin' });
+    // 400 days of the browser's clock (UTC here) from summer time to winter time in Berlin: one hour longer there.
+    const from = new Date(2026, 9, 1);
+    await controller.load(from, new Date(from.getTime() + 400 * 86_400_000));
+    const url = new URL(server.requests[0]?.url ?? '');
+    const [start, end] = [Date.parse(url.searchParams.get('from') ?? ''), Date.parse(url.searchParams.get('to') ?? '')];
+    expect(end - start).toBeLessThanOrEqual(400 * 86_400_000);
+    expect(new Date(start).toISOString()).toBe('2026-09-30T22:00:00.000Z');
   });
 });

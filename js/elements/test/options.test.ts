@@ -17,6 +17,7 @@ describe('readOptions', () => {
         view: 'month',
         date: new Date(2026, 11, 2),
         credentials: 'same-origin',
+        timeZone: null,
       },
     });
   });
@@ -34,6 +35,7 @@ describe('readOptions', () => {
       view: 'week',
       date: '2027-02-28',
       credentials: 'include',
+      'time-zone': ' Asia/Kolkata ',
     };
     expect(readOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -43,7 +45,16 @@ describe('readOptions', () => {
         view: 'week',
         date: new Date(2027, 1, 28),
         credentials: 'include',
+        timeZone: 'Asia/Kolkata',
       },
+    });
+  });
+
+  it('shows the workspace’s zone without a time-zone attribute, and keeps `local` for the browser’s', () => {
+    const base = { 'api-base': '/s', workspace: 'w1' };
+    expect(readOptions(reader({ ...base, 'time-zone': ' ' }), TODAY)).toMatchObject({ options: { timeZone: null } });
+    expect(readOptions(reader({ ...base, 'time-zone': 'local' }), TODAY)).toMatchObject({
+      options: { timeZone: 'local' },
     });
   });
 
