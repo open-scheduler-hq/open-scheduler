@@ -1,0 +1,48 @@
+{
+  "name": "@open-scheduler/core",
+  "version": "0.1.0-dev.0",
+  "description": "Headless Open Scheduler client: typed REST client, timeline data for Bryntum Scheduler, translations.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-scheduler-hq/open-scheduler.git",
+    "directory": "js/core"
+  },
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "intl-messageformat": "^12.2.1",
+    "openapi-fetch": "^0.17.0"
+  },
+  "peerDependencies": {
+    "@bryntum/scheduler-community": "8.0.2"
+  },
+  "peerDependenciesMeta": {
+    "@bryntum/scheduler-community": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

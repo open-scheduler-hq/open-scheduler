@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { createTranslator, LOCALES, messages } from '../src/i18n';
+import { problem } from './fixtures';
+
+/** Every error, item and warning code of spec §5.6, plus the client's own. */
+const CODES = [
+  // problems
+  'unauthenticated',
+  'forbidden',
+  'not_found',
+  'method_not_allowed',
+  'booking.conflict',
+  'resource.in_use',
+  'resource_type.in_use',
+  'booking_type.in_use',
+  'node.in_use',
+  'external_id.taken',
+  'booking.stale',
+  'unsupported_media_type',
+  'validation_failed',
+  // validation items
+  'value.invalid',
+  'reference.not_found',
+  'booking.amount_exceeds_capacity',
+  'time.missing_offset',
+  'time.window_too_large',
+  'field.unknown',
+  'field.required',
+  'field.invalid_type',
+  'field.invalid_option',
+  'booking.end_before_start',
+  'booking.no_resources',
+  'booking.duplicate_resource',
+  'booking.resource_not_in_workspace',
+  'booking.type_other_workspace',
+  'node.cycle',
+  'node.duplicate_resource',
+  'node.parent_other_workspace',
+  'node.invalid_kind',
+  // warnings
+  'booking.over_capacity',
+  // the client's own
+  'network.error',
+  'http.error',
+  'unknown',
+];
+
+const SAMPLE_PARAMS = {
+  resource_id: 'r1',
+  resource_name: 'Microscope',
+  start: '2026-12-14T09:00:00Z',
+  end: '2026-12-14T11:00:00Z',
+  load: 2,
+  capacity: 1,
+  amount: 2,
+  max_days: 400,
+  options: ['red', 'green'],
+  expected: 'number',
+  status: 502,
+};
+
+describe('messages', () => {
+  it.each(LOCALES)('%s has a message for every code and nothing else', (locale) => {
+    expect(Object.keys(messages[locale]).sort()).toEqual([...CODES].sort());
+  });
+
+  it.each(LOCALES)('%s formats every message with its params', (locale) => {
+    const { t } = createTranslator(locale);
+    for (const code of CODES) {
+      const text = t(code, SAMPLE_PARAMS, ['fields', 'serial']);
+      expect(text, code).not.toMatch(/[{}]/);
+      expect(text.length, code).toBeGreaterThan(5);
+    }
+  });
+});
+
+describe('formatProblem', () => {
+  it('fills in the conflict params, with times in the browser time zone', () => {
+    const en = createTranslator('en');
+    const conflict = problem(409, 'booking.conflict', { params: SAMPLE_PARAMS });
+    const text = en.formatProblem(conflict);
+    expect(text).toContain('Microscope');
+    expect(text).toMatch(/9:00/);
+    expect(text).toMatch(/11:00/);
+    expect(createTranslator('de').formatProblem(conflict)).toMatch(/Microscope.*09:00/);
+  });
+
+  it('lists each item of a validation problem', () => {
+    const en = createTranslator('en');
+    const invalid = problem(422, 'validation_failed', {
+      errors: [
+        { code: 'booking.end_before_start', path: ['end'], params: {} },
+        { code: 'field.required', path: ['fields', 'serial'], params: {} },
+      ],
+    });
+    expect(en.formatProblem(invalid).split('\n')).toEqual([
+      en.t('booking.end_before_start'),
+      en.t('field.required', {}, ['fields', 'serial']),
+    ]);
+    expect(en.t('field.required', {}, ['fields', 'serial'])).toContain('serial');
+  });
+
+  it("falls back to the server's detail for codes it doesn't know, e.g. from a plugin", () => {
+    const en = createTranslator('en');
+    expect(en.formatProblem(problem(409, 'lab.training_required'))).toBe('lab.training_required (detail)');
+    expect(en.t('lab.training_required')).toBe(en.t('unknown'));
+  });
+
+  it('survives params that are missing', () => {
+    const de = createTranslator('de');
+    expect(() => de.t('booking.conflict', {})).not.toThrow();
+    expect(de.t('booking.conflict', {})).not.toMatch(/[{}]/);
+  });
+});

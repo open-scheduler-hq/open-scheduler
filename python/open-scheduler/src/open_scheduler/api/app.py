@@ -69,7 +69,8 @@ def create_app(
                 routes=app.routes,
                 tags=app.openapi_tags,
             )
-            problem = Problem.model_json_schema(ref_template="#/components/schemas/{model}", mode="serialization")
+            # Validation mode: `errors` and `conflicts` are optional, as in the responses (only sent when they apply).
+            problem = Problem.model_json_schema(ref_template="#/components/schemas/{model}", mode="validation")
             nested: dict[str, Any] = problem.pop("$defs", {})
             components: dict[str, Any] = schema.setdefault("components", {}).setdefault("schemas", {})
             components.update({**nested, "Problem": problem})

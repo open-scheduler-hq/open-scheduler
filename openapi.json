@@ -1989,7 +1989,8 @@
         },
         "required": [
           "code",
-          "path"
+          "path",
+          "params"
         ],
         "title": "ProblemItem",
         "type": "object"
@@ -2054,7 +2055,8 @@
           "status",
           "title",
           "code",
-          "detail"
+          "detail",
+          "params"
         ],
         "title": "Problem",
         "type": "object"

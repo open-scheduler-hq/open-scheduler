@@ -1,0 +1,116 @@
+import type { Booking, Problem, Timeline } from '../src/api/types';
+
+export const WS = '0193a0a0-0000-7000-8000-000000000001';
+export const TYPE = '0193a0a0-0000-7000-8000-0000000000b1';
+export const GROUP = '0193a0a0-0000-7000-8000-0000000000a1';
+export const R1 = '0193a0a0-0000-7000-8000-0000000000c1';
+export const R2 = '0193a0a0-0000-7000-8000-0000000000c2';
+export const R3 = '0193a0a0-0000-7000-8000-0000000000c3';
+export const R4 = '0193a0a0-0000-7000-8000-0000000000c4';
+export const B1 = '0193a0a0-0000-7000-8000-0000000000d1';
+const STAMP = '2026-12-01T00:00:00Z';
+
+export function booking(overrides: Partial<Booking> = {}): Booking {
+  return {
+    id: B1,
+    workspace_id: WS,
+    booking_type_id: TYPE,
+    start: '2026-12-14T09:00:00Z',
+    end: '2026-12-14T11:00:00Z',
+    resources: [
+      { resource_id: R1, amount: null },
+      { resource_id: R2, amount: 50 },
+    ],
+    fields: {},
+    description: 'Calibration',
+    metadata: {},
+    external_id: null,
+    created_by: 'alice',
+    version: 3,
+    created_at: STAMP,
+    updated_at: STAMP,
+    ...overrides,
+  };
+}
+
+function resource(id: string, name: string) {
+  return {
+    id,
+    resource_type_id: '0193a0a0-0000-7000-8000-0000000000e1',
+    name,
+    capacity: 100,
+    fields: {},
+    description: null,
+    metadata: {},
+    external_id: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+  };
+}
+
+function node(id: string, parent: string | null, position: number, resourceId: string | null, label: string | null) {
+  return { id, workspace_id: WS, parent_id: parent, resource_id: resourceId, label, position };
+}
+
+/** Imaging (group) → [Microscope 2, Microscope 1]; Ana (resource) → [Ben]. */
+export function timeline(): Timeline {
+  return {
+    workspace: {
+      id: WS,
+      name: 'Lab',
+      description: null,
+      metadata: {},
+      external_id: null,
+      created_at: STAMP,
+      updated_at: STAMP,
+    },
+    nodes: [
+      node('n-r1', GROUP, 1, R1, null),
+      node(GROUP, null, 0, null, 'Imaging'),
+      node('n-r3', null, 1, R3, null),
+      node('n-r2', GROUP, 0, R2, null),
+      node('n-r4', 'n-r3', 0, R4, null),
+    ],
+    resources: [resource(R1, 'Microscope 1'), resource(R2, 'Microscope 2'), resource(R3, 'Ana'), resource(R4, 'Ben')],
+    resource_types: [],
+    booking_types: [
+      {
+        id: TYPE,
+        workspace_id: WS,
+        name: 'Instrument time',
+        color: '#ff0000',
+        field_defs: [],
+        blocks: 'shared',
+        default_amount: null,
+        on_conflict: 'reject',
+        description: null,
+        metadata: {},
+        external_id: null,
+        created_at: STAMP,
+        updated_at: STAMP,
+      },
+    ],
+    bookings: [booking()],
+    busy: [{ resource_id: R3, start: '2026-12-14T08:00:00Z', end: '2026-12-14T12:00:00Z', load: 50 }],
+  };
+}
+
+export function problem(status: number, code: string, extra: Partial<Problem> = {}): Problem {
+  return { status, title: 'Error', code, detail: `${code} (detail)`, params: {}, ...extra };
+}
+
+export function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  const type = status >= 400 ? 'application/problem+json' : 'application/json';
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': type, ...headers } });
+}
+
+/** A fetch double: records every request and answers with `handler`. */
+export function fakeFetch(handler: (request: Request) => Response | Promise<Response>) {
+  const requests: Request[] = [];
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    requests.push(request.clone());
+    return handler(request);
+  };
+  return { fetch: fetch as typeof globalThis.fetch, requests };
+}

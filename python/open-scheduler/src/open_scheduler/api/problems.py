@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..engine.fields import Issue
@@ -32,7 +32,7 @@ _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 class ProblemItem(BaseModel):
     code: str
     path: list[str | int]
-    params: dict[str, Any] = Field(default_factory=dict)
+    params: dict[str, Any]
 
 
 class Problem(BaseModel):
@@ -42,7 +42,7 @@ class Problem(BaseModel):
     title: str
     code: str
     detail: str
-    params: dict[str, Any] = Field(default_factory=dict)
+    params: dict[str, Any]
     errors: list[ProblemItem] | None = None
     conflicts: list[dict[str, Any]] | None = None
 

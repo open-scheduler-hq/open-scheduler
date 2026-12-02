@@ -40,7 +40,7 @@ test-pg *ARGS:
 # Regenerate openapi.json from the code and the TypeScript types from openapi.json.
 gen-client:
     cd python && uv run open-scheduler openapi > ../openapi.json
-    cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.d.ts
+    cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.ts --default-non-nullable=false
 
 # Build the JS packages.
 build:

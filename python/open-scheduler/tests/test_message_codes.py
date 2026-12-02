@@ -1,0 +1,60 @@
+"""Every code the server can send has an English and a German message in `@open-scheduler/core` (spec §6.4).
+
+The codes are collected from the source: `Issue(...)`, `Finding(...)` and `PydanticCustomError(...)` calls, `code=`
+keywords, `default_code` class attributes and the API's HTTP code table.
+"""
+
+import ast
+import json
+from pathlib import Path
+
+import open_scheduler
+
+PACKAGE = Path(open_scheduler.__file__).parent
+MESSAGES = Path(__file__).resolve().parents[3] / "js" / "core" / "src" / "i18n"
+CALLS = {"Issue", "Finding", "PydanticCustomError"}
+
+
+def _strings(node: ast.expr) -> set[str]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, ast.IfExp):
+        return _strings(node.body) | _strings(node.orelse)
+    return set()
+
+
+def server_codes() -> set[str]:
+    codes: set[str] = set()
+    for path in PACKAGE.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+                if name in CALLS and node.args:
+                    codes |= _strings(node.args[0])
+                for keyword in node.keywords:
+                    if keyword.arg == "code":
+                        codes |= _strings(keyword.value)
+            elif isinstance(node, ast.Assign | ast.AnnAssign):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                names = {t.id for t in targets if isinstance(t, ast.Name)}
+                if "default_code" in names and node.value is not None:
+                    codes |= _strings(node.value)
+                if "_HTTP_CODES" in names and isinstance(node.value, ast.Dict):
+                    for value in node.value.values:
+                        codes |= _strings(value)
+    codes.discard("internal_error")  # the base class's placeholder; never sent (500s aren't problems in M1)
+    return codes
+
+
+def test_the_collector_finds_the_known_codes() -> None:
+    codes = server_codes()
+    assert {"booking.conflict", "booking.over_capacity", "field.required", "time.missing_offset"} <= codes
+    assert {"node.in_use", "validation_failed", "method_not_allowed", "unsupported_media_type"} <= codes
+
+
+def test_every_server_code_has_an_english_and_a_german_message() -> None:
+    codes = server_codes()
+    for locale in ("en", "de"):
+        messages = json.loads((MESSAGES / f"{locale}.json").read_text(encoding="utf-8"))
+        assert codes - messages.keys() == set(), f"add these codes to js/core/src/i18n/{locale}.json"
