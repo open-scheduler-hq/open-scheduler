@@ -21,6 +21,8 @@ dependencies = [
     "packaging>=24",
     # The IANA time zones on every platform (Windows and slim containers ship none). Apache-2.0.
     "tzdata>=2025.1",
+    # Public holidays by country and region (spec §3.1). MIT.
+    "holidays>=0.110",
 ]
 
 [project.optional-dependencies]
