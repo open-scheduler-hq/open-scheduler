@@ -1,0 +1,32 @@
+# Open Scheduler
+
+**One timeline for people and things.** An open-source, self-hostable scheduling platform you can configure for
+vacation planning, equipment booking, project staffing and more, or embed in your own product as a library.
+
+> **Status: early development.** There's nothing to install yet. Star or watch the repo to follow along. The technical
+> design is in [`CLAUDE.md`](./CLAUDE.md).
+
+## What it will be
+
+- **Generic and configurable.** Define resource types (people, devices, rooms, …) with their own fields, and booking
+  types with rules: approvals, quotas, capacity, availability. Start from a template, or describe your use case and let
+  AI set it up.
+- **Library first.** A Python engine and API you can embed in FastAPI, Django or Flask, a headless service for any other
+  backend (Java/Spring Boot, .NET, Node, …), and TypeScript UI components (web components + React) built on
+  [Bryntum Scheduler Community](https://github.com/bryntum/bryntum) (MIT).
+- **Self-host anywhere.** One container, SQLite by default or PostgreSQL in production, no cloud lock-in.
+- **Bring your own AI key, optional.** OpenAI, Anthropic, or a local model via any OpenAI-compatible endpoint
+  (e.g. Ollama), plus an MCP server.
+
+**First templates:** vacation & absence planning · equipment booking · project staffing.
+
+## Our promises
+
+1. **The core is and stays MIT.** No relicensing.
+2. **Features never move from free to paid.**
+3. **Your own AI key is never metered or charged.**
+4. **Telemetry is off by default.** If it's ever added, it will be opt-in and anonymous.
+
+## License
+
+[MIT](./LICENSE)
