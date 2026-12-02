@@ -1,0 +1,101 @@
+"""The write transaction and row locks (spec §3.5)."""
+
+import threading
+import time
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, event, select, text
+
+from open_scheduler.storage import Database
+from open_scheduler.storage.db import _enable_sqlite_foreign_keys
+from open_scheduler.storage.models import Resource, ResourceType
+
+
+def make_resource(db: Database) -> Resource:
+    with db.session("a") as s:
+        resource_type = ResourceType(name="Device", capacity_unit="units", default_capacity=Decimal(1))
+        s.add(resource_type)
+        s.flush()
+        resource = Resource(resource_type_id=resource_type.id, name="scope", capacity=Decimal(1))
+        s.add(resource)
+        s.commit()
+        return resource
+
+
+def test_begin_write_must_start_the_transaction(db: Database) -> None:
+    with db.session("a") as s:
+        s.execute(select(Resource))
+        with pytest.raises(RuntimeError, match="begin_write"):
+            db.begin_write(s)
+
+
+def test_second_writer_waits_for_the_first(db: Database) -> None:
+    resource = make_resource(db)
+    order: list[str] = []
+    first_has_lock = threading.Event()
+
+    def first() -> None:
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_resources(s, [resource.id])
+            first_has_lock.set()
+            time.sleep(0.3)
+            order.append("first commits")
+            s.commit()
+
+    def second() -> None:
+        first_has_lock.wait()
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_resources(s, [resource.id])
+            order.append("second has lock")
+            s.commit()
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert order == ["first commits", "second has lock"]
+
+
+def test_locked_rows_are_read_fresh_at_read_committed(db: Database) -> None:
+    resource = make_resource(db)
+    with db.session("a") as reader:
+        db.begin_write(reader)
+        with db.session("a") as writer:
+            row = writer.get(Resource, resource.id)
+            assert row is not None
+            row.name = "renamed"
+            if db.dialect_name == "postgresql":
+                writer.commit()
+        if db.dialect_name == "sqlite":
+            return  # the writer can't commit while BEGIN IMMEDIATE holds the database
+        db.lock_resources(reader, [resource.id])
+        assert reader.scalar(select(Resource.name)) == "renamed"
+
+
+def test_write_runs_at_read_committed_whatever_the_host_default(db: Database) -> None:
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only")
+    host_engine = create_engine(db.engine.url, isolation_level="REPEATABLE READ")
+    try:
+        ours = Database(host_engine)
+        with ours.session("a") as s:
+            db_level = s.scalar(text("SHOW transaction_isolation"))
+            assert db_level == "repeatable read"
+        with ours.session("a") as s:
+            ours.begin_write(s)
+            assert s.scalar(text("SHOW transaction_isolation")) == "read committed"
+    finally:
+        host_engine.dispose()
+
+
+def test_host_engine_gets_no_listeners(tmp_path: Path) -> None:
+    host_engine = create_engine(f"sqlite:///{tmp_path / 'host.db'}")
+    Database(host_engine)
+    assert not event.contains(host_engine, "connect", _enable_sqlite_foreign_keys)
+    with host_engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 0

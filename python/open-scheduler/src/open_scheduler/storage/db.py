@@ -1,0 +1,72 @@
+"""`Database`: our sessions, the write transaction and row locks (spec §3.5, §4.4)."""
+
+import sqlite3
+import uuid
+from collections.abc import Sequence
+from typing import Any, cast
+
+from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import sessionmaker
+
+from .models import Booking, Resource
+from .tenant import TENANT_KEY, OSSession
+
+__all__ = ["Database"]
+
+_SUPPORTED = ("sqlite", "postgresql")
+
+
+def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
+class Database:
+    """Our handle on a database. Pass a URL (we create and own the engine) or the host's engine (left untouched)."""
+
+    def __init__(self, url_or_engine: str | URL | Engine) -> None:
+        if isinstance(url_or_engine, Engine):
+            self.engine = url_or_engine
+        else:
+            self.engine = create_engine(url_or_engine)
+            if self.engine.dialect.name == "sqlite":
+                # Our own engine: turn on foreign keys, which back the tenant guard (spec §2.1).
+                event.listen(self.engine, "connect", _enable_sqlite_foreign_keys)
+        self.dialect_name: str = self.engine.dialect.name
+        if self.dialect_name not in _SUPPORTED:
+            raise ValueError(f"unsupported database {self.dialect_name!r}; use SQLite or PostgreSQL")
+        self._sessions = sessionmaker(bind=self.engine, class_=OSSession, expire_on_commit=False)
+
+    def session(self, tenant_id: str) -> OSSession:
+        """A new session that only ever sees `tenant_id`'s rows."""
+        if not isinstance(tenant_id, str) or not 1 <= len(tenant_id) <= 64:  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ValueError("tenant_id must be a string of 1 to 64 characters")
+        return self._sessions(info={TENANT_KEY: tenant_id})
+
+    def begin_write(self, s: OSSession) -> None:
+        """Start a write transaction. Must be the first thing the session does in this transaction.
+
+        PostgreSQL: READ COMMITTED on our connection, whatever the engine's default (row locks then see the latest
+        committed rows). SQLite: BEGIN IMMEDIATE, so no other writer can slip in between check and write.
+        """
+        if s.in_transaction():
+            raise RuntimeError("begin_write must be called before the session runs any statement")
+        if self.dialect_name == "postgresql":
+            s.connection(execution_options={"isolation_level": "READ COMMITTED"})
+            return
+        connection = s.connection()
+        dbapi = cast(sqlite3.Connection, connection.connection.dbapi_connection)
+        if not dbapi.in_transaction:
+            dbapi.execute("BEGIN IMMEDIATE")
+
+    def lock_resources(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
+        """Lock the resources' rows in id order (no deadlocks). On SQLite, BEGIN IMMEDIATE already serializes."""
+        if not ids:
+            return
+        statement = select(Resource.id).where(Resource.id.in_(sorted(set(ids)))).order_by(Resource.id)
+        s.execute(statement.with_for_update()).all()
+
+    def lock_booking(self, s: OSSession, booking_id: uuid.UUID) -> None:
+        s.execute(select(Booking.id).where(Booking.id == booking_id).with_for_update()).all()
