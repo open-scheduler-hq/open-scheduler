@@ -1,0 +1,332 @@
+"""Tenant isolation, endpoint by endpoint (CLAUDE.md §4.12, spec §4.3–§4.4).
+
+Tenant "acme" holds one record of every kind. For every route of the app, a request made as tenant "globex" with
+acme's ids must behave as if the ids didn't exist (404, `reference.not_found`, or an empty list), and acme's data
+must be unchanged afterwards. A route without an entry in `CHECKS` fails `test_every_route_has_an_isolation_check`.
+"""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx2 as httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.testclient import TestClient
+
+from .build import at, call, create, error_items, lab, problem
+
+
+@dataclass(frozen=True)
+class Seed:
+    workspace: str
+    resource_type: str
+    resource: str
+    node: str
+    group: str
+    booking_type: str
+    booking: str
+
+
+def seed(client: TestClient) -> Seed:
+    workspace = create(client, "/workspaces", {"name": "Acme lab", "external_id": "ws-1"})["id"]
+    resource_type = create(client, "/resource-types", {"name": "Acme device", "external_id": "rt-1"})["id"]
+    resource = create(
+        client, "/resources", {"resource_type_id": resource_type, "name": "Acme microscope", "external_id": "r-1"}
+    )["id"]
+    node = create(client, f"/workspaces/{workspace}/nodes", {"resource_id": resource})["id"]
+    group = create(client, f"/workspaces/{workspace}/nodes", {"label": "Acme group"})["id"]
+    booking_type = create(
+        client, "/booking-types", {"workspace_id": workspace, "name": "Acme booking", "external_id": "bt-1"}
+    )["id"]
+    booking = create(
+        client,
+        "/bookings",
+        {
+            "booking_type_id": booking_type,
+            "start": at(9),
+            "end": at(10),
+            "resources": [{"resource_id": resource}],
+            "external_id": "b-1",
+        },
+    )["id"]
+    return Seed(workspace, resource_type, resource, node, group, booking_type, booking)
+
+
+def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
+    """Everything tenant acme can see, read as acme."""
+
+    def get(path: str, **params: Any) -> Any:
+        return call(client, "GET", path, status=200, params=params or None)
+
+    window = {"from": at(0), "to": at(23)}
+    return {
+        "workspaces": get("/workspaces"),
+        "workspace": get(f"/workspaces/{a.workspace}"),
+        "resource_types": get("/resource-types"),
+        "resources": get("/resources"),
+        "nodes": get(f"/workspaces/{a.workspace}/nodes"),
+        "booking_types": get("/booking-types", workspace_id=a.workspace),
+        "bookings": get("/bookings", workspace_id=a.workspace, **window),
+        "booking": get(f"/bookings/{a.booking}"),
+        "timeline": get(f"/workspaces/{a.workspace}/timeline", **window),
+    }
+
+
+# --- what tenant globex tries, per route ------------------------------------------------------------------------------
+
+Check = Callable[[TestClient, Seed], None]
+CHECKS: dict[tuple[str, str], Check] = {}
+
+
+def check(method: str, path: str) -> Callable[[Check], Check]:
+    def register(function: Check) -> Check:
+        CHECKS[(method, f"/v1{path}")] = function
+        return function
+
+    return register
+
+
+def ids(response: httpx.Response) -> set[str]:
+    assert response.status_code == 200, response.text
+    return {item["id"] for item in response.json()["items"]}
+
+
+def not_found(response: httpx.Response) -> None:
+    problem(response, 404, "not_found")
+
+
+def reference_not_found(response: httpx.Response, *path: str | int) -> None:
+    assert error_items(response) == [("reference.not_found", list(path))]
+
+
+@check("GET", "/workspaces")
+def _(b: TestClient, a: Seed) -> None:
+    assert ids(b.get("/v1/workspaces")) == set()
+    assert ids(b.get("/v1/workspaces", params={"external_id": "ws-1"})) == set()
+
+
+@check("POST", "/workspaces")
+def _(b: TestClient, a: Seed) -> None:
+    created = create(b, "/workspaces", {"name": "Globex lab", "external_id": "ws-1"})  # unique per tenant only
+    assert created["id"] != a.workspace
+
+
+@check("GET", "/workspaces/{workspace_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}"))
+
+
+@check("PATCH", "/workspaces/{workspace_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/workspaces/{a.workspace}", json={"name": "Taken over"}))
+
+
+@check("DELETE", "/workspaces/{workspace_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/workspaces/{a.workspace}"))
+
+
+@check("GET", "/resource-types")
+def _(b: TestClient, a: Seed) -> None:
+    assert ids(b.get("/v1/resource-types")) == set()
+    assert ids(b.get("/v1/resource-types", params={"external_id": "rt-1"})) == set()
+
+
+@check("POST", "/resource-types")
+def _(b: TestClient, a: Seed) -> None:
+    assert create(b, "/resource-types", {"name": "Globex device", "external_id": "rt-1"})["id"] != a.resource_type
+
+
+@check("GET", "/resource-types/{resource_type_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/resource-types/{a.resource_type}"))
+
+
+@check("PATCH", "/resource-types/{resource_type_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/resource-types/{a.resource_type}", json={"name": "Taken over"}))
+
+
+@check("DELETE", "/resource-types/{resource_type_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/resource-types/{a.resource_type}"))
+
+
+@check("GET", "/resources")
+def _(b: TestClient, a: Seed) -> None:
+    for params in ({}, {"q": "Acme"}, {"resource_type_id": a.resource_type}, {"external_id": "r-1"}):
+        assert ids(b.get("/v1/resources", params=params)) == set(), params
+
+
+@check("POST", "/resources")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.post("/v1/resources", json={"resource_type_id": a.resource_type, "name": "Mine"})
+    reference_not_found(response, "resource_type_id")
+
+
+@check("GET", "/resources/{resource_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/resources/{a.resource}"))
+
+
+@check("PATCH", "/resources/{resource_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/resources/{a.resource}", json={"name": "Taken over"}))
+    own = lab(b, "Globex")
+    response = b.patch(f"/v1/resources/{own.resource}", json={"resource_type_id": a.resource_type})
+    reference_not_found(response, "resource_type_id")
+
+
+@check("DELETE", "/resources/{resource_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/resources/{a.resource}"))
+
+
+@check("GET", "/workspaces/{workspace_id}/nodes")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/nodes"))
+
+
+@check("POST", "/workspaces/{workspace_id}/nodes")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/workspaces/{a.workspace}/nodes", json={"label": "Mine"}))
+    own = create(b, "/workspaces", {"name": "Globex lab"})["id"]
+    reference_not_found(b.post(f"/v1/workspaces/{own}/nodes", json={"resource_id": a.resource}), "resource_id")
+    response = b.post(f"/v1/workspaces/{own}/nodes", json={"label": "Mine", "parent_id": a.group})
+    reference_not_found(response, "parent_id")
+
+
+@check("PATCH", "/nodes/{node_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/nodes/{a.group}", json={"label": "Taken over"}))
+    own = create(b, "/workspaces", {"name": "Globex lab"})["id"]
+    mine = create(b, f"/workspaces/{own}/nodes", {"label": "Mine"})["id"]
+    reference_not_found(b.patch(f"/v1/nodes/{mine}", json={"parent_id": a.group}), "parent_id")
+
+
+@check("DELETE", "/nodes/{node_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/nodes/{a.node}"))
+    not_found(b.delete(f"/v1/nodes/{a.group}"))
+
+
+@check("GET", "/booking-types")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/booking-types", params={"workspace_id": a.workspace}))
+
+
+@check("POST", "/booking-types")
+def _(b: TestClient, a: Seed) -> None:
+    reference_not_found(b.post("/v1/booking-types", json={"workspace_id": a.workspace, "name": "Mine"}), "workspace_id")
+
+
+@check("GET", "/booking-types/{booking_type_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/booking-types/{a.booking_type}"))
+
+
+@check("PATCH", "/booking-types/{booking_type_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/booking-types/{a.booking_type}", json={"name": "Taken over"}))
+
+
+@check("DELETE", "/booking-types/{booking_type_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/booking-types/{a.booking_type}"))
+
+
+@check("GET", "/bookings")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "from": at(0), "to": at(23)}))
+    not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "external_id": "b-1"}))
+
+
+@check("POST", "/bookings")
+def _(b: TestClient, a: Seed) -> None:
+    body = {"start": at(9), "end": at(10)}
+    response = b.post(
+        "/v1/bookings", json={**body, "booking_type_id": a.booking_type, "resources": [{"resource_id": a.resource}]}
+    )
+    assert error_items(response) == [
+        ("reference.not_found", ["booking_type_id"]),
+        ("reference.not_found", ["resources", 0, "resource_id"]),
+    ]
+    own = lab(b, "Globex")
+    response = b.post(
+        "/v1/bookings", json={**body, "booking_type_id": own.booking_type, "resources": [{"resource_id": a.resource}]}
+    )
+    reference_not_found(response, "resources", 0, "resource_id")
+    create(b, "/bookings", {**body, "booking_type_id": own.booking_type, "resources": [{"resource_id": own.resource}]})
+
+
+@check("GET", "/bookings/{booking_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/bookings/{a.booking}"))
+
+
+@check("PATCH", "/bookings/{booking_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/bookings/{a.booking}", json={"end": at(11)}))
+    not_found(b.patch(f"/v1/bookings/{a.booking}", json={"end": at(11)}, headers={"If-Match": '"1"'}))
+    own = lab(b, "Globex")
+    mine = create(
+        b,
+        "/bookings",
+        {
+            "booking_type_id": own.booking_type,
+            "start": at(9),
+            "end": at(10),
+            "resources": [{"resource_id": own.resource}],
+        },
+    )["id"]
+    response = b.patch(f"/v1/bookings/{mine}", json={"booking_type_id": a.booking_type})
+    reference_not_found(response, "booking_type_id")
+    response = b.patch(f"/v1/bookings/{mine}", json={"resources": [{"resource_id": a.resource}]})
+    reference_not_found(response, "resources", 0, "resource_id")
+
+
+@check("DELETE", "/bookings/{booking_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/bookings/{a.booking}"))
+
+
+@check("GET", "/workspaces/{workspace_id}/timeline")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23)}))
+
+
+# --- the tests --------------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def other(client: TestClient) -> Iterator[TestClient]:
+    with TestClient(client.app, headers={"X-User": "bob", "X-Tenant": "globex"}) as c:
+        yield c
+
+
+def app_routes(app: object) -> set[tuple[str, str]]:
+    assert isinstance(app, FastAPI)
+    found: set[tuple[str, str]] = set()
+    for context in iter_route_contexts(app.routes):  # included routers stay nested in FastAPI ≥ 0.16x
+        route, path = context.original_route, context.path
+        if isinstance(route, APIRoute) and path is not None and path.startswith("/v1/"):
+            found.update((method, path) for method in route.methods or ())
+    return found
+
+
+def test_every_route_has_an_isolation_check(client: TestClient) -> None:
+    routes = app_routes(client.app)
+    assert routes - CHECKS.keys() == set(), "add a tenant-isolation check for these routes"
+    assert CHECKS.keys() - routes == set(), "these checks name routes that don't exist"
+
+
+@pytest.mark.parametrize("route", sorted(CHECKS), ids=lambda route: f"{route[0]} {route[1]}")
+def test_another_tenant_cannot_see_or_change_anything(
+    client: TestClient, other: TestClient, route: tuple[str, str]
+) -> None:
+    a = seed(client)
+    before = snapshot(client, a)
+    CHECKS[route](other, a)
+    assert snapshot(client, a) == before

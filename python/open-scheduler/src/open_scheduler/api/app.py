@@ -11,6 +11,7 @@ Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `h
 401) and `hooks.get_tenant_id`, then `hooks.authorize` for each action (spec §4.7).
 """
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -19,7 +20,7 @@ from fastapi.openapi.utils import get_openapi
 from sqlalchemy import Engine
 
 from .. import __version__
-from ..hooks import Hooks
+from ..hooks import AllowAll, Hooks
 from ..service import Scheduler
 from ..storage import Database
 from .problems import Problem, install_problem_handlers
@@ -28,7 +29,7 @@ from .routes.catalogue import resource_types, resources, workspaces
 from .routes.workspace_parts import booking_types, nodes, timeline
 from .routing import STATE_KEY
 
-__all__ = ["create_app"]
+__all__ = ["create_app", "openapi_document", "render_openapi"]
 
 API_PREFIX = "/v1"
 
@@ -77,3 +78,13 @@ def create_app(
 
     app.openapi = openapi
     return app
+
+
+def openapi_document() -> dict[str, Any]:
+    """The OpenAPI document, built without a real database or hooks (for the CLI and the drift test)."""
+    return create_app("sqlite://", AllowAll(), load_entry_points=False).openapi()
+
+
+def render_openapi() -> str:
+    """`openapi.json` as committed at the repository root (spec §5.7)."""
+    return json.dumps(openapi_document(), indent=2, ensure_ascii=False) + "\n"
