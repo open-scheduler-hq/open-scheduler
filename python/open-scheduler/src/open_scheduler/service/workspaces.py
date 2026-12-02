@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import delete, select
 
 from ..schemas import Page, WorkspaceIn, WorkspaceOut, WorkspacePatch
-from ..storage.models import Booking, BookingResource, BookingType, Workspace, WorkspaceNode
+from ..storage.models import BlockedPeriod, Booking, BookingResource, BookingType, Workspace, WorkspaceNode
 from .context import Context, check_filters, ensure_external_id_free, get_or_404, paginate
 from .convert import workspace_out
 
@@ -80,4 +80,5 @@ class Workspaces:
             s.execute(delete(Booking).where(Booking.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(BookingType).where(BookingType.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(WorkspaceNode).where(WorkspaceNode.workspace_id == id).execution_options(**no_sync))
+            s.execute(delete(BlockedPeriod).where(BlockedPeriod.workspace_id == id).execution_options(**no_sync))
             s.delete(workspace)

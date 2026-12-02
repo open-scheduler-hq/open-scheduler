@@ -1,7 +1,7 @@
 """Every code the server can send has an English and a German message in `@open-scheduler/core` (spec §6.4).
 
-The codes are collected from the source: `Issue(...)`, `Finding(...)` and `PydanticCustomError(...)` calls, `code=`
-keywords, `default_code` class attributes and the API's HTTP code table.
+The codes are collected from the source: `Issue(...)`, `Finding(...)`, `Violation(...)` and `PydanticCustomError(...)`
+calls, `code=` keywords, `default_code` class attributes and the API's HTTP code table.
 """
 
 import ast
@@ -12,7 +12,7 @@ import open_scheduler
 
 PACKAGE = Path(open_scheduler.__file__).parent
 MESSAGES = Path(__file__).resolve().parents[3] / "js" / "core" / "src" / "i18n"
-CALLS = {"Issue", "Finding", "PydanticCustomError"}
+CALLS = {"Issue", "Finding", "PydanticCustomError", "Violation"}
 
 
 def _strings(node: ast.expr) -> set[str]:
@@ -51,6 +51,7 @@ def test_the_collector_finds_the_known_codes() -> None:
     codes = server_codes()
     assert {"booking.conflict", "booking.over_capacity", "field.required", "time.missing_offset"} <= codes
     assert {"node.in_use", "validation_failed", "method_not_allowed", "unsupported_media_type"} <= codes
+    assert {"booking.misaligned", "booking.blocked", "calendar.in_use", "time.unknown_zone"} <= codes
 
 
 def test_every_server_code_has_an_english_and_a_german_message() -> None:

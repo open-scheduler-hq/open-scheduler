@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from ..engine.fields import FieldDef, visible_values
 from ..schemas import (
     AllocationOut,
+    BlockedPeriodOut,
     BookingOut,
     BookingTypeOut,
     CalendarExceptionIn,
@@ -16,10 +17,20 @@ from ..schemas import (
     WeekPatternIn,
     WorkspaceOut,
 )
-from ..storage.models import Booking, BookingType, Calendar, Resource, ResourceType, Workspace, WorkspaceNode
+from ..storage.models import (
+    BlockedPeriod,
+    Booking,
+    BookingType,
+    Calendar,
+    Resource,
+    ResourceType,
+    Workspace,
+    WorkspaceNode,
+)
 from .context import field_defs
 
 __all__ = [
+    "blocked_period_out",
     "booking_out",
     "booking_type_out",
     "calendar_out",
@@ -114,11 +125,32 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         blocks=t.blocks,  # pyright: ignore[reportArgumentType]
         default_amount=t.default_amount,
         on_conflict=t.on_conflict,  # pyright: ignore[reportArgumentType]
+        granularity=t.granularity,  # pyright: ignore[reportArgumentType]
+        minute_step=t.minute_step,
+        rules=t.rules,  # pyright: ignore[reportArgumentType]
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,
         created_at=t.created_at,
         updated_at=t.updated_at,
+    )
+
+
+def blocked_period_out(p: BlockedPeriod) -> BlockedPeriodOut:
+    return BlockedPeriodOut(
+        id=p.id,
+        workspace_id=p.workspace_id,
+        name=p.name,
+        start=p.start_at,
+        end=p.end_at,
+        booking_type_ids=p.booking_type_ids,  # pyright: ignore[reportArgumentType]
+        node_ids=p.node_ids,  # pyright: ignore[reportArgumentType]
+        on_violation=p.on_violation,  # pyright: ignore[reportArgumentType]
+        description=p.description,
+        metadata=p.meta,
+        external_id=p.external_id,
+        created_at=p.created_at,
+        updated_at=p.updated_at,
     )
 
 

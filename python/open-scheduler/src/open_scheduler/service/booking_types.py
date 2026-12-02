@@ -1,13 +1,38 @@
-"""Booking type operations (spec §2.2). Changes need `workspace.admin` on the type's workspace."""
+"""Booking type operations (spec §2.2, M2 spec §4.1-4.2). Changes need `workspace.admin` on the type's workspace."""
 
 import uuid
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from sqlalchemy import select
 
+from ..engine.durations import Duration, not_longer, parse_duration
 from ..engine.fields import Issue, validate_field_defs
+from ..engine.localtime import MINUTES_PER_DAY
+from ..engine.rules import (
+    DurationRule,
+    Granularity,
+    NoticeRule,
+    OnViolation,
+    OverlapRule,
+    Rule,
+    Scope,
+    TypeRules,
+    WorkingTimeRule,
+)
 from ..errors import InUse
-from ..schemas import BookingTypeIn, BookingTypeOut, BookingTypePatch, Page
+from ..schemas import (
+    BookingTypeIn,
+    BookingTypeOut,
+    BookingTypePatch,
+    DurationRuleIn,
+    NoticeRuleIn,
+    OverlapRuleIn,
+    Page,
+    RuleIn,
+)
 from ..storage.models import Booking, BookingType, Workspace
+from ..storage.tenant import OSSession
 from .context import (
     Context,
     check_filters,
@@ -20,7 +45,7 @@ from .context import (
 )
 from .convert import booking_type_out, workspace_out
 
-__all__ = ["BookingTypes"]
+__all__ = ["BookingTypes", "type_rules"]
 
 
 class BookingTypes:
@@ -58,7 +83,13 @@ class BookingTypes:
             raise_issues(issues)
             assert workspace is not None
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
-            raise_issues(validate_field_defs(data.field_defs))
+            raise_issues(
+                [
+                    *validate_field_defs(data.field_defs),
+                    *_step_issues(data.minute_step),
+                    *_rule_issues(s, workspace.id, data.rules),
+                ]
+            )
             ensure_external_id_free(s, BookingType, data.external_id)
             booking_type = BookingType(
                 workspace_id=workspace.id,
@@ -68,6 +99,9 @@ class BookingTypes:
                 blocks=data.blocks.value,
                 default_amount=data.default_amount,
                 on_conflict=data.on_conflict.value,
+                granularity=data.granularity,
+                minute_step=data.minute_step,
+                rules=_dump_rules(data.rules),
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -82,9 +116,16 @@ class BookingTypes:
             workspace = get_or_404(s, Workspace, booking_type.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             changes = patch.changes()
+            issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
-                raise_issues(validate_field_defs(patch.field_defs))
+                issues.extend(validate_field_defs(patch.field_defs))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
+            if patch.minute_step is not None:
+                issues.extend(_step_issues(patch.minute_step))
+            if patch.rules is not None:
+                issues.extend(_rule_issues(s, booking_type.workspace_id, patch.rules))
+                changes["rules"] = _dump_rules(patch.rules)
+            raise_issues(issues)
             if "external_id" in changes:
                 ensure_external_id_free(s, BookingType, changes["external_id"], booking_type.id)
             for name, value in changes.items():
@@ -102,3 +143,69 @@ class BookingTypes:
             if s.scalar(select(Booking.id).where(Booking.booking_type_id == id).limit(1)) is not None:
                 raise InUse("bookings still use this booking type", code="booking_type.in_use")
             s.delete(booking_type)
+
+
+# --- rules ----------------------------------------------------------------------------------------------------------
+
+
+def type_rules(booking_type: BookingType) -> TypeRules:
+    """A stored type's granularity, step and rules, as the engine checks them. Kinds it doesn't know are skipped."""
+    rules = [rule for item in booking_type.rules if (rule := _rule(item)) is not None]
+    return TypeRules(Granularity(booking_type.granularity), booking_type.minute_step, tuple(rules))
+
+
+def _rule(item: Mapping[str, Any]) -> Rule | None:
+    on_violation = OnViolation(item.get("on_violation", "reject"))
+    match item.get("kind"):
+        case "duration":
+            return DurationRule(_duration(item.get("min")), _duration(item.get("max")), on_violation)
+        case "notice":
+            return NoticeRule(_duration(item.get("min")), _duration(item.get("max")), on_violation)
+        case "working_time":
+            return WorkingTimeRule(Scope(item.get("scope", "entire")), on_violation)
+        case "overlap":
+            return OverlapRule(frozenset(str(id) for id in item.get("booking_type_ids") or ()), on_violation)
+        case _:
+            return None
+
+
+def _duration(text: str | None) -> Duration | None:
+    return None if text is None else parse_duration(text)
+
+
+def _dump_rules(rules: Sequence[RuleIn]) -> list[dict[str, Any]]:
+    return [rule.model_dump(mode="json") for rule in rules]
+
+
+def _step_issues(minute_step: int) -> list[Issue]:
+    if MINUTES_PER_DAY % minute_step:
+        return [Issue("value.invalid", ("minute_step",), {"reason": "not_a_divisor"})]
+    return []
+
+
+def _rule_issues(s: OSSession, workspace_id: uuid.UUID, rules: Sequence[RuleIn]) -> list[Issue]:
+    """Durations and notices need `min` or `max`, `min` not longer than `max`; overlap types are of this workspace."""
+    issues: list[Issue] = []
+    named = {id for rule in rules if isinstance(rule, OverlapRuleIn) for id in rule.booking_type_ids}
+    found: set[uuid.UUID] = set()
+    if named:
+        found.update(
+            s.scalars(select(BookingType.id).where(BookingType.workspace_id == workspace_id, BookingType.id.in_(named)))
+        )
+    for index, rule in enumerate(rules):
+        if isinstance(rule, DurationRuleIn | NoticeRuleIn):
+            if rule.min is None and rule.max is None:
+                issues.append(Issue("value.invalid", ("rules", index), {"reason": "min_or_max_required"}))
+            elif (
+                rule.min is not None
+                and rule.max is not None
+                and not not_longer(parse_duration(rule.min), parse_duration(rule.max))
+            ):
+                issues.append(Issue("value.invalid", ("rules", index, "max"), {"reason": "shorter_than_min"}))
+        elif isinstance(rule, OverlapRuleIn):
+            issues.extend(
+                Issue("reference.not_found", ("rules", index, "booking_type_ids", position), {"id": str(id)})
+                for position, id in enumerate(rule.booking_type_ids)
+                if id not in found
+            )
+    return issues

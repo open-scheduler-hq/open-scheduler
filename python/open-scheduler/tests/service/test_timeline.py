@@ -7,9 +7,26 @@ import pytest
 from open_scheduler.engine import Blocks, OnConflict
 from open_scheduler.errors import NotFound, ValidationFailed
 from open_scheduler.ids import uuid7
+from open_scheduler.schemas import BlockedPeriodIn, BlockedPeriodOut, HolidayRegionIn, ResourceTypeIn
 from open_scheduler.service import SchedulerSession
 
-from .build import alloc, at, book, booking_type, issue_codes, place, resource, resource_type, workspace
+from .build import (
+    OFFICE,
+    alloc,
+    at,
+    book,
+    booking_type,
+    calendar,
+    issue_codes,
+    place,
+    resource,
+    resource_type,
+    utc,
+    week,
+    workspace,
+)
+
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 WARN = OnConflict.WARN
 
@@ -74,3 +91,55 @@ def test_window_rules(s: SchedulerSession) -> None:
     assert issue_codes(error.value) == [("value.invalid", ("to",))]
     with pytest.raises(NotFound):
         s.timeline(uuid7(), start=at(0), end=at(1))
+
+
+# --- non-working time and blocked periods (M2 spec §10.1) ---------------------------------------------------------
+
+
+def test_non_working_time_once_per_calendar_clipped_to_the_window(s: SchedulerSession) -> None:
+    ws = workspace(s, time_zone="Europe/Berlin")
+    office = calendar(s, "Office", weeks=[OFFICE], holidays=[HolidayRegionIn(country="DE", subdivision="BY")])
+    night = calendar(s, "Night", weeks=[week(**dict.fromkeys(DAYS, "18:00-24:00"))])
+    calendar(s, "Unused")
+    people = s.resource_types.create(ResourceTypeIn(name="Person", calendar_id=office.id))
+    alice, carol = resource(s, "Alice", type_=people), resource(s, "Carol", type_=people)
+    bob = resource(s, "Bob", type_=people, calendar_id=night.id)
+    robot = resource(s, "Robot")  # no calendar: works all the time, so nothing to draw
+    for item in (alice, bob, robot, carol):
+        place(s, ws, item)
+    timeline = s.timeline(ws.id, start=utc(2026, 12, 24, 12), end=utc(2026, 12, 26, 12), locale="de")
+    assert [(n.calendar_id, n.start, n.end, n.kind, n.name) for n in timeline.non_working] == [
+        (office.id, utc(2026, 12, 24, 16), utc(2026, 12, 24, 23), "off", ""),  # Thursday after 17:00 in Berlin
+        (office.id, utc(2026, 12, 24, 23), utc(2026, 12, 25, 23), "holiday", "Erster Weihnachtstag"),
+        (office.id, utc(2026, 12, 25, 23), utc(2026, 12, 26, 12), "holiday", "Zweiter Weihnachtstag"),
+        (night.id, utc(2026, 12, 24, 12), utc(2026, 12, 24, 17), "off", ""),
+        (night.id, utc(2026, 12, 24, 23), utc(2026, 12, 25, 17), "off", ""),
+        (night.id, utc(2026, 12, 25, 23), utc(2026, 12, 26, 12), "off", ""),
+    ]
+    english = s.timeline(ws.id, start=utc(2026, 12, 24, 23), end=utc(2026, 12, 25, 23), locale="en")
+    assert [n.name for n in english.non_working if n.calendar_id == office.id] == ["Christmas Day"]
+
+
+def test_blocked_periods_that_overlap_the_window(s: SchedulerSession) -> None:
+    ws = workspace(s)
+
+    def blocked(name: str, start_day: int, end_day: int) -> BlockedPeriodOut:
+        return s.blocked_periods.create(
+            BlockedPeriodIn(workspace_id=ws.id, name=name, start=at(0, day=start_day), end=at(0, day=end_day))
+        )
+
+    inside, before, spanning = blocked("Inside", 1, 2), blocked("Before", -5, 0), blocked("Spanning", -1, 10)
+    timeline = s.timeline(ws.id, start=at(0), end=at(0, day=3))
+    assert [p.id for p in timeline.blocked_periods] == [spanning.id, inside.id]  # by start; `before` ends at the start
+    assert before.id not in [p.id for p in s.timeline(ws.id, start=at(0, day=1), end=at(0, day=2)).blocked_periods]
+
+
+def test_non_working_time_stops_short_of_the_first_and_last_years(s: SchedulerSession) -> None:
+    ws = workspace(s, time_zone="Europe/Berlin")
+    office = calendar(s, weeks=[OFFICE])
+    alice = resource(s, "Alice", calendar_id=office.id)
+    place(s, ws, alice)
+    first = s.timeline(ws.id, start=utc(1, 1, 1), end=utc(1, 1, 3))
+    assert first.non_working == []
+    last = s.timeline(ws.id, start=utc(9998, 12, 30), end=utc(9999, 1, 2))
+    assert (last.non_working[0].start, last.non_working[-1].end) == (utc(9998, 12, 30), utc(9998, 12, 31))

@@ -36,6 +36,9 @@ __all__ = [
     "MAX_METADATA_BYTES",
     "AllocationIn",
     "AllocationOut",
+    "BlockedPeriodIn",
+    "BlockedPeriodOut",
+    "BlockedPeriodPatch",
     "BookingDraft",
     "BookingIn",
     "BookingOut",
@@ -49,6 +52,7 @@ __all__ = [
     "CalendarIn",
     "CalendarOut",
     "CalendarPatch",
+    "DurationRuleIn",
     "HolidayRegionIn",
     "HoursIn",
     "IntervalOut",
@@ -57,6 +61,8 @@ __all__ = [
     "NodeOut",
     "NodePatch",
     "NonWorkingOut",
+    "NoticeRuleIn",
+    "OverlapRuleIn",
     "Page",
     "ResourceIn",
     "ResourceOut",
@@ -64,12 +70,14 @@ __all__ = [
     "ResourceTypeIn",
     "ResourceTypeOut",
     "ResourceTypePatch",
+    "RuleIn",
     "TimeZoneName",
     "TimelineOut",
     "UtcDateTime",
     "WarningOut",
     "WeekPatternIn",
     "WorkingTimeOut",
+    "WorkingTimeRuleIn",
     "WorkspaceIn",
     "WorkspaceOut",
     "WorkspacePatch",
@@ -204,6 +212,9 @@ DayValue = Annotated[
     WithJsonSchema({"type": "number", "minimum": 0, "maximum": 1}, mode="validation"),
 ]
 DayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+# What a broken rule or blocked period does: fail the request (422), or save and return a warning (M2 spec §4.2).
+OnViolation = Literal["reject", "warn"]
+Granularity = Literal["any", "minute", "half_day", "day"]
 
 T = TypeVar("T")
 
@@ -507,6 +518,7 @@ class IntervalOut(_Out):
 class NonWorkingOut(_Out):
     """Time a calendar doesn't work: `off` (outside its week's hours), a `holiday` or an `exception`, with a name."""
 
+    calendar_id: uuid.UUID
     start: datetime
     end: datetime
     kind: Literal["off", "holiday", "exception"]
@@ -556,6 +568,45 @@ class NodeOut(_Out):
 # --- booking types ------------------------------------------------------------------------------------------------
 
 
+class DurationRuleIn(_In):
+    """A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone."""
+
+    kind: Literal["duration"]
+    min: IsoDuration | None = None
+    max: IsoDuration | None = None
+    on_violation: OnViolation = "reject"
+
+
+class NoticeRuleIn(_In):
+    """A booking starts at least `min` and at most `max` (at least one of them) after the time it's made."""
+
+    kind: Literal["notice"]
+    min: IsoDuration | None = None
+    max: IsoDuration | None = None
+    on_violation: OnViolation = "reject"
+
+
+class WorkingTimeRuleIn(_In):
+    """`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do."""
+
+    kind: Literal["working_time"]
+    scope: Literal["entire", "endpoints"] = "entire"
+    on_violation: OnViolation = "reject"
+
+
+class OverlapRuleIn(_In):
+    """None of the booking's resources has another booking of these types (empty: this type) at the same time."""
+
+    kind: Literal["overlap"]
+    booking_type_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=100)
+    on_violation: OnViolation = "reject"
+
+
+RuleIn = Annotated[DurationRuleIn | NoticeRuleIn | WorkingTimeRuleIn | OverlapRuleIn, Field(discriminator="kind")]
+Rules = Annotated[list[RuleIn], Field(max_length=20)]
+MinuteStep = Annotated[int, Field(ge=1, le=1440)]
+
+
 class BookingTypeIn(_In):
     workspace_id: uuid.UUID
     name: Name
@@ -564,6 +615,9 @@ class BookingTypeIn(_In):
     blocks: Blocks = Blocks.SHARED
     default_amount: Amount | None = None  # None: the resource's full capacity
     on_conflict: OnConflict = OnConflict.REJECT
+    granularity: Granularity = "any"  # where bookings start and end, in the workspace's zone (M2 spec §4.1)
+    minute_step: MinuteStep = 1  # with `minute`: on a multiple of this many minutes after midnight; divides 1440
+    rules: Rules = Field(default_factory=list[RuleIn])
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -576,11 +630,16 @@ class BookingTypePatch(_Patch):
     blocks: Blocks | None = None
     default_amount: Amount | None = None
     on_conflict: OnConflict | None = None
+    granularity: Granularity | None = None
+    minute_step: MinuteStep | None = None
+    rules: Rules | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
 
-    _check = field_validator("name", "color", "field_defs", "blocks", "on_conflict", "metadata")(_refuse_null)
+    _check = field_validator(
+        "name", "color", "field_defs", "blocks", "on_conflict", "granularity", "minute_step", "rules", "metadata"
+    )(_refuse_null)
 
 
 class BookingTypeOut(_Out):
@@ -592,6 +651,60 @@ class BookingTypeOut(_Out):
     blocks: Blocks
     default_amount: Number | None
     on_conflict: OnConflict
+    granularity: Granularity
+    minute_step: int
+    rules: list[RuleIn]
+    description: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- blocked periods ----------------------------------------------------------------------------------------------
+
+
+class BlockedPeriodIn(_In):
+    """No bookings of `booking_type_ids` (empty: every type) on `node_ids` (empty: the whole tree; a node covers its
+    resource and everything below it) in `[start, end)` (M2 spec §4.4)."""
+
+    workspace_id: uuid.UUID
+    name: Name
+    start: UtcDateTime
+    end: UtcDateTime
+    booking_type_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=100)
+    node_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=1000)
+    on_violation: OnViolation = "reject"
+    description: Description | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None
+
+
+class BlockedPeriodPatch(_Patch):
+    name: Name | None = None
+    start: UtcDateTime | None = None
+    end: UtcDateTime | None = None
+    booking_type_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+    node_ids: list[uuid.UUID] | None = Field(default=None, max_length=1000)
+    on_violation: OnViolation | None = None
+    description: Description | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+
+    _check = field_validator("name", "start", "end", "booking_type_ids", "node_ids", "on_violation", "metadata")(
+        _refuse_null
+    )
+
+
+class BlockedPeriodOut(_Out):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    name: str
+    start: datetime
+    end: datetime
+    booking_type_ids: list[uuid.UUID]
+    node_ids: list[uuid.UUID]
+    on_violation: OnViolation
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -704,3 +817,5 @@ class TimelineOut(_Out):
     booking_types: list[BookingTypeOut]
     bookings: list[BookingOut]
     busy: list[BusyBlock]
+    non_working: list[NonWorkingOut]  # once per calendar a resource of the tree uses, clipped to the window
+    blocked_periods: list[BlockedPeriodOut]  # the workspace's, overlapping the window

@@ -25,14 +25,10 @@ from open_scheduler.service.context import Context
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Resource
 
-from .build import OFFICE, calendar, exception, issue_codes, resource, utc, week
+from .build import OFFICE, calendar, exception, issue_codes, problems, resource, utc, week
 from .conftest import ALICE
 
 BAVARIA = HolidayRegionIn(country="DE", subdivision="BY")
-
-
-def problems(error: ValidationFailed) -> list[tuple[str, tuple[str | int, ...], dict[str, object]]]:
-    return [(issue.code, tuple(issue.path), dict(issue.params)) for issue in error.issues]
 
 
 def test_create_read_update_delete(s: SchedulerSession) -> None:

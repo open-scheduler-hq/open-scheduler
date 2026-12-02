@@ -313,6 +313,58 @@ export interface components {
             /** Amount */
             amount: number | null;
         };
+        /** BlockedPeriodOut */
+        BlockedPeriodOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Booking Type Ids */
+            booking_type_ids: string[];
+            /** Node Ids */
+            node_ids: string[];
+            /**
+             * On Violation
+             * @enum {string}
+             */
+            on_violation: "reject" | "warn";
+            /** Description */
+            description: string | null;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /**
          * Blocks
          * @description Where a booking type's bookings count (spec §3.2).
@@ -452,6 +504,19 @@ export interface components {
             default_amount?: number | null;
             /** @default reject */
             on_conflict?: components["schemas"]["OnConflict"];
+            /**
+             * Granularity
+             * @default any
+             * @enum {string}
+             */
+            granularity?: "any" | "minute" | "half_day" | "day";
+            /**
+             * Minute Step
+             * @default 1
+             */
+            minute_step?: number;
+            /** Rules */
+            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[];
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -483,6 +548,15 @@ export interface components {
             /** Default Amount */
             default_amount: number | null;
             on_conflict: components["schemas"]["OnConflict"];
+            /**
+             * Granularity
+             * @enum {string}
+             */
+            granularity: "any" | "minute" | "half_day" | "day";
+            /** Minute Step */
+            minute_step: number;
+            /** Rules */
+            rules: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[];
             /** Description */
             description: string | null;
             /** Metadata */
@@ -514,6 +588,12 @@ export interface components {
             /** Default Amount */
             default_amount?: number | null;
             on_conflict?: components["schemas"]["OnConflict"] | null;
+            /** Granularity */
+            granularity?: ("any" | "minute" | "half_day" | "day") | null;
+            /** Minute Step */
+            minute_step?: number | null;
+            /** Rules */
+            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[] | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -607,6 +687,27 @@ export interface components {
             /** Load */
             load: number;
         };
+        /**
+         * DurationRuleIn
+         * @description A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone.
+         */
+        DurationRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "duration";
+            /** Min */
+            min?: string | null;
+            /** Max */
+            max?: string | null;
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
+        };
         /** FieldDef */
         FieldDef: {
             /** Key */
@@ -684,11 +785,79 @@ export interface components {
             position?: number | null;
         };
         /**
+         * NonWorkingOut
+         * @description Time a calendar doesn't work: `off` (outside its week's hours), a `holiday` or an `exception`, with a name.
+         */
+        NonWorkingOut: {
+            /**
+             * Calendar Id
+             * Format: uuid
+             */
+            calendar_id: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "off" | "holiday" | "exception";
+            /** Name */
+            name: string;
+        };
+        /**
+         * NoticeRuleIn
+         * @description A booking starts at least `min` and at most `max` (at least one of them) after the time it's made.
+         */
+        NoticeRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "notice";
+            /** Min */
+            min?: string | null;
+            /** Max */
+            max?: string | null;
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
+        };
+        /**
          * OnConflict
          * @description What happens when a booking would push a resource over its capacity (spec §3.3).
          * @enum {string}
          */
         OnConflict: "reject" | "warn";
+        /**
+         * OverlapRuleIn
+         * @description None of the booking's resources has another booking of these types (empty: this type) at the same time.
+         */
+        OverlapRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "overlap";
+            /** Booking Type Ids */
+            booking_type_ids?: string[];
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
+        };
         /** Page[BookingOut] */
         Page_BookingOut_: {
             /** Items */
@@ -913,6 +1082,10 @@ export interface components {
             bookings: components["schemas"]["BookingOut"][];
             /** Busy */
             busy: components["schemas"]["BusyBlock"][];
+            /** Non Working */
+            non_working: components["schemas"]["NonWorkingOut"][];
+            /** Blocked Periods */
+            blocked_periods: components["schemas"]["BlockedPeriodOut"][];
         };
         /** WarningOut */
         WarningOut: {
@@ -922,6 +1095,29 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * WorkingTimeRuleIn
+         * @description `entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do.
+         */
+        WorkingTimeRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "working_time";
+            /**
+             * Scope
+             * @default entire
+             * @enum {string}
+             */
+            scope?: "entire" | "endpoints";
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
         };
         /** WorkspaceIn */
         WorkspaceIn: {

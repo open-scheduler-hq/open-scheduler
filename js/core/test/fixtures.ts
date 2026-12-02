@@ -85,6 +85,9 @@ export function timeline(): Timeline {
         blocks: 'shared',
         default_amount: null,
         on_conflict: 'reject',
+        granularity: 'any',
+        minute_step: 1,
+        rules: [],
         description: null,
         metadata: {},
         external_id: null,
@@ -94,6 +97,8 @@ export function timeline(): Timeline {
     ],
     bookings: [booking()],
     busy: [{ resource_id: R3, start: '2026-12-14T08:00:00Z', end: '2026-12-14T12:00:00Z', load: 50 }],
+    non_working: [],
+    blocked_periods: [],
   };
 }
 

@@ -187,7 +187,7 @@ class Calendars:
             time_zone=calendar.time_zone,
             working=[IntervalOut(start=a, end=b) for a, b in working_time(calendar, start, end, holidays)],
             non_working=[
-                NonWorkingOut(start=part.start, end=part.end, kind=part.kind, name=part.name)
+                NonWorkingOut(calendar_id=id, start=part.start, end=part.end, kind=part.kind, name=part.name)
                 for part in non_working(calendar, start, end, holidays)
             ],
         )

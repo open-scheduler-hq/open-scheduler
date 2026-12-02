@@ -30,7 +30,13 @@ FIELD_DEFS: list[Any] = [
     [{"key": "note", "label": "No\u0000te", "type": "text"}],
     [{"key": "size", "label": "Size", "type": "select", "options": [{"value": "s", "label": "S\u0000"}]}],
 ]
-INPUTS: list[type[BaseModel]] = [getattr(schemas, n) for n in schemas.__all__ if n.endswith(("In", "Patch"))]
+INPUTS: list[type[BaseModel]] = [
+    model
+    for name in schemas.__all__
+    if name.endswith(("In", "Patch"))
+    and isinstance(model := getattr(schemas, name), type)
+    and issubclass(model, BaseModel)  # not unions such as RuleIn: their members are listed on their own
+]
 
 
 def base_type(annotation: Any) -> Any:
@@ -80,6 +86,9 @@ def test_the_cases_reach_every_kind_of_input() -> None:
         ("HoursIn", "start"),
         ("HolidayRegionIn", "country"),
         ("CalendarExceptionIn", "day_value"),
+        ("DurationRuleIn", "min"),
+        ("BlockedPeriodIn", "start"),
+        ("BlockedPeriodPatch", "name"),
     } <= reached
 
 

@@ -1,25 +1,32 @@
 """Bookings: amounts, validation, the capacity check end to end, versions (spec §2.2, §3, §5.4–5.6)."""
 
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 
 from open_scheduler.engine import Blocks, OnConflict
 from open_scheduler.engine.fields import FieldDef, FieldType
+from open_scheduler.engine.rules import Granularity, TypeRules
 from open_scheduler.errors import Conflict, NotFound, Stale, ValidationFailed
 from open_scheduler.ids import uuid7
+from open_scheduler.plugins import BookingCheck, Finding, hookimpl
 from open_scheduler.schemas import (
     AllocationIn,
+    BlockedPeriodIn,
     BookingIn,
     BookingPatch,
     BookingTypePatch,
     ResourceOut,
     ResourcePatch,
+    ResourceTypeIn,
     WorkspaceOut,
 )
-from open_scheduler.service import SchedulerSession
+from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage import Database
 
-from .build import FULL, alloc, at, book, booking_type, issue_codes, place, resource, workspace
+from .build import FULL, OFFICE, alloc, at, book, booking_type, calendar, issue_codes, place, resource, workspace
+from .conftest import ALICE
 
 WARN, REJECT = OnConflict.WARN, OnConflict.REJECT
 NOTE = FieldDef(key="note", label="Note", type=FieldType.TEXT)
@@ -394,3 +401,53 @@ def test_unknown_booking(s: SchedulerSession) -> None:
         s.bookings.update(uuid7(), BookingPatch(start=at(1)))
     with pytest.raises(NotFound):
         s.bookings.delete(uuid7())
+
+
+# --- the check a plugin receives (M2 spec §8.2) -------------------------------------------------------------------
+
+
+def test_plugins_receive_the_whole_check(db: Database) -> None:
+    seen: list[BookingCheck] = []
+
+    class Spy:
+        OPEN_SCHEDULER_REQUIRES = ">=0"
+
+        @hookimpl
+        def validate_booking(self, check: BookingCheck) -> list[Finding]:
+            seen.append(check)
+            return []
+
+    now = datetime(2026, 12, 11, 12, tzinfo=UTC)
+    with Scheduler(db, plugins=[Spy()], load_entry_points=False, clock=lambda: now).session("acme", ALICE) as s:
+        ws = workspace(s, time_zone="Europe/Berlin")
+        office = calendar(s, weeks=[OFFICE])
+        people = s.resource_types.create(ResourceTypeIn(name="Person", calendar_id=office.id))
+        alice, robot, bob = resource(s, "Alice", type_=people), resource(s, "Robot"), resource(s, "Bob", type_=people)
+        place(s, ws, alice)
+        place(s, ws, robot)
+        team = place(s, ws, "Team")
+        place(s, ws, bob, parent=team)
+        type_ = booking_type(s, ws, granularity="minute", minute_step=15)
+        for name, start, end, nodes in (
+            ("Closing", at(0), at(0, day=1), [team.id]),
+            ("Later", at(0, day=3), at(0, day=4), []),
+        ):
+            s.blocked_periods.create(
+                BlockedPeriodIn(workspace_id=ws.id, name=name, start=start, end=end, node_ids=nodes)
+            )
+        booked = book(s, type_, at(9), at(10), alice, robot)
+        s.bookings.update(booked.id, BookingPatch(end=at(11)))
+    created, updated = seen
+    assert created.stored is None
+    assert (created.candidate.booking_type_id, created.candidate.created_by) == (str(type_.id), "alice")
+    assert created.booking_type == TypeRules(granularity=Granularity.MINUTE, minute_step=15)
+    alice_calendar = created.calendars[str(alice.id)]
+    assert alice_calendar is not None and alice_calendar.time_zone == "Europe/Berlin"
+    assert created.calendars[str(robot.id)] is None
+    assert (created.time_zone, created.now, created.user) == ("Europe/Berlin", now, ALICE)
+    assert [(p.name, p.resource_ids) for p in created.blocked_periods] == [("Closing", frozenset({str(bob.id)}))]
+    assert updated.stored is not None
+    assert (updated.stored.end, updated.candidate.end, updated.candidate.created_by) == (at(10), at(11), "alice")
+    assert [(e.id, e.booking_type_id, e.created_by) for e in updated.existing] == [
+        (str(booked.id), str(type_.id), "alice")
+    ]

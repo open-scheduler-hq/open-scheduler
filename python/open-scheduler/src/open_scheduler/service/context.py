@@ -20,7 +20,7 @@ from ..schemas import Page
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 
-__all__ = ["MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
+__all__ = ["EARLIEST_CALENDAR_TIME", "LATEST_CALENDAR_TIME", "MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
 
 MAX_LIMIT = 1000
 MAX_WINDOW = timedelta(days=400)
@@ -246,7 +246,14 @@ def check_calendar_window(start: datetime | None, end: datetime | None) -> tuple
     """`check_window`, in UTC, for windows that calendars are read over: within the years 2 to 9998."""
     start, end = check_window(start, end)
     start, end = start.astimezone(UTC), end.astimezone(UTC)
-    for name, value in (("from", start), ("to", end)):
-        if not EARLIEST_CALENDAR_TIME <= value <= LATEST_CALENDAR_TIME:
-            raise ValidationFailed([Issue("value.invalid", (name,), {"reason": "out_of_range"})])
+    raise_issues(calendar_range_issues(start, end, ("from", "to")))
     return start, end
+
+
+def calendar_range_issues(start: datetime, end: datetime, names: tuple[str, str]) -> list[Issue]:
+    """`value.invalid` (reason `out_of_range`) at the first of `start`, `end` outside the years 2 to 9998: local
+    times and calendars are computed a day past each end, which the years 1 and 9999 can't hold in every zone."""
+    for name, value in zip(names, (start, end), strict=True):
+        if not EARLIEST_CALENDAR_TIME <= value <= LATEST_CALENDAR_TIME:
+            return [Issue("value.invalid", (name,), {"reason": "out_of_range"})]
+    return []

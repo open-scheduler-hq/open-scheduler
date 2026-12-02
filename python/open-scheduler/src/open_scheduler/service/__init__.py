@@ -18,6 +18,7 @@ from ..hooks import Hooks, User
 from ..plugins import Plugins
 from ..schemas import TimelineOut
 from ..storage import Database
+from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
 from .calendars import Calendars
@@ -43,6 +44,7 @@ class SchedulerSession:
         self.nodes = Nodes(ctx)
         self.booking_types = BookingTypes(ctx)
         self.bookings = Bookings(ctx)
+        self.blocked_periods = BlockedPeriods(ctx)
 
     @property
     def tenant_id(self) -> str:
@@ -52,9 +54,12 @@ class SchedulerSession:
     def user(self) -> User:
         return self._ctx.user
 
-    def timeline(self, workspace_id: uuid.UUID, *, start: datetime, end: datetime) -> TimelineOut:
-        """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3)."""
-        return build_timeline(self._ctx, workspace_id, start, end)
+    def timeline(
+        self, workspace_id: uuid.UUID, *, start: datetime, end: datetime, locale: str | None = None
+    ) -> TimelineOut:
+        """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3, M2 spec §10.1); holiday names
+        in the language that matches `locale` (None: each country's own)."""
+        return build_timeline(self._ctx, workspace_id, start, end, locale)
 
 
 class Scheduler:

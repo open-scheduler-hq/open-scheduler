@@ -1,13 +1,13 @@
-"""Booking operations: the order of checks (spec §4.7), the write lock (§3.5) and the capacity check (§3.3).
+"""Booking operations: the order of checks (spec §4.7, M2 spec §8.1), the write lock (§3.5) and the check (§3.3).
 
 A write runs in one transaction: look up → authorize → body references → lock the booking and read it again → lock
-its resources (as just read) and the new ones → If-Match → business rules → capacity check (built-in plugin plus
-installed ones) → write. The ORM booking is not touched before the check, so autoflush can't leak the new values into
-the query that loads the existing bookings.
+its resources (as just read) and the new ones → If-Match → business rules → the `validate_booking` plugins (built-in
+capacity, booking-type rules and blocked periods, plus installed ones) → write. The ORM booking is not touched before
+the check, so autoflush can't leak the new values into the queries the check makes.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from ..engine import Allocation, Blocks, BookingSpec, OnConflict
 from ..engine.fields import FieldDef, Issue, validate_values, visible_values
+from ..engine.rules import Granularity
 from ..errors import Conflict, NotFound, Stale, ValidationFailed
 from ..ids import uuid7
 from ..plugins import BookingCheck, Finding
@@ -34,8 +35,12 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingResource, BookingType, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
+from .blocked_periods import covering_periods
+from .booking_types import type_rules
+from .calendars import resolved_calendars, resource_calendar_id
 from .context import (
     Context,
+    calendar_range_issues,
     check_filters,
     check_window,
     ensure_external_id_free,
@@ -89,16 +94,38 @@ def _resolve(items: Sequence[AllocationIn], booking_type: BookingType) -> Alloca
     return [(a.resource_id, a.amount if a.amount_given else booking_type.default_amount) for a in items]
 
 
-def _spec(id: uuid.UUID, workspace_id: uuid.UUID, booking_type: BookingType, plan: _Plan) -> BookingSpec:
+def _spec(
+    id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    booking_type: BookingType,
+    start: datetime,
+    end: datetime,
+    allocations: Allocations,
+    created_by: str | None,
+) -> BookingSpec:
     return BookingSpec(
         id=str(id),
         workspace_id=str(workspace_id),
         blocks=Blocks(booking_type.blocks),
         on_conflict=OnConflict(booking_type.on_conflict),
-        start=plan.start,
-        end=plan.end,
-        allocations=tuple(Allocation(str(r), a) for r, a in plan.allocations),
+        start=start,
+        end=end,
+        allocations=tuple(Allocation(str(r), a) for r, a in allocations),
+        booking_type_id=str(booking_type.id),
+        created_by=created_by,
     )
+
+
+def _with_name(params: Mapping[str, object], resources: Mapping[uuid.UUID, Resource]) -> dict[str, Any]:
+    """A finding's params as JSON, plus `resource_name` when `resource_id` is one of the booking's resources."""
+    result = dict(params)
+    try:
+        resource = resources.get(uuid.UUID(str(result["resource_id"])))
+    except (KeyError, ValueError):
+        resource = None
+    if resource is not None:
+        result["resource_name"] = resource.name
+    return to_json_value(result)
 
 
 class Bookings:
@@ -140,7 +167,7 @@ class Bookings:
             raise_issues(self._business_issues(s, booking_type.workspace_id, plan, resources))
             ensure_external_id_free(s, Booking, plan.external_id)
             booking_id = uuid7()
-            warnings = self._check_capacity(s, booking_id, booking_type.workspace_id, plan, resources)
+            warnings = self._check(s, booking_id, booking_type.workspace_id, plan, resources)
             booking = Booking(
                 id=booking_id,
                 workspace_id=booking_type.workspace_id,
@@ -214,10 +241,10 @@ class Bookings:
             raise_issues(issues)
             if plan.external_id != booking.external_id:
                 ensure_external_id_free(s, Booking, plan.external_id, booking.id)
-            # The check runs when the update changes times, resources, amounts or type (spec §3.3).
+            # The check runs when the update changes times, resources, amounts or type (spec §3.3, M2 spec §4.3).
             checked = (plan.start, plan.end, plan.allocations) != (booking.start_at, booking.end_at, stored)
             warnings = (
-                self._check_capacity(s, booking.id, booking.workspace_id, plan, resources)
+                self._check(s, booking.id, booking.workspace_id, plan, resources, stored=booking)
                 if checked or type_changed
                 else []
             )
@@ -308,16 +335,37 @@ class Bookings:
                     )
         return issues
 
-    def _check_capacity(
+    def _check(
         self,
         s: OSSession,
         booking_id: uuid.UUID,
         workspace_id: uuid.UUID,
         plan: _Plan,
         resources: dict[uuid.UUID, Resource],
+        stored: Booking | None = None,
     ) -> list[WarningOut]:
-        """Run every `validate_booking` plugin. Raise `Conflict` if one rejects; otherwise return the warnings."""
-        candidate = _spec(booking_id, workspace_id, plan.booking_type, plan)
+        """Run every `validate_booking` plugin (M2 spec §8.1): rejecting rule findings raise `ValidationFailed` (422),
+        else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning.
+
+        `stored`: on an update, the booking as stored, still unchanged.
+        """
+        created_by = self._ctx.user.id if stored is None else stored.created_by
+        candidate = _spec(
+            booking_id, workspace_id, plan.booking_type, plan.start, plan.end, plan.allocations, created_by
+        )
+        before = (
+            None
+            if stored is None
+            else _spec(
+                stored.id,
+                stored.workspace_id,
+                stored.booking_type,
+                stored.start_at,
+                stored.end_at,
+                [(a.resource_id, a.amount) for a in stored.allocations],
+                stored.created_by,
+            )
+        )
         ids = [r for r, _ in plan.allocations]
         using = select(BookingResource.booking_id).where(BookingResource.resource_id.in_(ids))
         rows = s.execute(
@@ -334,30 +382,46 @@ class Bookings:
                 start=b.start_at,
                 end=b.end_at,
                 allocations=tuple(Allocation(str(a.resource_id), a.amount) for a in b.allocations),
+                booking_type_id=str(b.booking_type_id),
+                created_by=b.created_by,
             )
             for b, t in rows
         ]
         owners = {str(b.id): b.workspace_id for b, _ in rows}
         capacities = {str(r): resources[r].capacity for r in ids}
+        rules = type_rules(plan.booking_type)
+        if rules.granularity is not Granularity.ANY or rules.rules:  # they read local times and calendars
+            raise_issues(calendar_range_issues(plan.start, plan.end, ("start", "end")))
+        workspace = s.get(Workspace, workspace_id)
+        assert workspace is not None  # a booking's workspace is a foreign key
+        uses = {r: resource_calendar_id(resources[r]) for r in ids}
+        resolved = resolved_calendars(s, {c for c in uses.values() if c is not None})
         check = BookingCheck(
             candidate=candidate,
-            stored=None,
+            stored=before,
             existing=existing,
             capacities=capacities,
             now=self._ctx.now(),
+            booking_type=rules,
+            calendars={str(r): None if c is None else resolved.get(c) for r, c in uses.items()},
+            time_zone=workspace.time_zone,
             user=self._ctx.user,
+            blocked_periods=covering_periods(s, workspace_id, plan.start, plan.end),
         )
         findings = self._ctx.plugins.validate_booking(check)
+        broken = [f for f in findings if f.reject and f.kind == "rule"]
+        if broken:
+            raise ValidationFailed([Issue(f.code, f.path, _with_name(f.params, resources)) for f in broken])
         rejecting = [f for f in findings if f.reject]
         if rejecting:
             raise self._conflict(rejecting[0], findings, owners, workspace_id, resources)
-        return [WarningOut(code=f.code, params=self._warning_params(f)) for f in findings]
+        return [WarningOut(code=f.code, params=self._warning_params(f, resources)) for f in findings]
 
     @staticmethod
-    def _warning_params(finding: Finding) -> dict[str, Any]:
+    def _warning_params(finding: Finding, resources: Mapping[uuid.UUID, Resource]) -> dict[str, Any]:
         if finding.code in _CAPACITY_CODES:
             return to_json_value({k: finding.params[k] for k in _CAPACITY_KEYS if k in finding.params})
-        return to_json_value(dict(finding.params))
+        return _with_name(finding.params, resources)
 
     @staticmethod
     def _conflict(

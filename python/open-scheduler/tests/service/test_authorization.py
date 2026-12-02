@@ -9,6 +9,8 @@ from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.ids import uuid7
 from open_scheduler.schemas import (
+    BlockedPeriodIn,
+    BlockedPeriodPatch,
     BookingDraft,
     BookingOut,
     BookingPatch,
@@ -87,6 +89,7 @@ def test_workspace_view(s: SchedulerSession, hooks: Recorder) -> None:
     place(s, ws, scope)
     type_ = booking_type(s, ws)
     booking = book(s, type_, at(9), at(10), scope)
+    period = s.blocked_periods.create(BlockedPeriodIn(workspace_id=ws.id, name="Closing", start=at(0), end=at(1)))
     hooks.allow = lambda c: (
         not (c.action == "workspace.view" and isinstance(c.target, WorkspaceOut) and c.target.id == hidden.id)
     )
@@ -100,6 +103,8 @@ def test_workspace_view(s: SchedulerSession, hooks: Recorder) -> None:
         lambda: s.bookings.list(ws.id, start=at(0), end=at(24)),
         lambda: s.bookings.get(booking.id),
         lambda: s.timeline(ws.id, start=at(0), end=at(24)),
+        lambda: s.blocked_periods.list(ws.id),
+        lambda: s.blocked_periods.get(period.id),
     ):
         with pytest.raises(Forbidden):
             attempt()
@@ -110,6 +115,7 @@ def test_workspace_admin(s: SchedulerSession, hooks: Recorder) -> None:
     ws = workspace(s)
     group = place(s, ws, "Group")
     type_ = booking_type(s, ws)
+    period = s.blocked_periods.create(BlockedPeriodIn(workspace_id=ws.id, name="Closing", start=at(0), end=at(1)))
     deny(hooks, "workspace.admin")
     for attempt in (
         lambda: s.workspaces.update(ws.id, WorkspacePatch(name="x")),
@@ -119,6 +125,9 @@ def test_workspace_admin(s: SchedulerSession, hooks: Recorder) -> None:
         lambda: booking_type(s, ws, "Other"),
         lambda: s.booking_types.update(type_.id, BookingTypePatch(name="x")),
         lambda: s.booking_types.delete(type_.id),
+        lambda: s.blocked_periods.create(BlockedPeriodIn(workspace_id=ws.id, name="x", start=at(0), end=at(1))),
+        lambda: s.blocked_periods.update(period.id, BlockedPeriodPatch(name="x")),
+        lambda: s.blocked_periods.delete(period.id),
         lambda: s.workspaces.delete(ws.id),
     ):
         with pytest.raises(Forbidden):

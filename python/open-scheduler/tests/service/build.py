@@ -92,7 +92,9 @@ def booking_type(
     on_conflict: OnConflict = OnConflict.REJECT,
     default_amount: float | int | None = None,
     field_defs: list[FieldDef] | None = None,
+    **kw: Any,
 ) -> BookingTypeOut:
+    """`kw`: more `BookingTypeIn` fields, such as `granularity`, `minute_step` and `rules`."""
     return s.booking_types.create(
         BookingTypeIn(
             workspace_id=ws.id,
@@ -101,6 +103,7 @@ def booking_type(
             on_conflict=on_conflict,
             default_amount=None if default_amount is None else Decimal(str(default_amount)),
             field_defs=field_defs or [],
+            **kw,
         )
     )
 
@@ -125,6 +128,11 @@ def book(
 
 def issue_codes(error: ValidationFailed) -> list[tuple[str, tuple[str | int, ...]]]:
     return [(issue.code, tuple(issue.path)) for issue in error.issues]
+
+
+def problems(error: ValidationFailed) -> list[tuple[str, tuple[str | int, ...], dict[str, object]]]:
+    """Each item's code, path and params."""
+    return [(issue.code, tuple(issue.path), dict(issue.params)) for issue in error.issues]
 
 
 def utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:

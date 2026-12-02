@@ -59,6 +59,112 @@
         ],
         "title": "AllocationOut"
       },
+      "BlockedPeriodOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "booking_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Booking Type Ids"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Node Ids"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "start",
+          "end",
+          "booking_type_ids",
+          "node_ids",
+          "on_violation",
+          "description",
+          "metadata",
+          "external_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BlockedPeriodOut"
+      },
       "Blocks": {
         "type": "string",
         "enum": [
@@ -403,6 +509,54 @@
             "$ref": "#/components/schemas/OnConflict",
             "default": "reject"
           },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "any",
+              "minute",
+              "half_day",
+              "day"
+            ],
+            "title": "Granularity",
+            "default": "any"
+          },
+          "minute_step": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Minute Step",
+            "default": 1
+          },
+          "rules": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DurationRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/NoticeRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTimeRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/OverlapRuleIn"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "duration": "#/components/schemas/DurationRuleIn",
+                  "notice": "#/components/schemas/NoticeRuleIn",
+                  "overlap": "#/components/schemas/OverlapRuleIn",
+                  "working_time": "#/components/schemas/WorkingTimeRuleIn"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Rules"
+          },
           "description": {
             "anyOf": [
               {
@@ -489,6 +643,49 @@
           "on_conflict": {
             "$ref": "#/components/schemas/OnConflict"
           },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "any",
+              "minute",
+              "half_day",
+              "day"
+            ],
+            "title": "Granularity"
+          },
+          "minute_step": {
+            "type": "integer",
+            "title": "Minute Step"
+          },
+          "rules": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DurationRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/NoticeRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTimeRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/OverlapRuleIn"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "duration": "#/components/schemas/DurationRuleIn",
+                  "notice": "#/components/schemas/NoticeRuleIn",
+                  "overlap": "#/components/schemas/OverlapRuleIn",
+                  "working_time": "#/components/schemas/WorkingTimeRuleIn"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Rules"
+          },
           "description": {
             "anyOf": [
               {
@@ -537,6 +734,9 @@
           "blocks",
           "default_amount",
           "on_conflict",
+          "granularity",
+          "minute_step",
+          "rules",
           "description",
           "metadata",
           "external_id",
@@ -618,6 +818,73 @@
                 "type": "null"
               }
             ]
+          },
+          "granularity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "minute",
+                  "half_day",
+                  "day"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Granularity"
+          },
+          "minute_step": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minute Step"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DurationRuleIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoticeRuleIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkingTimeRuleIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OverlapRuleIn"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind",
+                    "mapping": {
+                      "duration": "#/components/schemas/DurationRuleIn",
+                      "notice": "#/components/schemas/NoticeRuleIn",
+                      "overlap": "#/components/schemas/OverlapRuleIn",
+                      "working_time": "#/components/schemas/WorkingTimeRuleIn"
+                    }
+                  }
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
           },
           "description": {
             "anyOf": [
@@ -818,6 +1085,63 @@
         ],
         "title": "BusyBlock",
         "description": "Load that other workspaces put on a resource: no ids, types or details (spec §5.3)."
+      },
+      "DurationRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "duration",
+            "title": "Kind"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "DurationRuleIn",
+        "description": "A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone."
       },
       "FieldDef": {
         "properties": {
@@ -1075,6 +1399,105 @@
         "title": "NodePatch",
         "description": "Rename a group, or move a node: `parent_id` (null = root) and/or `position`."
       },
+      "NonWorkingOut": {
+        "properties": {
+          "calendar_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Calendar Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "off",
+              "holiday",
+              "exception"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calendar_id",
+          "start",
+          "end",
+          "kind",
+          "name"
+        ],
+        "title": "NonWorkingOut",
+        "description": "Time a calendar doesn't work: `off` (outside its week's hours), a `holiday` or an `exception`, with a name."
+      },
+      "NoticeRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "notice",
+            "title": "Kind"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "examples": [
+                  "P1D",
+                  "PT30M"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "NoticeRuleIn",
+        "description": "A booking starts at least `min` and at most `max` (at least one of them) after the time it's made."
+      },
       "OnConflict": {
         "type": "string",
         "enum": [
@@ -1083,6 +1506,40 @@
         ],
         "title": "OnConflict",
         "description": "What happens when a booking would push a resource over its capacity (spec §3.3)."
+      },
+      "OverlapRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "overlap",
+            "title": "Kind"
+          },
+          "booking_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Booking Type Ids"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "OverlapRuleIn",
+        "description": "None of the booking's resources has another booking of these types (empty: this type) at the same time."
       },
       "Page_BookingOut_": {
         "properties": {
@@ -1838,6 +2295,20 @@
             },
             "type": "array",
             "title": "Busy"
+          },
+          "non_working": {
+            "items": {
+              "$ref": "#/components/schemas/NonWorkingOut"
+            },
+            "type": "array",
+            "title": "Non Working"
+          },
+          "blocked_periods": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedPeriodOut"
+            },
+            "type": "array",
+            "title": "Blocked Periods"
           }
         },
         "type": "object",
@@ -1848,7 +2319,9 @@
           "resource_types",
           "booking_types",
           "bookings",
-          "busy"
+          "busy",
+          "non_working",
+          "blocked_periods"
         ],
         "title": "TimelineOut"
       },
@@ -1870,6 +2343,40 @@
           "params"
         ],
         "title": "WarningOut"
+      },
+      "WorkingTimeRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "working_time",
+            "title": "Kind"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "entire",
+              "endpoints"
+            ],
+            "title": "Scope",
+            "default": "entire"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "WorkingTimeRuleIn",
+        "description": "`entire`: the whole booking lies in each resource's working time; `endpoints`: its start and its end do."
       },
       "WorkspaceIn": {
         "properties": {

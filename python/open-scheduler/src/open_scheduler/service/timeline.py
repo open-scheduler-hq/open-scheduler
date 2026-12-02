@@ -1,4 +1,5 @@
-"""The timeline: everything one view needs, plus busy blocks from other workspaces (spec §5.3).
+"""The timeline: everything one view needs, plus busy blocks from other workspaces (spec §5.3), and the non-working
+time and blocked periods to draw behind the bookings (M2 spec §10.1).
 
 Busy blocks are a step function of the load other workspaces' `everywhere` and `shared` bookings put on each resource
 of this tree. They carry only resource, start, end and load: no ids, types, fields or booking boundaries.
@@ -13,10 +14,29 @@ from itertools import pairwise
 from sqlalchemy import select
 
 from ..engine import Blocks
-from ..schemas import BusyBlock, TimelineOut
-from ..storage.models import Booking, BookingResource, BookingType, Resource, ResourceType, Workspace, WorkspaceNode
-from .context import Context, check_window, field_defs, get_or_404
-from .convert import booking_out, booking_type_out, node_out, resource_out, resource_type_out, workspace_out
+from ..engine.calendars import localized, non_working
+from ..schemas import BusyBlock, NonWorkingOut, TimelineOut
+from ..storage.models import (
+    BlockedPeriod,
+    Booking,
+    BookingResource,
+    BookingType,
+    Resource,
+    ResourceType,
+    Workspace,
+    WorkspaceNode,
+)
+from .calendars import resolved_calendars, resource_calendar_id
+from .context import EARLIEST_CALENDAR_TIME, LATEST_CALENDAR_TIME, Context, check_window, field_defs, get_or_404
+from .convert import (
+    blocked_period_out,
+    booking_out,
+    booking_type_out,
+    node_out,
+    resource_out,
+    resource_type_out,
+    workspace_out,
+)
 
 __all__ = ["build_timeline", "busy_blocks"]
 
@@ -46,7 +66,10 @@ def busy_blocks(
     return blocks
 
 
-def build_timeline(ctx: Context, workspace_id: uuid.UUID, start: datetime | None, end: datetime | None) -> TimelineOut:
+def build_timeline(
+    ctx: Context, workspace_id: uuid.UUID, start: datetime | None, end: datetime | None, locale: str | None = None
+) -> TimelineOut:
+    """`locale` picks the language of holiday names (None: each country's own)."""
     with ctx.read() as s:
         workspace = get_or_404(s, Workspace, workspace_id)
         workspace_view = workspace_out(workspace)
@@ -100,6 +123,26 @@ def build_timeline(ctx: Context, workspace_id: uuid.UUID, start: datetime | None
                     loads[allocation.resource_id].append((other.start_at, other.end_at, amount))
         busy = [block for r in resources for block in busy_blocks(r.id, loads.get(r.id, []), start, end)]
 
+        # Calendars are drawn only within the years 2 to 9998, which every zone can hold a day past (as in M1, the
+        # timeline itself takes any window in the years 1 to 9999).
+        low, high = max(start, EARLIEST_CALENDAR_TIME), min(end, LATEST_CALENDAR_TIME)
+        used = sorted({c for r in resources if (c := resource_calendar_id(r)) is not None}) if low < high else []
+        calendars = resolved_calendars(s, used)
+        holidays = localized(locale)
+        off = [
+            NonWorkingOut(calendar_id=id, start=part.start, end=part.end, kind=part.kind, name=part.name)
+            for id in used
+            if id in calendars
+            for part in non_working(calendars[id], low, high, holidays)
+        ]
+        blocked = s.scalars(
+            select(BlockedPeriod)
+            .where(
+                BlockedPeriod.workspace_id == workspace_id, BlockedPeriod.start_at < end, BlockedPeriod.end_at > start
+            )
+            .order_by(BlockedPeriod.start_at, BlockedPeriod.id)
+        )
+
         return TimelineOut(
             workspace=workspace_view,
             nodes=[node_out(n) for n in nodes],
@@ -108,4 +151,6 @@ def build_timeline(ctx: Context, workspace_id: uuid.UUID, start: datetime | None
             booking_types=[booking_type_out(t) for t in booking_types],
             bookings=[booking_out(b, booking_defs[b.booking_type_id]) for b in bookings],
             busy=busy,
+            non_working=off,
+            blocked_periods=[blocked_period_out(p) for p in blocked],
         )

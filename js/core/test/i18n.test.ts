@@ -45,6 +45,14 @@ const CODES = [
   'calendar.cycle',
   'calendar.too_deep',
   'calendar.in_use',
+  'booking.misaligned',
+  'booking.too_short',
+  'booking.too_long',
+  'booking.too_soon',
+  'booking.too_far_ahead',
+  'booking.outside_working_time',
+  'booking.overlap',
+  'booking.blocked',
   // warnings
   'booking.over_capacity',
   // the client's own
@@ -83,6 +91,14 @@ const SAMPLE_PARAMS = {
   value: 'XX',
   max: 5,
   used_by: 'resource',
+  granularity: 'minute',
+  minute_step: 30,
+  time_zone: 'Europe/Berlin',
+  min: 'PT30M',
+  scope: 'entire',
+  name: 'Year-end closing',
+  blocked_period_id: 'bp1',
+  booking_ids: ['b1'],
 };
 
 describe('labels', () => {
@@ -117,6 +133,20 @@ describe('messages', () => {
     expect(new Set(users).size).toBe(3);
     expect(new Set(parts).size).toBe(3);
     for (const text of [...users, ...parts]) expect(text).not.toMatch(/[{}]/);
+  });
+
+  it.each(LOCALES)('%s explains each grid and each working-time scope', (locale) => {
+    const { t } = createTranslator(locale);
+    const grids = ['minute', 'half_day', 'day'].map((granularity) =>
+      t('booking.misaligned', { granularity, minute_step: 15, time_zone: 'Europe/Berlin' }),
+    );
+    const scopes = ['entire', 'endpoints'].map((scope) =>
+      t('booking.outside_working_time', { ...SAMPLE_PARAMS, scope }),
+    );
+    expect(new Set(grids).size).toBe(3);
+    expect(new Set(scopes).size).toBe(2);
+    expect(grids[0]).toContain('15');
+    for (const text of [...grids, ...scopes]) expect(text).not.toMatch(/[{}]/);
   });
 });
 
