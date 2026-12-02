@@ -10,7 +10,16 @@ from ..errors import InUse
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
 from ..storage.models import BookingResource, Resource, ResourceType, WorkspaceNode
 from ..storage.tenant import OSSession
-from .context import Context, ensure_external_id_free, field_defs, get_or_404, lookup, paginate, raise_issues
+from .context import (
+    Context,
+    check_filters,
+    ensure_external_id_free,
+    field_defs,
+    get_or_404,
+    lookup,
+    paginate,
+    raise_issues,
+)
 from .convert import resource_out
 
 __all__ = ["Resources", "remove_node_keep_children"]
@@ -58,6 +67,7 @@ class Resources:
         external_id: str | None = None,
         q: str | None = None,
     ) -> Page[ResourceOut]:
+        check_filters(external_id=external_id, q=q)
         with self._ctx.read() as s:
             base = select(Resource)
             if resource_type_id is not None:
@@ -125,9 +135,15 @@ class Resources:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
             self._ctx.authorize("tenant.admin", None)
+            # The trees it's in, then the resource (the lock order of tree writes). A tree that got the resource
+            # between the first read and the resource's lock is locked as well; after that no tree can get it.
+            nodes = select(WorkspaceNode).where(WorkspaceNode.resource_id == id)
+            trees = self._ctx.db.lock_workspaces(s, [n.workspace_id for n in s.scalars(nodes)])
             self._ctx.db.lock_resources(s, [id])
             if s.scalar(select(BookingResource.id).where(BookingResource.resource_id == id).limit(1)) is not None:
                 raise InUse("bookings still use this resource", code="resource.in_use")
-            for node in list(s.scalars(select(WorkspaceNode).where(WorkspaceNode.resource_id == id))):
+            later = [n.workspace_id for n in s.scalars(nodes) if n.workspace_id not in trees]
+            self._ctx.db.lock_workspaces(s, later)
+            for node in list(s.scalars(nodes.execution_options(populate_existing=True))):
                 remove_node_keep_children(s, node)
             s.delete(resource)

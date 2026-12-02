@@ -78,6 +78,16 @@ def test_unknown_route_and_method_are_problems(client: TestClient) -> None:
     problem(client.put("/v1/workspaces", json={}), 405, "method_not_allowed")
 
 
+def test_the_api_serves_no_pages_or_schema_of_its_own(client: TestClient) -> None:
+    """No `/docs` or `/redoc` (they load scripts from a CDN) and no `/openapi.json`: the host decides what it serves,
+    and `app.openapi()` still gives the document."""
+    for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
+        problem(client.get(path), 404, "not_found")
+    app = client.app
+    assert isinstance(app, FastAPI)
+    assert "/v1/bookings" in app.openapi()["paths"]
+
+
 def test_path_ids_must_be_uuids(client: TestClient) -> None:
     assert error_items(client.get("/v1/workspaces/not-a-uuid")) == [("value.invalid", ["workspace_id"])]
 

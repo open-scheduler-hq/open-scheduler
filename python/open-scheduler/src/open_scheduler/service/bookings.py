@@ -1,9 +1,9 @@
 """Booking operations: the order of checks (spec §4.7), the write lock (§3.5) and the capacity check (§3.3).
 
-A write runs in one transaction: look up → authorize → body references → lock the resources (old and new) and the
-booking → read the booking again → If-Match → business rules → capacity check (built-in plugin plus installed ones)
-→ write. The ORM booking is not touched before the check, so autoflush can't leak the new values into the query that
-loads the existing bookings.
+A write runs in one transaction: look up → authorize → body references → lock the booking and read it again → lock
+its resources (as just read) and the new ones → If-Match → business rules → capacity check (built-in plugin plus
+installed ones) → write. The ORM booking is not touched before the check, so autoflush can't leak the new values into
+the query that loads the existing bookings.
 """
 
 import uuid
@@ -36,6 +36,7 @@ from ..storage.models import Booking, BookingResource, BookingType, Resource, Wo
 from ..storage.tenant import OSSession
 from .context import (
     Context,
+    check_filters,
     check_window,
     ensure_external_id_free,
     field_defs,
@@ -179,6 +180,7 @@ class Bookings:
             booking_type = new_type or booking.booking_type
             type_changed = booking_type.id != booking.booking_type_id
             defs = field_defs(booking_type.field_defs)
+            stored = [(a.resource_id, a.amount) for a in booking.allocations]
             if patch.resources is not None:
                 allocations = _resolve(patch.resources, booking_type)
             else:
@@ -204,13 +206,21 @@ class Bookings:
             )
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
             self._ctx.authorize("booking.update", draft)
-            issues = self._business_issues(s, booking.workspace_id, plan, resources)
+            # Amounts the update keeps aren't compared with the capacity again: lowering a capacity doesn't reject
+            # existing bookings (spec §3.6), so it mustn't block editing them either.
+            issues = self._business_issues(s, booking.workspace_id, plan, resources, kept=set(stored))
             if booking_type.workspace_id != booking.workspace_id:
                 issues.insert(0, Issue("booking.type_other_workspace", ("booking_type_id",)))
             raise_issues(issues)
             if plan.external_id != booking.external_id:
                 ensure_external_id_free(s, Booking, plan.external_id, booking.id)
-            warnings = self._check_capacity(s, booking.id, booking.workspace_id, plan, resources)
+            # The check runs when the update changes times, resources, amounts or type (spec §3.3).
+            checked = (plan.start, plan.end, plan.allocations) != (booking.start_at, booking.end_at, stored)
+            warnings = (
+                self._check_capacity(s, booking.id, booking.workspace_id, plan, resources)
+                if checked or type_changed
+                else []
+            )
             self._apply(s, booking, plan)
             return BookingWrite(**booking_out(booking, defs).model_dump(), warnings=warnings)
 
@@ -226,14 +236,18 @@ class Bookings:
     # --- steps --------------------------------------------------------------------------------------------------
 
     def _lock_and_reread(self, s: OSSession, booking: Booking, extra_resources: Sequence[uuid.UUID] = ()) -> Booking:
-        """Lock the booking's resources (and the new ones), then its row, then read it again (spec §3.5)."""
+        """Lock the booking's row and read it again, then lock its resources and the new ones (spec §3.5).
+
+        The row comes first: while it's locked, no one else can change the booking, so the resources locked next are
+        the ones the check reads, even if another request moved the booking since it was first read.
+        """
         id = booking.id
-        self._ctx.db.lock_resources(s, [a.resource_id for a in booking.allocations] + list(extra_resources))
         self._ctx.db.lock_booking(s, id)
         s.expire(booking)
         fresh = s.get(Booking, id, populate_existing=True)
         if fresh is None:
             raise NotFound(f"Booking {id} not found")
+        self._ctx.db.lock_resources(s, [a.resource_id for a in fresh.allocations] + list(extra_resources))
         return fresh
 
     @staticmethod
@@ -255,8 +269,13 @@ class Bookings:
 
     @staticmethod
     def _business_issues(
-        s: OSSession, workspace_id: uuid.UUID, plan: _Plan, resources: dict[uuid.UUID, Resource]
+        s: OSSession,
+        workspace_id: uuid.UUID,
+        plan: _Plan,
+        resources: dict[uuid.UUID, Resource],
+        kept: set[tuple[uuid.UUID, Decimal | None]] | None = None,
     ) -> list[Issue]:
+        """The rules besides the capacity check. `kept`: on an update, the stored (resource, amount) pairs."""
         issues: list[Issue] = []
         if plan.end <= plan.start:
             issues.append(Issue("booking.end_before_start", ("end",)))
@@ -282,7 +301,7 @@ class Bookings:
         if plan.booking_type.on_conflict == OnConflict.REJECT:
             for index, (resource_id, amount) in enumerate(plan.allocations):
                 capacity = resources[resource_id].capacity
-                if amount is not None and amount > capacity:
+                if amount is not None and amount > capacity and (resource_id, amount) not in (kept or set()):
                     params = {"resource_id": resource_id, "amount": amount, "capacity": capacity}
                     issues.append(
                         Issue("booking.amount_exceeds_capacity", ("resources", index, "amount"), to_json_value(params))
@@ -403,6 +422,7 @@ class Bookings:
         cursor: str | None = None,
     ) -> Page[BookingOut]:
         """A workspace's bookings overlapping `[start, end)`, or those with `external_id`."""
+        check_filters(external_id=external_id)
         with self._ctx.read() as s:
             workspace = get_or_404(s, Workspace, workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))

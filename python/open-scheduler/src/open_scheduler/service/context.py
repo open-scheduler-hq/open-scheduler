@@ -188,6 +188,16 @@ def paginate(
 # --- time windows -----------------------------------------------------------------------------------------------------
 
 
+def check_filters(**filters: str | None) -> None:
+    """Text filters go to the database as they are: refuse NUL characters, which PostgreSQL can't take."""
+    issues = [
+        Issue("value.invalid", (name,), {"reason": "nul_character"})
+        for name, value in filters.items()
+        if value is not None and "\x00" in value
+    ]
+    raise_issues(issues)
+
+
 def check_window(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
     """`from`/`to` of lists and the timeline: both with an offset, `to` after `from`, at most 400 days apart."""
     issues: list[Issue] = []

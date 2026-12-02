@@ -46,11 +46,16 @@ def create_app(
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
     scheduler = Scheduler(db, hooks, plugins=plugins, load_entry_points=load_entry_points)
+    # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
+    # The document itself is `app.openapi()`, and `openapi.json` in every release.
     app = FastAPI(
         title="Open Scheduler",
         version=__version__,
         summary="Resources, workspaces and bookings with capacity rules.",
         generate_unique_id_function=lambda route: route.name,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
     )
     setattr(app.state, STATE_KEY, scheduler)
     install_problem_handlers(app)

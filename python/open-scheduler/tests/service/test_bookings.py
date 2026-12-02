@@ -313,6 +313,44 @@ def test_shrinking_inside_an_existing_overflow_is_accepted(s: SchedulerSession) 
     assert [w.code for w in shrunk.warnings] == ["booking.over_capacity"]
 
 
+def test_lowering_a_capacity_doesnt_lock_the_bookings_above_it(s: SchedulerSession) -> None:
+    """Spec §3.6: lowering a capacity doesn't reject existing bookings, so editing them stays possible."""
+    ws = workspace(s)
+    [room] = lab(s, "Room", capacity=10, ws=ws)
+    booked = book(s, booking_type(s, ws, on_conflict=REJECT), at(9), at(12), alloc(room, 5))
+    s.resources.update(room.id, ResourcePatch(capacity=Decimal(3)))
+    noted = s.bookings.update(booked.id, BookingPatch(description="Bring the projector"))
+    assert (noted.description, noted.version) == ("Bring the projector", 2)
+    shrunk = s.bookings.update(booked.id, BookingPatch(end=at(11)))  # adds no load
+    assert (shrunk.version, [w.code for w in shrunk.warnings]) == (3, ["booking.over_capacity"])
+
+
+def test_amounts_and_moves_are_still_checked_against_a_lowered_capacity(s: SchedulerSession) -> None:
+    ws = workspace(s)
+    [room] = lab(s, "Room", capacity=10, ws=ws)
+    booked = book(s, booking_type(s, ws, on_conflict=REJECT), at(9), at(12), alloc(room, 5))
+    s.resources.update(room.id, ResourcePatch(capacity=Decimal(3)))
+    with pytest.raises(ValidationFailed) as error:
+        s.bookings.update(booked.id, BookingPatch(resources=[alloc(room, 4)]))
+    assert issue_codes(error.value) == [("booking.amount_exceeds_capacity", ("resources", 0, "amount"))]
+    with pytest.raises(Conflict):
+        s.bookings.update(booked.id, BookingPatch(start=at(13), end=at(14)))  # its 5 lands where it wasn't
+    assert s.bookings.update(booked.id, BookingPatch(resources=[alloc(room, 3)])).version == 2
+
+
+def test_an_edit_that_changes_nothing_the_check_reads_runs_no_check(s: SchedulerSession) -> None:
+    """Spec §3.3: the check runs when an update changes times, resources, amounts or type."""
+    ws = workspace(s, "Projects")
+    [alice] = lab(s, "Alice", capacity=100, ws=ws)
+    type_ = booking_type(s, ws, "Allocation", on_conflict=WARN)
+    book(s, type_, at(0), at(0, day=5), alloc(alice, 60))
+    second = book(s, type_, at(0), at(0, day=5), alloc(alice, 60))
+    assert [w.code for w in second.warnings] == ["booking.over_capacity"]
+    assert s.bookings.update(second.id, BookingPatch(description="Kick-off week")).warnings == []
+    moved = s.bookings.update(second.id, BookingPatch(end=at(0, day=4)))
+    assert [w.code for w in moved.warnings] == ["booking.over_capacity"]
+
+
 def test_a_drag_never_fails_on_a_newly_required_field(s: SchedulerSession) -> None:
     ws = workspace(s)
     [scope] = lab(s, "Microscope", ws=ws)

@@ -1,4 +1,8 @@
-"""Workspace tree operations (spec §2.2): dense sibling positions, moves without cycles, subtree deletes."""
+"""Workspace tree operations (spec §2.2): dense sibling positions, moves without cycles, subtree deletes.
+
+Every write to a tree first locks its workspace's row, then reads what it changes: writes to one tree take turns, so
+positions stay dense and a resource is added once, on PostgreSQL too.
+"""
 
 import uuid
 from typing import Any
@@ -6,7 +10,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, delete, select
 
 from ..engine.fields import Issue
-from ..errors import InUse, ValidationFailed
+from ..errors import InUse, NotFound, ValidationFailed
 from ..schemas import NodeIn, NodeOut, NodePatch
 from ..storage.models import Booking, BookingResource, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
@@ -55,6 +59,19 @@ class Nodes:
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
 
+    def _lock_tree(self, s: OSSession, workspace_id: uuid.UUID) -> None:
+        if workspace_id not in self._ctx.db.lock_workspaces(s, [workspace_id]):
+            raise NotFound(f"Workspace {workspace_id} not found")
+
+    def _lock_tree_and_reread(self, s: OSSession, node: WorkspaceNode) -> WorkspaceNode:
+        """Lock the node's tree, then read the node again: a write that went first may have moved it."""
+        self._lock_tree(s, node.workspace_id)
+        s.expire(node)
+        fresh = s.get(WorkspaceNode, node.id, populate_existing=True)
+        if fresh is None:
+            raise NotFound(f"WorkspaceNode {node.id} not found")
+        return fresh
+
     def list(self, workspace_id: uuid.UUID) -> list[NodeOut]:
         """The whole tree as a flat list; `parent_id` and `position` give the shape."""
         with self._ctx.read() as s:
@@ -67,6 +84,7 @@ class Nodes:
         with self._ctx.write() as s:
             workspace = get_or_404(s, Workspace, workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            self._lock_tree(s, workspace_id)
             if (data.resource_id is None) == (data.label is None):
                 raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
             issues: list[Issue] = []
@@ -97,6 +115,7 @@ class Nodes:
             node = get_or_404(s, WorkspaceNode, node_id)
             workspace = get_or_404(s, Workspace, node.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            node = self._lock_tree_and_reread(s, node)
             changes: dict[str, Any] = patch.changes()
             issues: list[Issue] = []
             new_parent_id: uuid.UUID | None = changes.get("parent_id", node.parent_id)
@@ -139,6 +158,7 @@ class Nodes:
             node = get_or_404(s, WorkspaceNode, node_id)
             workspace = get_or_404(s, Workspace, node.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            node = self._lock_tree_and_reread(s, node)
             subtree = [node]
             frontier = [node.id]
             while frontier:

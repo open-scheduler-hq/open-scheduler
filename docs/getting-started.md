@@ -82,12 +82,44 @@ app = FastAPI()
 app.mount("/scheduler", create_app("sqlite:///scheduler.db", MyHooks()))
 ```
 
-The API is now at `/scheduler/v1/…`, for example `GET /scheduler/v1/workspaces`. `create_app` also takes your own
-SQLAlchemy engine instead of a URL, so both share one connection pool. Starlette mounts it the same way; examples for
-Django (ASGI routing) and Flask (an adapter) come later.
+The API is now at `/scheduler/v1/…`, for example `GET /scheduler/v1/workspaces`. Starlette mounts it the same way;
+examples for Django (ASGI routing) and Flask (an adapter) come later.
 
 Tenants are kept apart: every query on the library's tables is filtered by the tenant your hook returns, and another
 tenant's records answer 404, as if they didn't exist.
+
+**Cookies:** set your login's session cookie to `SameSite=Lax` or stricter. Starlette's `SessionMiddleware` does so by
+default. The API takes only `application/json` bodies (anything else gets 415), and together with such cookies that
+stops other sites from sending forms to it in your users' names (CSRF).
+
+**Your own engine:** `create_app` also takes your SQLAlchemy engine instead of a URL, so both share one connection
+pool. On SQLite, turn on foreign keys for that engine. SQLite leaves them off, and the library turns them on only in
+engines it creates itself, because it never adds listeners to yours. The library's foreign keys include the tenant, so
+they're a second guard between tenants.
+
+```python
+from sqlalchemy import create_engine, event
+
+engine = create_engine("sqlite:///scheduler.db")
+
+
+@event.listens_for(engine, "connect")
+def turn_on_foreign_keys(dbapi_connection, connection_record):
+    dbapi_connection.execute("PRAGMA foreign_keys = ON")
+
+
+with engine.connect() as connection:
+    print(connection.exec_driver_sql("PRAGMA foreign_keys").scalar())  # 1
+```
+
+**Plugins** add booking rules through the `validate_booking` hook. Packages that register in the
+`open_scheduler.plugins` entry-point group load automatically. Pass `plugins=[...]` to `create_app` to add your own in
+code, or `load_entry_points=False` to load none. Each plugin states the core versions it supports
+(`OPEN_SCHEDULER_REQUIRES`), and startup fails if one doesn't support the running version. A plugin runs inside your
+app with all its rights, so install only trusted plugins. The hooks may change until 1.0.
+
+The API serves no `/docs` page and no `/openapi.json`: [`openapi.json`](../openapi.json) is in the repository and in
+every release, and `create_app(...).openapi()` returns it if you want to serve it yourself.
 
 ## 2. Call it without HTTP
 

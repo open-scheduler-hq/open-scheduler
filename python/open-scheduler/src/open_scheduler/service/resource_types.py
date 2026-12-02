@@ -8,7 +8,15 @@ from ..engine.fields import validate_field_defs
 from ..errors import InUse
 from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch
 from ..storage.models import Resource, ResourceType
-from .context import Context, dump_field_defs, ensure_external_id_free, get_or_404, paginate, raise_issues
+from .context import (
+    Context,
+    check_filters,
+    dump_field_defs,
+    ensure_external_id_free,
+    get_or_404,
+    paginate,
+    raise_issues,
+)
 from .convert import resource_type_out
 
 __all__ = ["ResourceTypes"]
@@ -21,6 +29,7 @@ class ResourceTypes:
     def list(
         self, *, limit: int = 100, cursor: str | None = None, external_id: str | None = None
     ) -> Page[ResourceTypeOut]:
+        check_filters(external_id=external_id)
         with self._ctx.read() as s:
             base = select(ResourceType)
             if external_id is not None:

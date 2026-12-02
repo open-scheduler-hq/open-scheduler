@@ -24,3 +24,10 @@ def test_the_getting_started_examples_run(
         exec(compile(block, f"{GUIDE.name}, Python example {number}", "exec"), namespace)
         printed = capsys.readouterr().out.splitlines()
         assert printed == PRINT_WITH_OUTPUT.findall(block), f"Python example {number} printed something else"
+
+
+def test_the_guide_tells_hosts_what_the_spec_asks_it_to() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "SameSite=Lax" in guide  # spec §5.1: with JSON-only bodies, this stops cross-site form posts
+    assert "only trusted plugins" in guide  # spec §4.8
+    assert "PRAGMA foreign_keys" in guide  # a host's own SQLite engine needs it for the tenant foreign keys

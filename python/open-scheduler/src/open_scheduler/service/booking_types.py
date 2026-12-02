@@ -10,6 +10,7 @@ from ..schemas import BookingTypeIn, BookingTypeOut, BookingTypePatch, Page
 from ..storage.models import Booking, BookingType, Workspace
 from .context import (
     Context,
+    check_filters,
     dump_field_defs,
     ensure_external_id_free,
     get_or_404,
@@ -34,6 +35,7 @@ class BookingTypes:
         cursor: str | None = None,
         external_id: str | None = None,
     ) -> Page[BookingTypeOut]:
+        check_filters(external_id=external_id)
         with self._ctx.read() as s:
             workspace = get_or_404(s, Workspace, workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))

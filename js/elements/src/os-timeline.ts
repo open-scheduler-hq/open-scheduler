@@ -303,6 +303,8 @@ export class OsTimeline extends HTMLElement {
       afterEventDrop: this.#onDropRefused,
       beforeEventResizeFinalize: this.#onResize,
       beforeDragCreateFinalize: this.#onDragCreate,
+      // A double click on an empty spot creates a booking there: not on a group row (docs/bryntum.md).
+      beforeAutoCreate: ({ resourceRecord }: { resourceRecord?: ResourceModel }) => isBookable(resourceRecord),
       beforeEventEdit: ({ eventRecord }: { eventRecord: EventModel }) => !isBusy(eventRecord),
       beforeEventEditShow: this.#onEditorShow,
       beforeEventSave: this.#onSave,

@@ -6,7 +6,7 @@ from sqlalchemy import delete, select
 
 from ..schemas import Page, WorkspaceIn, WorkspaceOut, WorkspacePatch
 from ..storage.models import Booking, BookingResource, BookingType, Workspace, WorkspaceNode
-from .context import Context, ensure_external_id_free, get_or_404, paginate
+from .context import Context, check_filters, ensure_external_id_free, get_or_404, paginate
 from .convert import workspace_out
 
 __all__ = ["Workspaces"]
@@ -20,6 +20,7 @@ class Workspaces:
         self, *, limit: int = 100, cursor: str | None = None, external_id: str | None = None
     ) -> Page[WorkspaceOut]:
         """The workspaces the user may view (`workspace.view`)."""
+        check_filters(external_id=external_id)
         with self._ctx.read() as s:
             base = select(Workspace)
             if external_id is not None:

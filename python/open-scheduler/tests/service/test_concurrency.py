@@ -1,12 +1,37 @@
-"""Simultaneous requests: exactly one wins the last slot, and one of two same-version edits (spec §3.5)."""
+"""Simultaneous requests: exactly one wins the last slot, and one of two same-version edits (spec §3.5); tree writes
+in one workspace take turns (§2.2).
+
+On SQLite these pass by construction, because one write transaction runs at a time; PostgreSQL is where the locks
+are tested.
+"""
 
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 
-from open_scheduler.errors import Conflict, SchedulerError, Stale
-from open_scheduler.schemas import BookingPatch, BookingTypeOut, ResourceOut
+import pytest
+from sqlalchemy import text
+from starlette.requests import Request
+
+from open_scheduler.engine import BookingSpec
+from open_scheduler.errors import Conflict, SchedulerError, Stale, ValidationFailed
+from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.plugins import Finding, hookimpl
+from open_scheduler.schemas import (
+    AllocationIn,
+    BookingOut,
+    BookingPatch,
+    BookingTypeOut,
+    NodeIn,
+    NodeOut,
+    NodePatch,
+    ResourceOut,
+    WorkspaceOut,
+)
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage import Database
 
 from .build import at, book, booking_type, place, resource, workspace
 from .conftest import ALICE
@@ -68,3 +93,133 @@ def test_exactly_one_of_two_same_version_edits_wins(scheduler: Scheduler) -> Non
         ],
     )
     assert results == sorted(["ok", Stale.__name__])
+
+
+# --- a booking moved to another resource while an edit waits ----------------------------------------------------------
+
+
+def wait_until(condition: Callable[[], bool], seconds: float = 10) -> bool:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def waiting_for_a_lock(db: Database) -> bool:
+    """Whether some transaction of this database waits for a row lock (PostgreSQL)."""
+    query = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    with db.engine.connect() as connection:
+        return bool(connection.scalar(text(query)))
+
+
+class Gates:
+    """Hooks and a plugin that hold thread T1 at two points of its update: before its locks, and in the check."""
+
+    def __init__(self) -> None:
+        self.t1_read = threading.Event()  # T1 has read the booking, and takes no lock until `moved`
+        self.moved = threading.Event()
+        self.t1_checking = threading.Event()  # T1 holds its locks and checks, and saves only after `release`
+        self.release = threading.Event()
+
+    def get_tenant_id(self, request: Request) -> str:
+        return "acme"
+
+    def get_current_user(self, request: Request) -> User | None:
+        return ALICE
+
+    def authorize(self, check: AuthCheck) -> bool:
+        if threading.current_thread().name == "T1" and isinstance(check.target, BookingOut):
+            self.t1_read.set()
+            assert self.moved.wait(10)
+        return True
+
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    @hookimpl
+    def validate_booking(
+        self, candidate: BookingSpec, existing: Sequence[BookingSpec], capacities: Mapping[str, Decimal]
+    ) -> list[Finding]:
+        if threading.current_thread().name == "T1":
+            self.t1_checking.set()
+            assert self.release.wait(10)
+        return []
+
+
+def test_an_edit_locks_the_resource_its_booking_was_just_moved_to(db: Database) -> None:
+    """T1 changes a booking's times. After T1 read the booking, T2 moved it from A to B. T1 must hold B's lock while
+    it checks; otherwise T3 books B for the same hour in the meantime, and B ends up double-booked (spec §3.5)."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("SQLite runs one write at a time: T2 can't commit while T1's transaction is open")
+    gates = Gates()
+    scheduler = Scheduler(db, gates, plugins=[gates], load_entry_points=False)
+    with scheduler.session("acme", ALICE) as s:
+        ws = workspace(s)
+        a, b = resource(s, "A"), resource(s, "B")
+        place(s, ws, a)
+        place(s, ws, b)
+        type_ = booking_type(s, ws)
+        booking = book(s, type_, at(1), at(2), a)
+    outcomes: dict[str, str] = {}
+
+    def start(name: str, attempt: Callable[[SchedulerSession], object]) -> threading.Thread:
+        def run() -> None:
+            with scheduler.session("acme", ALICE) as s:
+                try:
+                    attempt(s)
+                    outcomes[name] = "ok"
+                except SchedulerError as error:
+                    outcomes[name] = type(error).__name__
+
+        thread = threading.Thread(target=run, name=name)
+        thread.start()
+        return thread
+
+    t1 = start("T1", lambda s: s.bookings.update(booking.id, BookingPatch(start=at(10), end=at(11))))
+    assert gates.t1_read.wait(10)
+    with scheduler.session("acme", ALICE) as s:  # T2
+        s.bookings.update(booking.id, BookingPatch(resources=[AllocationIn(resource_id=b.id)]))
+    gates.moved.set()
+    assert gates.t1_checking.wait(10)
+    t3 = start("T3", lambda s: book(s, type_, at(10), at(11), b))
+    assert wait_until(lambda: not t3.is_alive() or waiting_for_a_lock(db))  # T3 waits for T1, or got through
+    gates.release.set()
+    t1.join(10)
+    t3.join(10)
+    assert outcomes == {"T1": "ok", "T3": Conflict.__name__}
+    with scheduler.session("acme", ALICE) as s:
+        window = s.bookings.list(ws.id, start=at(10), end=at(11)).items
+    assert [[r.resource_id for r in item.resources] for item in window] == [[b.id]]
+
+
+# --- tree writes ------------------------------------------------------------------------------------------------------
+
+
+def add(ws: WorkspaceOut, node: NodeIn) -> Callable[[SchedulerSession], object]:
+    return lambda s: s.nodes.create(ws.id, node)
+
+
+def to_front(node: NodeOut) -> Callable[[SchedulerSession], object]:
+    return lambda s: s.nodes.update(node.id, NodePatch(position=0))
+
+
+def delete_resource(item: ResourceOut) -> Callable[[SchedulerSession], object]:
+    return lambda s: s.resources.delete(item.id)
+
+
+def test_simultaneous_tree_writes_keep_positions_dense_and_a_resource_in_once(scheduler: Scheduler) -> None:
+    with scheduler.session("acme", ALICE) as s:
+        ws = workspace(s)
+        scope, old = resource(s, "Microscope"), resource(s, "Old microscope")
+        place(s, ws, old)
+    results = race(scheduler, [add(ws, NodeIn(resource_id=scope.id)) for _ in range(4)])
+    assert results == sorted(["ok", *[ValidationFailed.__name__] * 3])
+    results = race(scheduler, [*(add(ws, NodeIn(label=f"Group {i}")) for i in range(6)), delete_resource(old)])
+    assert results == ["ok"] * 7
+    with scheduler.session("acme", ALICE) as s:
+        nodes = s.nodes.list(ws.id)
+    assert sorted(n.position for n in nodes) == list(range(7))  # the microscope and six groups
+    assert race(scheduler, [to_front(n) for n in nodes[:5]]) == ["ok"] * 5
+    with scheduler.session("acme", ALICE) as s:
+        assert sorted(n.position for n in s.nodes.list(ws.id)) == list(range(7))

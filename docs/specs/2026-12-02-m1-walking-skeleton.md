@@ -1,7 +1,7 @@
 # M1: Walking skeleton
 
-> **Status:** implemented (2026-12-02), in final review; the spec was reviewed before that (findings applied, see
-> §12). Part of the
+> **Status:** done (2026-12-02): implemented, then reviewed as a whole branch, with the review's findings fixed (§12).
+> The spec was reviewed before implementation too. Part of the
 > [v1 roadmap](../roadmap.md). The overall design is in [`CLAUDE.md`](../../CLAUDE.md); this spec adds the detail M1
 > needs and doesn't repeat it.
 
@@ -94,7 +94,9 @@ Indexes must make "the bookings of resource R that overlap [start, end)" fast; t
 | tree node | deletes the node and its subtree (the resources themselves stay); fails with `node.in_use` if a resource in the subtree has bookings in this workspace |
 
 Deleting a resource or a tree node takes the same resource lock as a booking write (§3.5), so a booking can't land on
-a resource while it's being removed.
+a resource while it's being removed. Every write to a tree (adding, moving or deleting a node, or deleting a resource
+that's in it) first locks its workspace's row, so writes to one tree take turns: positions stay dense and a resource
+is added once. On PostgreSQL that's `FOR NO KEY UPDATE`, which booking writes in the workspace don't wait for.
 | booking type | fails with `booking_type.in_use` while bookings use it |
 | booking | removes it (M1 has no cancelled state) |
 
@@ -185,7 +187,8 @@ The outcome:
   warning per overflow.
 - **Special case:** a single resource amount greater than that resource's capacity is rejected with 422
   `booking.amount_exceeds_capacity` when B's type is `reject`, before any overflow is computed. For a `warn` type it's
-  an ordinary overflow.
+  an ordinary overflow. On an update it applies only to the amounts the update sets: an amount kept as stored isn't
+  compared again with a capacity lowered since (§3.6), so such a booking can still be edited.
 
 All resources of a booking are checked together, and the booking is saved or rejected as a whole. Comparisons are
 exact decimal comparisons. Requests are served first come, first served: which of two competing bookings wins
@@ -210,14 +213,18 @@ The check and the write run in one transaction:
 
 1. **PostgreSQL:** the transaction runs at `READ COMMITTED`, set on our own connection whatever the host's engine
    default is. (At `REPEATABLE READ` or above, a row lock doesn't refresh the snapshot, and two requests could both
-   take the last slot.) It locks the rows of every resource involved (on an update, the old and the new resources),
-   in id order to avoid deadlocks, with `SELECT … ORDER BY id FOR UPDATE`. On an update or delete it then locks the
-   booking's own row.
+   take the last slot.) On an update or delete it first locks the booking's own row and reads the booking again; no
+   one else can change the booking after that. Then it locks the rows of every resource involved (the booking's
+   resources as just read and, on an update, the new ones), in id order to avoid deadlocks, with
+   `SELECT … ORDER BY id FOR UPDATE`. Locks are taken in one order (workspace rows for tree writes, then a booking's
+   row, then resource rows), so no two writes can each wait for the other. One rare exception: deleting a resource
+   also locks a tree that received the resource just before the resource's own lock. If that ever ends in a
+   deadlock, PostgreSQL cancels one of the two writes, and nothing is half-saved.
 2. **SQLite** allows only one writer at a time. Our write transactions start with `BEGIN IMMEDIATE` on our own
    connection, so no other write can slip in between the check and the write. We never add listeners to the host's
    engine. Reads take no write lock.
-3. After locking, the booking is read again, and `If-Match` is compared with the version just read (§5.5). Only then
-   come the check and the write.
+3. `If-Match` is compared with the version read after the booking's lock (§5.5). Only then come the check and the
+   write.
 
 When two requests compete for the last slot, exactly one succeeds. The same holds for two edits of one booking with
 the same `If-Match`: exactly one succeeds, and the other gets 412.
@@ -383,6 +390,12 @@ class AuthCheck:
   Together with cookies set to `SameSite=Lax` or stricter by the host, this stops cross-site form posts (CSRF). The
   getting-started guide tells hosts to do so.
 - Decimals are JSON numbers, never strings.
+- Input the databases can't store is refused with `value.invalid`, on SQLite and PostgreSQL alike: text with a NUL
+  character (in bodies, keys of `metadata` and `fields`, and text filters), numbers that JSON doesn't allow (NaN,
+  Infinity; Python's JSON parser reads them, and 1e400 as Infinity), and a timestamp whose offset takes it out of
+  the years 1–9999 in UTC.
+- The API serves only its routes: no `/docs`, `/redoc` or `/openapi.json` (the pages would load scripts from a CDN,
+  and the host decides what it serves). The OpenAPI document is `openapi.json` (§5.7) and `app.openapi()`.
 
 ### 5.2 Endpoints
 
@@ -568,7 +581,8 @@ Framework-free; it has no UI framework dependency.
 - **What you can do in M1:**
   - expand and collapse the tree
   - see bars colored by booking type, and grey busy blocks. A bar's text is its booking type's name.
-  - drag, resize and drag-create bookings. Group rows can't be booked or dropped on; such a drop snaps back.
+  - drag, resize and drag-create bookings, or double-click an empty spot to create one. Group rows can't be booked
+    or dropped on; such a drop snaps back, and a double click there does nothing.
   - drag one row of a booking with several resources: the booking's times change for all of its resources, and only
     that one resource is swapped for the row it's dropped on. Dropping on a resource that's already in the booking
     snaps back with the `booking.duplicate_resource` message, without calling the server.
@@ -731,3 +745,12 @@ Settled after the independent review of this spec (2026-12-02):
   §4.4); a fixed order of checks so errors never reveal another tenant's data (§4.7).
 - `authorize` takes one `AuthCheck` object, so it can grow without breaking hosts (§4.7).
 - JSON-only request bodies against CSRF; HTML-escaping of all user text in the UI (§5.1, §6.3).
+
+Settled in the final review of the implementation (2026-12-02):
+
+- An update locks the booking's row before its resources, so it holds the locks of the resources the check reads,
+  even when another request moved the booking in between (§3.5).
+- Writes to one tree take turns through a lock on the workspace's row (§2.2).
+- An update compares only the amounts it sets with the capacity, and runs the check only when times, resources,
+  amounts or type change (§3.3).
+- Input the databases can't store is a 422 on both, never a 500; the API serves no docs pages (§5.1).

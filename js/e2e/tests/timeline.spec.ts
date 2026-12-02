@@ -131,6 +131,26 @@ test('a booking drawn on a free row is created, with the type and its default am
   await expect(page.locator('#events li').first()).toContainText('os-booking-saved');
 });
 
+test('a double click opens the editor on a resource row, and nothing on a group row', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  const service = await booking(page, 'Lab equipment', 'Annual service'); // Microscope 2, Thursday 8:00 to 18:00
+  const box = await (await bar(page, service, 'Microscope 2')).boundingBox();
+  if (!box) throw new Error('no service bar');
+  const saturdayNoon = box.x - 8 * HOUR + 2 * DAY + 12 * HOUR;
+  const editor = page.locator('os-timeline .b-event-editor');
+
+  await page.mouse.dblclick(saturdayNoon, (await center(await row(page, 'Lab A'))).y);
+  await page.waitForTimeout(500); // the editor would be open by now
+  await expect(editor).toBeHidden();
+  const groupBars = page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${await rowId(page, 'Lab A')}"]`);
+  await expect(groupBars).toHaveCount(0);
+
+  await page.mouse.dblclick(saturdayNoon, (await center(await row(page, 'Microscope 2'))).y);
+  await expect(editor).toBeVisible();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toBeHidden();
+});
+
 test('a booking moved to a free time stays there', async ({ page }) => {
   await open(page, THIS_WEEK);
   const lapse = await booking(page, 'Lab equipment', 'Live-cell time lapse'); // Microscope 2, Tuesday 13:00 to 17:00

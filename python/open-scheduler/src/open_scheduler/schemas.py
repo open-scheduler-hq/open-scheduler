@@ -1,10 +1,13 @@
 """Input and output models: the same shapes for the service and the REST API (spec §5).
 
 Inputs forbid unknown properties. Patch models change only the properties they set (`model_fields_set`). Times must
-carry an offset and come back in UTC; decimals have at most 4 decimal places and serialize as JSON numbers.
+carry an offset and come back in UTC; decimals have at most 4 decimal places and serialize as JSON numbers. Inputs
+refuse what a database can't store, so both behave alike: NUL characters (PostgreSQL text can't hold them) and NaN or
+Infinity (JSON has no such numbers, though Python's parser reads them).
 """
 
 import json
+import math
 import re
 import uuid
 from datetime import UTC, datetime
@@ -76,7 +79,12 @@ def _timestamp_text(value: Any) -> Any:
 def _to_utc(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise PydanticCustomError("time.missing_offset", "the timestamp has no offset (e.g. Z or +01:00)")
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as error:  # e.g. 0001-01-01T00:00:00+01:00
+        raise PydanticCustomError(
+            "value.invalid", "the timestamp is outside the years 1 to 9999 in UTC", {"reason": "out_of_range"}
+        ) from error
 
 
 def _json_number(value: Decimal) -> int | float:
@@ -141,8 +149,34 @@ def to_json_value(value: Any) -> Any:
     return value
 
 
+def _check_storable(value: Any) -> None:
+    """Refuse NUL characters in text (keys included) and non-finite numbers, at any depth."""
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise PydanticCustomError("value.invalid", "text can't contain NUL characters", {"reason": "nul_character"})
+    elif isinstance(value, float | Decimal):
+        if not (value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)):
+            raise PydanticCustomError("value.invalid", "numbers must be finite", {"reason": "not_finite"})
+    elif isinstance(value, dict):
+        for key, item in cast(dict[Any, Any], value).items():
+            _check_storable(key)
+            _check_storable(item)
+    elif isinstance(value, list | tuple):
+        for item in cast(list[Any], value):
+            _check_storable(item)
+    elif isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            _check_storable(getattr(value, name))
+
+
 class _In(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*")
+    @classmethod
+    def _storable(cls, value: Any) -> Any:
+        _check_storable(value)
+        return value
 
 
 class _Patch(_In):
