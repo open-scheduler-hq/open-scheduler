@@ -98,6 +98,10 @@ time. So `P1D` from 09:00 is 09:00 the next day even across a DST change, while 
 added to January 31 gives the last day of February. A duration longer than 10 years, measured from 2001-01-01 00:00
 UTC, is invalid (`value.invalid`).
 
+A `duration` rule's `min` (§4.2) counts from the earliest wall-clock time a start stands for. A start at the moment
+the clocks jump forward stands for the times the jump skipped (§2.3), so a day that a gap at midnight starts at 01:00
+still lasts `P1D` until the next midnight. Its `max` counts from the time the clocks show.
+
 ### 2.3 Local times that don't exist or exist twice
 
 Where a local date and time become a UTC time (calendars, day boundaries, series):
@@ -168,7 +172,8 @@ A calendar with a parent:
 - uses its own `time_zone`, or else its nearest ancestor's that has one;
 - uses its own `weeks` if it has any, or else its nearest ancestor's (so a part-timer's calendar sets only `weeks`);
 - has the holidays of itself and all its ancestors;
-- has its ancestors' exceptions, overridden date by date by those nearer to it.
+- has its ancestors' exceptions, overridden date by date by those nearer to it. An exception from farther up than
+  the level its weeks come from can only shorten or close a day (§3.3): it was written for other weeks.
 
 Every date and time a calendar has, its own and those it inherits, is read in the calendar's own resolved zone.
 
@@ -183,6 +188,13 @@ For a local date, in this order: an exception that covers it gives its hours (ki
 otherwise a holiday makes it a day off (kind `holiday`, with the holiday's name); otherwise the week pattern in force
 gives the hours, and the rest of the day is kind `off`. A calendar without any pattern works 00:00–24:00 on days
 without a holiday or exception.
+
+An exception from the level the weeks come from, or a nearer one, replaces the day as above. One from farther up only
+takes hours away: the day keeps what its holidays or its week give it within the exception's hours (kind `exception`),
+and when that takes nothing away, the day stays as it was. So under a company calendar whose Christmas Eve is
+09:00–12:00, a Monday-to-Wednesday part-time calendar is off when Christmas Eve is a Thursday and works 09:00–12:00
+when it's a Wednesday; a lab open 08:00–18:00 opens 09:00–12:00; and a company's working Saturday doesn't open
+either. A calendar without its own weeks takes its parent's exceptions as they are.
 
 A calendar's **working time** in a window is the set of UTC intervals where it works: local times become UTC times as
 in §2.3, `24:00` means the next day's 00:00, and intervals that touch are merged. Its **non-working time** is the rest
@@ -247,7 +259,7 @@ Booking types get `rules`: a list of up to 20 rules, each with a `kind` and `on_
 |---|---|---|---|
 | `duration` | `min`, `max` (durations; at least one) | `end` is earlier than `start + min`, or later than `start + max` | `booking.too_short`, `booking.too_long` |
 | `notice` | `min`, `max` (durations; at least one) | `start` is earlier than `now + min` (too little notice), or later than `now + max` (too far ahead) | `booking.too_soon`, `booking.too_far_ahead` |
-| `working_time` | `scope`: `entire` or `endpoints` | `entire`: part of the booking lies outside a resource's working time; `endpoints`: its start or its end does (ending exactly at closing time is fine) | `booking.outside_working_time` |
+| `working_time` | `scope`: `entire` or `endpoints` | `entire`: part of the booking lies outside a resource's working time; `endpoints`: its start or its end does (ending exactly when working time starts or ends is fine: a loan can come back when the counter opens) | `booking.outside_working_time` |
 | `overlap` | `booking_type_ids`: types of the same workspace; empty = this type | one of the booking's resources has another booking of those types at the same time | `booking.overlap` |
 
 - Durations are added in the workspace's zone (§2.2). `min` may not be greater than `max`, measured from 2001-01-01
@@ -647,7 +659,8 @@ the browser's gap shows an hour late. The tests cover display zones with and wit
 - Drawing snaps to the finest grid among the workspace's types.
 - On a drop or a resize, before calling the server, the element rounds each endpoint the change moves to the nearest
   grid time of the type **in the workspace's zone** (a tie goes to the later one); if the end is then not after the
-  start, it moves one step past the start. So a display zone with other day boundaries still sends aligned times.
+  start, it moves one step past the start, unless only the start moved: then the start moves one step before the end,
+  which nobody moved. So a display zone with other day boundaries still sends aligned times.
 - For `day` and `half_day` types, tooltips and the editor show the last day included (a booking of Dec 24 reads
   "Dec 24", not "Dec 24 – Dec 25 00:00"), and the editor's time fields step by 12 hours or are hidden. Full forms
   arrive with `<os-booking-form>` in M5.

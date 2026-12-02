@@ -17,7 +17,7 @@ from open_scheduler.engine.calendars import (
 )
 from open_scheduler.engine.intervals import Interval
 
-from .calendar_helpers import OFFICE, FakeHolidays, hours, level, utc, week
+from .calendar_helpers import DAYS, OFFICE, FakeHolidays, hours, level, utc, week
 
 HOLIDAYS = FakeHolidays(
     {
@@ -27,9 +27,11 @@ HOLIDAYS = FakeHolidays(
     }
 )
 COMPANY = level("company", weeks=[OFFICE], holidays=[HolidayRegion("XX")])
-PART_TIME = level(
-    "part", parent="company", zone=None, weeks=[week(mon="09:00-17:00", tue="09:00-17:00", wed="09:00-17:00")]
-)
+PART_TIME_WEEK = week(mon="09:00-17:00", tue="09:00-17:00", wed="09:00-17:00")
+PART_TIME = level("part", parent="company", zone=None, weeks=[PART_TIME_WEEK])
+SHORT_DAYS = CalendarException(date(2027, 1, 13), date(2027, 1, 14), hours("09:00-12:00"), "Short days", Decimal("0.5"))
+STOCKTAKING = CalendarException(date(2027, 1, 16), date(2027, 1, 16), hours("10:00-14:00"), "Stocktaking")
+INVENTORY = CalendarException(date(2027, 1, 6), date(2027, 1, 6), hours("10:00-14:00"), "Inventory")
 
 
 def daily(day_from: int, day_to: int, start_hour: int = 8, end_hour: int = 16, month: int = 1) -> list[Interval]:
@@ -75,6 +77,40 @@ def test_a_nearer_exception_wins_on_its_dates_only() -> None:
         "exception", hours("09:00-12:00"), "New Year's Eve", Decimal("0.5")
     )
     assert day_plan(calendar, date(2027, 12, 22), HOLIDAYS) == DayPlan("week", hours("09:00-17:00"), "", Decimal(1))
+
+
+def test_an_exception_from_above_a_calendars_own_week_can_only_shorten_or_close_its_days() -> None:
+    company = level(
+        "company", weeks=[OFFICE], holidays=[HolidayRegion("XX")], exceptions=[SHORT_DAYS, STOCKTAKING, INVENTORY]
+    )
+    part_time = resolve([PART_TIME, company])
+    lab = resolve(
+        [level("lab", parent="company", zone=None, weeks=[week(**dict.fromkeys(DAYS[:5], "08:00-18:00"))]), company]
+    )
+    short = DayPlan("exception", hours("09:00-12:00"), "Short days", Decimal("0.5"))
+    assert day_plan(part_time, date(2027, 1, 13), HOLIDAYS) == short  # a Wednesday: shortened
+    assert day_plan(lab, date(2027, 1, 13), HOLIDAYS) == short  # 08:00-18:00, shortened
+    assert day_plan(part_time, date(2027, 1, 14), HOLIDAYS) == DayPlan("week", ())  # a Thursday: still off
+    assert day_plan(part_time, date(2027, 1, 16), HOLIDAYS) == DayPlan("week", ())  # the company's Saturday
+    assert day_plan(part_time, date(2027, 1, 6), HOLIDAYS) == DayPlan("holiday", (), "Epiphany")
+    assert day_plan(resolve([company]), date(2027, 1, 6), HOLIDAYS).hours == hours("10:00-14:00")
+    assert day_plan(resolve([company]), date(2027, 1, 16), HOLIDAYS).hours == hours("10:00-14:00")
+    assert non_working(part_time, utc(2027, 1, 13, 23), utc(2027, 1, 14, 23), HOLIDAYS) == [
+        Segment(utc(2027, 1, 13, 23), utc(2027, 1, 14, 23), "off")
+    ]
+
+
+def test_exceptions_from_the_level_the_week_comes_from_or_nearer_replace_the_day() -> None:
+    team = resolve(
+        [
+            level("team", parent="dept", zone=None),
+            level("dept", parent="company", zone=None, weeks=[PART_TIME_WEEK], exceptions=[STOCKTAKING]),
+            level("company", weeks=[OFFICE], exceptions=[SHORT_DAYS]),
+        ]
+    )
+    assert day_plan(team, date(2027, 1, 16), HOLIDAYS) == DayPlan("exception", hours("10:00-14:00"), "Stocktaking")
+    assert day_plan(team, date(2027, 1, 13), HOLIDAYS).hours == hours("09:00-12:00")
+    assert day_plan(team, date(2027, 1, 14), HOLIDAYS) == DayPlan("week", ())
 
 
 def test_an_exception_comes_before_a_holiday() -> None:

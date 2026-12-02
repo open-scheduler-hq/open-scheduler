@@ -60,7 +60,10 @@ class WeekPattern:
 
 @dataclass(frozen=True, slots=True)
 class CalendarException:
-    """Dated hours that replace a calendar's usual ones, from `start_date` to `end_date` (both included)."""
+    """Dated hours that replace a calendar's usual ones, from `start_date` to `end_date` (both included).
+
+    In a calendar with weeks of its own, an inherited exception can only shorten or close those days (`day_plan`).
+    """
 
     start_date: date
     end_date: date
@@ -83,13 +86,18 @@ class CalendarLevel:
 
 @dataclass(frozen=True, slots=True)
 class Calendar:
-    """A calendar with its inheritance resolved (spec §3.2). `exceptions` has one tuple per level, nearest first."""
+    """A calendar with its inheritance resolved (spec §3.2). `exceptions` has one tuple per level, nearest first.
+
+    The exceptions of the first `replacing` levels, up to the one the weeks come from, replace a day's hours; those of
+    the levels farther up can only shorten or close it (spec §3.3). None: every level's replace them.
+    """
 
     id: str
     time_zone: str
     weeks: tuple[WeekPattern, ...]
     holidays: tuple[HolidayRegion, ...]
     exceptions: tuple[tuple[CalendarException, ...], ...]
+    replacing: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,19 +127,22 @@ def resolve(chain: Sequence[CalendarLevel]) -> Calendar:
     """Merge a calendar (`chain[0]`) with its ancestors, nearest first. Reads at most `MAX_CHAIN` levels.
 
     The zone and the weeks come from the nearest level that has them; holidays from every level; exceptions from every
-    level, the nearer overriding the farther date by date. Without any zone, the calendar uses UTC.
+    level, the nearer overriding the farther date by date. Exceptions from farther up than the level the weeks come
+    from can only shorten or close a day: they were written for other weeks. Without any zone, the calendar uses UTC.
     """
     levels = list(chain[:MAX_CHAIN])
     if not levels:
         raise ValueError("a calendar needs at least one level")
     time_zone = next((level.time_zone for level in levels if level.time_zone), DEFAULT_ZONE)
-    weeks = next((level.weeks for level in levels if level.weeks), ())
+    weeks_from = next((index for index, level in enumerate(levels) if level.weeks), len(levels) - 1)
+    weeks = levels[weeks_from].weeks
     return Calendar(
         id=levels[0].id,
         time_zone=time_zone,
         weeks=tuple(sorted(weeks, key=lambda week: (week.valid_from is not None, week.valid_from or date.min))),
         holidays=tuple(dict.fromkeys(region for level in levels for region in level.holidays)),
         exceptions=tuple(tuple(sorted(level.exceptions, key=lambda item: item.start_date)) for level in levels),
+        replacing=weeks_from + 1,
     )
 
 
@@ -148,15 +159,40 @@ def localized(locale: str | None) -> HolidayLookup:
 def day_plan(
     calendar: Calendar, day: date, holidays: HolidayLookup = holiday_names, language: str | None = None
 ) -> DayPlan:
-    """The plan of a local date: an exception that covers it, else its holidays, else the week pattern in force."""
-    for level in calendar.exceptions:
+    """The plan of a local date: an exception that covers it, else its holidays, else the week pattern in force.
+
+    An exception from farther up than the level the weeks come from only takes away hours: what's left of the usual
+    plan (its holidays or its week) inside the exception's hours. When it takes nothing away, the usual plan stands.
+    """
+    for index, level in enumerate(calendar.exceptions):
         found = _exception_on(level, day)
-        if found is not None:
+        if found is None:
+            continue
+        if calendar.replacing is None or index < calendar.replacing:
             return DayPlan("exception", found.hours, found.name, found.day_value)
+        usual = _usual_plan(calendar, day, holidays, language)
+        left = _both(usual.hours, found.hours)
+        return usual if left == usual.hours else DayPlan("exception", left, found.name, found.day_value)
+    return _usual_plan(calendar, day, holidays, language)
+
+
+def _usual_plan(calendar: Calendar, day: date, holidays: HolidayLookup, language: str | None) -> DayPlan:
+    """A date's plan without exceptions: its holidays, else the week pattern in force."""
     names = [name for region in calendar.holidays if (name := holidays(region, day.year, language).get(day))]
     if names:
         return DayPlan("holiday", (), ", ".join(dict.fromkeys(part for name in names for part in name.split(", "))))
     return DayPlan("week", _week_hours(calendar.weeks, day))
+
+
+def _both(first: tuple[Hours, ...], second: tuple[Hours, ...]) -> tuple[Hours, ...]:
+    """The hours that lie in both, in order."""
+    found = [
+        Hours(max(a.start, b.start), min(a.end, b.end))
+        for a in first
+        for b in second
+        if max(a.start, b.start) < min(a.end, b.end)
+    ]
+    return tuple(sorted(found, key=lambda hours: hours.start))
 
 
 def working_time(

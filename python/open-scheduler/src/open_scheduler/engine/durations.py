@@ -61,10 +61,14 @@ def parse_duration(text: str) -> Duration:
     return duration
 
 
-def add_duration(t: datetime, d: Duration, tz: ZoneInfo) -> datetime:
-    """`t` plus `d`, with the calendar parts in `tz`'s local time (spec §2.2). Raises OverflowError past year 9999."""
+def add_duration(t: datetime, d: Duration, tz: ZoneInfo, *, reading: datetime | None = None) -> datetime:
+    """`t` plus `d`, with the calendar parts in `tz`'s local time (spec §2.2). Raises OverflowError past year 9999.
+
+    The calendar parts start from `reading`, a naive wall-clock time, when `t` stands for another one than the clocks
+    show at `t`: a day start that a DST gap moved to 01:00 stands for 00:00 (spec §2.3).
+    """
     if d.calendar_part:
-        local = t.astimezone(tz).replace(tzinfo=None)
+        local = reading if reading is not None else t.astimezone(tz).replace(tzinfo=None)
         local = _add_months(local, d.years * 12 + d.months) + timedelta(days=d.weeks * 7 + d.days)
         t = to_utc(local, tz)
     return t + timedelta(hours=d.hours, minutes=d.minutes, seconds=d.seconds)

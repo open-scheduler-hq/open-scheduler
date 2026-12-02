@@ -176,6 +176,17 @@ def test_chris_works_monday_to_wednesday(scheduler: Scheduler, report: SeedRepor
     assert [(i.start, i.end) for i in time.working] == [(berlin(day(n), 9), berlin(day(n), 17)) for n in range(3)]
 
 
+def test_the_companys_short_days_leave_chriss_thursdays_off(scheduler: Scheduler, report: SeedReport) -> None:
+    # Christmas Eve and New Year's Eve 2026 are Thursdays: Germany (Bavaria) works 9:00-12:00, Chris doesn't work.
+    with open_session(scheduler) as s:
+        part_time = calendars(s)["Part-time (Mon–Wed)"].id
+        time = s.calendars.working_time(part_time, start=berlin(date(2026, 12, 21)), end=berlin(date(2027, 1, 1)))
+    days = (21, 22, 23, 28, 29, 30)
+    assert [(i.start, i.end) for i in time.working] == [
+        (berlin(date(2026, 12, n), 9), berlin(date(2026, 12, n), 17)) for n in days
+    ]
+
+
 def test_a_year_end_closing_stops_vacations_with_a_warning(scheduler: Scheduler, report: SeedReport) -> None:
     vacation = report.workspaces["Vacation"]
     with open_session(scheduler) as s:

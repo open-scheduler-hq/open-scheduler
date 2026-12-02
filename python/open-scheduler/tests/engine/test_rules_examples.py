@@ -1,11 +1,12 @@
 """Granularity, booking-type rules and blocked periods (spec §4)."""
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from open_scheduler.engine.localtime import to_utc, zone
+from open_scheduler.engine.calendars import resolve
+from open_scheduler.engine.localtime import at, to_utc, zone
 from open_scheduler.engine.rules import (
     BlockedPeriodSpec,
     DurationRule,
@@ -16,9 +17,11 @@ from open_scheduler.engine.rules import (
     Scope,
     WorkingTimeRule,
     check_blocked,
+    check_type_rules,
     on_grid,
 )
 
+from .calendar_helpers import level, week
 from .rule_helpers import BERLIN, LAB, SICK, VACATION, check, codes, d, local, rules, spec
 
 REJECT, WARN = OnViolation.REJECT, OnViolation.WARN
@@ -128,6 +131,16 @@ def test_days_count_in_local_time() -> None:
     assert check(spec("b", saturday, local(2027, 3, 28, 1), "r2"), type_rules=vacation) != []
 
 
+def test_a_day_that_a_gap_starts_at_one_still_lasts_a_day() -> None:
+    # In Santiago clocks jump from 00:00 to 01:00 on Sunday 2027-09-05, so that day starts at 01:00 (spec §2.3).
+    santiago = zone("America/Santiago")
+    one_day = rules(DurationRule(d("P1D"), d("P1D"), REJECT), granularity=Granularity.DAY)
+    for first in (date(2027, 9, 4), date(2027, 9, 5)):
+        booking = spec("b", at(first, 0, santiago), at(first + timedelta(days=1), 0, santiago), "r2")
+        found = check_type_rules(booking, None, one_day, tz=santiago, now=local(2027, 1, 1), calendars={}, existing=())
+        assert found == [], first
+
+
 def test_duration_is_checked_only_when_the_times_or_the_type_change() -> None:
     lab = rules(DurationRule(d("PT30M"), None, REJECT))
     stored = spec("b", local(*MONDAY, 9), local(*MONDAY, 9, 10), "r2")
@@ -196,6 +209,20 @@ def test_working_time_at_the_endpoints() -> None:
     assert [(v.params["start"], v.params["end"]) for v in early] == [(local(*MONDAY, 0), local(*MONDAY, 9))]
     overnight = check(spec("b", local(*MONDAY, 16), local(2027, 1, 5, 10), "r1"), type_rules=endpoints)
     assert overnight == []  # both ends fall in working time; the night between doesn't matter here
+
+
+def test_an_end_may_fall_exactly_when_working_time_starts() -> None:
+    endpoints = rules(WorkingTimeRule(Scope.ENDPOINTS, REJECT))
+    loan = spec("b", local(*MONDAY, 16), local(2027, 1, 5, 9), "r1")  # back when the office opens on Tuesday
+    assert check(loan, type_rules=endpoints) == []
+    lunch = resolve([level("lunch", weeks=[week(mon="09:00-12:00,13:00-17:00")])])
+    morning = spec("b", local(*MONDAY, 9), local(*MONDAY, 13), "r1")  # back when the lunch break ends
+    assert check(morning, type_rules=endpoints, calendars={"r1": lunch}) == []
+    nights = resolve([level("nights", weeks=[week(tue="00:00-06:00")])])
+    a_week = spec("b", local(2027, 1, 5, 2), local(2027, 1, 12), "r1")  # back at midnight, when it opens again
+    assert check(a_week, type_rules=endpoints, calendars={"r1": nights}) == []
+    late_start = check(spec("b", local(*MONDAY, 17), local(2027, 1, 5, 10), "r1"), type_rules=endpoints)
+    assert [(v.params["start"], v.params["end"]) for v in late_start] == [(local(*MONDAY, 17), local(2027, 1, 5))]
 
 
 def test_a_resource_without_a_calendar_always_works() -> None:

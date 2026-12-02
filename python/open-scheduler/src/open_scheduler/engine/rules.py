@@ -38,6 +38,7 @@ __all__ = [
 ]
 
 _GAP_SEARCH = timedelta(hours=3)  # longer than any DST jump
+_DAY = timedelta(days=1)
 _INSTANT = timedelta(microseconds=1)
 
 
@@ -257,17 +258,36 @@ def _step(granularity: Granularity, minute_step: int) -> int | None:
             return MINUTES_PER_DAY
 
 
-def _plus(t: datetime, duration: Duration, tz: ZoneInfo) -> datetime | None:
+def _plus(t: datetime, duration: Duration, tz: ZoneInfo, reading: datetime | None = None) -> datetime | None:
     """`t + duration`, or None past year 9999: a bound that can't be reached isn't broken."""
     try:
-        return add_duration(t, duration, tz)
+        return add_duration(t, duration, tz, reading=reading)
     except OverflowError:
         return None
 
 
+def _skipped_from(t: datetime, tz: ZoneInfo) -> datetime | None:
+    """Where the clocks jump forward at `t`, the naive wall-clock time the skipped stretch began; otherwise None.
+
+    A grid time inside the gap lands on `t` (spec §2.3), so `t` stands for every time from there: a day that a gap at
+    midnight starts at 01:00 still starts at 00:00.
+    """
+    try:
+        before = (t - _INSTANT).astimezone(tz).utcoffset()
+    except OverflowError:
+        return None
+    local = t.astimezone(tz)
+    after = local.utcoffset()
+    if before is None or after is None or after <= before:
+        return None
+    return local.replace(tzinfo=None) - (after - before)
+
+
 def _duration(rule: DurationRule, candidate: BookingSpec, tz: ZoneInfo, reject: bool) -> list[Violation]:
+    """`min` counts from the earliest wall-clock time the start stands for, `max` from the one the clocks show."""
     found: list[Violation] = []
-    if rule.min is not None and (bound := _plus(candidate.start, rule.min, tz)) and candidate.end < bound:
+    earliest = _skipped_from(candidate.start, tz)
+    if rule.min is not None and (bound := _plus(candidate.start, rule.min, tz, earliest)) and candidate.end < bound:
         found.append(Violation("booking.too_short", reject, {"min": rule.min.text}, ("end",)))
     if rule.max is not None and (bound := _plus(candidate.start, rule.max, tz)) and candidate.end > bound:
         found.append(Violation("booking.too_long", reject, {"max": rule.max.text}, ("end",)))
@@ -296,19 +316,18 @@ def _closed_endpoint(
 ) -> Interval | None:
     """The non-working stretch, within its local day, around the first checked endpoint that's outside working time.
 
-    A start must lie in working time; an end may fall exactly when working time ends.
+    A start must lie in working time; an end may also fall exactly when working time starts or ends.
     """
     for checked, moment, is_end in ((start, candidate.start, False), (end, candidate.end, True)):
         if not checked:
+            continue
+        near = working_time(calendar, moment - _DAY, moment + _DAY, holidays)
+        if any((a <= moment <= b) if is_end else (a <= moment < b) for a, b in near):
             continue
         tz = zone(calendar.time_zone)
         day = local_date(moment - _INSTANT if is_end else moment, tz)
         span = (at(day, 0, tz), at(day, MINUTES_PER_DAY, tz))
         working = working_time(calendar, *span, holidays)
-        if is_end and any(a < moment <= b for a, b in working):
-            continue
-        if not is_end and any(a <= moment < b for a, b in working):
-            continue
         for a, b in subtract([span], working):
             if (a < moment <= b) if is_end else (a <= moment < b):
                 return (a, b)

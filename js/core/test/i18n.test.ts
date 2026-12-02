@@ -137,6 +137,25 @@ describe('messages', () => {
     for (const text of [...users, ...parts]) expect(text).not.toMatch(/[{}]/);
   });
 
+  it('reads rule durations as words in each language', () => {
+    const en = createTranslator('en');
+    const de = createTranslator('de');
+    expect(en.t('booking.too_long', { max: 'PT8H' })).toBe('This booking is too long: it may last at most 8 hours.');
+    expect(de.t('booking.too_long', { max: 'PT8H' })).toBe(
+      'Diese Buchung ist zu lang: Sie darf höchstens 8 Stunden dauern.',
+    );
+    expect(en.t('booking.too_short', { min: 'PT30M' })).toBe(
+      'This booking is too short: it must last at least 30 minutes.',
+    );
+    expect(en.t('booking.too_soon', { min: 'P1DT12H' })).toBe(
+      'This booking starts too soon: book at least 1 day, 12 hours ahead.',
+    );
+    expect(de.t('booking.too_far_ahead', { max: 'P6M' })).toBe(
+      'Diese Buchung liegt zu weit in der Zukunft: Buchen Sie höchstens 6 Monate im Voraus.',
+    );
+    expect(en.t('booking.too_long', { max: 'a while' })).toBe('This booking is too long: it may last at most a while.');
+  });
+
   it.each(LOCALES)('%s explains each grid and each working-time scope', (locale) => {
     const { t } = createTranslator(locale);
     const grids = ['minute', 'half_day', 'day'].map((granularity) =>

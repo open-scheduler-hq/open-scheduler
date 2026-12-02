@@ -214,7 +214,8 @@ workspace, like an on-call shift). `on_conflict` says what happens when a resour
 
 A calendar says when something works: weekly hours, public holidays and dated exceptions, all read in the calendar's
 own time zone. A calendar can inherit from another: it keeps its own week and takes its parent's zone, holidays and
-exceptions. A resource uses its own calendar, or else its type's; without either it works around the clock.
+exceptions, though an exception from above its own week can only shorten or close its days. A resource uses its own
+calendar, or else its type's; without either it works around the clock.
 
 ```python
 from datetime import datetime

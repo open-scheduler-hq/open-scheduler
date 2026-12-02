@@ -34,7 +34,35 @@ export interface Translator {
 
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
-function prepare(params: Params, path: Path, timeZone: string | undefined): Record<string, unknown> {
+/** The param of each code that holds an ISO 8601 duration (spec §2.2): it reads as words, e.g. "8 hours". */
+const DURATION_PARAMS = new Map([
+  ['booking.too_short', 'min'],
+  ['booking.too_long', 'max'],
+  ['booking.too_soon', 'min'],
+  ['booking.too_far_ahead', 'max'],
+]);
+const DURATION = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
+const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second'] as const;
+
+/** An ISO 8601 duration in words, such as "1 day, 12 hours" or "1 Tag, 12 Stunden"; anything else as it is. */
+function durationText(text: string, locale: Locale): string {
+  const match = text.endsWith('T') ? null : DURATION.exec(text);
+  const parts = DURATION_UNITS.flatMap((unit, index) => {
+    const amount = Number(match?.[index + 1] ?? 0);
+    return amount > 0
+      ? [new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(amount)]
+      : [];
+  });
+  return parts.length > 0 ? new Intl.ListFormat(locale, { style: 'long', type: 'unit' }).format(parts) : text;
+}
+
+function prepare(
+  code: string,
+  params: Params,
+  path: Path,
+  locale: Locale,
+  timeZone: string | undefined,
+): Record<string, unknown> {
   const parts = path.map(String);
   const values: Record<string, unknown> = {
     path: parts.join('.'),
@@ -42,7 +70,8 @@ function prepare(params: Params, path: Path, timeZone: string | undefined): Reco
     hasPath: parts.length > 0 ? 'yes' : 'no',
   };
   for (const [key, value] of Object.entries(params)) {
-    if (typeof value === 'string' && TIMESTAMP.test(value)) {
+    if (typeof value === 'string' && DURATION_PARAMS.get(code) === key) values[key] = durationText(value, locale);
+    else if (typeof value === 'string' && TIMESTAMP.test(value)) {
       // ICU formats a Date in the browser's zone, so another zone's times go in as its wall clock.
       values[key] = timeZone === undefined ? new Date(value) : wallClock(new Date(value), timeZone);
     } else if (Array.isArray(value)) values[key] = value.map(String).join(', ');
@@ -69,7 +98,7 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
   function t(code: string, params: Params = {}, path: Path = []): string {
     const known = Object.hasOwn(catalog, code) ? code : 'unknown';
     try {
-      return String(compile(known).format(prepare(params, path, timeZone)));
+      return String(compile(known).format(prepare(known, params, path, locale, timeZone)));
     } catch {
       return String(compile('unknown').format({})); // a param the message needs is missing
     }
