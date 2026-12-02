@@ -150,6 +150,31 @@ itself, together with Grid's and Engine's texts) and call `LocaleManager.applyLo
 `@bryntum/core-community`. The files in `locales/` are UMD bundles for `<script>` tags. The locale is global to the
 page.
 
+**Ranges behind a row's bookings** (non-working time, blocked periods, the current-time line; M2). Community has no
+`NonWorkingTime`, `TimeRanges` or `ResourceTimeRanges`, so we draw them ourselves:
+
+- A `renderRow` listener puts a layer first in the row's time-axis cell (`row.getCell(scheduler.timeAxisColumn.id)`).
+  The cell is `position: absolute`. The layer is absolutely positioned, with `pointer-events: none` and one element per
+  range.
+- Each range is clipped to `timeAxis.startDate` – `timeAxis.endDate` and placed with
+  `getCoordinateFromDate(date, true)`. `true` asks for coordinates local to the time axis.
+- Bookings render in a canvas in front of the rows, so they stay on top and keep their clicks. The ranges never take
+  part in Bryntum's layout of overlapping bookings, and rows keep their height.
+- Bryntum calls `renderRow` again whenever a row is recycled for another record (scrolling down), the infinite time
+  axis shifts (scrolling sideways), the view preset changes, or a group is collapsed or expanded. The layer follows by
+  itself.
+- The first rows render before `scheduler.on(...)` runs. Attach the listener in the config's `listeners`, or call
+  `refreshRows()` after `on`.
+- The current-time line is a 2-pixel element in the same layer of every row. `refreshRows()` moves it; it repaints
+  only the rendered rows, about 20.
+
+**Snapping per drag.** `timeResolution` (`{ unit, increment }`) can be changed while the scheduler runs:
+
+- Set it in `beforeEventDrag` and `beforeEventResize` from the dragged booking's type; that drag snaps to it.
+- Set it back in `afterEventDrop`, `eventDragAbort` and `eventResizeEnd`.
+- With `snap: true` the bar snaps while it moves, not only on the drop.
+- Unit `hour` with increment 12 snaps to the browser's local midnight and noon; unit `day` snaps to local midnight.
+
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
 
@@ -177,3 +202,4 @@ page.
 | 2026-12-02 | 8.0.2 | Feature tiers | Bryntum's feature-availability guide | Matches the lists above |
 | 2026-12-02 | 8.0.2 | `<os-timeline>` (standalone bundle) against a fake API: tree, two-resource bookings, busy blocks, tooltip escaping, move with `If-Match`, conflict snap-back, a drop on a resource already in the booking, group rows, resource swap, delete, drag-create through the editor, a refused save, 412 reload, German, scrolling past the loaded window, `view` and `date` changes | Throwaway Playwright run, headless Chromium | **All pass**; no request to another host. Found: Bryntum refuses duplicate-assignment drops itself; `*Data` keys of `loadInlineData` are deprecated |
 | 2026-12-02 | 8.0.2 | Runtime spike (spec §6.6): an event with two assignments on two tree rows; async finalize of drag, resize and drag-create (refused → unchanged, accepted → applied); a row swap changes only the dragged assignment; shadow DOM with the CSS, tooltip, menu and editor inside it; `validatorFn` on group rows; customized `EventEdit` with an async `beforeEventSave`; `De` locale; Font Awesome registered on `document.fonts` | Throwaway page, headless Chromium (Playwright 1.65) | **All pass.** Found on the way: Grid must be imported for `TreeColumn`; `StringHelper` is in core; the CSS check would load Font Awesome from cdnjs (we turn it off); class names are kebab-case |
+| 2026-12-02 | 8.0.2 | M2 spike (M2 spec §10.5): ranges drawn in each row's time-axis cell from `renderRow`, in a shadow root, with 300 recycled rows, infinite scroll to February, presets `hourAndDay`, `dayAndWeek` and `weekAndMonth`, collapse and expand; a current-time line in every row; `timeResolution` set per drag in `beforeEventDrag` (30 minutes, 12 hours, 1 day) | Throwaway page, headless Chromium (Playwright 1.65), positions compared with `getCoordinateFromDate` | **All pass**: ranges within 0.01 px of the expected place after every step, each recycled row shows its own ranges, bookings stay on top, row heights unchanged, drops snapped to 09:30, 12:00 and midnight, no console errors |
