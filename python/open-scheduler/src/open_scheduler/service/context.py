@@ -5,8 +5,8 @@ import binascii
 import uuid
 from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
 from sqlalchemy import Select, select
@@ -20,13 +20,21 @@ from ..schemas import Page
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 
-__all__ = ["MAX_LIMIT", "MAX_WINDOW", "Context"]
+__all__ = ["MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
 
 MAX_LIMIT = 1000
 MAX_WINDOW = timedelta(days=400)
 
+# Calendars look a day past each end of a window, in any zone: keep that inside the years datetime can hold.
+EARLIEST_CALENDAR_TIME = datetime(2, 1, 1, tzinfo=UTC)
+LATEST_CALENDAR_TIME = datetime(9998, 12, 31, tzinfo=UTC)
+
 M = TypeVar("M", bound=Record)
 Out = TypeVar("Out")
+
+
+def system_clock() -> datetime:
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,14 @@ class Context:
     user: User
     hooks: Hooks | None
     plugins: Plugins
+    clock: Callable[[], datetime] = field(default=system_clock)
+
+    def now(self) -> datetime:
+        """The current time in UTC, from the scheduler's clock (fixed in tests)."""
+        value = self.clock()
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("the clock must return an aware datetime")
+        return value.astimezone(UTC)
 
     # --- transactions -------------------------------------------------------------------------------------------
 
@@ -91,6 +107,17 @@ def get_or_404(s: OSSession, model: type[M], id: uuid.UUID) -> M:
 def lookup(s: OSSession, model: type[M], id: uuid.UUID, path: tuple[str | int, ...], issues: list[Issue]) -> M | None:
     """A record named in the body: missing (or another tenant's) adds `reference.not_found`."""
     found = s.get(model, id)
+    if found is None:
+        issues.append(Issue("reference.not_found", path, {"id": str(id)}))
+    return found
+
+
+def lookup_shared(
+    s: OSSession, model: type[M], id: uuid.UUID, path: tuple[str | int, ...], issues: list[Issue]
+) -> M | None:
+    """Like `lookup`, but the row stays locked against deletion (`FOR KEY SHARE`) until the transaction ends, so a
+    delete that is running now finishes first and the reference is checked against what it left."""
+    found = s.scalars(select(model).where(model.id == id).with_for_update(read=True, key_share=True)).first()
     if found is None:
         issues.append(Issue("reference.not_found", path, {"id": str(id)}))
     return found
@@ -212,4 +239,14 @@ def check_window(start: datetime | None, end: datetime | None) -> tuple[datetime
         raise ValidationFailed([Issue("value.invalid", ("to",), {"reason": "not_after_from"})])
     if end - start > MAX_WINDOW:
         raise ValidationFailed([Issue("time.window_too_large", ("to",), {"max_days": MAX_WINDOW.days})])
+    return start, end
+
+
+def check_calendar_window(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
+    """`check_window`, in UTC, for windows that calendars are read over: within the years 2 to 9998."""
+    start, end = check_window(start, end)
+    start, end = start.astimezone(UTC), end.astimezone(UTC)
+    for name, value in (("from", start), ("to", end)):
+        if not EARLIEST_CALENDAR_TIME <= value <= LATEST_CALENDAR_TIME:
+            raise ValidationFailed([Issue("value.invalid", (name,), {"reason": "out_of_range"})])
     return start, end

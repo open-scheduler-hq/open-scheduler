@@ -10,7 +10,7 @@ are empty, and hours that end inside one end at the jump. Outside gaps, `reach` 
 
 from datetime import UTC, date, datetime, time, timedelta
 from functools import lru_cache
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 __all__ = [
     "MINUTES_PER_DAY",
@@ -33,10 +33,19 @@ class UnknownZone(ValueError):
     """Not an IANA time zone that `zoneinfo` knows (spec §2.1: `time.unknown_zone`)."""
 
 
+@lru_cache(maxsize=1)
+def _known_zones() -> frozenset[str]:
+    return frozenset(available_timezones())
+
+
 @lru_cache(maxsize=1024)
 def zone(name: str) -> ZoneInfo:
-    """The zone called `name`, e.g. `Europe/Berlin`. Raises `UnknownZone` for anything else."""
-    if not 0 < len(name) <= MAX_ZONE_LENGTH or name != name.strip():
+    """The zone called `name`, e.g. `Europe/Berlin`. Raises `UnknownZone` for anything else.
+
+    Names must match exactly: on a case-insensitive file system `ZoneInfo` also loads `europe/berlin`, which another
+    server would refuse, so only the names `zoneinfo` lists are accepted.
+    """
+    if not 0 < len(name) <= MAX_ZONE_LENGTH or name != name.strip() or name not in _known_zones():
         raise UnknownZone(name)
     try:
         return ZoneInfo(name)

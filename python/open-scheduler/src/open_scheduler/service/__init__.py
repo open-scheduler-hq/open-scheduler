@@ -8,7 +8,7 @@ Without hooks, `authorize` always allows (scripts and tests). With hooks, every 
 """
 
 import uuid
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -20,7 +20,8 @@ from ..schemas import TimelineOut
 from ..storage import Database
 from .booking_types import BookingTypes
 from .bookings import Bookings
-from .context import Context
+from .calendars import Calendars
+from .context import Context, system_clock
 from .nodes import Nodes
 from .resource_types import ResourceTypes
 from .resources import Resources
@@ -38,6 +39,7 @@ class SchedulerSession:
         self.workspaces = Workspaces(ctx)
         self.resource_types = ResourceTypes(ctx)
         self.resources = Resources(ctx)
+        self.calendars = Calendars(ctx)
         self.nodes = Nodes(ctx)
         self.booking_types = BookingTypes(ctx)
         self.bookings = Bookings(ctx)
@@ -63,12 +65,15 @@ class Scheduler:
         *,
         plugins: Sequence[object] = (),
         load_entry_points: bool = True,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
+        """`clock` returns the current time as an aware datetime (default: the system clock); tests fix it."""
         self.db = db if isinstance(db, Database) else Database(db)
         self.hooks = hooks
         self.plugins = Plugins(plugins, load_entry_points=load_entry_points)
+        self.clock: Callable[[], datetime] = clock or system_clock
 
     @contextmanager
     def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:
         self.db.session(tenant_id).close()  # validates the tenant id
-        yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins))
+        yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock))

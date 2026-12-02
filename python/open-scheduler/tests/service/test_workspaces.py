@@ -1,6 +1,7 @@
 """Workspaces: CRUD, external ids, pagination, cascading delete (spec §2.2, §5.1)."""
 
 import pytest
+from pydantic import ValidationError as PydanticError
 
 from open_scheduler.errors import ExternalIdTaken, NotFound, ValidationFailed
 from open_scheduler.ids import uuid7
@@ -93,3 +94,14 @@ def test_delete_removes_tree_booking_types_and_bookings_but_not_resources(s: Sch
     with pytest.raises(NotFound):
         s.nodes.update(node.id, NodePatch(position=0))
     s.resources.delete(scope.id)  # no longer in use
+
+
+def test_a_workspace_has_a_reference_zone(s: SchedulerSession) -> None:
+    assert workspace(s).time_zone == "UTC"
+    office = s.workspaces.create(WorkspaceIn(name="Office", time_zone="Europe/Berlin"))
+    assert s.workspaces.get(office.id).time_zone == "Europe/Berlin"
+    moved = s.workspaces.update(office.id, WorkspacePatch(time_zone="America/Santiago"))
+    assert (moved.time_zone, moved.name) == ("America/Santiago", "Office")
+    with pytest.raises(PydanticError) as error:
+        WorkspacePatch(time_zone="Mars/Base")
+    assert [e["type"] for e in error.value.errors()] == ["time.unknown_zone"]

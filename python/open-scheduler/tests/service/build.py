@@ -14,12 +14,17 @@ from open_scheduler.schemas import (
     BookingTypeIn,
     BookingTypeOut,
     BookingWrite,
+    CalendarExceptionIn,
+    CalendarIn,
+    CalendarOut,
+    HoursIn,
     NodeIn,
     NodeOut,
     ResourceIn,
     ResourceOut,
     ResourceTypeIn,
     ResourceTypeOut,
+    WeekPatternIn,
     WorkspaceIn,
     WorkspaceOut,
 )
@@ -120,3 +125,35 @@ def book(
 
 def issue_codes(error: ValidationFailed) -> list[tuple[str, tuple[str | int, ...]]]:
     return [(issue.code, tuple(issue.path)) for issue in error.issues]
+
+
+def utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime:
+    return datetime(year, month, day, hour, minute, tzinfo=UTC)
+
+
+def hours(text: str) -> list[HoursIn]:
+    """`"09:00-12:00,13:00-17:00"` → two intervals; `""` → none."""
+    return [HoursIn(start=start, end=end) for start, end in (part.split("-") for part in text.split(",") if part)]
+
+
+def week(valid_from: str | None = None, **days: str) -> WeekPatternIn:
+    """A week pattern: `week(mon="09:00-17:00")`, in force from `valid_from` (None: the base pattern)."""
+    return WeekPatternIn.model_validate(
+        {"from": valid_from, "days": {day: [h.model_dump() for h in hours(text)] for day, text in days.items()}}
+    )
+
+
+OFFICE = week(**dict.fromkeys(("mon", "tue", "wed", "thu", "fri"), "09:00-17:00"))
+
+
+def exception(start: str, end: str | None = None, *, hours_text: str = "", **kw: Any) -> CalendarExceptionIn:
+    return CalendarExceptionIn.model_validate(
+        {"start_date": start, "end_date": end or start, "hours": [h.model_dump() for h in hours(hours_text)], **kw}
+    )
+
+
+def calendar(s: SchedulerSession, name: str = "Office", *, parent: CalendarOut | None = None, **kw: Any) -> CalendarOut:
+    """A calendar; one without a parent gets the zone Europe/Berlin unless `time_zone` says otherwise."""
+    if parent is None:
+        kw.setdefault("time_zone", "Europe/Berlin")
+    return s.calendars.create(CalendarIn(name=name, parent_id=parent.id if parent else None, **kw))

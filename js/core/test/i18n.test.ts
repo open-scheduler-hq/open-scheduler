@@ -37,6 +37,14 @@ const CODES = [
   'node.duplicate_resource',
   'node.parent_other_workspace',
   'node.invalid_kind',
+  'time.unknown_zone',
+  'calendar.duplicate_week',
+  'calendar.hours_overlap',
+  'calendar.exceptions_overlap',
+  'calendar.unknown_region',
+  'calendar.cycle',
+  'calendar.too_deep',
+  'calendar.in_use',
   // warnings
   'booking.over_capacity',
   // the client's own
@@ -70,6 +78,11 @@ const SAMPLE_PARAMS = {
   options: ['red', 'green'],
   expected: 'number',
   status: 502,
+  zone: 'Mars/Base',
+  part: 'country',
+  value: 'XX',
+  max: 5,
+  used_by: 'resource',
 };
 
 describe('labels', () => {
@@ -93,6 +106,17 @@ describe('messages', () => {
       expect(text, code).not.toMatch(/[{}]/);
       expect(text.length, code).toBeGreaterThan(code.startsWith('ui.') ? 1 : 5);
     }
+  });
+
+  it.each(LOCALES)('%s says what still uses a calendar and which part of a holiday region is unknown', (locale) => {
+    const { t } = createTranslator(locale);
+    const users = ['resource', 'resource_type', 'calendar'].map((used_by) => t('calendar.in_use', { used_by }));
+    const parts = ['country', 'subdivision', 'category'].map((part) =>
+      t('calendar.unknown_region', { part, value: 'XX' }),
+    );
+    expect(new Set(users).size).toBe(3);
+    expect(new Set(parts).size).toBe(3);
+    for (const text of [...users, ...parts]) expect(text).not.toMatch(/[{}]/);
   });
 });
 

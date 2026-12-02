@@ -739,6 +739,8 @@ export interface components {
             fields?: {
                 [key: string]: unknown;
             };
+            /** Calendar Id */
+            calendar_id?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -768,6 +770,8 @@ export interface components {
             fields: {
                 [key: string]: unknown;
             };
+            /** Calendar Id */
+            calendar_id: string | null;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -799,6 +803,8 @@ export interface components {
             fields?: {
                 [key: string]: unknown;
             } | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -824,6 +830,8 @@ export interface components {
             default_capacity?: number;
             /** Field Defs */
             field_defs?: components["schemas"]["FieldDef"][];
+            /** Calendar Id */
+            calendar_id?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -848,6 +856,8 @@ export interface components {
             default_capacity: number;
             /** Field Defs */
             field_defs: components["schemas"]["FieldDef"][];
+            /** Calendar Id */
+            calendar_id: string | null;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -877,6 +887,8 @@ export interface components {
             default_capacity?: number | null;
             /** Field Defs */
             field_defs?: components["schemas"]["FieldDef"][] | null;
+            /** Calendar Id */
+            calendar_id?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -915,6 +927,12 @@ export interface components {
         WorkspaceIn: {
             /** Name */
             name: string;
+            /**
+             * Time Zone
+             * @default UTC
+             * @example Europe/Berlin
+             */
+            time_zone?: string;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -933,6 +951,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Time Zone */
+            time_zone: string;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -956,6 +976,8 @@ export interface components {
         WorkspacePatch: {
             /** Name */
             name?: string | null;
+            /** Time Zone */
+            time_zone?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */

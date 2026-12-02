@@ -1250,6 +1250,18 @@
             "type": "object",
             "title": "Fields"
           },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -1321,6 +1333,18 @@
             "type": "object",
             "title": "Fields"
           },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -1366,6 +1390,7 @@
           "name",
           "capacity",
           "fields",
+          "calendar_id",
           "description",
           "metadata",
           "external_id",
@@ -1425,6 +1450,18 @@
               }
             ],
             "title": "Fields"
+          },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
           },
           "description": {
             "anyOf": [
@@ -1497,6 +1534,18 @@
             "type": "array",
             "title": "Field Defs"
           },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -1568,6 +1617,18 @@
             "type": "array",
             "title": "Field Defs"
           },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -1613,6 +1674,7 @@
           "capacity_unit",
           "default_capacity",
           "field_defs",
+          "calendar_id",
           "description",
           "metadata",
           "external_id",
@@ -1675,6 +1737,18 @@
               }
             ],
             "title": "Field Defs"
+          },
+          "calendar_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
           },
           "description": {
             "anyOf": [
@@ -1805,6 +1879,16 @@
             "minLength": 1,
             "title": "Name"
           },
+          "time_zone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Time Zone",
+            "default": "UTC",
+            "examples": [
+              "Europe/Berlin"
+            ]
+          },
           "description": {
             "anyOf": [
               {
@@ -1854,6 +1938,10 @@
             "type": "string",
             "title": "Name"
           },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
           "description": {
             "anyOf": [
               {
@@ -1896,6 +1984,7 @@
         "required": [
           "id",
           "name",
+          "time_zone",
           "description",
           "metadata",
           "external_id",
@@ -1918,6 +2007,22 @@
               }
             ],
             "title": "Name"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "examples": [
+                  "Europe/Berlin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
           },
           "description": {
             "anyOf": [

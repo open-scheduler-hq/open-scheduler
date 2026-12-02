@@ -10,6 +10,7 @@ from open_scheduler.engine.calendars import (
     HolidayRegion,
     Segment,
     day_plan,
+    localized,
     non_working,
     resolve,
     working_time,
@@ -159,3 +160,19 @@ def test_inheritance_reads_at_most_five_calendars() -> None:
 
 def test_a_chain_without_a_zone_falls_back_to_utc() -> None:
     assert resolve([level("c", zone=None)]).time_zone == "UTC"
+
+
+BAVARIA = resolve([level("by", weeks=[OFFICE], zone="Europe/Berlin", holidays=[HolidayRegion("DE", "BY")])])
+
+
+def names_on_christmas(locale: str | None) -> list[str]:
+    segments = non_working(BAVARIA, utc(2026, 12, 24, 23), utc(2026, 12, 25, 23), localized(locale))
+    return [segment.name for segment in segments]
+
+
+def test_holiday_names_follow_the_locale_per_country() -> None:
+    assert names_on_christmas("en") == ["Christmas Day"]  # Germany names its holidays in en_US
+    assert names_on_christmas("en-GB") == ["Christmas Day"]
+    assert names_on_christmas("de-AT") == ["Erster Weihnachtstag"]
+    assert names_on_christmas("fr") == ["Erster Weihnachtstag"]  # no French: the country's own language
+    assert names_on_christmas(None) == ["Erster Weihnachtstag"]

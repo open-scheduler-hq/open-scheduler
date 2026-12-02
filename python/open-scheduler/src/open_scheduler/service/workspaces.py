@@ -46,7 +46,11 @@ class Workspaces:
             self._ctx.authorize("tenant.admin", None)
             ensure_external_id_free(s, Workspace, data.external_id)
             workspace = Workspace(
-                name=data.name, description=data.description, meta=data.metadata, external_id=data.external_id
+                name=data.name,
+                time_zone=data.time_zone,
+                description=data.description,
+                meta=data.metadata,
+                external_id=data.external_id,
             )
             s.add(workspace)
             s.flush()

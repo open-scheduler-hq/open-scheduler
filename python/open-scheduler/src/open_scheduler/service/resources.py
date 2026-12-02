@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ..engine.fields import Issue, validate_values, visible_values
 from ..errors import InUse
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
-from ..storage.models import BookingResource, Resource, ResourceType, WorkspaceNode
+from ..storage.models import BookingResource, Calendar, Resource, ResourceType, WorkspaceNode
 from ..storage.tenant import OSSession
 from .context import (
     Context,
@@ -17,6 +17,7 @@ from .context import (
     field_defs,
     get_or_404,
     lookup,
+    lookup_shared,
     paginate,
     raise_issues,
 )
@@ -87,6 +88,8 @@ class Resources:
             self._ctx.authorize("tenant.admin", None)
             issues: list[Issue] = []
             resource_type = lookup(s, ResourceType, data.resource_type_id, ("resource_type_id",), issues)
+            if data.calendar_id is not None:
+                lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
             raise_issues(issues)
             assert resource_type is not None
             defs = field_defs(resource_type.field_defs)
@@ -97,6 +100,7 @@ class Resources:
                 name=data.name,
                 capacity=resource_type.default_capacity if data.capacity is None else data.capacity,
                 fields=visible_values(defs, data.fields),
+                calendar_id=data.calendar_id,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -111,6 +115,8 @@ class Resources:
             self._ctx.authorize("tenant.admin", None)
             changes: dict[str, Any] = patch.changes()
             issues: list[Issue] = []
+            if changes.get("calendar_id") is not None:
+                lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
             resource_type = resource.resource_type
             type_changed = "resource_type_id" in changes and changes["resource_type_id"] != resource.resource_type_id
             if type_changed:
@@ -118,6 +124,7 @@ class Resources:
                 raise_issues(issues)
                 assert found is not None
                 resource_type = found
+            raise_issues(issues)
             defs = field_defs(resource_type.field_defs)
             if "fields" in changes or type_changed:
                 values = changes["fields"] if "fields" in changes else visible_values(defs, resource.fields)

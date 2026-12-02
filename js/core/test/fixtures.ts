@@ -40,6 +40,7 @@ function resource(id: string, name: string) {
     name,
     capacity: 100,
     fields: {},
+    calendar_id: null,
     description: null,
     metadata: {},
     external_id: null,
@@ -58,6 +59,7 @@ export function timeline(): Timeline {
     workspace: {
       id: WS,
       name: 'Lab',
+      time_zone: 'UTC',
       description: null,
       metadata: {},
       external_id: null,

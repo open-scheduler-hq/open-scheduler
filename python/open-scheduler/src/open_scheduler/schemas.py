@@ -10,9 +10,9 @@ import json
 import math
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Generic, TypeVar, cast
+from typing import Annotated, Any, Generic, Literal, TypeVar, cast
 
 from pydantic import (
     AfterValidator,
@@ -21,12 +21,15 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    ValidationInfo,
     WithJsonSchema,
     field_validator,
 )
 from pydantic_core import PydanticCustomError
 
+from .engine.durations import parse_duration
 from .engine.fields import FieldDef
+from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
 from .engine.types import Blocks, OnConflict
 
 __all__ = [
@@ -42,9 +45,18 @@ __all__ = [
     "BookingTypePatch",
     "BookingWrite",
     "BusyBlock",
+    "CalendarExceptionIn",
+    "CalendarIn",
+    "CalendarOut",
+    "CalendarPatch",
+    "HolidayRegionIn",
+    "HoursIn",
+    "IntervalOut",
+    "IsoDuration",
     "NodeIn",
     "NodeOut",
     "NodePatch",
+    "NonWorkingOut",
     "Page",
     "ResourceIn",
     "ResourceOut",
@@ -52,9 +64,12 @@ __all__ = [
     "ResourceTypeIn",
     "ResourceTypeOut",
     "ResourceTypePatch",
+    "TimeZoneName",
     "TimelineOut",
     "UtcDateTime",
     "WarningOut",
+    "WeekPatternIn",
+    "WorkingTimeOut",
     "WorkspaceIn",
     "WorkspaceOut",
     "WorkspacePatch",
@@ -131,6 +146,65 @@ Fields = dict[str, Any]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 CapacityUnit = Annotated[str, Field(min_length=1, max_length=20)]
 
+
+def _zone_name(value: str) -> str:
+    try:
+        zone(value)
+    except UnknownZone as error:
+        raise PydanticCustomError(
+            "time.unknown_zone",
+            "{zone} is not an IANA time zone this server knows, such as Europe/Berlin",
+            {"zone": value},
+        ) from error
+    return value
+
+
+def _duration_text(value: str) -> str:
+    try:
+        parse_duration(value)
+    except ValueError as error:
+        raise PydanticCustomError(
+            "value.invalid", "a duration is ISO 8601, such as P1D or PT30M, at most 10 years", {"reason": "duration"}
+        ) from error
+    return value
+
+
+_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def _date_text(value: Any) -> Any:
+    """Dates are `YYYY-MM-DD` strings (or dates in Python): no numbers, no times."""
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and _DATE.match(value):
+        return value
+    raise PydanticCustomError("value.invalid", "a date must be YYYY-MM-DD", {"reason": "date"})
+
+
+# An IANA zone that zoneinfo lists, matched exactly (M2 spec §2.1).
+TimeZoneName = Annotated[
+    str,
+    AfterValidator(_zone_name),
+    WithJsonSchema({"type": "string", "minLength": 1, "maxLength": MAX_ZONE_LENGTH, "examples": ["Europe/Berlin"]}),
+]
+# An ISO 8601 duration such as P1D, PT30M or P1Y2M, at most 10 years (M2 spec §2.2).
+IsoDuration = Annotated[
+    str,
+    AfterValidator(_duration_text),
+    WithJsonSchema({"type": "string", "maxLength": 64, "examples": ["P1D", "PT30M"]}),
+]
+LocalDate = Annotated[date, BeforeValidator(_date_text)]
+StartTime = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", examples=["09:00"])]
+EndTime = Annotated[str, Field(pattern=r"^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$", examples=["17:00", "24:00"])]
+DayValue = Annotated[
+    Decimal,
+    BeforeValidator(_number_only),
+    Field(ge=0, le=1, max_digits=5, decimal_places=4),
+    PlainSerializer(_json_number, when_used="json"),
+    WithJsonSchema({"type": "number", "minimum": 0, "maximum": 1}, mode="validation"),
+]
+DayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
 T = TypeVar("T")
 
 
@@ -206,6 +280,7 @@ class Page(BaseModel, Generic[T]):
 
 class WorkspaceIn(_In):
     name: Name
+    time_zone: TimeZoneName = "UTC"  # the reference zone of days, half days and rule durations (M2 spec §2.1)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -213,16 +288,18 @@ class WorkspaceIn(_In):
 
 class WorkspacePatch(_Patch):
     name: Name | None = None
+    time_zone: TimeZoneName | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
 
-    _check = field_validator("name", "metadata")(_refuse_null)
+    _check = field_validator("name", "time_zone", "metadata")(_refuse_null)
 
 
 class WorkspaceOut(_Out):
     id: uuid.UUID
     name: str
+    time_zone: str
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -238,6 +315,7 @@ class ResourceTypeIn(_In):
     capacity_unit: CapacityUnit = "units"
     default_capacity: Amount = Decimal(1)
     field_defs: list[FieldDef] = Field(default_factory=list[FieldDef])
+    calendar_id: uuid.UUID | None = None  # the calendar of its resources that have none of their own
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -248,6 +326,7 @@ class ResourceTypePatch(_Patch):
     capacity_unit: CapacityUnit | None = None
     default_capacity: Amount | None = None
     field_defs: list[FieldDef] | None = None
+    calendar_id: uuid.UUID | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -261,6 +340,7 @@ class ResourceTypeOut(_Out):
     capacity_unit: str
     default_capacity: Number
     field_defs: list[FieldDef]
+    calendar_id: uuid.UUID | None
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -276,6 +356,7 @@ class ResourceIn(_In):
     name: Name
     capacity: Amount | None = None  # left out: the type's default_capacity
     fields: Fields = Field(default_factory=dict)
+    calendar_id: uuid.UUID | None = None  # None: the type's calendar, if it has one (M2 spec §3.4)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -288,6 +369,7 @@ class ResourcePatch(_Patch):
     name: Name | None = None
     capacity: Amount | None = None
     fields: Fields | None = None
+    calendar_id: uuid.UUID | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -301,11 +383,143 @@ class ResourceOut(_Out):
     name: str
     capacity: Number
     fields: dict[str, Any]
+    calendar_id: uuid.UUID | None  # its own; without one it uses its type's
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+# --- calendars ----------------------------------------------------------------------------------------------------
+
+
+class HoursIn(_In):
+    """An interval of local time in a day, `HH:MM`: `start` before `end`, `end` at most `24:00`."""
+
+    start: StartTime
+    end: EndTime
+
+    @field_validator("end")
+    @classmethod
+    def _after_start(cls, value: str, info: ValidationInfo) -> str:
+        start = info.data.get("start")
+        if isinstance(start, str) and value <= start:
+            raise PydanticCustomError("value.invalid", "end must be after start", {"reason": "not_after_start"})
+        return value
+
+
+DayHours = Annotated[list[HoursIn], Field(max_length=10)]
+
+
+class WeekPatternIn(_In):
+    """Weekly working hours in force from `from` (null: before every other pattern). A day left out doesn't work."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
+
+    valid_from: LocalDate | None = Field(default=None, alias="from")
+    days: dict[DayName, DayHours] = Field(default_factory=dict[DayName, DayHours])
+
+
+class HolidayRegionIn(_In):
+    """Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library."""
+
+    country: Annotated[str, Field(min_length=1, max_length=8)]
+    subdivision: Annotated[str, Field(min_length=1, max_length=16)] | None = None
+    categories: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=32)]], Field(min_length=1, max_length=10)
+    ] = Field(default_factory=lambda: ["public"])
+    observed: bool = True  # the library's substitute days, e.g. a US holiday on a Saturday observed on the Friday
+
+
+class CalendarExceptionIn(_In):
+    """Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed."""
+
+    start_date: LocalDate
+    end_date: LocalDate
+    hours: DayHours = Field(default_factory=list[HoursIn])
+    name: Annotated[str, Field(max_length=200)] = ""
+    day_value: DayValue = Decimal(1)  # what a whole day off on these dates counts in day quotas
+
+    @field_validator("end_date")
+    @classmethod
+    def _not_before_start(cls, value: date, info: ValidationInfo) -> date:
+        start = info.data.get("start_date")
+        if isinstance(start, date) and value < start:
+            raise PydanticCustomError("value.invalid", "end_date is before start_date", {"reason": "before_start_date"})
+        return value
+
+
+Weeks = Annotated[list[WeekPatternIn], Field(max_length=50)]
+HolidayRegions = Annotated[list[HolidayRegionIn], Field(max_length=10)]
+CalendarExceptions = Annotated[list[CalendarExceptionIn], Field(max_length=2000)]
+
+
+class CalendarIn(_In):
+    """When something works (M2 spec §3.1). Without a parent it needs a `time_zone`; `weeks: []` inherits the parent's
+    weeks, or works around the clock without a parent."""
+
+    name: Name
+    parent_id: uuid.UUID | None = None
+    time_zone: TimeZoneName | None = None
+    weeks: Weeks = Field(default_factory=list[WeekPatternIn])
+    holidays: HolidayRegions = Field(default_factory=list[HolidayRegionIn])
+    exceptions: CalendarExceptions = Field(default_factory=list[CalendarExceptionIn])
+    description: Description | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None
+
+
+class CalendarPatch(_Patch):
+    name: Name | None = None
+    parent_id: uuid.UUID | None = None
+    time_zone: TimeZoneName | None = None
+    weeks: Weeks | None = None
+    holidays: HolidayRegions | None = None
+    exceptions: CalendarExceptions | None = None
+    description: Description | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+
+    _check = field_validator("name", "weeks", "holidays", "exceptions", "metadata")(_refuse_null)
+
+
+class CalendarOut(_Out):
+    id: uuid.UUID
+    name: str
+    parent_id: uuid.UUID | None
+    time_zone: str | None
+    weeks: list[WeekPatternIn]
+    holidays: list[HolidayRegionIn]
+    exceptions: list[CalendarExceptionIn]
+    description: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class IntervalOut(_Out):
+    start: datetime
+    end: datetime
+
+
+class NonWorkingOut(_Out):
+    """Time a calendar doesn't work: `off` (outside its week's hours), a `holiday` or an `exception`, with a name."""
+
+    start: datetime
+    end: datetime
+    kind: Literal["off", "holiday", "exception"]
+    name: str
+
+
+class WorkingTimeOut(_Out):
+    """A calendar's working and non-working time in a window, as resolved with its ancestors (M2 spec §3.3)."""
+
+    calendar_id: uuid.UUID
+    time_zone: str
+    working: list[IntervalOut]
+    non_working: list[NonWorkingOut]
 
 
 # --- workspace tree -----------------------------------------------------------------------------------------------

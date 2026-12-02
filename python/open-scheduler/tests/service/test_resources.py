@@ -1,5 +1,7 @@
 """Resource types and resources: capacity defaults, custom fields, deletion rules (spec §2.2, §2.3)."""
 
+import uuid
+from collections.abc import Callable
 from decimal import Decimal
 
 import pytest
@@ -8,9 +10,10 @@ from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import InUse, NotFound, ValidationFailed
 from open_scheduler.ids import uuid7
 from open_scheduler.schemas import ResourceIn, ResourcePatch, ResourceTypeIn, ResourceTypePatch
-from open_scheduler.service import SchedulerSession
+from open_scheduler.service import Scheduler, SchedulerSession
 
-from .build import at, book, booking_type, issue_codes, place, resource, resource_type, workspace
+from .build import at, book, booking_type, calendar, issue_codes, place, resource, resource_type, workspace
+from .conftest import ALICE
 
 SERIAL = FieldDef(key="serial", label="Serial number", type=FieldType.TEXT)
 SERIAL_REQUIRED = FieldDef(key="serial", label="Serial number", type=FieldType.TEXT, required=True)
@@ -156,3 +159,29 @@ def test_deleting_a_resource_moves_its_children_up(s: SchedulerSession) -> None:
     assert [(nodes[n.id].parent_id, nodes[n.id].position) for n in instruments] == [(site.id, 0), (site.id, 1)]
     assert (nodes[after.id].parent_id, nodes[after.id].position) == (site.id, 2)
     assert elsewhere.id not in {n.id for n in s.nodes.list(other.id)}
+
+
+def test_resources_and_their_types_name_a_calendar_of_the_tenant(s: SchedulerSession, scheduler: Scheduler) -> None:
+    office = calendar(s)
+    with scheduler.session("other", ALICE) as other:
+        foreign = calendar(other)
+    person = s.resource_types.create(ResourceTypeIn(name="Person", calendar_id=office.id))
+    assert s.resource_types.get(person.id).calendar_id == office.id
+    alice = s.resources.create(ResourceIn(resource_type_id=person.id, name="Alice"))
+    assert alice.calendar_id is None  # none of its own: it uses its type's
+    bob = s.resources.create(ResourceIn(resource_type_id=person.id, name="Bob", calendar_id=office.id))
+    assert s.resources.get(bob.id).calendar_id == office.id
+    assert s.resources.update(bob.id, ResourcePatch(name="Robert")).calendar_id == office.id
+    assert s.resources.update(bob.id, ResourcePatch(calendar_id=None)).calendar_id is None
+    assert s.resource_types.update(person.id, ResourceTypePatch(calendar_id=None)).calendar_id is None
+    attempts: list[Callable[[uuid.UUID], object]] = [
+        lambda missing: s.resource_types.create(ResourceTypeIn(name="x", calendar_id=missing)),
+        lambda missing: s.resource_types.update(person.id, ResourceTypePatch(calendar_id=missing)),
+        lambda missing: s.resources.create(ResourceIn(resource_type_id=person.id, name="x", calendar_id=missing)),
+        lambda missing: s.resources.update(bob.id, ResourcePatch(calendar_id=missing)),
+    ]
+    for missing in (foreign.id, uuid7()):
+        for attempt in attempts:
+            with pytest.raises(ValidationFailed) as error:
+                attempt(missing)
+            assert issue_codes(error.value) == [("reference.not_found", ("calendar_id",))]

@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from .holidays import HolidayRegion, holiday_names
+from .holidays import HolidayRegion, holiday_names, match_language
 from .intervals import Interval, clip, subtract
 from .localtime import MINUTES_PER_DAY, at, local_date, local_interval, zone
 
@@ -28,6 +28,7 @@ __all__ = [
     "Segment",
     "WeekPattern",
     "day_plan",
+    "localized",
     "non_working",
     "resolve",
     "working_time",
@@ -132,6 +133,16 @@ def resolve(chain: Sequence[CalendarLevel]) -> Calendar:
         holidays=tuple(dict.fromkeys(region for level in levels for region in level.holidays)),
         exceptions=tuple(tuple(sorted(level.exceptions, key=lambda item: item.start_date)) for level in levels),
     )
+
+
+def localized(locale: str | None) -> HolidayLookup:
+    """Holiday names in the language of each region's country that matches `locale` exactly or by its first part
+    (`en` → `en_US`), or else in the country's own language (spec §3.3)."""
+
+    def lookup(region: HolidayRegion, year: int, language: str | None) -> Mapping[date, str]:
+        return holiday_names(region, year, match_language(region.country, locale))
+
+    return lookup
 
 
 def day_plan(

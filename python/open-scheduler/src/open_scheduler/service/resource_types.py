@@ -4,16 +4,17 @@ import uuid
 
 from sqlalchemy import select
 
-from ..engine.fields import validate_field_defs
+from ..engine.fields import Issue, validate_field_defs
 from ..errors import InUse
 from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch
-from ..storage.models import Resource, ResourceType
+from ..storage.models import Calendar, Resource, ResourceType
 from .context import (
     Context,
     check_filters,
     dump_field_defs,
     ensure_external_id_free,
     get_or_404,
+    lookup_shared,
     paginate,
     raise_issues,
 )
@@ -43,13 +44,17 @@ class ResourceTypes:
     def create(self, data: ResourceTypeIn) -> ResourceTypeOut:
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
-            raise_issues(validate_field_defs(data.field_defs))
+            issues = validate_field_defs(data.field_defs)
+            if data.calendar_id is not None:
+                lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
+            raise_issues(issues)
             ensure_external_id_free(s, ResourceType, data.external_id)
             resource_type = ResourceType(
                 name=data.name,
                 capacity_unit=data.capacity_unit,
                 default_capacity=data.default_capacity,
                 field_defs=dump_field_defs(data.field_defs),
+                calendar_id=data.calendar_id,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -63,9 +68,13 @@ class ResourceTypes:
             resource_type = get_or_404(s, ResourceType, id)
             self._ctx.authorize("tenant.admin", None)
             changes = patch.changes()
+            issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
-                raise_issues(validate_field_defs(patch.field_defs))
+                issues.extend(validate_field_defs(patch.field_defs))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
+            if changes.get("calendar_id") is not None:
+                lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
+            raise_issues(issues)
             if "external_id" in changes:
                 ensure_external_id_free(s, ResourceType, changes["external_id"], resource_type.id)
             for name, value in changes.items():

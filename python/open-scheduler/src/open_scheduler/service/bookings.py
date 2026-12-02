@@ -9,7 +9,7 @@ the query that loads the existing bookings.
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -344,7 +344,7 @@ class Bookings:
             stored=None,
             existing=existing,
             capacities=capacities,
-            now=datetime.now(UTC),
+            now=self._ctx.now(),
             user=self._ctx.user,
         )
         findings = self._ctx.plugins.validate_booking(check)

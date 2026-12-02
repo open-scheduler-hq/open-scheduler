@@ -7,21 +7,34 @@ from ..schemas import (
     AllocationOut,
     BookingOut,
     BookingTypeOut,
+    CalendarExceptionIn,
+    CalendarOut,
+    HolidayRegionIn,
     NodeOut,
     ResourceOut,
     ResourceTypeOut,
+    WeekPatternIn,
     WorkspaceOut,
 )
-from ..storage.models import Booking, BookingType, Resource, ResourceType, Workspace, WorkspaceNode
+from ..storage.models import Booking, BookingType, Calendar, Resource, ResourceType, Workspace, WorkspaceNode
 from .context import field_defs
 
-__all__ = ["booking_out", "booking_type_out", "node_out", "resource_out", "resource_type_out", "workspace_out"]
+__all__ = [
+    "booking_out",
+    "booking_type_out",
+    "calendar_out",
+    "node_out",
+    "resource_out",
+    "resource_type_out",
+    "workspace_out",
+]
 
 
 def workspace_out(w: Workspace) -> WorkspaceOut:
     return WorkspaceOut(
         id=w.id,
         name=w.name,
+        time_zone=w.time_zone,
         description=w.description,
         metadata=w.meta,
         external_id=w.external_id,
@@ -37,6 +50,7 @@ def resource_type_out(t: ResourceType) -> ResourceTypeOut:
         capacity_unit=t.capacity_unit,
         default_capacity=t.default_capacity,
         field_defs=field_defs(t.field_defs),
+        calendar_id=t.calendar_id,
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,
@@ -53,11 +67,29 @@ def resource_out(r: Resource, defs: Sequence[FieldDef] | None = None) -> Resourc
         name=r.name,
         capacity=r.capacity,
         fields=visible_values(defs, r.fields),
+        calendar_id=r.calendar_id,
         description=r.description,
         metadata=r.meta,
         external_id=r.external_id,
         created_at=r.created_at,
         updated_at=r.updated_at,
+    )
+
+
+def calendar_out(c: Calendar) -> CalendarOut:
+    return CalendarOut(
+        id=c.id,
+        name=c.name,
+        parent_id=c.parent_id,
+        time_zone=c.time_zone,
+        weeks=[WeekPatternIn.model_validate(item) for item in c.weeks],
+        holidays=[HolidayRegionIn.model_validate(item) for item in c.holidays],
+        exceptions=[CalendarExceptionIn.model_validate(item) for item in c.exceptions],
+        description=c.description,
+        metadata=c.meta,
+        external_id=c.external_id,
+        created_at=c.created_at,
+        updated_at=c.updated_at,
     )
 
 

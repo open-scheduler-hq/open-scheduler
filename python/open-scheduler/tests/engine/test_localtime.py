@@ -27,7 +27,21 @@ def test_a_known_zone_loads() -> None:
     assert zone("UTC").key == "UTC"
 
 
-@pytest.mark.parametrize("name", ["Mars/Base", "", "../etc", "/etc/localtime", "Europe/Berlin ", "x" * 65, "Europe"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Mars/Base",
+        "",
+        "../etc",
+        "/etc/localtime",
+        "Europe/Berlin ",
+        "x" * 65,
+        "Europe",
+        "europe/berlin",  # loads on a case-insensitive file system (macOS), not on Linux: refused everywhere
+        "EUROPE/BERLIN",
+        "utc",
+    ],
+)
 def test_anything_else_is_an_unknown_zone(name: str) -> None:
     with pytest.raises(UnknownZone):
         zone(name)
