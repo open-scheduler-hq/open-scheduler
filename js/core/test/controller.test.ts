@@ -16,7 +16,7 @@ async function loaded(handler: (request: Request) => Response | Promise<Response
     request.url.includes('/timeline') ? jsonResponse(timeline()) : handler(request),
   );
   const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
-  const controller = new TimelineController({ client, workspaceId: WS });
+  const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
   await controller.load(FROM, TO);
   return { controller, requests: server.requests };
 }
@@ -158,5 +158,86 @@ describe('createApiClient', () => {
     expect(server.requests[0]?.headers.get('authorization')).toBe('Bearer token-1');
     expect(server.requests[0]?.credentials).toBe('same-origin');
     expect(new URL(server.requests[0]?.url ?? '', 'https://host.test').pathname).toBe('/scheduler/v1/workspaces');
+  });
+});
+
+describe('TimelineController in a display zone', () => {
+  /** A Berlin workspace whose type has 30-minute steps, with a booking from 09:00 to 11:00 in Berlin. */
+  function berlin(start = '2026-12-14T08:00:00Z', end = '2026-12-14T10:00:00Z') {
+    const data = timeline();
+    data.workspace.time_zone = 'Europe/Berlin';
+    data.booking_types = data.booking_types.map((type) => ({
+      ...type,
+      granularity: 'minute' as const,
+      minute_step: 30,
+    }));
+    data.bookings = [booking({ start, end })];
+    return data;
+  }
+
+  async function shown(timeZone: string | null, data = berlin()) {
+    const server = fakeFetch(async (request) =>
+      request.url.includes('/timeline') ? jsonResponse(data) : written(booking({ ...(await request.json()) })),
+    );
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone });
+    const loaded = await controller.load(new Date(2026, 11, 14), new Date(2026, 11, 15));
+    return { controller, loaded, requests: server.requests };
+  }
+
+  function window(request: Request | undefined): [string | null, string | null] {
+    const url = new URL(request?.url ?? '');
+    return [url.searchParams.get('from'), url.searchParams.get('to')];
+  }
+
+  it('asks for the display zone’s days and shows its wall clock', async () => {
+    const { controller, loaded, requests } = await shown('Asia/Kolkata');
+    expect([controller.zone, controller.workspaceZone]).toEqual(['Asia/Kolkata', 'Europe/Berlin']);
+    expect(window(requests[0])).toEqual(['2026-12-13T18:30:00.000Z', '2026-12-14T18:30:00.000Z']);
+    expect(loaded.events.find((row) => row.id === B1)?.startDate).toEqual(new Date(2026, 11, 14, 13, 30));
+    expect(controller.rowsFor(booking({ start: '2026-12-14T09:00:00Z' })).event.startDate).toEqual(
+      new Date(2026, 11, 14, 14, 30),
+    );
+  });
+
+  it('converts between the display zone’s wall clock and UTC, for the editor', async () => {
+    const { controller } = await shown('Asia/Kolkata');
+    expect(controller.toDisplay(new Date('2026-12-14T08:00:00Z'))).toEqual(new Date(2026, 11, 14, 13, 30));
+    expect(controller.fromDisplay(new Date(2026, 11, 14, 13, 30)).toISOString()).toBe('2026-12-14T08:00:00.000Z');
+  });
+
+  it('widens the first window by the widest gap between two zones while the zone is the workspace’s, unknown', async () => {
+    const { controller, requests } = await shown(null);
+    expect(window(requests[0])).toEqual(['2026-12-12T22:00:00.000Z', '2026-12-16T02:00:00.000Z']);
+    expect(controller.zone).toBe('Europe/Berlin');
+    await controller.load(new Date(2026, 11, 14), new Date(2026, 11, 15));
+    expect(window(requests[1])).toEqual(['2026-12-13T23:00:00.000Z', '2026-12-14T23:00:00.000Z']);
+  });
+
+  it('moves a booking to the UTC times of its type’s grid in the workspace’s zone', async () => {
+    const { controller, requests } = await shown('Asia/Kolkata');
+    // Dragged 20 minutes later as seen in Kolkata: 09:20-11:20 in Berlin, which the grid makes 09:30-11:30.
+    const result = await controller.move(B1, {
+      start: new Date(2026, 11, 14, 13, 50),
+      end: new Date(2026, 11, 14, 15, 50),
+    });
+    expect(result.ok).toBe(true);
+    expect(await requests[1]?.json()).toEqual({ start: '2026-12-14T08:30:00.000Z', end: '2026-12-14T10:30:00.000Z' });
+  });
+
+  it('keeps an endpoint the edit didn’t move exactly as it was', async () => {
+    const { controller, requests } = await shown('Asia/Kolkata');
+    await controller.move(B1, { start: new Date(2026, 11, 14, 13, 30), end: new Date(2026, 11, 14, 16, 5) });
+    expect(await requests[1]?.json()).toEqual({ start: '2026-12-14T08:00:00.000Z', end: '2026-12-14T10:30:00.000Z' });
+  });
+
+  it('keeps the second of a repeated time when only the other endpoint moves', async () => {
+    // Berlin, 2027-10-31: the booking starts at the second 02:30 (01:30Z); its end is dragged to 05:00.
+    const { controller, requests } = await shown(
+      'Europe/Berlin',
+      berlin('2027-10-31T01:30:00Z', '2027-10-31T03:00:00Z'),
+    );
+    await controller.move(B1, { start: new Date(2027, 9, 31, 2, 30), end: new Date(2027, 9, 31, 5) });
+    expect(await requests[1]?.json()).toEqual({ start: '2027-10-31T01:30:00.000Z', end: '2027-10-31T04:00:00.000Z' });
   });
 });

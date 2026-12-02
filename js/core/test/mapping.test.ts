@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toSchedulerData } from '../src/timeline/mapping';
-import { B1, booking, GROUP, R1, R2, R3, R4, TYPE, timeline } from './fixtures';
+import { B1, blockedPeriod, booking, DEVICE, GROUP, R1, R2, R3, R4, resourceType, TYPE, timeline } from './fixtures';
 
 describe('toSchedulerData', () => {
   it('builds the tree from the nodes in position order; groups are not bookable', () => {
@@ -69,5 +69,83 @@ describe('toSchedulerData', () => {
     const data = timeline();
     data.bookings = [booking({ booking_type_id: 'gone' })];
     expect(toSchedulerData(data).events[0]).toMatchObject({ name: '', eventColor: undefined });
+  });
+});
+
+describe('display zones and ranges', () => {
+  function berlin() {
+    const data = timeline();
+    data.workspace.time_zone = 'Europe/Berlin';
+    data.bookings = [booking({ start: '2026-12-14T08:00:00Z', end: '2026-12-14T10:00:00Z' })];
+    return data;
+  }
+
+  it('shows every time as the display zone’s wall clock, the workspace’s by default', () => {
+    const shownIn = (zone?: string) => {
+      const { events } = toSchedulerData(berlin(), zone ? { zone } : {});
+      const event = events.find((row) => row.id === B1);
+      const busy = events.find((row) => row.id === 'busy:0');
+      return [event?.startDate, event?.endDate, busy?.startDate];
+    };
+    expect(shownIn()).toEqual([new Date(2026, 11, 14, 9), new Date(2026, 11, 14, 11), new Date(2026, 11, 14, 9)]);
+    expect(shownIn('Asia/Kolkata')).toEqual([
+      new Date(2026, 11, 14, 13, 30),
+      new Date(2026, 11, 14, 15, 30),
+      new Date(2026, 11, 14, 13, 30),
+    ]);
+  });
+
+  it('gives each resource row its calendar’s non-working time and the blocked periods over it', () => {
+    const data = berlin();
+    // Microscope 1 has a calendar of its own, Microscope 2 its type's; Ana and Ben (under Ana) have none.
+    data.resources = data.resources.map((resource) => {
+      if (resource.id === R1) return { ...resource, calendar_id: 'cal-own' };
+      if (resource.id === R2) return { ...resource, resource_type_id: 'type-with-hours' };
+      return resource;
+    });
+    data.resource_types = [resourceType('type-with-hours', 'cal-type'), resourceType(DEVICE)];
+    data.non_working = [
+      { calendar_id: 'cal-own', start: '2026-12-14T17:00:00Z', end: '2026-12-15T07:00:00Z', kind: 'off', name: '' },
+      {
+        calendar_id: 'cal-type',
+        start: '2026-12-24T23:00:00Z',
+        end: '2026-12-25T23:00:00Z',
+        kind: 'holiday',
+        name: 'Christmas Day',
+      },
+      { calendar_id: 'cal-unused', start: '2026-12-14T00:00:00Z', end: '2026-12-15T00:00:00Z', kind: 'off', name: '' },
+    ];
+    data.blocked_periods = [
+      blockedPeriod({
+        id: 'bp-ana',
+        name: 'Inventory',
+        node_ids: ['n-r3'],
+        start: '2026-12-16T08:00:00Z',
+        end: '2026-12-16T12:00:00Z',
+      }),
+      blockedPeriod({ id: 'bp-all', name: 'Closing' }),
+      blockedPeriod({ id: 'bp-gone', name: 'Old group', node_ids: ['n-deleted'] }),
+    ];
+    const off = { start: new Date(2026, 11, 14, 18), end: new Date(2026, 11, 15, 8), kind: 'off', name: '' };
+    const christmas = {
+      start: new Date(2026, 11, 25),
+      end: new Date(2026, 11, 26),
+      kind: 'holiday',
+      name: 'Christmas Day',
+    };
+    const inventory = {
+      start: new Date(2026, 11, 16, 9),
+      end: new Date(2026, 11, 16, 13),
+      kind: 'blocked',
+      name: 'Inventory',
+    };
+    const closing = { start: new Date(2026, 11, 21), end: new Date(2026, 11, 23), kind: 'blocked', name: 'Closing' };
+    expect(toSchedulerData(data).ranges).toEqual({
+      [R1]: [off, closing],
+      [R2]: [christmas, closing],
+      [R3]: [inventory, closing],
+      [R4]: [inventory, closing],
+    });
+    expect(toSchedulerData(data).ranges).not.toHaveProperty(GROUP);
   });
 });

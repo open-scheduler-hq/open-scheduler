@@ -6,8 +6,13 @@
  * - Events: one per booking; one assignment per booking resource (`<bookingId>:<resourceId>`), so a booking with
  *   several resources shows on each of their rows.
  * - Busy blocks (load from other workspaces) become grey read-only events `busy:<n>`.
+ * - Ranges (M2 spec §10.3): per resource row, its calendar's non-working time and the blocked periods over it.
+ *
+ * Every Date shows the display zone's wall clock in its local fields (M2 spec §10.2): Bryntum lays them out as they
+ * are.
  */
 import type { Booking, BookingType, Timeline, TreeNode } from '../api/types';
+import { wallClock } from '../time/zone';
 
 export interface ResourceRow {
   id: string;
@@ -44,10 +49,21 @@ export interface AssignmentRow {
   amount: number | null;
 }
 
+/** Time drawn behind a row's bookings: non-working time, or a blocked period. */
+export interface RangeRow {
+  start: Date;
+  end: Date;
+  kind: 'off' | 'holiday' | 'exception' | 'blocked';
+  /** A holiday's, exception's or blocked period's name; empty for plain time off. */
+  name: string;
+}
+
 export interface SchedulerData {
   resources: ResourceRow[];
   events: EventRow[];
   assignments: AssignmentRow[];
+  /** By row id; rows without any are left out. */
+  ranges: Record<string, RangeRow[]>;
 }
 
 export interface BookingRows {
@@ -58,19 +74,26 @@ export interface BookingRows {
 export interface MappingOptions {
   /** The text on busy blocks, e.g. a translated "Busy". */
   busyName?: string;
+  /** The display zone, an IANA name; default: the workspace's. */
+  zone?: string;
 }
 
 export function assignmentId(bookingId: string, resourceId: string): string {
   return `${bookingId}:${resourceId}`;
 }
 
-export function bookingRows(booking: Booking, type: BookingType | undefined): BookingRows {
+function shown(iso: string, zone: string | undefined): Date {
+  return zone === undefined ? new Date(iso) : wallClock(new Date(iso), zone);
+}
+
+/** One booking's rows; with a `zone`, its times as that zone's wall clock. */
+export function bookingRows(booking: Booking, type: BookingType | undefined, zone?: string): BookingRows {
   return {
     event: {
       id: booking.id,
       name: type?.name ?? '',
-      startDate: new Date(booking.start),
-      endDate: new Date(booking.end),
+      startDate: shown(booking.start, zone),
+      endDate: shown(booking.end, zone),
       busy: false,
       eventColor: type?.color,
       bookingTypeId: booking.booking_type_id,
@@ -134,12 +157,51 @@ function treeRows(timeline: Timeline): ResourceRow[] {
   return rows(null);
 }
 
+function resourceRows(rows: readonly ResourceRow[]): ResourceRow[] {
+  return rows.flatMap((row) => [...(row.resourceId === null ? [] : [row]), ...resourceRows(row.children ?? [])]);
+}
+
+function ranges(timeline: Timeline, rows: readonly ResourceRow[], zone: string): Record<string, RangeRow[]> {
+  const byCalendar = new Map<string, RangeRow[]>();
+  for (const part of timeline.non_working) {
+    const parts = byCalendar.get(part.calendar_id) ?? [];
+    parts.push({ start: shown(part.start, zone), end: shown(part.end, zone), kind: part.kind, name: part.name });
+    byCalendar.set(part.calendar_id, parts);
+  }
+  const blocked = timeline.blocked_periods.map((period) => ({
+    nodes: new Set(period.node_ids),
+    range: {
+      start: shown(period.start, zone),
+      end: shown(period.end, zone),
+      kind: 'blocked',
+      name: period.name,
+    } as RangeRow,
+  }));
+  const parents = new Map(timeline.nodes.map((node) => [node.id, node.parent_id]));
+  const resources = new Map(timeline.resources.map((resource) => [resource.id, resource]));
+  const types = new Map(timeline.resource_types.map((type) => [type.id, type]));
+  const result: Record<string, RangeRow[]> = {};
+  for (const row of resourceRows(rows)) {
+    const resource = row.resourceId === null ? undefined : resources.get(row.resourceId);
+    const calendar = resource?.calendar_id ?? types.get(resource?.resource_type_id ?? '')?.calendar_id ?? null;
+    const path = new Set<string>(); // the row's node and every node above it
+    for (let node: string | null | undefined = row.nodeId; node && !path.has(node); node = parents.get(node)) {
+      path.add(node);
+    }
+    const over = blocked.filter(({ nodes }) => nodes.size === 0 || [...nodes].some((node) => path.has(node)));
+    const all = [...(calendar === null ? [] : (byCalendar.get(calendar) ?? [])), ...over.map(({ range }) => range)];
+    if (all.length > 0) result[row.id] = all;
+  }
+  return result;
+}
+
 export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}): SchedulerData {
+  const zone = options.zone ?? timeline.workspace.time_zone;
   const types = new Map(timeline.booking_types.map((type) => [type.id, type]));
   const events: EventRow[] = [];
   const assignments: AssignmentRow[] = [];
   for (const booking of timeline.bookings) {
-    const rows = bookingRows(booking, types.get(booking.booking_type_id));
+    const rows = bookingRows(booking, types.get(booking.booking_type_id), zone);
     events.push(rows.event);
     assignments.push(...rows.assignments);
   }
@@ -148,8 +210,8 @@ export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}
     events.push({
       id,
       name: options.busyName ?? '',
-      startDate: new Date(block.start),
-      endDate: new Date(block.end),
+      startDate: shown(block.start, zone),
+      endDate: shown(block.end, zone),
       draggable: false,
       resizable: false,
       readOnly: true,
@@ -159,5 +221,6 @@ export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}
     });
     assignments.push({ id, eventId: id, resourceId: block.resource_id, amount: block.load });
   });
-  return { resources: treeRows(timeline), events, assignments };
+  const resources = treeRows(timeline);
+  return { resources, events, assignments, ranges: ranges(timeline, resources, zone) };
 }

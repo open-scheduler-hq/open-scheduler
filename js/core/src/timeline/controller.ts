@@ -1,6 +1,9 @@
 /**
  * Loads a workspace's timeline and sends the edits a view makes, so the view can keep a change only once the server
  * has accepted it (the snap-back, spec §6.2). Every write of a known booking sends `If-Match` with its version.
+ *
+ * The view sees times as the display zone's wall clock (M2 spec §10.2): `load` and `move` take such Dates, and the
+ * data they give back holds them. `toDisplay` and `fromDisplay` convert for everything else, such as the editor.
  */
 import type { ApiClient } from '../api/client';
 import { localProblem, networkProblem, ProblemError, problemFromResponse } from '../api/problem';
@@ -14,6 +17,8 @@ import type {
   Timeline,
   Warning,
 } from '../api/types';
+import { alignEdit, gridOf } from '../time/grid';
+import { displayZone, fromWallClock, isZone, wallClock } from '../time/zone';
 import { type BookingRows, bookingRows, type MappingOptions, type SchedulerData, toSchedulerData } from './mapping';
 
 export interface Failure {
@@ -26,7 +31,10 @@ export interface Failure {
 export type EditResult = { ok: true; booking: BookingWrite; warnings: Warning[] } | Failure;
 export type RemoveResult = { ok: true; id: string } | Failure;
 
-/** A drag: new times, and/or one resource of the booking swapped for the row it was dropped on. */
+/**
+ * A drag or a resize: new times (display wall clock), and/or one resource of the booking swapped for the row it was
+ * dropped on.
+ */
 export interface MoveChange {
   start?: Date;
   end?: Date;
@@ -37,8 +45,16 @@ export interface MoveChange {
 export interface TimelineControllerOptions {
   client: ApiClient;
   workspaceId: string;
-  mapping?: MappingOptions;
+  mapping?: Omit<MappingOptions, 'zone'>;
+  /** The `time-zone` attribute: an IANA zone, or `local` for the browser's. Otherwise the workspace's zone is shown. */
+  timeZone?: string | null;
 }
+
+const HOUR_MS = 3_600_000;
+/** The furthest apart two zones' clocks are: UTC−12 and UTC+14. */
+const WIDEST_GAP_MS = 26 * HOUR_MS;
+/** The longest window the server gives a timeline for (`time.window_too_large`). */
+const MAX_WINDOW_MS = 400 * 24 * HOUR_MS;
 
 interface Answer<T> {
   data?: T;
@@ -61,7 +77,9 @@ function ifMatch(booking: Booking | undefined): { 'If-Match'?: string } {
 export class TimelineController {
   readonly client: ApiClient;
   readonly workspaceId: string;
-  readonly #mapping: MappingOptions;
+  readonly #mapping: Omit<MappingOptions, 'zone'>;
+  readonly #timeZone: string | null;
+  #workspaceZone: string | undefined;
   #bookings = new Map<string, Booking>();
   #types = new Map<string, BookingType>();
 
@@ -69,16 +87,49 @@ export class TimelineController {
     this.client = options.client;
     this.workspaceId = options.workspaceId;
     this.#mapping = options.mapping ?? {};
+    this.#timeZone = options.timeZone ?? null;
   }
 
-  /** Loads `[from, to)`. Throws a `ProblemError` if the server or the network fails. */
+  /**
+   * The zone the view shows: the `timeZone` option's, else the workspace's. Undefined only before the first load,
+   * when the option names none.
+   */
+  get zone(): string | undefined {
+    if (this.#workspaceZone !== undefined) return displayZone(this.#timeZone, this.#workspaceZone);
+    const wanted = this.#timeZone?.trim() ?? '';
+    return wanted.toLowerCase() === 'local' || isZone(wanted) ? displayZone(wanted, 'UTC') : undefined;
+  }
+
+  /** The workspace's zone, from the last load: the zone of its booking types' grids. */
+  get workspaceZone(): string | undefined {
+    return this.#workspaceZone;
+  }
+
+  /** A UTC time as a Date showing the display zone's wall clock. */
+  toDisplay(utc: Date): Date {
+    const zone = this.zone;
+    return zone === undefined ? new Date(utc.getTime()) : wallClock(utc, zone);
+  }
+
+  /** A Date showing the display zone's wall clock as the UTC time it means (spec §2.3). */
+  fromDisplay(shown: Date): Date {
+    const zone = this.zone;
+    return zone === undefined ? new Date(shown.getTime()) : fromWallClock(shown, zone);
+  }
+
+  /**
+   * Loads `[from, to)`, in the display zone's wall clock. Throws a `ProblemError` if the server or the network fails.
+   * Until the first load tells the workspace's zone (when it's the one shown), the window is read in the browser's
+   * zone and widened by the most that two zones' clocks differ, so it covers the days asked for in any zone.
+   */
   async load(from: Date, to: Date): Promise<SchedulerData> {
     let answer: Answer<Timeline>;
+    const [start, end] = this.#window(from, to);
     try {
       answer = await this.client.GET('/v1/workspaces/{workspace_id}/timeline', {
         params: {
           path: { workspace_id: this.workspaceId },
-          query: { from: from.toISOString(), to: to.toISOString() },
+          query: { from: start.toISOString(), to: end.toISOString() },
         },
       });
     } catch (error) {
@@ -88,7 +139,15 @@ export class TimelineController {
     const timeline = answer.data;
     this.#bookings = new Map(timeline.bookings.map((booking) => [booking.id, booking]));
     this.#types = new Map(timeline.booking_types.map((type) => [type.id, type]));
-    return toSchedulerData(timeline, this.#mapping);
+    this.#workspaceZone = timeline.workspace.time_zone;
+    return toSchedulerData(timeline, { ...this.#mapping, zone: this.zone ?? timeline.workspace.time_zone });
+  }
+
+  #window(from: Date, to: Date): [Date, Date] {
+    const zone = this.zone;
+    if (zone !== undefined) return [fromWallClock(from, zone), fromWallClock(to, zone)];
+    const start = from.getTime() - WIDEST_GAP_MS;
+    return [new Date(start), new Date(Math.min(to.getTime() + WIDEST_GAP_MS, start + MAX_WINDOW_MS))];
   }
 
   /** The workspace's booking types from the last load, in the server's order. */
@@ -103,7 +162,7 @@ export class TimelineController {
 
   /** The event and assignments of one booking, for updating the stores after an edit. */
   rowsFor(booking: Booking): BookingRows {
-    return bookingRows(booking, this.#types.get(booking.booking_type_id));
+    return bookingRows(booking, this.#types.get(booking.booking_type_id), this.zone);
   }
 
   async create(input: BookingInput): Promise<EditResult> {
@@ -126,11 +185,16 @@ export class TimelineController {
     );
   }
 
-  /** A drag of one row of a booking: only that resource is swapped; the others keep their amounts. */
+  /**
+   * A drag or a resize. The times that moved go to the nearest time of the type's grid in the workspace's zone (spec
+   * §10.4); a time shown where it was keeps its exact value, even the second of a repeated hour. A drag of one row
+   * of a booking swaps only that resource; the others keep their amounts.
+   */
   async move(id: string, change: MoveChange): Promise<EditResult> {
     const patch: BookingPatch = {};
-    if (change.start) patch.start = change.start.toISOString();
-    if (change.end) patch.end = change.end.toISOString();
+    const { start, end } = this.#movedTimes(this.#bookings.get(id), change);
+    if (start) patch.start = start.toISOString();
+    if (end) patch.end = end.toISOString();
     const { fromResourceId: from, toResourceId: to } = change;
     if (from && to && from !== to) {
       const known = this.#bookings.get(id);
@@ -144,6 +208,29 @@ export class TimelineController {
       }));
     }
     return this.update(id, patch);
+  }
+
+  #movedTimes(known: Booking | undefined, change: MoveChange): { start?: Date; end?: Date } {
+    const start = change.start && this.#utc(change.start, known?.start);
+    const end = change.end && this.#utc(change.end, known?.end);
+    const type = known && this.#types.get(known.booking_type_id);
+    const zone = this.#workspaceZone;
+    if (!known || !type || zone === undefined) return { ...(start && { start }), ...(end && { end }) };
+    const moved = {
+      start: start !== undefined && start.getTime() !== Date.parse(known.start),
+      end: end !== undefined && end.getTime() !== Date.parse(known.end),
+    };
+    const aligned = alignEdit(start ?? new Date(known.start), end ?? new Date(known.end), moved, gridOf(type), zone);
+    return { ...(start && { start: aligned.start }), ...(end && { end: aligned.end }) };
+  }
+
+  /** A shown time as UTC: `knownIso` itself when it's shown there, so an endpoint nobody moved never changes. */
+  #utc(shown: Date, knownIso: string | undefined): Date {
+    if (knownIso !== undefined) {
+      const known = new Date(knownIso);
+      if (this.toDisplay(known).getTime() === shown.getTime()) return known;
+    }
+    return this.fromDisplay(shown);
   }
 
   async remove(id: string): Promise<RemoveResult> {

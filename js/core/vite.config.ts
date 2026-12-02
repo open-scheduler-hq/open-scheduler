@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    // Messages show times in the browser's time zone; tests pin it.
-    env: { TZ: 'UTC' },
+    // Messages and Bryntum's Dates use the process's time zone; tests pin it to UTC, unless TZ is set (`test:zones`).
+    env: { TZ: process.env.TZ ?? 'UTC' },
   },
 });

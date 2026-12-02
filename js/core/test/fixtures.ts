@@ -1,4 +1,4 @@
-import type { Booking, Problem, Timeline } from '../src/api/types';
+import type { BlockedPeriod, Booking, Problem, ResourceType, Timeline } from '../src/api/types';
 
 export const WS = '0193a0a0-0000-7000-8000-000000000001';
 export const TYPE = '0193a0a0-0000-7000-8000-0000000000b1';
@@ -8,6 +8,7 @@ export const R2 = '0193a0a0-0000-7000-8000-0000000000c2';
 export const R3 = '0193a0a0-0000-7000-8000-0000000000c3';
 export const R4 = '0193a0a0-0000-7000-8000-0000000000c4';
 export const B1 = '0193a0a0-0000-7000-8000-0000000000d1';
+export const DEVICE = '0193a0a0-0000-7000-8000-0000000000e1';
 const STAMP = '2026-12-01T00:00:00Z';
 
 export function booking(overrides: Partial<Booking> = {}): Booking {
@@ -36,7 +37,7 @@ export function booking(overrides: Partial<Booking> = {}): Booking {
 function resource(id: string, name: string) {
   return {
     id,
-    resource_type_id: '0193a0a0-0000-7000-8000-0000000000e1',
+    resource_type_id: DEVICE,
     name,
     capacity: 100,
     fields: {},
@@ -46,6 +47,41 @@ function resource(id: string, name: string) {
     external_id: null,
     created_at: STAMP,
     updated_at: STAMP,
+  };
+}
+
+export function resourceType(id: string, calendarId: string | null = null): ResourceType {
+  return {
+    id,
+    name: 'Device',
+    capacity_unit: '%',
+    default_capacity: 100,
+    field_defs: [],
+    calendar_id: calendarId,
+    description: null,
+    metadata: {},
+    external_id: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+  };
+}
+
+export function blockedPeriod(overrides: Partial<BlockedPeriod> = {}): BlockedPeriod {
+  return {
+    id: '0193a0a0-0000-7000-8000-0000000000f1',
+    workspace_id: WS,
+    name: 'Closing',
+    start: '2026-12-20T23:00:00Z',
+    end: '2026-12-22T23:00:00Z',
+    booking_type_ids: [],
+    node_ids: [],
+    on_violation: 'reject',
+    description: null,
+    metadata: {},
+    external_id: null,
+    created_at: STAMP,
+    updated_at: STAMP,
+    ...overrides,
   };
 }
 
