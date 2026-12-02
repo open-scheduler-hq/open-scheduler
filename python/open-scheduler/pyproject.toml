@@ -19,6 +19,8 @@ dependencies = [
     "pydantic>=2.10,<3",
     "pluggy>=1.5",
     "packaging>=24",
+    # The IANA time zones on every platform (Windows and slim containers ship none). Apache-2.0.
+    "tzdata>=2025.1",
 ]
 
 [project.optional-dependencies]

@@ -104,11 +104,14 @@ Where a local date and time become a UTC time (calendars, day boundaries, series
 
 - a local time inside a DST gap (02:30 when clocks jump from 02:00 to 03:00) moves forward by the gap, to 03:30;
 - a local time that occurs twice (when clocks go back) means the first one;
-- a local interval whose two ends come out in the wrong order (both inside one gap, such as 02:30–02:45) is empty.
+- an interval of local times (working hours, a day) runs from the first moment the clocks show its start to the first
+  moment they show its end. On that night, hours of 01:30–02:30 end when the clocks jump, hours of 02:30–03:15 start
+  then, and hours that lie inside the gap (02:30–02:45) are empty.
 
-This is what Python's `zoneinfo` does with `fold=0`, and what RFC 5545 prescribes. In a few zones clocks change at
-midnight (for example `America/Santiago`, `America/Havana`, `Asia/Beirut`, `Africa/Cairo`): there, a day without a
-00:00 starts at 01:00. The TypeScript code follows the same rules when it turns display-zone times back into UTC
+The first two are what Python's `zoneinfo` does with `fold=0`, and what RFC 5545 prescribes for a single time; the
+third keeps intervals from turning into times nobody named (02:30–02:45 moved forward would be 03:30–03:45). In a few
+zones clocks change at midnight (for example `America/Santiago`, `Asia/Beirut`, `Africa/Cairo`): there, a day
+without a 00:00 starts at 01:00. The TypeScript code follows the same rules when it turns display-zone times back into UTC
 (§10.2).
 
 ## 3. Calendars and availability
@@ -768,3 +771,8 @@ C, not part A:
 - **Dry runs** (§8.5) and **comments shown only to the creator and approvers** (§5.3) join part B.
 - Kept as written: `min ≤ max` measured from 2001-01-01, though it refuses odd pairs such as `P1M` with `P30D`;
   `per: workspace`; up to 10 holiday regions.
+
+Settled while building part A:
+
+- **Intervals of local time run from the first moment the clocks show their start to the first moment they show their
+  end** (§2.3). Moving both ends forward by a gap, as for single times, would turn 02:30–02:45 into 03:30–03:45.
