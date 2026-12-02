@@ -1,0 +1,61 @@
+# The demo host (spec §7): Open Scheduler's API under /scheduler, a demo login and one page with <os-timeline>.
+# Its own uv project, so it uses the library the way any outside project would.
+[project]
+name = "open-scheduler-demo-host"
+version = "0.1.0.dev0"
+description = "Open Scheduler demo host: FastAPI, SQLite and sample data"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "open-scheduler",
+    "uvicorn>=0.34",
+    # Starlette's SessionMiddleware signs the demo cookie with it.
+    "itsdangerous>=2.2",
+]
+
+[project.scripts]
+demo-host = "demo_host.app:main"
+demo-seed = "demo_host.seed:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/demo_host"]
+
+[tool.uv.sources]
+# This repository's library. A project of your own installs `open-scheduler` from PyPI instead.
+open-scheduler = { path = "../../python/open-scheduler", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "ruff>=0.15",
+    "pyright>=1.1.400",
+    "httpx2>=2.17",
+]
+
+[tool.ruff]
+extend = "../../python/pyproject.toml"
+
+[tool.ruff.lint.isort]
+known-first-party = ["demo_host"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+reportPrivateUsage = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

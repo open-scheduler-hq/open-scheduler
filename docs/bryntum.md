@@ -110,7 +110,11 @@ scheduler.on('beforeEventDropFinalize', ({ context }) => {
 'bookingTypeId', … } }` removes and adds fields; a field's `name` binds it to the event record's field of that name.
 `beforeEventSave({ eventRecord, values, context })` takes `context.async = true` and `context.finalize(ok)`;
 `finalize(false)` keeps the editor open. `values` holds the editor's values (dates as `Date`, plus `duration`).
-Drag-create opens the editor on a provisional event (`eventRecord.isCreating`), which Cancel removes.
+Drag-create opens the editor on a provisional event (`eventRecord.isCreating`), which Cancel removes. Values set on
+that event in `beforeDragCreateFinalize` (`eventRecord.set({ … })`, also data fields the model doesn't define, such as
+our `amount`) show up in the editor's fields. The editor is created once and reused: `beforeEventEditShow` hands over
+`editor.widgetMap`, whose fields take listeners with `field.on('change', fn)`; the `change` event carries
+`userAction: true` only when the user changed the value, not when the editor loads a record.
 
 **Event menu items:** `editEvent`, `showDetails` (shown in 8.0.2 even for editable events, although the docs say
 otherwise), `unassignEvent` (only for events with several assignments), `copyEvent`, `cutEvent`, `deleteEvent`; set

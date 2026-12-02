@@ -36,22 +36,34 @@ function iso(date: Date | null | undefined, fallback: Date): string {
 }
 
 /**
- * A new booking on the row it was drawn on. An empty amount is left out so the booking type's default applies, and an
- * empty description is left out too.
+ * A new booking on the row it was drawn on. The editor starts with the booking type's default amount, so what it shows
+ * is what gets booked: an empty amount means full capacity, as it does on an edit. An empty description is left out.
  */
 export function createInput(
   values: EditorValues & { startDate: Date; endDate: Date },
   resourceId: string,
 ): BookingInput {
-  const chosen = amount(values.amount);
   const description = text(values.description);
   return {
     booking_type_id: values.bookingTypeId ?? '',
     start: values.startDate.toISOString(),
     end: values.endDate.toISOString(),
-    resources: [chosen === null ? { resource_id: resourceId } : { resource_id: resourceId, amount: chosen }],
+    resources: [{ resource_id: resourceId, amount: amount(values.amount) }],
     ...(description === null ? {} : { description }),
   };
+}
+
+/**
+ * On a new booking, the amount follows the chosen type's default (`null`: full capacity) until the user picks an amount
+ * of their own.
+ */
+export function followTypeDefault(
+  current: number | null | undefined,
+  before: number | null | undefined,
+  after: number | null | undefined,
+): number | null {
+  const value = amount(current);
+  return value === amount(before) ? amount(after) : value;
 }
 
 /**

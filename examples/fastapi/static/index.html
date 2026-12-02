@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler demo</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      flex-direction: column;
+      font: 14px/1.45 system-ui, sans-serif;
+      color: #1f2328;
+      background: #f6f8fa;
+    }
+    .banner {
+      margin: 0;
+      padding: 0.5rem 1rem;
+      background: #fff8c5;
+      border-bottom: 1px solid #d4a72c;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    h2 { margin: 0 0 1rem; font-size: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+    label { display: inline-flex; align-items: center; gap: 0.4rem; }
+    select, button { font: inherit; padding: 0.3rem 0.6rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    button { cursor: pointer; }
+    button:hover { background: #f3f4f6; }
+    main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0.75rem 1rem; }
+    os-timeline { flex: 1; min-height: 360px; height: auto; border: 1px solid #d0d7de; background: #fff; }
+    #sign-in { margin: 3rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    #users { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    #users button { min-width: 6rem; }
+    #message { margin: 2rem auto; }
+    footer { padding: 0 1rem 0.75rem; color: #57606a; font-size: 12px; }
+    #events { margin: 0; padding: 0; list-style: none; font-family: ui-monospace, monospace; }
+    [hidden] { display: none !important; }
+  </style>
+  <script type="module" src="/elements/os-elements.js"></script>
+</head>
+<body>
+  <p class="banner"><strong data-text="bannerTitle">Demo login: not secure.</strong>
+    <span data-text="banner">Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.</span></p>
+  <header>
+    <h1 data-text="title">Open Scheduler demo</h1>
+    <div class="controls" id="controls" hidden>
+      <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
+      <label><span data-text="view">View</span>
+        <select id="view"><option value="week" data-text="week">Week</option><option value="month" data-text="month">Month</option></select></label>
+      <label><span data-text="language">Language</span>
+        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+      <span id="who"></span>
+      <button type="button" id="sign-out" data-text="signOut">Sign out</button>
+    </div>
+  </header>
+  <main id="main">
+    <section id="sign-in" hidden>
+      <h2 data-text="signInAs">Sign in as</h2>
+      <div id="users"></div>
+    </section>
+    <p id="message" hidden></p>
+  </main>
+  <footer><ol id="events" aria-live="polite"></ol></footer>
+
+  <script type="module">
+    // The page around <os-timeline>: demo login, workspace picker, view and language. Every text from the server goes
+    // into the page through textContent, never as HTML.
+    const TEXTS = {
+      en: {
+        title: 'Open Scheduler demo',
+        bannerTitle: 'Demo login: not secure.',
+        banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
+        signInAs: 'Sign in as',
+        signedInAs: 'Signed in as {name}',
+        signOut: 'Sign out',
+        workspace: 'Workspace',
+        view: 'View',
+        week: 'Week',
+        month: 'Month',
+        language: 'Language',
+        noWorkspaces: 'No workspaces yet. Load the sample data with: just demo',
+        unreachable: 'The demo server can’t be reached.',
+      },
+      de: {
+        title: 'Open-Scheduler-Demo',
+        bannerTitle: 'Demo-Anmeldung: nicht sicher.',
+        banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
+        signInAs: 'Anmelden als',
+        signedInAs: 'Angemeldet als {name}',
+        signOut: 'Abmelden',
+        workspace: 'Arbeitsbereich',
+        view: 'Ansicht',
+        week: 'Woche',
+        month: 'Monat',
+        language: 'Sprache',
+        noWorkspaces: 'Noch keine Arbeitsbereiche. Beispieldaten laden mit: just demo',
+        unreachable: 'Der Demo-Server ist nicht erreichbar.',
+      },
+    };
+    const EVENTS = ['os-booking-saved', 'os-booking-deleted', 'os-booking-rejected', 'os-error'];
+    const $ = (id) => document.getElementById(id);
+
+    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14), so a view can be bookmarked.
+    const params = new URLSearchParams(location.search);
+    const state = {
+      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      view: params.get('view') === 'month' ? 'month' : 'week',
+      workspace: params.get('workspace'),
+      date: params.get('date'),
+    };
+    let user = null;
+    let timeline = null;
+
+    function t(key, values = {}) {
+      return TEXTS[state.locale][key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
+    }
+
+    function applyTexts() {
+      document.documentElement.lang = state.locale;
+      document.title = t('title');
+      for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
+      if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
+      $('locale').value = state.locale;
+      $('view').value = state.view;
+    }
+
+    function remember() {
+      const next = new URLSearchParams();
+      if (state.workspace) next.set('workspace', state.workspace);
+      next.set('locale', state.locale);
+      next.set('view', state.view);
+      if (state.date) next.set('date', state.date);
+      history.replaceState(null, '', `?${next}`);
+    }
+
+    function say(key) {
+      $('message').textContent = t(key);
+      $('message').dataset.text = key;
+      $('message').hidden = false;
+    }
+
+    async function start() {
+      applyTexts();
+      let session;
+      let workspaces;
+      try {
+        session = await (await fetch('/demo/session')).json();
+        if (session.user) {
+          const response = await fetch('/scheduler/v1/workspaces?limit=100');
+          if (response.ok) workspaces = (await response.json()).items;
+        }
+      } catch {
+        return say('unreachable');
+      }
+      if (!session.user || !workspaces) return showSignIn(session.users);
+      user = session.user;
+      showApp(workspaces);
+    }
+
+    function showSignIn(users) {
+      user = null;
+      timeline?.remove();
+      timeline = null;
+      $('controls').hidden = true;
+      $('message').hidden = true;
+      $('sign-in').hidden = false;
+      $('users').replaceChildren(
+        ...users.map((candidate) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = candidate.display_name;
+          button.addEventListener('click', () => signIn(candidate.id));
+          return button;
+        }),
+      );
+    }
+
+    async function signIn(id) {
+      const response = await fetch('/demo/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: id }),
+      });
+      if (response.ok) await start();
+    }
+
+    function showApp(workspaces) {
+      $('sign-in').hidden = true;
+      $('controls').hidden = false;
+      $('who').textContent = t('signedInAs', { name: user.display_name });
+      $('workspace').replaceChildren(...workspaces.map((workspace) => new Option(workspace.name, workspace.id)));
+      if (!workspaces.some((workspace) => workspace.id === state.workspace)) state.workspace = workspaces[0]?.id ?? null;
+      remember();
+      if (!state.workspace) {
+        timeline?.remove();
+        timeline = null;
+        return say('noWorkspaces');
+      }
+      $('message').hidden = true;
+      $('workspace').value = state.workspace;
+      showTimeline();
+    }
+
+    // Created here, not in the markup, so it starts with every attribute it needs.
+    function showTimeline() {
+      if (!timeline) {
+        timeline = document.createElement('os-timeline');
+        timeline.setAttribute('api-base', '/scheduler');
+        for (const type of EVENTS) timeline.addEventListener(type, logEvent);
+      }
+      timeline.setAttribute('workspace', state.workspace);
+      timeline.setAttribute('locale', state.locale);
+      timeline.setAttribute('view', state.view);
+      if (state.date) timeline.setAttribute('date', state.date);
+      if (!timeline.isConnected) $('main').append(timeline);
+    }
+
+    function logEvent(event) {
+      const { detail } = event;
+      if (detail.problem?.status === 401) return start(); // signed out, e.g. by a server restart
+      const what = detail.message ?? detail.booking?.id ?? detail.id ?? '';
+      const warnings = detail.warnings?.length ? ` ⚠ ${detail.warnings.length}` : '';
+      const item = document.createElement('li');
+      item.textContent = `${new Date().toLocaleTimeString(state.locale)}  ${event.type}  ${what}${warnings}`;
+      $('events').prepend(item);
+      while ($('events').children.length > 5) $('events').lastElementChild.remove();
+    }
+
+    $('workspace').addEventListener('change', () => {
+      state.workspace = $('workspace').value;
+      remember();
+      showTimeline();
+    });
+    $('view').addEventListener('change', () => {
+      state.view = $('view').value;
+      remember();
+      timeline?.setAttribute('view', state.view);
+    });
+    $('locale').addEventListener('change', () => {
+      state.locale = $('locale').value;
+      remember();
+      applyTexts();
+      timeline?.setAttribute('locale', state.locale);
+    });
+    $('sign-out').addEventListener('click', async () => {
+      await fetch('/demo/logout', { method: 'POST' });
+      await start();
+    });
+
+    start();
+  </script>
+</body>
+</html>

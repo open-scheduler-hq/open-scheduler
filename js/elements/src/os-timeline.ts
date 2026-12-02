@@ -34,7 +34,7 @@ import {
   type Warning,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
-import { createInput, type EditorValues, updatePatch } from './edits';
+import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
 import { emit, type OsTimelineEventMap } from './events';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { covers, loadWindow, type Range, visibleRange } from './range';
@@ -74,10 +74,16 @@ interface DeleteContext {
   finalize: (ok: boolean) => void;
 }
 
+interface TypeChange {
+  value: unknown;
+  oldValue: unknown;
+  userAction?: boolean;
+}
+
 interface EditorFields {
-  typeField?: { label: string };
+  typeField?: { label: string; on: (event: 'change', handler: (change: TypeChange) => void) => void };
   descriptionField?: { label: string };
-  amountField?: { label: string; placeholder: string; hidden: boolean };
+  amountField?: { label: string; placeholder: string; hidden: boolean; value: number | null };
 }
 
 function isBusy(record: Model | undefined): boolean {
@@ -120,6 +126,9 @@ export class OsTimeline extends HTMLElement {
   #scheduled = false;
   #rebuildClient = true;
   #warnedMissing = false;
+  /** The booking in the editor, and the editors whose type field we listen to. */
+  #editing: EventModel | undefined;
+  readonly #watchedEditors = new WeakSet<object>();
 
   constructor() {
     super();
@@ -453,11 +462,27 @@ export class OsTimeline extends HTMLElement {
       return;
     }
     const [type] = this.#controller?.bookingTypes ?? [];
-    if (type) eventRecord.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color });
+    if (type) {
+      // The editor shows the type's default amount, so what it shows is what gets booked.
+      eventRecord.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color, amount: type.default_amount });
+    }
   };
 
   #onEditorShow = ({ editor, eventRecord }: { editor: { widgetMap: EditorFields }; eventRecord: EventModel }) => {
+    this.#editing = eventRecord;
     const { typeField, descriptionField, amountField } = editor.widgetMap;
+    if (typeField && amountField && !this.#watchedEditors.has(editor)) {
+      this.#watchedEditors.add(editor);
+      // On a new booking the amount follows the chosen type's default until the user picks an amount.
+      typeField.on('change', ({ value, oldValue, userAction }) => {
+        if (!userAction || !this.#editing?.isCreating) return;
+        amountField.value = followTypeDefault(
+          amountField.value,
+          this.#defaultAmount(oldValue),
+          this.#defaultAmount(value),
+        );
+      });
+    }
     if (typeField) typeField.label = this.#t('ui.type');
     if (descriptionField) descriptionField.label = this.#t('ui.description');
     if (amountField) {
@@ -466,6 +491,10 @@ export class OsTimeline extends HTMLElement {
       amountField.hidden = !eventRecord.isCreating && eventRecord.assignments.length > 1;
     }
   };
+
+  #defaultAmount(typeId: unknown): number | null {
+    return this.#controller?.bookingTypes.find((type) => type.id === typeId)?.default_amount ?? null;
+  }
 
   #onSave = ({
     eventRecord,

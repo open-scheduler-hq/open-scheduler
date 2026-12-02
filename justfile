@@ -7,21 +7,25 @@ default:
 # Install Python and JS dependencies.
 setup:
     cd python && uv sync
+    cd examples/fastapi && uv sync
     cd js && pnpm install
 
 # Lint, format check and type check everything.
 lint:
     cd python && uv run ruff check . && uv run ruff format --check . && uv run pyright
+    cd examples/fastapi && uv run ruff check . && uv run ruff format --check . && uv run pyright
     cd js && pnpm lint && pnpm typecheck
 
 # Apply formatting and safe lint fixes.
 fmt:
     cd python && uv run ruff format . && uv run ruff check --fix .
+    cd examples/fastapi && uv run ruff format . && uv run ruff check --fix .
     cd js && pnpm format
 
-# Run the Python tests on SQLite and the JS unit tests.
+# Run the Python tests on SQLite (library and demo host) and the JS unit tests.
 test:
     cd python && uv run pytest
+    cd examples/fastapi && uv run pytest
     cd js && pnpm test
 
 # Run the Python tests on SQLite and on a throwaway PostgreSQL container.
@@ -45,4 +49,9 @@ gen-client:
 # Build the JS packages.
 build:
     cd js && pnpm build
+
+# Run the demo on http://127.0.0.1:8000 with fresh sample data in examples/fastapi/demo.db (not secure).
+demo port="8000": build
+    cd examples/fastapi && uv run demo-seed --fresh --db demo.db
+    cd examples/fastapi && uv run demo-host --db demo.db --port {{port}}
 

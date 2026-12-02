@@ -1,0 +1,147 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.service import Scheduler
+from starlette.requests import Request
+
+from demo_host import app as demo_app
+from demo_host.app import SESSION_COOKIE, create_host, main
+from demo_host.hooks import DemoHooks
+
+from .conftest import READER
+
+USERS = [
+    {"id": "alice", "display_name": "Alice"},
+    {"id": "bob", "display_name": "Bob"},
+    {"id": "chris", "display_name": "Chris"},
+]
+
+
+@pytest.fixture
+def client(database_url: str, elements_dir: Path) -> Iterator[TestClient]:
+    with TestClient(create_host(database_url, elements_dir=elements_dir)) as c:
+        yield c
+
+
+def sign_in(client: TestClient, user: str = "alice") -> httpx2.Response:
+    return client.post("/demo/login", json={"user": user})
+
+
+def test_the_page_loads_the_element(client: TestClient) -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "document.createElement('os-timeline')" in response.text
+    assert 'src="/elements/os-elements.js"' in response.text
+
+
+def test_the_page_says_the_login_is_not_secure(client: TestClient) -> None:
+    assert "not secure" in client.get("/").text
+
+
+def test_the_element_bundle_is_served(client: TestClient) -> None:
+    response = client.get("/elements/os-elements.js")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+
+
+def test_signed_out_the_api_answers_401(client: TestClient) -> None:
+    assert client.get("/scheduler/v1/workspaces").status_code == 401
+
+
+def test_the_session_lists_the_demo_users(client: TestClient) -> None:
+    assert client.get("/demo/session").json() == {"user": None, "users": USERS}
+
+
+def test_signing_in_sets_a_lax_http_only_session_cookie(client: TestClient) -> None:
+    response = sign_in(client)
+    assert response.status_code == 204
+    cookie = response.headers["set-cookie"].lower()
+    assert cookie.startswith(f"{SESSION_COOKIE}=")
+    assert "httponly" in cookie
+    assert "samesite=lax" in cookie
+    assert "max-age" not in cookie  # gone when the browser closes
+    assert client.get("/demo/session").json() == {"user": USERS[0], "users": USERS}
+
+
+def test_signed_in_the_api_works_in_the_default_tenant(client: TestClient, scheduler: Scheduler) -> None:
+    sign_in(client)
+    assert client.post("/scheduler/v1/workspaces", json={"name": "Team"}).status_code == 201
+    with scheduler.session(tenant_id="default", user=READER) as s:
+        assert [w.name for w in s.workspaces.list().items] == ["Team"]
+
+
+def test_an_unknown_user_cannot_sign_in(client: TestClient) -> None:
+    response = sign_in(client, "mallory")
+    assert response.status_code == 422
+    assert "set-cookie" not in response.headers
+    assert client.get("/scheduler/v1/workspaces").status_code == 401
+
+
+def test_a_form_post_cannot_sign_in(client: TestClient) -> None:
+    """Another site can post a form here, but not JSON without asking first (CORS), so it can't sign anyone in."""
+    response = client.post(
+        "/demo/login", content="user=alice", headers={"content-type": "application/x-www-form-urlencoded"}
+    )
+    assert response.status_code == 422
+    assert client.get("/scheduler/v1/workspaces").status_code == 401
+
+
+def test_signing_out_closes_the_api(client: TestClient) -> None:
+    sign_in(client)
+    assert client.post("/demo/logout").status_code == 204
+    assert client.get("/scheduler/v1/workspaces").status_code == 401
+
+
+def test_every_start_has_its_own_secret(database_url: str, elements_dir: Path) -> None:
+    with TestClient(create_host(database_url, elements_dir=elements_dir)) as first:
+        sign_in(first)
+        cookie = first.cookies.get(SESSION_COOKIE)
+    assert cookie
+    with TestClient(create_host(database_url, elements_dir=elements_dir)) as second:
+        second.cookies.set(SESSION_COOKIE, cookie)
+        assert second.get("/scheduler/v1/workspaces").status_code == 401
+
+
+def request_with(session: dict[str, Any]) -> Request:
+    return Request({"type": "http", "method": "GET", "path": "/", "headers": [], "session": session})
+
+
+def test_the_hooks_use_one_tenant_and_allow_every_signed_in_user_everything() -> None:
+    hooks = DemoHooks()
+    assert hooks.get_tenant_id(request_with({})) == "default"
+    assert hooks.get_current_user(request_with({})) is None
+    assert hooks.get_current_user(request_with({"user": "nobody"})) is None
+    assert hooks.get_current_user(request_with({"user": "bob"})) == User(id="bob", display_name="Bob")
+    assert hooks.authorize(AuthCheck("default", User(id="bob"), "tenant.admin", None)) is True
+
+
+def test_main_listens_on_127_0_0_1_only(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, elements_dir: Path) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(demo_app, "ELEMENTS_DIR", elements_dir)
+
+    def run(app: object, **options: Any) -> None:
+        calls.append(options)
+
+    monkeypatch.setattr(demo_app.uvicorn, "run", run)
+    db = tmp_path / "new.db"
+    assert main(["--db", str(db), "--port", "8123"]) == 0
+    assert [(c["host"], c["port"]) for c in calls] == [("127.0.0.1", 8123)]
+    assert db.exists()  # created and migrated
+
+
+def test_main_needs_the_element_bundle(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def never(*args: object, **kwargs: object) -> None:
+        pytest.fail("the server must not start")
+
+    monkeypatch.setattr(demo_app, "ELEMENTS_DIR", tmp_path / "missing")
+    monkeypatch.setattr(demo_app.uvicorn, "run", never)
+    assert main(["--db", str(tmp_path / "new.db")]) == 1
+    assert "just build" in capsys.readouterr().err

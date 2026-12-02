@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInput, updatePatch } from '../src/edits';
+import { createInput, followTypeDefault, updatePatch } from '../src/edits';
 
 const START = new Date('2026-12-14T09:00:00Z');
 const END = new Date('2026-12-14T11:00:00Z');
@@ -16,14 +16,31 @@ describe('createInput', () => {
     });
   });
 
-  it("leaves out an empty amount, so the booking type's default applies, and an empty description", () => {
+  it('books the full capacity for an empty amount, as an edit does, and leaves out an empty description', () => {
+    // The editor shows the type's default amount when a booking is drawn, so an empty field was emptied on purpose.
     const values = { bookingTypeId: 't1', startDate: START, endDate: END, description: '  ', amount: null };
     expect(createInput(values, 'r1')).toEqual({
       booking_type_id: 't1',
       start: '2026-12-14T09:00:00.000Z',
       end: '2026-12-14T11:00:00.000Z',
-      resources: [{ resource_id: 'r1' }],
+      resources: [{ resource_id: 'r1', amount: null }],
     });
+    expect(createInput({ ...values, amount: Number.NaN }, 'r1').resources).toEqual([
+      { resource_id: 'r1', amount: null },
+    ]);
+  });
+});
+
+describe('followTypeDefault', () => {
+  it("takes the new type's default while the amount is still the old type's", () => {
+    expect(followTypeDefault(1, 1, null)).toBeNull();
+    expect(followTypeDefault(null, null, 50)).toBe(50);
+    expect(followTypeDefault(Number.NaN, null, 50)).toBe(50);
+  });
+
+  it('keeps an amount the user chose', () => {
+    expect(followTypeDefault(3, 1, null)).toBe(3);
+    expect(followTypeDefault(null, 1, 50)).toBeNull(); // emptied: full capacity
   });
 });
 
