@@ -1,0 +1,346 @@
+"""Booking-type rules and blocked periods (spec §4).
+
+Each check compares the booking as it would be saved (`candidate`) with the booking as stored (`stored`, None on a
+create) and looks only at what the change moves or adds (spec §4.3): the endpoints it moves, and per resource the time
+it adds. A booking that already breaks a rule can still be edited, as long as the edit doesn't add to the problem.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+from zoneinfo import ZoneInfo
+
+from .calendars import Calendar, HolidayLookup, working_time
+from .durations import Duration, add_duration
+from .holidays import holiday_names
+from .intervals import Interval, intersect, subtract
+from .localtime import MINUTES_PER_DAY, at, local_date, local_minute, to_utc, zone
+from .types import BookingSpec
+
+__all__ = [
+    "NO_RULES",
+    "BlockedPeriodSpec",
+    "DurationRule",
+    "Granularity",
+    "NoticeRule",
+    "OnViolation",
+    "OverlapRule",
+    "Rule",
+    "Scope",
+    "TypeRules",
+    "Violation",
+    "WorkingTimeRule",
+    "added_time",
+    "check_blocked",
+    "check_type_rules",
+    "on_grid",
+]
+
+_GAP_SEARCH = timedelta(hours=3)  # longer than any DST jump
+_INSTANT = timedelta(microseconds=1)
+
+
+class Granularity(StrEnum):
+    """Where a type's bookings may start and end, in the workspace's zone (spec §4.1)."""
+
+    ANY = "any"
+    MINUTE = "minute"
+    HALF_DAY = "half_day"
+    DAY = "day"
+
+
+class OnViolation(StrEnum):
+    REJECT = "reject"
+    WARN = "warn"
+
+
+class Scope(StrEnum):
+    """What the working-time rule looks at: the whole booking, or its start and end."""
+
+    ENTIRE = "entire"
+    ENDPOINTS = "endpoints"
+
+
+@dataclass(frozen=True, slots=True)
+class DurationRule:
+    """`end` no earlier than `start + min` and no later than `start + max`."""
+
+    min: Duration | None
+    max: Duration | None
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+@dataclass(frozen=True, slots=True)
+class NoticeRule:
+    """`start` no earlier than `now + min` and no later than `now + max`."""
+
+    min: Duration | None
+    max: Duration | None
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+@dataclass(frozen=True, slots=True)
+class WorkingTimeRule:
+    """Within each resource's working time: the whole booking, or its endpoints."""
+
+    scope: Scope = Scope.ENTIRE
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+@dataclass(frozen=True, slots=True)
+class OverlapRule:
+    """No other booking of these types (empty: the booking's own type) on the same resource at the same time."""
+
+    booking_type_ids: frozenset[str] = frozenset()
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+Rule = DurationRule | NoticeRule | WorkingTimeRule | OverlapRule
+
+
+@dataclass(frozen=True, slots=True)
+class TypeRules:
+    """A booking type's granularity, step and rules."""
+
+    granularity: Granularity = Granularity.ANY
+    minute_step: int = 1
+    rules: tuple[Rule, ...] = ()
+
+
+NO_RULES = TypeRules()
+
+
+@dataclass(frozen=True, slots=True)
+class BlockedPeriodSpec:
+    """A blocked period: `[start, end)`, for some types (empty: all) on some resources (None: all of the tree)."""
+
+    id: str
+    name: str
+    start: datetime
+    end: datetime
+    booking_type_ids: frozenset[str]
+    resource_ids: frozenset[str] | None
+    on_violation: OnViolation
+
+
+@dataclass(frozen=True, slots=True)
+class Violation:
+    """A broken rule: its code, whether it rejects the booking, values for the message, and where it is."""
+
+    code: str
+    reject: bool
+    params: Mapping[str, object]
+    path: tuple[str | int, ...]
+
+
+def on_grid(t: datetime, granularity: Granularity, minute_step: int, tz: ZoneInfo) -> bool:
+    """Whether `t` is on the type's grid in `tz` (spec §4.1).
+
+    It is when its wall-clock time is a grid time (either occurrence, when clocks go back), or when it's where a DST
+    gap moved a grid time it skipped (spec §2.3).
+    """
+    step = _step(granularity, minute_step)
+    if step is None:
+        return True
+    _, minute, whole = local_minute(t, tz)
+    if not whole:
+        return False
+    if minute % step == 0:
+        return True
+    try:
+        before = (t - _GAP_SEARCH).astimezone(tz).utcoffset()
+    except OverflowError:
+        return False
+    after = t.astimezone(tz).utcoffset()
+    if before is None or after is None or after <= before:
+        return False
+    skipped = t.astimezone(tz).replace(tzinfo=None) - (after - before)
+    return (skipped.hour * 60 + skipped.minute) % step == 0 and to_utc(skipped, tz) == t
+
+
+def added_time(candidate: BookingSpec, stored: BookingSpec | None) -> dict[str, list[Interval]]:
+    """Per resource of `candidate`, the time the change adds: all of it on a create, a type change or a new resource;
+    otherwise the new range minus the stored one (spec §4.3)."""
+    whole: list[Interval] = [(candidate.start, candidate.end)]
+    if stored is None or stored.booking_type_id != candidate.booking_type_id:
+        return {allocation.resource_id: list(whole) for allocation in candidate.allocations}
+    before = {allocation.resource_id for allocation in stored.allocations}
+    kept = subtract(whole, [(stored.start, stored.end)])
+    return {
+        allocation.resource_id: list(kept) if allocation.resource_id in before else list(whole)
+        for allocation in candidate.allocations
+    }
+
+
+def check_type_rules(
+    candidate: BookingSpec,
+    stored: BookingSpec | None,
+    rules: TypeRules,
+    *,
+    tz: ZoneInfo,
+    now: datetime,
+    calendars: Mapping[str, Calendar | None],
+    existing: Sequence[BookingSpec],
+    holidays: HolidayLookup = holiday_names,
+) -> list[Violation]:
+    """The type's granularity and rules, for what the change moves or adds (spec §4.1–4.3)."""
+    fresh = stored is None or stored.booking_type_id != candidate.booking_type_id
+    start_moved = fresh or stored is None or candidate.start != stored.start
+    end_moved = fresh or stored is None or candidate.end != stored.end
+    found: list[Violation] = []
+    grid = {"granularity": rules.granularity.value, "minute_step": rules.minute_step, "time_zone": tz.key}
+    for name, moved, moment in (("start", start_moved, candidate.start), ("end", end_moved, candidate.end)):
+        if moved and not on_grid(moment, rules.granularity, rules.minute_step, tz):
+            found.append(Violation("booking.misaligned", True, dict(grid), (name,)))
+    added = added_time(candidate, stored)
+    known: set[str] = set() if fresh or stored is None else {a.resource_id for a in stored.allocations}
+    for rule in rules.rules:
+        reject = rule.on_violation is OnViolation.REJECT
+        match rule:
+            case DurationRule():
+                if start_moved or end_moved:
+                    found.extend(_duration(rule, candidate, tz, reject))
+            case NoticeRule():
+                if stored is None or candidate.start != stored.start:
+                    found.extend(_notice(rule, candidate, now, tz, reject))
+            case WorkingTimeRule():
+                for index, allocation in enumerate(candidate.allocations):
+                    calendar = calendars.get(allocation.resource_id)
+                    if calendar is None:
+                        continue
+                    new = allocation.resource_id not in known
+                    if rule.scope is Scope.ENTIRE:
+                        stretch = _outside(calendar, added.get(allocation.resource_id, []), holidays)
+                    else:
+                        stretch = _closed_endpoint(calendar, candidate, new or start_moved, new or end_moved, holidays)
+                    if stretch is not None:
+                        params = {"resource_id": allocation.resource_id, "scope": rule.scope.value}
+                        params |= {"start": stretch[0], "end": stretch[1]}
+                        found.append(Violation("booking.outside_working_time", reject, params, ("resources", index)))
+            case OverlapRule():
+                found.extend(_overlap(rule, candidate, added, existing, reject))
+    return found
+
+
+def check_blocked(
+    candidate: BookingSpec, stored: BookingSpec | None, periods: Sequence[BlockedPeriodSpec]
+) -> list[Violation]:
+    """Blocked periods that the time the change adds falls into: one violation per period (spec §4.4)."""
+    added = added_time(candidate, stored)
+    found: list[Violation] = []
+    for period in periods:
+        if period.booking_type_ids and candidate.booking_type_id not in period.booking_type_ids:
+            continue
+        for index, allocation in enumerate(candidate.allocations):
+            resource_id = allocation.resource_id
+            if period.resource_ids is not None and resource_id not in period.resource_ids:
+                continue
+            if intersect(added.get(resource_id, []), [(period.start, period.end)]):
+                params = {"blocked_period_id": period.id, "name": period.name, "start": period.start}
+                params |= {"end": period.end, "resource_id": resource_id}
+                reject = period.on_violation is OnViolation.REJECT
+                found.append(Violation("booking.blocked", reject, params, ("resources", index)))
+                break
+    return found
+
+
+def _step(granularity: Granularity, minute_step: int) -> int | None:
+    match granularity:
+        case Granularity.ANY:
+            return None
+        case Granularity.MINUTE:
+            return minute_step
+        case Granularity.HALF_DAY:
+            return MINUTES_PER_DAY // 2
+        case Granularity.DAY:
+            return MINUTES_PER_DAY
+
+
+def _plus(t: datetime, duration: Duration, tz: ZoneInfo) -> datetime | None:
+    """`t + duration`, or None past year 9999: a bound that can't be reached isn't broken."""
+    try:
+        return add_duration(t, duration, tz)
+    except OverflowError:
+        return None
+
+
+def _duration(rule: DurationRule, candidate: BookingSpec, tz: ZoneInfo, reject: bool) -> list[Violation]:
+    found: list[Violation] = []
+    if rule.min is not None and (bound := _plus(candidate.start, rule.min, tz)) and candidate.end < bound:
+        found.append(Violation("booking.too_short", reject, {"min": rule.min.text}, ("end",)))
+    if rule.max is not None and (bound := _plus(candidate.start, rule.max, tz)) and candidate.end > bound:
+        found.append(Violation("booking.too_long", reject, {"max": rule.max.text}, ("end",)))
+    return found
+
+
+def _notice(rule: NoticeRule, candidate: BookingSpec, now: datetime, tz: ZoneInfo, reject: bool) -> list[Violation]:
+    found: list[Violation] = []
+    if rule.min is not None and (bound := _plus(now, rule.min, tz)) and candidate.start < bound:
+        found.append(Violation("booking.too_soon", reject, {"min": rule.min.text}, ("start",)))
+    if rule.max is not None and (bound := _plus(now, rule.max, tz)) and candidate.start > bound:
+        found.append(Violation("booking.too_far_ahead", reject, {"max": rule.max.text}, ("start",)))
+    return found
+
+
+def _outside(calendar: Calendar, pieces: list[Interval], holidays: HolidayLookup) -> Interval | None:
+    """The first stretch of `pieces` outside the calendar's working time."""
+    if not pieces:
+        return None
+    outside = subtract(pieces, working_time(calendar, pieces[0][0], pieces[-1][1], holidays))
+    return outside[0] if outside else None
+
+
+def _closed_endpoint(
+    calendar: Calendar, candidate: BookingSpec, start: bool, end: bool, holidays: HolidayLookup
+) -> Interval | None:
+    """The non-working stretch, within its local day, around the first checked endpoint that's outside working time.
+
+    A start must lie in working time; an end may fall exactly when working time ends.
+    """
+    for checked, moment, is_end in ((start, candidate.start, False), (end, candidate.end, True)):
+        if not checked:
+            continue
+        tz = zone(calendar.time_zone)
+        day = local_date(moment - _INSTANT if is_end else moment, tz)
+        span = (at(day, 0, tz), at(day, MINUTES_PER_DAY, tz))
+        working = working_time(calendar, *span, holidays)
+        if is_end and any(a < moment <= b for a, b in working):
+            continue
+        if not is_end and any(a <= moment < b for a, b in working):
+            continue
+        for a, b in subtract([span], working):
+            if (a < moment <= b) if is_end else (a <= moment < b):
+                return (a, b)
+        return (moment, moment)
+    return None
+
+
+def _overlap(
+    rule: OverlapRule,
+    candidate: BookingSpec,
+    added: Mapping[str, list[Interval]],
+    existing: Sequence[BookingSpec],
+    reject: bool,
+) -> list[Violation]:
+    types = rule.booking_type_ids or frozenset({candidate.booking_type_id})
+    found: list[Violation] = []
+    for index, allocation in enumerate(candidate.allocations):
+        resource_id = allocation.resource_id
+        pieces = added.get(resource_id, [])
+        if not pieces:
+            continue
+        hits = [
+            other
+            for other in existing
+            if other.id != candidate.id
+            and other.booking_type_id in types
+            and any(a.resource_id == resource_id for a in other.allocations)
+            and intersect(pieces, [(other.start, other.end)])
+        ]
+        if hits:
+            first = intersect(pieces, [(other.start, other.end) for other in hits])[0]
+            params = {"resource_id": resource_id, "start": first[0], "end": first[1]}
+            params |= {"booking_ids": sorted(other.id for other in hits)}
+            found.append(Violation("booking.overlap", reject, params, ("resources", index)))
+    return found

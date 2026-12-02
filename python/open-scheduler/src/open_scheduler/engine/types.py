@@ -33,7 +33,7 @@ class Allocation:
 
 @dataclass(frozen=True, slots=True)
 class BookingSpec:
-    """A booking as the engine sees it: `[start, end)` in UTC, with its type's rules resolved."""
+    """A booking as the engine sees it: `[start, end)` in UTC, with its type's rules resolved, its type and creator."""
 
     id: str
     workspace_id: str
@@ -42,6 +42,8 @@ class BookingSpec:
     start: datetime
     end: datetime
     allocations: tuple[Allocation, ...]
+    booking_type_id: str = ""
+    created_by: str | None = None
 
     def amount_on(self, resource_id: str, capacity: Decimal) -> Decimal:
         """The amount this booking uses of `resource_id` (0 if it doesn't use it)."""
