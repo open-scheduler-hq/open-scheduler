@@ -1,0 +1,15 @@
+{
+  "name": "open-scheduler-e2e",
+  "private": true,
+  "description": "End-to-end tests: <os-timeline> in the FastAPI demo host, in a real browser",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^24.19.4",
+    "typescript": "~5.9.3"
+  }
+}

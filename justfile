@@ -4,11 +4,12 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Install Python and JS dependencies.
+# Install Python and JS dependencies, and the Chromium that the end-to-end tests drive.
 setup:
     cd python && uv sync
     cd examples/fastapi && uv sync
     cd js && pnpm install
+    cd js/e2e && pnpm exec playwright install chromium
 
 # Lint, format check and type check everything.
 lint:
@@ -49,6 +50,10 @@ gen-client:
 # Build the JS packages.
 build:
     cd js && pnpm build
+
+# Run the end-to-end tests: <os-timeline> in the demo host, in Chromium, on fresh sample data.
+e2e *ARGS: build
+    cd js/e2e && pnpm exec playwright test {{ARGS}}
 
 # Run the demo on http://127.0.0.1:8000 with fresh sample data in examples/fastapi/demo.db (not secure).
 demo port="8000": build
