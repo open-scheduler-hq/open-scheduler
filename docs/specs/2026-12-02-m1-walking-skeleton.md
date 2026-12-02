@@ -92,13 +92,13 @@ Indexes must make "the bookings of resource R that overlap [start, end)" fast; t
 | resource type | fails with `resource_type.in_use` while resources use it |
 | resource | fails with `resource.in_use` while any booking uses it; otherwise also removes its node from every tree, and that node's children move up to the node's parent, at its position |
 | tree node | deletes the node and its subtree (the resources themselves stay); fails with `node.in_use` if a resource in the subtree has bookings in this workspace |
+| booking type | fails with `booking_type.in_use` while bookings use it |
+| booking | removes it (M1 has no cancelled state) |
 
 Deleting a resource or a tree node takes the same resource lock as a booking write (§3.5), so a booking can't land on
 a resource while it's being removed. Every write to a tree (adding, moving or deleting a node, or deleting a resource
 that's in it) first locks its workspace's row, so writes to one tree take turns: positions stay dense and a resource
 is added once. On PostgreSQL that's `FOR NO KEY UPDATE`, which booking writes in the workspace don't wait for.
-| booking type | fails with `booking_type.in_use` while bookings use it |
-| booking | removes it (M1 has no cancelled state) |
 
 ### 2.3 Custom fields
 
