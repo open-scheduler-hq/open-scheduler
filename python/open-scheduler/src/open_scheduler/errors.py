@@ -15,6 +15,7 @@ __all__ = [
     "SchedulerError",
     "Stale",
     "Unauthenticated",
+    "UnsupportedMediaType",
     "ValidationFailed",
 ]
 
@@ -79,6 +80,13 @@ class ExternalIdTaken(SchedulerError):
 class Stale(SchedulerError):
     status = 412
     default_code = "booking.stale"
+
+
+class UnsupportedMediaType(SchedulerError):
+    """A request body that isn't `application/json` (spec §5.1). Raised by the API only."""
+
+    status = 415
+    default_code = "unsupported_media_type"
 
 
 class ValidationFailed(SchedulerError):

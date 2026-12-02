@@ -1,0 +1,111 @@
+"""Conventions every endpoint shares (spec §5.1, §5.6): 401 first, 415, problems, validation items, mounting."""
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from open_scheduler.api import create_app
+from open_scheduler.storage import Database
+
+from .build import PROBLEM_JSON, at, call, create, error_items, lab, problem
+from .conftest import HeaderHooks
+
+
+def test_no_user_is_401(client: TestClient) -> None:
+    response = client.get("/v1/workspaces", headers={"X-User": ""})
+    body = problem(response, 401, "unauthenticated")
+    assert body["title"] == "Unauthorized"
+    assert isinstance(body["detail"], str)
+    assert body["params"] == {}
+
+
+def test_401_comes_before_the_shape_check_and_the_media_type(client: TestClient) -> None:
+    problem(client.post("/v1/bookings", json={"bogus": 1}, headers={"X-User": ""}), 401, "unauthenticated")
+    problem(client.post("/v1/bookings", content=b"{not json", headers={"X-User": ""}), 401, "unauthenticated")
+    response = client.post("/v1/workspaces", content=b"name=x", headers={"X-User": "", "Content-Type": "text/plain"})
+    problem(response, 401, "unauthenticated")
+
+
+def test_a_body_that_is_not_json_is_415(client: TestClient) -> None:
+    form = client.post("/v1/workspaces", data={"name": "Lab"})
+    problem(form, 415, "unsupported_media_type")
+    plain = client.post("/v1/workspaces", content=b'{"name": "Lab"}', headers={"Content-Type": "text/plain"})
+    problem(plain, 415, "unsupported_media_type")
+    missing = client.patch("/v1/workspaces/00000000-0000-7000-8000-000000000000", content=b'{"name": "Lab"}')
+    problem(missing, 415, "unsupported_media_type")
+
+
+def test_json_with_a_charset_is_accepted(client: TestClient) -> None:
+    response = client.post(
+        "/v1/workspaces", content=b'{"name": "Lab"}', headers={"Content-Type": "application/json; charset=utf-8"}
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_unknown_property_and_wrong_types_are_value_invalid(client: TestClient) -> None:
+    response = client.post("/v1/workspaces", json={"name": "", "bogus": 1})
+    assert sorted(error_items(response)) == [("value.invalid", ["bogus"]), ("value.invalid", ["name"])]
+    items = {tuple(item["path"]): item for item in response.json()["errors"]}
+    assert items[("name",)]["params"]["reason"] == "string_too_short"
+    assert items[("name",)]["params"]["min_length"] == 1
+
+
+def test_missing_body_and_malformed_json_are_422(client: TestClient) -> None:
+    assert error_items(client.post("/v1/workspaces", json=None)) == [("value.invalid", [])]
+    response = client.post("/v1/workspaces", content=b"{not json", headers={"Content-Type": "application/json"})
+    assert error_items(response) == [("value.invalid", [])]
+
+
+def test_problem_items_have_code_path_and_params(client: TestClient) -> None:
+    room = lab(client)
+    response = client.post(
+        "/v1/bookings",
+        json={
+            "booking_type_id": room.booking_type,
+            "start": "2026-12-14T09:00:00",
+            "end": at(10),
+            "resources": [{"resource_id": room.resource, "amount": 0.00001}],
+        },
+    )
+    assert sorted(error_items(response)) == [
+        ("time.missing_offset", ["start"]),
+        ("value.invalid", ["resources", 0, "amount"]),
+    ]
+    assert all(set(item) == {"code", "path", "params"} for item in response.json()["errors"])
+
+
+def test_unknown_route_and_method_are_problems(client: TestClient) -> None:
+    problem(client.get("/v1/nothing-here"), 404, "not_found")
+    problem(client.put("/v1/workspaces", json={}), 405, "method_not_allowed")
+
+
+def test_path_ids_must_be_uuids(client: TestClient) -> None:
+    assert error_items(client.get("/v1/workspaces/not-a-uuid")) == [("value.invalid", ["workspace_id"])]
+
+
+def test_the_api_mounts_under_a_host_path(db: Database, hooks: HeaderHooks) -> None:
+    host = FastAPI()
+    host.mount("/scheduler", create_app(db, hooks, load_entry_points=False))
+    with TestClient(host, headers={"X-User": "alice"}) as c:
+        response = c.post("/scheduler/v1/workspaces", json={"name": "Lab"})
+        assert response.status_code == 201, response.text
+        assert c.get(f"/scheduler/v1/workspaces/{response.json()['id']}").json()["name"] == "Lab"
+
+
+def test_hooks_receive_the_user_and_tenant(client: TestClient, hooks: HeaderHooks) -> None:
+    create(client, "/workspaces", {"name": "Lab"})
+    check = hooks.checks[-1]
+    assert (check.tenant_id, check.user.id, check.action, check.target) == ("acme", "alice", "tenant.admin", None)
+    call(client, "GET", "/workspaces", status=200, headers={"X-Tenant": "globex"})
+    assert call(client, "GET", "/workspaces", status=200, headers={"X-Tenant": "globex"})["items"] == []
+
+
+def test_errors_are_documented_as_problems_in_openapi(client: TestClient) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+    spec = app.openapi()
+    operation = spec["paths"]["/v1/bookings"]["post"]
+    assert operation["operationId"] == "create_booking"
+    for status in ("401", "403", "409", "415", "422"):
+        content = operation["responses"][status]["content"]
+        assert content[PROBLEM_JSON]["schema"] == {"$ref": "#/components/schemas/Problem"}
+    assert "HTTPValidationError" not in spec["components"]["schemas"]

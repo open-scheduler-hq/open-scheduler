@@ -1,0 +1,130 @@
+"""Workspaces, resource types and resources: the same five endpoints each (spec §5.2)."""
+
+import uuid
+
+from fastapi import Response
+
+from ...schemas import (
+    Page,
+    ResourceIn,
+    ResourceOut,
+    ResourcePatch,
+    ResourceTypeIn,
+    ResourceTypeOut,
+    ResourceTypePatch,
+    WorkspaceIn,
+    WorkspaceOut,
+    WorkspacePatch,
+)
+from ..routing import Cursor, ExternalIdFilter, Limit, Session, make_router, no_content, problems
+
+__all__ = ["resource_types", "resources", "workspaces"]
+
+workspaces = make_router("workspaces")
+resource_types = make_router("resource types")
+resources = make_router("resources")
+
+
+# --- workspaces -------------------------------------------------------------------------------------------------------
+
+
+@workspaces.get("/workspaces", responses=problems())
+def list_workspaces(
+    s: Session, limit: Limit = 100, cursor: Cursor = None, external_id: ExternalIdFilter = None
+) -> Page[WorkspaceOut]:
+    """The workspaces the user may view."""
+    return s.workspaces.list(limit=limit, cursor=cursor, external_id=external_id)
+
+
+@workspaces.post("/workspaces", status_code=201, responses=problems(409, 415))
+def create_workspace(s: Session, body: WorkspaceIn) -> WorkspaceOut:
+    return s.workspaces.create(body)
+
+
+@workspaces.get("/workspaces/{workspace_id}", responses=problems())
+def get_workspace(s: Session, workspace_id: uuid.UUID) -> WorkspaceOut:
+    return s.workspaces.get(workspace_id)
+
+
+@workspaces.patch("/workspaces/{workspace_id}", responses=problems(409, 415))
+def update_workspace(s: Session, workspace_id: uuid.UUID, body: WorkspacePatch) -> WorkspaceOut:
+    return s.workspaces.update(workspace_id, body)
+
+
+@workspaces.delete("/workspaces/{workspace_id}", status_code=204, response_class=Response, responses=problems())
+def delete_workspace(s: Session, workspace_id: uuid.UUID) -> Response:
+    """Deletes the workspace with its tree, booking types and bookings. Resources stay."""
+    s.workspaces.delete(workspace_id)
+    return no_content()
+
+
+# --- resource types ---------------------------------------------------------------------------------------------------
+
+
+@resource_types.get("/resource-types", responses=problems())
+def list_resource_types(
+    s: Session, limit: Limit = 100, cursor: Cursor = None, external_id: ExternalIdFilter = None
+) -> Page[ResourceTypeOut]:
+    return s.resource_types.list(limit=limit, cursor=cursor, external_id=external_id)
+
+
+@resource_types.post("/resource-types", status_code=201, responses=problems(409, 415))
+def create_resource_type(s: Session, body: ResourceTypeIn) -> ResourceTypeOut:
+    return s.resource_types.create(body)
+
+
+@resource_types.get("/resource-types/{resource_type_id}", responses=problems())
+def get_resource_type(s: Session, resource_type_id: uuid.UUID) -> ResourceTypeOut:
+    return s.resource_types.get(resource_type_id)
+
+
+@resource_types.patch("/resource-types/{resource_type_id}", responses=problems(409, 415))
+def update_resource_type(s: Session, resource_type_id: uuid.UUID, body: ResourceTypePatch) -> ResourceTypeOut:
+    return s.resource_types.update(resource_type_id, body)
+
+
+@resource_types.delete(
+    "/resource-types/{resource_type_id}", status_code=204, response_class=Response, responses=problems(409)
+)
+def delete_resource_type(s: Session, resource_type_id: uuid.UUID) -> Response:
+    """409 `resource_type.in_use` while resources use the type."""
+    s.resource_types.delete(resource_type_id)
+    return no_content()
+
+
+# --- resources --------------------------------------------------------------------------------------------------------
+
+
+@resources.get("/resources", responses=problems())
+def list_resources(
+    s: Session,
+    limit: Limit = 100,
+    cursor: Cursor = None,
+    resource_type_id: uuid.UUID | None = None,
+    external_id: ExternalIdFilter = None,
+    q: str | None = None,
+) -> Page[ResourceOut]:
+    """`q` finds resources whose name contains the text, ignoring case."""
+    return s.resources.list(limit=limit, cursor=cursor, resource_type_id=resource_type_id, external_id=external_id, q=q)
+
+
+@resources.post("/resources", status_code=201, responses=problems(409, 415))
+def create_resource(s: Session, body: ResourceIn) -> ResourceOut:
+    return s.resources.create(body)
+
+
+@resources.get("/resources/{resource_id}", responses=problems())
+def get_resource(s: Session, resource_id: uuid.UUID) -> ResourceOut:
+    return s.resources.get(resource_id)
+
+
+@resources.patch("/resources/{resource_id}", responses=problems(409, 415))
+def update_resource(s: Session, resource_id: uuid.UUID, body: ResourcePatch) -> ResourceOut:
+    return s.resources.update(resource_id, body)
+
+
+@resources.delete("/resources/{resource_id}", status_code=204, response_class=Response, responses=problems(409))
+def delete_resource(s: Session, resource_id: uuid.UUID) -> Response:
+    """Removes the resource from every workspace tree. 409 `resource.in_use` while bookings use it."""
+    s.resources.delete(resource_id)
+    return no_content()

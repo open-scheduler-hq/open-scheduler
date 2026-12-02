@@ -1,0 +1,79 @@
+"""The mountable REST API (spec §5): an ASGI app that hosts mount under a path.
+
+    from fastapi import FastAPI
+    from open_scheduler.api import create_app
+
+    host = FastAPI()
+    host.mount("/scheduler", create_app("postgresql+psycopg://…", MyHooks()))
+    # → /scheduler/v1/workspaces, /scheduler/v1/bookings, …
+
+Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `hooks.get_current_user` (no user →
+401) and `hooks.get_tenant_id`, then `hooks.authorize` for each action (spec §4.7).
+"""
+
+from collections.abc import Sequence
+from typing import Any
+
+from fastapi import APIRouter, FastAPI
+from fastapi.openapi.utils import get_openapi
+from sqlalchemy import Engine
+
+from .. import __version__
+from ..hooks import Hooks
+from ..service import Scheduler
+from ..storage import Database
+from .problems import Problem, install_problem_handlers
+from .routes.bookings import bookings
+from .routes.catalogue import resource_types, resources, workspaces
+from .routes.workspace_parts import booking_types, nodes, timeline
+from .routing import STATE_KEY
+
+__all__ = ["create_app"]
+
+API_PREFIX = "/v1"
+
+
+def create_app(
+    db: Database | Engine | str,
+    hooks: Hooks,
+    *,
+    plugins: Sequence[object] = (),
+    load_entry_points: bool = True,
+) -> FastAPI:
+    """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
+    the discovery of installed plugins."""
+    if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
+        raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
+    scheduler = Scheduler(db, hooks, plugins=plugins, load_entry_points=load_entry_points)
+    app = FastAPI(
+        title="Open Scheduler",
+        version=__version__,
+        summary="Resources, workspaces and bookings with capacity rules.",
+        generate_unique_id_function=lambda route: route.name,
+    )
+    setattr(app.state, STATE_KEY, scheduler)
+    install_problem_handlers(app)
+
+    v1 = APIRouter(prefix=API_PREFIX)
+    for router in (workspaces, resource_types, resources, nodes, booking_types, bookings, timeline):
+        v1.include_router(router)
+    app.include_router(v1)
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            schema = get_openapi(
+                title=app.title,
+                version=app.version,
+                summary=app.summary,
+                routes=app.routes,
+                tags=app.openapi_tags,
+            )
+            problem = Problem.model_json_schema(ref_template="#/components/schemas/{model}", mode="serialization")
+            nested: dict[str, Any] = problem.pop("$defs", {})
+            components: dict[str, Any] = schema.setdefault("components", {}).setdefault("schemas", {})
+            components.update({**nested, "Problem": problem})
+            app.openapi_schema = dict(sorted(schema.items()))
+        return app.openapi_schema
+
+    app.openapi = openapi
+    return app

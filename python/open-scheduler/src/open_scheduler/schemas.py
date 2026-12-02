@@ -5,12 +5,22 @@ carry an offset and come back in UTC; decimals have at most 4 decimal places and
 """
 
 import json
+import re
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Generic, TypeVar, cast
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    WithJsonSchema,
+    field_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from .engine.fields import FieldDef
@@ -40,6 +50,7 @@ __all__ = [
     "ResourceTypeOut",
     "ResourceTypePatch",
     "TimelineOut",
+    "UtcDateTime",
     "WarningOut",
     "WorkspaceIn",
     "WorkspaceOut",
@@ -48,6 +59,18 @@ __all__ = [
 ]
 
 MAX_METADATA_BYTES = 16 * 1024
+
+
+_NUMERIC = re.compile(r"^\s*[-+]?\d+(\.\d*)?\s*$")
+
+
+def _timestamp_text(value: Any) -> Any:
+    """Timestamps are RFC 3339 strings (or datetimes in Python): no Unix numbers, not even as strings."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and not _NUMERIC.match(value):
+        return value
+    raise PydanticCustomError("value.invalid", "a timestamp must be an RFC 3339 string such as 2026-12-14T09:00:00Z")
 
 
 def _to_utc(value: datetime) -> datetime:
@@ -73,10 +96,24 @@ def _metadata_size(value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
-UtcDateTime = Annotated[datetime, Field(strict=True), AfterValidator(_to_utc)]
+# Lax parsing, because FastAPI validates request bodies in Python mode (a strict datetime refuses strings there).
+UtcDateTime = Annotated[datetime, BeforeValidator(_timestamp_text), AfterValidator(_to_utc)]
 Number = Annotated[Decimal, PlainSerializer(_json_number, return_type=int | float, when_used="json")]
+
+
+def _number_only(value: Any) -> Any:
+    """Decimals travel as JSON numbers, never strings (spec §5.1); `true` isn't 1 either."""
+    if isinstance(value, str | bool):
+        raise PydanticCustomError("value.invalid", "a number is expected, not {kind}", {"kind": type(value).__name__})
+    return value
+
+
 Amount = Annotated[
-    Decimal, Field(gt=0, max_digits=12, decimal_places=4), PlainSerializer(_json_number, when_used="json")
+    Decimal,
+    BeforeValidator(_number_only),
+    Field(gt=0, max_digits=12, decimal_places=4),
+    PlainSerializer(_json_number, when_used="json"),
+    WithJsonSchema({"type": "number", "exclusiveMinimum": 0, "maximum": 99999999.9999}, mode="validation"),
 ]
 Name = Annotated[str, Field(min_length=1, max_length=200)]
 Description = Annotated[str, Field(max_length=10_000)]
