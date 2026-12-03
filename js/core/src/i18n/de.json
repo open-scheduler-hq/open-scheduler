@@ -63,7 +63,7 @@
   "ui.now": "Jetzt",
   "booking.inactive": "Diese Buchung ist {status, select, declined {abgelehnt} cancelled {storniert} other {abgeschlossen}}: Sie kann nur noch gelöscht werden.",
   "booking.invalid_transition": "Diese Buchung ist {from, select, requested {angefragt} confirmed {bestätigt} declined {abgelehnt} cancelled {storniert} other {abgeschlossen}} und kann daher nicht {to, select, confirmed {genehmigt} declined {abgelehnt} cancelled {storniert} other {geändert}} werden.",
-  "quota.exceeded": "Damit würde „{name}“{hasResource, select, yes { für {resource_name}} other {}}{hasPeriod, select, yes { von {period_start, date, medium} bis {period_end, date, medium}} other {}} überschritten: {used, number} von {unit, select, days {{available, plural, one {# Tag} other {# Tagen}}} hours {{available, plural, one {# Stunde} other {# Stunden}}} working_hours {{available, plural, one {# Arbeitsstunde} other {# Arbeitsstunden}}} bookings {{available, plural, one {# Buchung} other {# Buchungen}}} other {{available, number}}} verbraucht.",
+  "quota.exceeded": "Damit wird „{name}“{hasResource, select, yes { für {resource_name}} other {}}{hasPeriod, select, yes { vom {period_start} bis {period_end}} other {}} überschritten: insgesamt {used}, verfügbar: {available}.",
   "ui.approve": "Genehmigen",
   "ui.decline": "Ablehnen",
   "ui.cancel_booking": "Buchung stornieren",

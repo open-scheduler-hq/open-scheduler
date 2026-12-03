@@ -41,6 +41,17 @@ const DURATION_PARAMS = new Map([
   ['booking.too_soon', 'min'],
   ['booking.too_far_ahead', 'max'],
 ]);
+/** The params of each code that hold a calendar date, `YYYY-MM-DD`: they read as dates, the same in every zone. */
+const DATE_PARAMS = new Map([['quota.exceeded', ['period_start', 'period_end']]]);
+/** The params of each code that hold an amount in the unit its `unit` param names (M2 spec §6.4). */
+const AMOUNT_PARAMS = new Map([['quota.exceeded', ['available', 'used']]]);
+/** A quota unit's unit of `Intl.NumberFormat`; `bookings` are counted with `ui.bookings_count`. */
+const AMOUNT_UNITS = new Map([
+  ['days', 'day'],
+  ['hours', 'hour'],
+  ['working_hours', 'hour'],
+]);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DURATION = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second'] as const;
 
@@ -56,21 +67,48 @@ function durationText(text: string, locale: Locale): string {
   return parts.length > 0 ? new Intl.ListFormat(locale, { style: 'long', type: 'unit' }).format(parts) : text;
 }
 
-function prepare(
-  code: string,
-  params: Params,
-  path: Path,
-  locale: Locale,
-  timeZone: string | undefined,
-): Record<string, unknown> {
+/** A calendar date in words, such as "Jan 1, 2027" or "01.01.2027"; anything else as it is. */
+function dateText(text: string, locale: Locale): string {
+  const day = new Date(`${text}T00:00:00Z`);
+  if (!DATE.test(text) || Number.isNaN(day.getTime())) return text;
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day);
+}
+
+interface Context {
+  locale: Locale;
+  timeZone: string | undefined;
+  /** "3 bookings": `ui.bookings_count` for `count`. */
+  bookings(count: number): string;
+}
+
+/** An amount in a quota's unit, such as "2.5 days", "1 Stunde" or "3 bookings"; a unit it doesn't know, as a number. */
+function amountText(value: unknown, unit: unknown, context: Context): unknown {
+  const amount = typeof value === 'number' ? value : typeof value === 'string' && value !== '' ? Number(value) : NaN;
+  if (Number.isNaN(amount)) return value;
+  if (unit === 'bookings') return context.bookings(amount);
+  const name = typeof unit === 'string' ? AMOUNT_UNITS.get(unit) : undefined;
+  const options: Intl.NumberFormatOptions = name ? { style: 'unit', unit: name, unitDisplay: 'long' } : {};
+  return new Intl.NumberFormat(context.locale, options).format(amount);
+}
+
+function present(value: unknown): 'yes' | 'no' {
+  return typeof value === 'string' && value !== '' ? 'yes' : 'no';
+}
+
+function prepare(code: string, params: Params, path: Path, context: Context): Record<string, unknown> {
+  const { locale, timeZone } = context;
   const parts = path.map(String);
   const values: Record<string, unknown> = {
     path: parts.join('.'),
     field: parts.at(-1) ?? '',
     hasPath: parts.length > 0 ? 'yes' : 'no',
+    hasResource: present(params.resource_name),
+    hasPeriod: present(params.period_start),
   };
   for (const [key, value] of Object.entries(params)) {
     if (typeof value === 'string' && DURATION_PARAMS.get(code) === key) values[key] = durationText(value, locale);
+    else if (typeof value === 'string' && DATE_PARAMS.get(code)?.includes(key)) values[key] = dateText(value, locale);
+    else if (AMOUNT_PARAMS.get(code)?.includes(key)) values[key] = amountText(value, params.unit, context);
     else if (typeof value === 'string' && TIMESTAMP.test(value)) {
       // ICU formats a Date in the browser's zone, so another zone's times go in as its wall clock.
       values[key] = timeZone === undefined ? new Date(value) : wallClock(new Date(value), timeZone);
@@ -95,10 +133,12 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
     return format;
   }
 
+  const context: Context = { locale, timeZone, bookings: (count) => t('ui.bookings_count', { count }) };
+
   function t(code: string, params: Params = {}, path: Path = []): string {
     const known = Object.hasOwn(catalog, code) ? code : 'unknown';
     try {
-      return String(compile(known).format(prepare(known, params, path, locale, timeZone)));
+      return String(compile(known).format(prepare(known, params, path, context)));
     } catch {
       return String(compile('unknown').format({})); // a param the message needs is missing
     }

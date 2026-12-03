@@ -53,6 +53,9 @@ const CODES = [
   'booking.outside_working_time',
   'booking.overlap',
   'booking.blocked',
+  'booking.inactive',
+  'booking.invalid_transition',
+  'quota.exceeded',
   // warnings
   'booking.over_capacity',
   // the client's own
@@ -74,6 +77,16 @@ const UI = [
   'ui.close',
   'ui.blocked',
   'ui.now',
+  'ui.approve',
+  'ui.decline',
+  'ui.cancel_booking',
+  'ui.pending',
+  'ui.comment',
+  'ui.back',
+  'ui.approve_title',
+  'ui.decline_title',
+  'ui.cancel_title',
+  'ui.bookings_count',
 ];
 
 const SAMPLE_PARAMS = {
@@ -101,6 +114,16 @@ const SAMPLE_PARAMS = {
   name: 'Year-end closing',
   blocked_period_id: 'bp1',
   booking_ids: ['b1'],
+  from: 'requested',
+  to: 'confirmed',
+  quota_id: 'q1',
+  subject: 'r1',
+  unit: 'days',
+  period_start: '2027-01-01',
+  period_end: '2027-12-31',
+  available: 25,
+  used: 26,
+  count: 3,
 };
 
 describe('labels', () => {
@@ -122,6 +145,7 @@ describe('messages', () => {
     for (const code of [...CODES, ...UI]) {
       const text = t(code, SAMPLE_PARAMS, ['fields', 'serial']);
       expect(text, code).not.toMatch(/[{}]/);
+      if (code !== 'unknown') expect(text, code).not.toBe(t('unknown')); // no param it needs is missing
       expect(text.length, code).toBeGreaterThan(code.startsWith('ui.') ? 1 : 5);
     }
   });
@@ -168,6 +192,92 @@ describe('messages', () => {
     expect(new Set(scopes).size).toBe(2);
     expect(grids[0]).toContain('15');
     for (const text of [...grids, ...scopes]) expect(text).not.toMatch(/[{}]/);
+  });
+});
+
+describe('status messages', () => {
+  it('say why a booking can’t change, in each language', () => {
+    const en = createTranslator('en');
+    const de = createTranslator('de');
+    expect(en.t('booking.inactive', { status: 'cancelled' })).toBe(
+      'This booking is cancelled: it can only be deleted.',
+    );
+    expect(de.t('booking.inactive', { status: 'declined' })).toBe(
+      'Diese Buchung ist abgelehnt: Sie kann nur noch gelöscht werden.',
+    );
+    expect(en.t('booking.invalid_transition', { from: 'cancelled', to: 'confirmed' })).toBe(
+      'This booking is cancelled, so it can’t be approved.',
+    );
+    expect(de.t('booking.invalid_transition', { from: 'confirmed', to: 'declined' })).toBe(
+      'Diese Buchung ist bestätigt und kann daher nicht abgelehnt werden.',
+    );
+  });
+});
+
+describe('quota messages', () => {
+  const EXCEEDED = {
+    quota_id: 'q1',
+    name: 'Annual leave',
+    subject: 'r1',
+    unit: 'days',
+    period_start: '2027-01-01',
+    period_end: '2027-12-31',
+    available: 25,
+    used: 26,
+    resource_id: 'r1',
+    resource_name: 'Alice',
+  };
+
+  it('say which quota, for whom and when, with the amounts in its unit', () => {
+    expect(createTranslator('en').t('quota.exceeded', EXCEEDED)).toBe(
+      'This exceeds “Annual leave” for Alice from Jan 1, 2027 to Dec 31, 2027: 26 days in total, 25 days available.',
+    );
+    expect(createTranslator('de').t('quota.exceeded', EXCEEDED)).toBe(
+      'Damit wird „Annual leave“ für Alice vom 01.01.2027 bis 31.12.2027 überschritten: insgesamt 26 Tage, ' +
+        'verfügbar: 25 Tage.',
+    );
+  });
+
+  it('leave out the resource and the period when the quota has none', () => {
+    const plain = {
+      ...EXCEEDED,
+      name: 'Room bookings',
+      unit: 'bookings',
+      period_start: null,
+      period_end: null,
+      available: 10,
+      used: 11,
+      resource_id: undefined,
+      resource_name: undefined,
+    };
+    expect(createTranslator('en').t('quota.exceeded', plain)).toBe(
+      'This exceeds “Room bookings”: 11 bookings in total, 10 bookings available.',
+    );
+    expect(createTranslator('de').t('quota.exceeded', plain)).toBe(
+      'Damit wird „Room bookings“ überschritten: insgesamt 11 Buchungen, verfügbar: 10 Buchungen.',
+    );
+  });
+
+  it.each([
+    ['en', 'days', '2.5 days in total, 1 day available'],
+    ['de', 'days', 'insgesamt 2,5 Tage, verfügbar: 1 Tag'],
+    ['en', 'hours', '2.5 hours in total, 1 hour available'],
+    ['de', 'hours', 'insgesamt 2,5 Stunden, verfügbar: 1 Stunde'],
+    ['en', 'working_hours', '2.5 hours in total, 1 hour available'],
+    ['de', 'working_hours', 'insgesamt 2,5 Stunden, verfügbar: 1 Stunde'],
+    ['en', 'bookings', '3 bookings in total, 1 booking available'],
+    ['de', 'bookings', 'insgesamt 3 Buchungen, verfügbar: 1 Buchung'],
+    ['en', 'kg', '2.5 in total, 1 available'],
+  ] as const)('%s writes amounts in %s', (locale, unit, words) => {
+    const used = unit === 'bookings' ? 3 : 2.5;
+    expect(createTranslator(locale).t('quota.exceeded', { ...EXCEEDED, unit, used, available: 1 })).toContain(words);
+  });
+
+  it('show the period as calendar dates, whatever the zone', () => {
+    const t = createTranslator('en', { timeZone: 'Pacific/Honolulu' }).t;
+    expect(t('quota.exceeded', EXCEEDED)).toContain('from Jan 1, 2027 to Dec 31, 2027');
+    const de = createTranslator('de', { timeZone: 'Pacific/Kiritimati' }).t;
+    expect(de('quota.exceeded', EXCEEDED)).toContain('vom 01.01.2027 bis 31.12.2027');
   });
 });
 

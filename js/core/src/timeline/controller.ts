@@ -19,7 +19,14 @@ import type {
 } from '../api/types';
 import { alignEdit, gridOf } from '../time/grid';
 import { displayZone, fromWallClock, isZone, wallClock } from '../time/zone';
-import { type BookingRows, bookingRows, type MappingOptions, type SchedulerData, toSchedulerData } from './mapping';
+import {
+  type BookingRows,
+  bookingRows,
+  isShown,
+  type MappingOptions,
+  type SchedulerData,
+  toSchedulerData,
+} from './mapping';
 
 export interface Failure {
   ok: false;
@@ -30,6 +37,9 @@ export interface Failure {
 
 export type EditResult = { ok: true; booking: BookingWrite; warnings: Warning[] } | Failure;
 export type RemoveResult = { ok: true; id: string } | Failure;
+export type StatusAction = 'approve' | 'decline' | 'cancel';
+/** `shown`: the booking still shows on the timeline (requested or confirmed); if not, the view removes it. */
+export type StatusResult = { ok: true; booking: Booking; shown: boolean } | Failure;
 
 /**
  * A drag or a resize: new times (display wall clock), and/or one resource of the booking swapped for the row it was
@@ -276,6 +286,50 @@ export class TimelineController {
     if (!answer.response.ok) return failure(problemFromResponse(answer.response, answer.error));
     this.#bookings.delete(id);
     return { ok: true, id };
+  }
+
+  /** `requested` → `confirmed` (M2 spec §5.2); the comment goes into the booking's history. */
+  approve(id: string, comment?: string): Promise<StatusResult> {
+    return this.#act('approve', id, comment);
+  }
+
+  /** `requested` → `declined`: the booking stops counting and leaves the timeline. */
+  decline(id: string, comment?: string): Promise<StatusResult> {
+    return this.#act('decline', id, comment);
+  }
+
+  /** `requested` or `confirmed` → `cancelled`: the booking stops counting and leaves the timeline. */
+  cancel(id: string, comment?: string): Promise<StatusResult> {
+    return this.#act('cancel', id, comment);
+  }
+
+  /**
+   * Sends `If-Match` with the version it knows, and a body only with a comment (trimmed; one of only spaces is none).
+   * Remembers a booking that's still shown and forgets one that isn't.
+   */
+  async #act(action: StatusAction, id: string, comment?: string): Promise<StatusResult> {
+    const text = comment?.trim() ?? '';
+    const init = {
+      params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)) },
+      ...(text === '' ? {} : { body: { comment: text } }),
+    };
+    const send = {
+      approve: () => this.client.POST('/v1/bookings/{booking_id}/approve', init),
+      decline: () => this.client.POST('/v1/bookings/{booking_id}/decline', init),
+      cancel: () => this.client.POST('/v1/bookings/{booking_id}/cancel', init),
+    }[action];
+    let answer: Answer<Booking>;
+    try {
+      answer = await send();
+    } catch (error) {
+      return failure(networkProblem(error));
+    }
+    if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
+    const booking = answer.data;
+    const shown = isShown(booking.status);
+    if (shown) this.#bookings.set(booking.id, booking);
+    else this.#bookings.delete(booking.id);
+    return { ok: true, booking, shown };
   }
 
   async #write(send: () => Promise<Answer<BookingWrite>>): Promise<EditResult> {

@@ -4,7 +4,8 @@
  * - Rows: resource nodes use the resource id (bookable, even with children); group nodes use the node id and are not
  *   bookable. Groups always have `children`, so they show as folders; resources only when they have any.
  * - Events: one per booking; one assignment per booking resource (`<bookingId>:<resourceId>`), so a booking with
- *   several resources shows on each of their rows.
+ *   several resources shows on each of their rows. A booking that waits for approval has the class `os-pending`.
+ *   The timeline only shows bookings that count, requested or confirmed (M2 spec §5.1).
  * - Busy blocks (load from other workspaces) become grey read-only events `busy:<n>`.
  * - Ranges (M2 spec §10.3): per resource row, its calendar's non-working time and the blocked periods over it.
  *
@@ -33,6 +34,7 @@ export interface EventRow {
   busy: boolean;
   eventColor?: string | undefined;
   bookingTypeId?: string;
+  status?: Booking['status'];
   version?: number;
   description?: string | null;
   draggable?: boolean;
@@ -82,6 +84,11 @@ export function assignmentId(bookingId: string, resourceId: string): string {
   return `${bookingId}:${resourceId}`;
 }
 
+/** Whether a booking with `status` shows on the timeline: requested or confirmed (M2 spec §5.1). */
+export function isShown(status: Booking['status']): boolean {
+  return status === 'requested' || status === 'confirmed';
+}
+
 function shown(iso: string, zone: string | undefined): Date {
   return zone === undefined ? new Date(iso) : wallClock(new Date(iso), zone);
 }
@@ -97,8 +104,10 @@ export function bookingRows(booking: Booking, type: BookingType | undefined, zon
       busy: false,
       eventColor: type?.color,
       bookingTypeId: booking.booking_type_id,
+      status: booking.status,
       version: booking.version,
       description: booking.description,
+      cls: booking.status === 'requested' ? 'os-pending' : '',
     },
     assignments: booking.resources.map((allocation) => ({
       id: assignmentId(booking.id, allocation.resource_id),

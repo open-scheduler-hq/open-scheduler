@@ -19,6 +19,8 @@ export {
   type LoadOptions,
   type MoveChange,
   type RemoveResult,
+  type StatusAction,
+  type StatusResult,
   TimelineController,
   type TimelineControllerOptions,
 } from './timeline/controller';
@@ -28,6 +30,7 @@ export {
   type BookingRows,
   bookingRows,
   type EventRow,
+  isShown,
   type MappingOptions,
   type RangeRow,
   type ResourceRow,

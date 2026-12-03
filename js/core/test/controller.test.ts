@@ -156,6 +156,70 @@ describe('TimelineController', () => {
   });
 });
 
+describe('TimelineController statuses', () => {
+  const AFTER = { approve: 'confirmed', decline: 'declined', cancel: 'cancelled' } as const;
+
+  it.each(['approve', 'decline', 'cancel'] as const)(
+    '%s posts to its own route with If-Match, and sends a body only with a comment',
+    async (action) => {
+      const { controller, requests } = await loaded(() => jsonResponse(booking({ status: AFTER[action], version: 4 })));
+      await controller[action](B1);
+      expect(requests[1]?.method).toBe('POST');
+      expect(new URL(requests[1]?.url ?? '').pathname).toBe(`/scheduler/v1/bookings/${B1}/${action}`);
+      expect(requests[1]?.headers.get('if-match')).toBe('"3"');
+      expect(requests[1]?.headers.get('content-type')).toBeNull();
+      expect(await requests[1]?.text()).toBe('');
+      await controller.load(FROM, TO);
+      await controller[action](B1, ' \n ');
+      expect(await requests[3]?.text()).toBe('');
+      await controller.load(FROM, TO);
+      await controller[action](B1, ' Enjoy your trip! ');
+      expect(requests[5]?.headers.get('if-match')).toBe('"3"');
+      expect(requests[5]?.headers.get('content-type')).toBe('application/json');
+      expect(await requests[5]?.json()).toEqual({ comment: 'Enjoy your trip!' });
+    },
+  );
+
+  it('remembers a booking that stays shown, and forgets one that no longer is', async () => {
+    const answers = [booking({ status: 'confirmed', version: 4 }), booking({ status: 'cancelled', version: 5 })];
+    const { controller, requests } = await loaded(() => jsonResponse(answers.shift()));
+    expect(await controller.approve(B1)).toEqual({
+      ok: true,
+      booking: booking({ status: 'confirmed', version: 4 }),
+      shown: true,
+    });
+    expect(controller.known(B1)).toMatchObject({ status: 'confirmed', version: 4 });
+    expect(await controller.cancel(B1, 'Plans changed')).toMatchObject({ ok: true, shown: false });
+    expect(requests[2]?.headers.get('if-match')).toBe('"4"');
+    expect(controller.known(B1)).toBeUndefined();
+  });
+
+  it('forgets a declined booking', async () => {
+    const { controller } = await loaded(() => jsonResponse(booking({ status: 'declined', version: 4 })));
+    expect(await controller.decline(B1, 'Not this week')).toMatchObject({
+      ok: true,
+      booking: { status: 'declined' },
+      shown: false,
+    });
+    expect(controller.known(B1)).toBeUndefined();
+  });
+
+  it.each([
+    [403, 'forbidden', false],
+    [409, 'booking.invalid_transition', false],
+    [412, 'booking.stale', true],
+  ] as const)('returns a %i problem, with a reload only when the view is out of date', async (status, code, reload) => {
+    const { controller } = await loaded(() => jsonResponse(problem(status, code), status));
+    expect(await controller.approve(B1, 'Fine')).toEqual({ ok: false, problem: problem(status, code), reload });
+    expect(controller.known(B1)?.version).toBe(3);
+  });
+
+  it('turns a network failure into a problem', async () => {
+    const { controller } = await loaded(() => Promise.reject(new TypeError('Failed to fetch')));
+    expect(await controller.cancel(B1)).toMatchObject({ ok: false, reload: false, problem: { code: 'network.error' } });
+  });
+});
+
 describe('createApiClient', () => {
   it('adds the host headers to every request and sends cookies for the same origin', async () => {
     const server = fakeFetch(() => jsonResponse({ items: [], next_cursor: null }));

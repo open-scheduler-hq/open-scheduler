@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toSchedulerData } from '../src/timeline/mapping';
+import { isShown, toSchedulerData } from '../src/timeline/mapping';
 import { B1, blockedPeriod, booking, DEVICE, GROUP, R1, R2, R3, R4, resourceType, TYPE, timeline } from './fixtures';
 
 describe('toSchedulerData', () => {
@@ -35,6 +35,21 @@ describe('toSchedulerData', () => {
       { id: `${B1}:${R1}`, eventId: B1, resourceId: R1, amount: null },
       { id: `${B1}:${R2}`, eventId: B1, resourceId: R2, amount: 50 },
     ]);
+  });
+
+  it('gives each event its status, and marks a booking that waits for approval as pending', () => {
+    const data = timeline();
+    data.bookings = [booking(), booking({ id: 'b2', status: 'requested' })];
+    const { events } = toSchedulerData(data);
+    expect(events.filter((row) => !row.busy).map((row) => [row.id, row.status, row.cls])).toEqual([
+      [B1, 'confirmed', ''],
+      ['b2', 'requested', 'os-pending'],
+    ]);
+  });
+
+  it('shows requested and confirmed bookings, and no others', () => {
+    const statuses = ['requested', 'confirmed', 'declined', 'cancelled'] as const;
+    expect(statuses.map((status) => isShown(status))).toEqual([true, true, false, false]);
   });
 
   it('turns busy blocks into grey events that cannot be dragged, resized or edited', () => {
