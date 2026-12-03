@@ -1,0 +1,157 @@
+"""Who sees what (M3 spec §4): the one module that asks the host whether the user may see a booking (`booking.view`),
+its private fields (`booking.view_private`), a resource's private fields (`resource.view_private`) and a quota
+subject's numbers (`quota.view_private`), and that hides what they may not (spec §12: a read path that forgets privacy
+is the risk this module answers).
+
+A `Visibility` lives for one operation. Its answers are kept in the operation's session, by record and version, so a
+booking is asked about once per operation, and again once it has changed. Without hooks, everything is shown and
+nothing is asked.
+"""
+
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TypeVar
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from ..engine.fields import FieldDef
+from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, ResourceOut, SeriesOut
+from ..storage import OSSession
+from ..storage.models import Booking, BookingType
+from .context import BookingTarget, Context, field_defs
+from .convert import booking_out
+
+__all__ = ["PRIVATE_BLOCK_NAMESPACE", "SplitIds", "Visibility", "private_block", "redact_fields"]
+
+# Private blocks' ids are name-based UUIDs of the bookings' ids in this namespace (M3 spec §4.7). Never change it:
+# clients keep blocks by id across loads.
+PRIVATE_BLOCK_NAMESPACE = uuid.UUID("0e7b3c52-5d1f-4c4a-9f68-2b6f3e0d8a17")
+_ANSWERS = "open_scheduler.visibility"
+
+Shown = TypeVar("Shown", bound=BookingOut | SeriesOut)
+
+
+@dataclass(frozen=True)
+class SplitIds:
+    """Booking ids as the user may be told them (M3 spec §4.4): `listed`, those they may view, in any workspace, in the
+    order given; `private`, how many others are in the workspace asked about; `other_workspaces`, how many elsewhere."""
+
+    listed: list[uuid.UUID]
+    private: int
+    other_workspaces: int
+
+
+class Visibility:
+    def __init__(self, ctx: Context, s: OSSession) -> None:
+        self._ctx = ctx
+        self._s = s
+        self._answers: dict[tuple[object, ...], bool] = s.info.setdefault(_ANSWERS, {})
+
+    def prime(self, targets: Iterable[BookingTarget]) -> None:
+        """Read what checks about all these bookings need (their rows' users, their types' privacy) in one query
+        each, before asking about each of them."""
+        self._ctx.prime_facts(self._s, targets)
+
+    def booking(self, target: BookingTarget) -> bool:
+        """Whether the user may see the booking, draft or series template at all (`booking.view`)."""
+        return self._ask("booking.view", target)
+
+    def booking_fields(self, target: BookingTarget, defs: Sequence[FieldDef]) -> bool:
+        """Whether the user may see the booking's private fields (`booking.view_private`), asked only when its type
+        has some."""
+        return not any(d.private for d in defs) or self._ask("booking.view_private", target)
+
+    def redacted(self, target: Shown, defs: Sequence[FieldDef]) -> Shown:
+        """The booking or series as the user may see it: without private fields' values unless they may see them
+        (M3 spec §4.6). Nothing else changes."""
+        if self.booking_fields(target, defs):
+            return target
+        return target.model_copy(update={"fields": redact_fields(target.fields, defs)})
+
+    def redacted_resource(self, resource: ResourceOut, defs: Sequence[FieldDef]) -> ResourceOut:
+        """The resource without its private fields' values, unless the user may see them (`resource.view_private`,
+        asked only when its type has private fields)."""
+        if not any(d.private for d in defs) or self._ask("resource.view_private", resource):
+            return resource
+        return resource.model_copy(update={"fields": redact_fields(resource.fields, defs)})
+
+    def quota_counts_private(self, quota: QuotaOut) -> bool:
+        """Whether the quota counts a private booking type, so its numbers tell about private bookings (§4.5)."""
+        private = self._ctx.private_types(self._s, quota.booking_type_ids)
+        return any(private.get(id, False) for id in quota.booking_type_ids)
+
+    def quota_subject(self, quota: QuotaOut, subject: str, user_id: str | None) -> bool:
+        """Whether the user may see the subject's numbers of the quota (`quota.view_private`), asked only when the
+        quota counts a private type. `user_id`: the user the subject is (M3 spec §4.5)."""
+        if self._ctx.hooks is None or not self.quota_counts_private(quota):
+            return True
+        return self._ask("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+
+    def split(self, ids: Iterable[uuid.UUID], workspace_id: uuid.UUID) -> SplitIds:
+        """Booking ids that the user may see listed, and the others counted by workspace (M3 spec §4.4). Ids of
+        bookings that don't exist are left out. A few queries, however many ids there are."""
+        wanted = list(dict.fromkeys(ids))
+        if not wanted:
+            return SplitIds([], 0, 0)
+        rows = self._s.scalars(
+            select(Booking).where(Booking.id.in_(wanted)).options(selectinload(Booking.allocations))
+        ).all()
+        types = self._s.scalars(select(BookingType).where(BookingType.id.in_({r.booking_type_id for r in rows})))
+        defs = {t.id: field_defs(t.field_defs) for t in types}
+        found = {row.id: booking_out(row, defs[row.booking_type_id]) for row in rows}
+        self.prime(found.values())
+        listed: list[uuid.UUID] = []
+        private = other_workspaces = 0
+        for id in wanted:
+            booking = found.get(id)
+            if booking is None:
+                continue
+            if self.booking(booking):
+                listed.append(id)
+            elif booking.workspace_id == workspace_id:
+                private += 1
+            else:
+                other_workspaces += 1
+        return SplitIds(listed, private, other_workspaces)
+
+    def _ask(self, action: str, target: object) -> bool:
+        if self._ctx.hooks is None:
+            return True
+        key = _key(action, target)
+        if key is None:
+            return self._ctx.allowed(action, target)
+        answer = self._answers.get(key)
+        if answer is None:
+            answer = self._answers[key] = self._ctx.allowed(action, target)
+        return answer
+
+
+def _key(action: str, target: object) -> tuple[object, ...] | None:
+    """What an answer is kept under: the record and its version, so a changed record is asked about again. Drafts
+    aren't kept."""
+    if isinstance(target, BookingOut | SeriesOut):
+        return (action, target.id, target.version)
+    if isinstance(target, ResourceOut):
+        return (action, target.id, target.updated_at)
+    if isinstance(target, QuotaSubject):
+        return (action, target.quota.id, target.subject)
+    return None
+
+
+def redact_fields(values: Mapping[str, object], defs: Sequence[FieldDef]) -> dict[str, object]:
+    """The values without those of private fields, as if they weren't set (M3 spec §4.6)."""
+    private = {d.key for d in defs if d.private}
+    return {key: value for key, value in values.items() if key not in private}
+
+
+def private_block(booking: BookingOut, label: str) -> PrivateBookingOut:
+    """A booking the user may not view, as the timeline shows it (M3 spec §4.7)."""
+    return PrivateBookingOut(
+        id=uuid.uuid5(PRIVATE_BLOCK_NAMESPACE, str(booking.id)),
+        resources=booking.resources,
+        start=booking.start,
+        end=booking.end,
+        label=label,
+    )

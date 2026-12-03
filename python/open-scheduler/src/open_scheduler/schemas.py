@@ -1363,6 +1363,18 @@ WorkspaceAction = Literal["book", "admin"]  # `workspace.book`, `workspace.admin
 BookingAction = Literal["update", "delete", "cancel", "approve"]  # `booking.<name>`; `approve` covers declining
 
 
+class PrivateBookingOut(_Out):
+    """A booking the user may not view, as the timeline shows it (M3 spec §4.7): where, when, and its type's
+    `private_label` (empty: the UI's word for "Private"). `id` is derived from the booking's id (a name-based UUID): the
+    same across changes, without telling when the booking was made."""
+
+    id: uuid.UUID
+    resources: list[AllocationOut]
+    start: datetime
+    end: datetime
+    label: str
+
+
 class TimelineOut(_Out):
     """Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8)."""
 

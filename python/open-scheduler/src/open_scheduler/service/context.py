@@ -151,7 +151,7 @@ class Context:
         ids = [a.resource_id for a in target.resources]
         known = self._resource_users(s, ids)
         users = {id: user for id in ids if (user := known[id]) is not None}
-        private = self._private_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
+        private = self.private_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
         return access.booking_facts(
             self.user.id, target.booked_for, target.created_by, access.users_in(ids, users), private=private
         )
@@ -163,7 +163,7 @@ class Context:
         if self.hooks is not None:
             listed = list(targets)
             self._resource_users(s, [a.resource_id for target in listed for a in target.resources])
-            self._private_types(s, [target.booking_type_id for target in listed])
+            self.private_types(s, [target.booking_type_id for target in listed])
 
     def _resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
         """The user each resource is, or None, for at least `ids`: each resource is read once per session."""
@@ -174,7 +174,7 @@ class Context:
             known.update({id: found.get(id) for id in missing})
         return known
 
-    def _private_types(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    def private_types(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, bool]:
         """Whether each booking type is private, for at least `ids`: each type is read once per session."""
         known: dict[uuid.UUID, bool] = s.info.setdefault(_PRIVATE_TYPES, {})
         missing = [id for id in dict.fromkeys(ids) if id not in known]
