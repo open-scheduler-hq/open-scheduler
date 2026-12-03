@@ -275,13 +275,15 @@ class Quotas(_QuotaAccess):
 
     def recompute(self, id: uuid.UUID, data: QuotaRecomputeIn) -> QuotaRecomputeOut:
         """Count the quota's active bookings again with today's calendars (M2 spec §6.2): those of `subject` (all if
-        None) that end after `from`, replacing their rows dated `from` or later (all if None)."""
+        None) that end after `from`, replacing their rows dated `from` or later (all if None). The answer counts the
+        subject's bookings, so naming one the user may not see is 403 (M3 spec §4.5)."""
         with self._ctx.write() as s:
             quota = self._writable(s, id)
             subject: str | None = None
             if data.subject is not None:
                 subject, issues = _subject(s, quota, data.subject, ("subject",))
                 raise_issues(issues)
+                self._require_subject(s, quota, subject)
             workspace = get_or_404(s, Workspace, quota.workspace_id)
             ids = select(Booking.id).where(
                 Booking.workspace_id == quota.workspace_id, Booking.booking_type_id.in_(_type_uuids(quota))

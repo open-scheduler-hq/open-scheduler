@@ -247,15 +247,15 @@ def test_projects_shows_alices_vacation_in_detail_or_as_busy(scheduler: Schedule
     with open_session(scheduler) as s:
         alice = resource_ids(s)["Alice"]
     hooked = Scheduler(scheduler.db, DemoHooks(), load_entry_points=False)
-    projects, window = report.workspaces["Projects"].id, {"start": berlin(day(7)), "end": berlin(day(14))}
+    projects, start, end = report.workspaces["Projects"].id, berlin(day(7)), berlin(day(14))
     with hooked.session(TENANT_ID, USERS["dana"]) as s:
-        dana = s.timeline(projects, **window)
+        dana = s.timeline(projects, start=start, end=end)
     assert [(b.start, b.end, b.load) for b in dana.busy if b.resource_id == alice] == [
         (berlin(day(7)), berlin(day(12)), 100)
     ]
     assert dana.others == []
     with hooked.session(TENANT_ID, USERS["alice"]) as s:
-        own = s.timeline(projects, **window)
+        own = s.timeline(projects, start=start, end=end)
     assert [b.resource_id for b in own.busy] == []
     assert [w.name for w in own.other_workspaces] == ["Vacation"]
     assert {t.name for t in own.other_booking_types} == {"Vacation"}

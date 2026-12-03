@@ -1,0 +1,782 @@
+"""The privacy sweep (M3 spec §4; the plan's Review Focus 1): private values hold a marker, and no answer of any route
+to a user who may not see them carries it: reads, write answers, 409 and 422 bodies, dry runs, a series' rejected
+and skipped occurrences, balances and the timeline.
+
+Alice may do anything; she fills the tenant. Frank administers the clinic's workspace and may book for anyone there,
+but holds neither `booking.view_private` nor `booking.approve`; in the lab he may only view. The ready-made model,
+`decide()`, answers his checks. Ann may approve in the clinic, but not see private values either: the approve and
+decline probes ask as her too. Each route of the OpenAPI document has a probe in `PROBES`: the requests made there,
+each with the status it must get, so that a probe can't pass by missing its target. A route without a probe fails
+`test_every_route_has_a_probe`.
+
+The private values: Bob's sick leave (a private type: its description, metadata, external id and fields); Zed's sick
+leave on the locum's row, Zed being named only in private data, so that a leaked quota subject shows the marker too;
+a private series; the private agenda of Bob's meeting, a public type, and the comment Alice approved it with; the
+private topic of Bob's training in the lab; the lab's private checkup on Bob; the private note on Bob's row; a grant
+to Zed. Numbers can't hold the marker: the probes check that balances, `usage` and quota findings leave out the
+subjects Frank may not see.
+"""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from open_scheduler.hooks import AuthCheck
+from open_scheduler.permissions import decide
+
+from .build import at, call, create
+from .conftest import HeaderHooks
+
+MARKER = "s3cr3t"
+ZED = f"zed-{MARKER}"  # a user only private data names
+CLINIC_ADMIN = ["workspace.view", "workspace.admin", "booking.book_own", "booking.book_any"]
+WINDOW = {"from": at(0, day=1), "to": at(0, day=31)}
+TIMELINE = {"from": at(0), "to": at(0, day=17)}
+DRY_RUN = {"dry_run": "true"}
+BLOCK_KEYS = {"id", "resources", "start", "end", "label"}
+QUOTA_KEPT = {"quota_id", "name", "period_start", "period_end"}
+
+
+def text(key: str, *, private: bool = False) -> dict[str, Any]:
+    return {"key": key, "label": key.title(), "type": "text", "private": private}
+
+
+@dataclass(frozen=True)
+class Seed:
+    clinic: str
+    lab: str
+    person: str
+    bob: str
+    locum: str
+    group: str
+    calendar: str
+    sick: str
+    meeting: str
+    standby: str
+    bobs_sick: str
+    zeds_sick: str
+    meeting_booking: str
+    private_series: str
+    public_series: str
+    requests: list[str]  # the public series' two days, waiting for approval
+    sick_days: str
+    zeds_grant: str
+    zeds_allowance: str
+    blocked_period: str
+    role: str
+    assignment: str
+
+
+def booking(kind: str, resource: str, start: str, end: str, **extra: Any) -> dict[str, Any]:
+    return {"booking_type_id": kind, "start": start, "end": end, "resources": [{"resource_id": resource}], **extra}
+
+
+def seed(alice: TestClient) -> Seed:
+    calendar = create(alice, "/calendars", {"name": "Hours", "time_zone": "Europe/Berlin"})["id"]
+    clinic = create(alice, "/workspaces", {"name": "Clinic"})["id"]
+    lab = create(alice, "/workspaces", {"name": "Lab"})["id"]
+    person = create(
+        alice, "/resource-types", {"name": "Person", "field_defs": [text("team"), text("note", private=True)]}
+    )
+    bob = create(
+        alice,
+        "/resources",
+        {"resource_type_id": person["id"], "name": "Bob", "user_id": "bob", "fields": {"team": "A", "note": MARKER}},
+    )["id"]
+    locum = create(alice, "/resources", {"resource_type_id": person["id"], "name": "Locum", "fields": {"team": "B"}})
+    group = create(alice, f"/workspaces/{clinic}/nodes", {"label": "Team"})["id"]
+    for workspace, row in ((clinic, bob), (clinic, locum["id"]), (lab, bob)):
+        create(alice, f"/workspaces/{workspace}/nodes", {"resource_id": row})
+
+    def kind(workspace: str, name: str, **fields: Any) -> str:
+        return create(alice, "/booking-types", {"workspace_id": workspace, "name": name, **fields})["id"]
+
+    absent = {"privacy": "private", "private_label": "Absent", "blocks": "everywhere", "on_conflict": "warn"}
+    sick = kind(clinic, "Sick leave", **absent, field_defs=[text("note")])
+    meeting = kind(clinic, "Meeting", approval="required", field_defs=[text("agenda", private=True), text("room")])
+    overlap = {"kind": "overlap", "booking_type_ids": [sick], "on_violation": "warn"}
+    standby = kind(clinic, "Standby", on_conflict="warn", rules=[overlap])
+    training = kind(lab, "Training", blocks="everywhere", field_defs=[text("topic", private=True)])
+    checkup = kind(lab, "Checkup", privacy="private", blocks="everywhere")
+
+    def quota(name: str, allowance: float, on_exceed: str) -> str:
+        counts = {"booking_type_ids": [sick], "unit": "days", "per": "user", "period": "year"}
+        body = {"workspace_id": clinic, "name": name, **counts, "allowance": allowance, "on_exceed": on_exceed}
+        return create(alice, "/quotas", body)["id"]
+
+    sick_days = quota("Sick days", 10, "reject")
+    quota("Sick days to talk about", 0.5, "warn")
+    private = {"description": MARKER, "metadata": {"why": MARKER}, "fields": {"note": MARKER}}
+    bobs_sick = create(alice, "/bookings", booking(sick, bob, at(8), at(12), external_id=f"{MARKER}-1", **private))
+    zeds_sick = create(alice, "/bookings", booking(sick, locum["id"], at(9), at(10), booked_for=ZED, **private))
+    agenda = {"agenda": MARKER, "room": "R1"}
+    meeting_booking = create(alice, "/bookings", booking(meeting, bob, at(13), at(14), fields=agenda))["id"]
+    call(alice, "POST", f"/bookings/{meeting_booking}/approve", {"comment": MARKER}, status=200)
+    create(alice, "/bookings", booking(training, bob, at(15), at(16), fields={"topic": MARKER}))
+    create(alice, "/bookings", booking(checkup, bob, at(17), at(18), description=MARKER))
+    daily = {"rule": "FREQ=DAILY;COUNT=2"}
+    template = booking(sick, locum["id"], at(9, day=15), at(10, day=15), booked_for=ZED, **daily, **private)
+    private_series = create(alice, "/series", {**template, "external_id": f"{MARKER}-2"})["id"]
+    public_series = create(
+        alice, "/series", booking(meeting, bob, at(11, day=15), at(12, day=15), fields=agenda, **daily)
+    )["id"]
+    days = {"workspace_id": clinic, "series_id": public_series, **WINDOW}
+    requests = [item["id"] for item in call(alice, "GET", "/bookings", status=200, params=days)["items"]]
+    grant = {"subject": ZED, "amount": 2, "valid_from": "2026-01-01", "note": MARKER, "external_id": f"{MARKER}-3"}
+    zeds_grant = create(alice, f"/quotas/{sick_days}/grants", {**grant, "metadata": {"why": MARKER}})["id"]
+    allowance = {"subject": ZED, "amount": 12, "valid_from": "2026-01-01"}
+    zeds_allowance = create(alice, f"/quotas/{sick_days}/allowances", allowance)["id"]
+    blocked_period = create(
+        alice,
+        "/blocked-periods",
+        {"workspace_id": clinic, "name": "Closing", "start": at(0, day=24), "end": at(0, day=26)},
+    )["id"]
+    presets = {role["preset"]: role["id"] for role in call(alice, "POST", "/roles/presets", status=200)}
+    role = create(alice, "/roles", {"name": "Clinic admin", "permissions": CLINIC_ADMIN})["id"]
+    for user, role_id, workspace in (
+        ("frank", role, clinic),
+        ("frank", presets["viewer"], lab),
+        ("ann", presets["approver"], clinic),
+    ):
+        principal = {"kind": "user", "id": user}
+        create(alice, "/role-assignments", {"role_id": role_id, "principal": principal, "workspace_id": workspace})
+    assignment = create(
+        alice,
+        "/role-assignments",
+        {"role_id": presets["viewer"], "principal": {"kind": "user", "id": "gina"}, "workspace_id": clinic},
+    )["id"]
+    return Seed(
+        clinic=clinic,
+        lab=lab,
+        person=person["id"],
+        bob=bob,
+        locum=locum["id"],
+        group=group,
+        calendar=calendar,
+        sick=sick,
+        meeting=meeting,
+        standby=standby,
+        bobs_sick=bobs_sick["id"],
+        zeds_sick=zeds_sick["id"],
+        meeting_booking=meeting_booking,
+        private_series=private_series,
+        public_series=public_series,
+        requests=requests,
+        sick_days=sick_days,
+        zeds_grant=zeds_grant,
+        zeds_allowance=zeds_allowance,
+        blocked_period=blocked_period,
+        role=role,
+        assignment=assignment,
+    )
+
+
+class Decided(HeaderHooks):
+    """Alice may do anything; everyone else gets what `decide()` answers from their role assignments."""
+
+    def authorize(self, check: AuthCheck) -> bool:
+        self.checks.append(check)
+        return check.user.id == "alice" or decide(check)
+
+
+@pytest.fixture
+def hooks() -> HeaderHooks:
+    return Decided()
+
+
+@pytest.fixture
+def frank(client: TestClient) -> Iterator[TestClient]:
+    with TestClient(client.app, headers={"X-User": "frank"}) as c:
+        yield c
+
+
+def approver(frank: TestClient) -> TestClient:
+    """Ann, who may approve in the clinic."""
+    return TestClient(frank.app, headers={"X-User": "ann"})
+
+
+def ask(
+    frank: TestClient, method: str, path: str, body: Any = None, *, status: int, params: dict[str, Any] | None = None
+) -> Any:
+    """Frank's (or Ann's) request: it must get `status`, and its answer must not carry the marker."""
+    response = frank.request(method, f"/v1{path}", json=body, params=params)
+    assert response.status_code == status, response.text
+    assert MARKER not in response.text, f"{method} {path} answers a private value: {response.text}"
+    assert MARKER not in str(response.headers), f"{method} {path} answers a private value in a header"
+    return response.json() if response.content else None
+
+
+def ids(page: dict[str, Any]) -> list[str]:
+    return [item["id"] for item in page["items"]]
+
+
+def shown_quota_findings(items: list[dict[str, Any]]) -> None:
+    """Quota findings about a subject Frank may not see keep only the quota and the period."""
+    for item in items:
+        if item["code"] == "quota.exceeded":
+            assert item["params"].keys() == QUOTA_KEPT, item
+
+
+Probe = Callable[[TestClient, Seed], None]
+PROBES: dict[tuple[str, str], Probe] = {}
+
+
+def probe(method: str, path: str) -> Callable[[Probe], Probe]:
+    def register(function: Probe) -> Probe:
+        PROBES[(method, f"/v1{path}")] = function
+        return function
+
+    return register
+
+
+# --- workspaces and their trees --------------------------------------------------------------------------------
+
+
+@probe("GET", "/workspaces")
+def _(frank: TestClient, s: Seed) -> None:
+    assert sorted(ids(ask(frank, "GET", "/workspaces", status=200))) == sorted([s.clinic, s.lab])
+
+
+@probe("POST", "/workspaces")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/workspaces", {"name": "Mine"}, status=403)
+
+
+@probe("GET", "/workspaces/{workspace_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/workspaces/{s.clinic}", status=200)
+
+
+@probe("PATCH", "/workspaces/{workspace_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/workspaces/{s.clinic}", {"name": "Surgery"}, status=200)
+
+
+@probe("DELETE", "/workspaces/{workspace_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/workspaces/{s.clinic}", status=204)
+
+
+@probe("GET", "/workspaces/{workspace_id}/nodes")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/workspaces/{s.clinic}/nodes", status=200)
+
+
+@probe("POST", "/workspaces/{workspace_id}/nodes")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/workspaces/{s.clinic}/nodes", {"label": "Night shift"}, status=201)
+
+
+@probe("PATCH", "/nodes/{node_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/nodes/{s.group}", {"label": "Day shift"}, status=200)
+
+
+@probe("DELETE", "/nodes/{node_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/nodes/{s.group}", status=204)
+
+
+@probe("GET", "/workspaces/{workspace_id}/timeline")
+def _(frank: TestClient, s: Seed) -> None:
+    timeline = ask(frank, "GET", f"/workspaces/{s.clinic}/timeline", status=200, params=TIMELINE)
+    assert s.meeting_booking in [b["id"] for b in timeline["bookings"]]
+    assert len(timeline["private_bookings"]) == 4  # Bob's and Zed's sick leave, the private series' two days
+    for block in timeline["private_bookings"]:
+        assert block.keys() == BLOCK_KEYS, block
+    assert [b["fields"] for b in timeline["others"]] == [{}]  # the training, without its topic
+    assert timeline["busy"] != []  # the checkup
+    assert set(timeline["allowed"]) == {b["id"] for b in timeline["bookings"]}
+
+
+# --- resource types, resources and calendars: tenant-wide, Frank only reads -------------------------------------
+
+
+@probe("GET", "/resource-types")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/resource-types", status=200)
+
+
+@probe("POST", "/resource-types")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/resource-types", {"name": "Device"}, status=403)
+
+
+@probe("GET", "/resource-types/{resource_type_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/resource-types/{s.person}", status=200)
+
+
+@probe("PATCH", "/resource-types/{resource_type_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/resource-types/{s.person}", {"field_defs": [text("team"), text("note")]}, status=403)
+
+
+@probe("DELETE", "/resource-types/{resource_type_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/resource-types/{s.person}", status=403)
+
+
+@probe("GET", "/resources")
+def _(frank: TestClient, s: Seed) -> None:
+    for params in ({}, {"user_id": "bob"}, {"resource_type_id": s.person}):
+        page = ask(frank, "GET", "/resources", status=200, params=params)
+        assert s.bob in ids(page), params
+
+
+@probe("POST", "/resources")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/resources", {"resource_type_id": s.person, "name": "Dora"}, status=403)
+
+
+@probe("GET", "/resources/{resource_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", f"/resources/{s.bob}", status=200)["fields"] == {"team": "A"}
+
+
+@probe("PATCH", "/resources/{resource_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/resources/{s.bob}", {"name": "Robert"}, status=403)
+
+
+@probe("DELETE", "/resources/{resource_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/resources/{s.bob}", status=403)
+
+
+@probe("GET", "/calendars")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/calendars", status=200)
+
+
+@probe("POST", "/calendars")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/calendars", {"name": "Mine", "time_zone": "Europe/Berlin"}, status=403)
+
+
+@probe("GET", "/calendars/{calendar_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/calendars/{s.calendar}", status=200)
+
+
+@probe("PATCH", "/calendars/{calendar_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/calendars/{s.calendar}", {"name": "Mine"}, status=403)
+
+
+@probe("DELETE", "/calendars/{calendar_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/calendars/{s.calendar}", status=403)
+
+
+@probe("GET", "/calendars/{calendar_id}/working-time")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/calendars/{s.calendar}/working-time", status=200, params=TIMELINE)
+
+
+# --- booking types and blocked periods: the clinic's settings, which Frank administers --------------------------
+
+
+@probe("GET", "/booking-types")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/booking-types", status=200, params={"workspace_id": s.clinic})
+
+
+@probe("POST", "/booking-types")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/booking-types", {"workspace_id": s.clinic, "name": "Call"}, status=201)
+
+
+@probe("GET", "/booking-types/{booking_type_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/booking-types/{s.sick}", status=200)
+
+
+@probe("PATCH", "/booking-types/{booking_type_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/booking-types/{s.sick}", {"privacy": "public"}, status=403)
+    published = {"field_defs": [text("agenda"), text("room")]}
+    ask(frank, "PATCH", f"/booking-types/{s.meeting}", published, status=403)
+    ask(frank, "PATCH", f"/booking-types/{s.sick}", {"private_label": "Away"}, status=200)
+
+
+@probe("DELETE", "/booking-types/{booking_type_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/booking-types/{s.sick}", status=409)
+
+
+@probe("GET", "/blocked-periods")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/blocked-periods", status=200, params={"workspace_id": s.clinic})
+
+
+@probe("POST", "/blocked-periods")
+def _(frank: TestClient, s: Seed) -> None:
+    body = {"workspace_id": s.clinic, "name": "Training day", "start": at(0, day=8), "end": at(0, day=9)}
+    ask(frank, "POST", "/blocked-periods", body, status=201)
+
+
+@probe("GET", "/blocked-periods/{blocked_period_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/blocked-periods/{s.blocked_period}", status=200)
+
+
+@probe("PATCH", "/blocked-periods/{blocked_period_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/blocked-periods/{s.blocked_period}", {"name": "Holidays"}, status=200)
+
+
+@probe("DELETE", "/blocked-periods/{blocked_period_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/blocked-periods/{s.blocked_period}", status=204)
+
+
+# --- bookings ----------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/bookings")
+def _(frank: TestClient, s: Seed) -> None:
+    clinic = ask(frank, "GET", "/bookings", status=200, params={"workspace_id": s.clinic, **WINDOW})
+    assert s.meeting_booking in ids(clinic)
+    assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(clinic))
+    assert ask(frank, "GET", "/bookings", status=200, params={"workspace_id": s.lab, **WINDOW})["items"] != []
+    in_series = {"workspace_id": s.clinic, "series_id": s.private_series, **WINDOW}
+    assert ask(frank, "GET", "/bookings", status=200, params=in_series)["items"] == []
+
+
+@probe("POST", "/bookings")
+def _(frank: TestClient, s: Seed) -> None:
+    refused = ask(frank, "POST", "/bookings", booking(s.meeting, s.bob, at(7), at(19)), status=409)
+    counted = [(c["private"], c["other_workspaces"]) for c in refused["conflicts"]]
+    assert (sum(p for p, _ in counted), sum(o for _, o in counted)) == (1, 1)  # the sick leave; the checkup
+    warned = ask(frank, "POST", "/bookings", booking(s.standby, s.bob, at(8), at(12)), status=201)  # both types warn
+    over, overlap = warned["warnings"]  # the over-capacity warning names no bookings; the overlap rule counts them
+    assert (over["code"], overlap["code"], overlap["params"]["private"]) == (
+        "booking.over_capacity",
+        "booking.overlap",
+        1,
+    )
+    rehearsed = ask(
+        frank, "POST", "/bookings", booking(s.sick, s.bob, at(0, day=21), at(0, day=22)), status=200, params=DRY_RUN
+    )
+    assert rehearsed["usage"] == []  # Bob's sick days are his
+    shown_quota_findings(rehearsed["warnings"])
+    assert "quota.exceeded" in {w["code"] for w in rehearsed["warnings"]}
+    too_long = ask(frank, "POST", "/bookings", booking(s.sick, s.bob, at(0, day=1), at(0, day=13)), status=422)
+    shown_quota_findings(too_long["errors"])
+    assert "quota.exceeded" in {e["code"] for e in too_long["errors"]}
+
+
+@probe("GET", "/bookings/{booking_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    for private in (s.bobs_sick, s.zeds_sick):
+        ask(frank, "GET", f"/bookings/{private}", status=403)
+    assert ask(frank, "GET", f"/bookings/{s.meeting_booking}", status=200)["fields"] == {"room": "R1"}
+
+
+@probe("PATCH", "/bookings/{booking_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/bookings/{s.bobs_sick}", {"description": "Flu"}, status=403)
+    path = f"/bookings/{s.meeting_booking}"
+    ask(frank, "PATCH", path, {"fields": {"agenda": "Rota", "room": "R1"}}, status=422)
+    ask(frank, "PATCH", path, {"start": at(9), "end": at(10)}, status=409)
+    ask(frank, "PATCH", path, {"description": "Moved"}, status=200, params=DRY_RUN)
+    assert ask(frank, "PATCH", path, {"description": "Moved"}, status=200)["fields"] == {"room": "R1"}
+
+
+@probe("DELETE", "/bookings/{booking_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/bookings/{s.bobs_sick}", status=403)
+    ask(frank, "DELETE", f"/bookings/{s.meeting_booking}", status=204)
+
+
+@probe("POST", "/bookings/{booking_id}/approve")
+def _(frank: TestClient, s: Seed) -> None:
+    for booking_id in (s.bobs_sick, s.meeting_booking):
+        ask(frank, "POST", f"/bookings/{booking_id}/approve", status=403)
+    ann = approver(frank)
+    ask(ann, "POST", f"/bookings/{s.bobs_sick}/approve", status=403)
+    approved = ask(ann, "POST", f"/bookings/{s.requests[0]}/approve", {"comment": "Fine"}, status=200)
+    assert approved["fields"] == {"room": "R1"}
+
+
+@probe("POST", "/bookings/{booking_id}/decline")
+def _(frank: TestClient, s: Seed) -> None:
+    for booking_id in (s.bobs_sick, s.meeting_booking):
+        ask(frank, "POST", f"/bookings/{booking_id}/decline", status=403)
+    ann = approver(frank)
+    ask(ann, "POST", f"/bookings/{s.bobs_sick}/decline", status=403)
+    declined = ask(ann, "POST", f"/bookings/{s.requests[0]}/decline", {"comment": "No room"}, status=200)
+    assert declined["fields"] == {"room": "R1"}
+
+
+@probe("POST", "/bookings/{booking_id}/cancel")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/bookings/{s.bobs_sick}/cancel", status=403)
+    assert ask(frank, "POST", f"/bookings/{s.meeting_booking}/cancel", status=200)["fields"] == {"room": "R1"}
+
+
+@probe("GET", "/bookings/{booking_id}/history")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/bookings/{s.bobs_sick}/history", status=403)
+    history = ask(frank, "GET", f"/bookings/{s.meeting_booking}/history", status=200)
+    assert [entry["comment"] for entry in history["items"]] == [None, None]  # requested, then approved
+
+
+# --- series ------------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/series")
+def _(frank: TestClient, s: Seed) -> None:
+    page = ask(frank, "GET", "/series", status=200, params={"workspace_id": s.clinic})
+    assert [(item["id"], item["fields"]) for item in page["items"]] == [(s.public_series, {"room": "R1"})]
+
+
+@probe("POST", "/series")
+def _(frank: TestClient, s: Seed) -> None:
+    body = booking(s.meeting, s.bob, at(8), at(9), rule="FREQ=DAILY;COUNT=2")  # the first day, in Bob's sick leave
+    rejected = ask(frank, "POST", "/series", body, status=409)
+    [occurrence] = rejected["occurrences"]
+    assert [c["private"] for c in occurrence["problem"]["conflicts"]] == [1]
+    skipped = ask(frank, "POST", "/series", {**body, "on_conflict": "skip"}, status=201)["skipped"]
+    assert [c["private"] for c in skipped[0]["problem"]["conflicts"]] == [1]
+
+
+@probe("GET", "/series/{series_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/series/{s.private_series}", status=403)
+    assert ask(frank, "GET", f"/series/{s.public_series}", status=200)["fields"] == {"room": "R1"}
+
+
+@probe("PATCH", "/series/{series_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/series/{s.private_series}", {"description": "Flu"}, status=403)
+    path = f"/series/{s.public_series}"
+    ask(frank, "PATCH", path, {"fields": {"agenda": "Rota", "room": "R1"}}, status=422)
+    assert ask(frank, "PATCH", path, {"description": "Moved"}, status=200)["fields"] == {"room": "R1"}
+
+
+@probe("DELETE", "/series/{series_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/series/{s.private_series}", status=403)
+    ask(frank, "DELETE", f"/series/{s.public_series}", status=204)
+
+
+@probe("POST", "/series/{series_id}/approve")
+def _(frank: TestClient, s: Seed) -> None:
+    for series_id in (s.private_series, s.public_series):
+        ask(frank, "POST", f"/series/{series_id}/approve", status=403)
+    ann = approver(frank)
+    ask(ann, "POST", f"/series/{s.private_series}/approve", status=403)
+    assert ask(ann, "POST", f"/series/{s.public_series}/approve", status=200)["fields"] == {"room": "R1"}
+
+
+@probe("POST", "/series/{series_id}/decline")
+def _(frank: TestClient, s: Seed) -> None:
+    for series_id in (s.private_series, s.public_series):
+        ask(frank, "POST", f"/series/{series_id}/decline", status=403)
+    ann = approver(frank)
+    ask(ann, "POST", f"/series/{s.private_series}/decline", status=403)
+    assert ask(ann, "POST", f"/series/{s.public_series}/decline", status=200)["fields"] == {"room": "R1"}
+
+
+@probe("POST", "/series/{series_id}/cancel")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/series/{s.private_series}/cancel", status=403)
+    assert ask(frank, "POST", f"/series/{s.public_series}/cancel", status=200)["fields"] == {"room": "R1"}
+
+
+# --- quotas ------------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/quotas")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/quotas", status=200, params={"workspace_id": s.clinic})
+
+
+@probe("POST", "/quotas")
+def _(frank: TestClient, s: Seed) -> None:
+    body = {"workspace_id": s.clinic, "name": "Sick hours", "booking_type_ids": [s.sick], "unit": "hours"}
+    ask(frank, "POST", "/quotas", {**body, "per": "user", "period": "month", "allowance": 40}, status=201)
+
+
+@probe("GET", "/quotas/{quota_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/quotas/{s.sick_days}", status=200)
+
+
+@probe("PATCH", "/quotas/{quota_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/quotas/{s.sick_days}", {"allowance": 12}, status=200)
+
+
+@probe("DELETE", "/quotas/{quota_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/quotas/{s.sick_days}", status=204)
+
+
+@probe("GET", "/quotas/{quota_id}/balances")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", f"/quotas/{s.sick_days}/balances", status=200)["items"] == []
+    ask(frank, "GET", f"/quotas/{s.sick_days}/balances", status=403, params={"subject": "bob"})
+
+
+@probe("POST", "/quotas/{quota_id}/recompute")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/quotas/{s.sick_days}/recompute", {"subject": "bob"}, status=403)
+    ask(frank, "POST", f"/quotas/{s.sick_days}/recompute", {}, status=200)
+
+
+@probe("GET", "/quotas/{quota_id}/grants")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", f"/quotas/{s.sick_days}/grants", status=200)["items"] == []
+
+
+@probe("POST", "/quotas/{quota_id}/grants")
+def _(frank: TestClient, s: Seed) -> None:
+    grant = {"subject": "bob", "amount": 1, "valid_from": "2026-12-01"}
+    ask(frank, "POST", f"/quotas/{s.sick_days}/grants", grant, status=403)
+
+
+@probe("GET", "/quotas/{quota_id}/allowances")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", f"/quotas/{s.sick_days}/allowances", status=200)["items"] == []
+
+
+@probe("POST", "/quotas/{quota_id}/allowances")
+def _(frank: TestClient, s: Seed) -> None:
+    allowance = {"subject": "bob", "amount": 1, "valid_from": "2027-01-01"}
+    ask(frank, "POST", f"/quotas/{s.sick_days}/allowances", allowance, status=403)
+
+
+@probe("GET", "/quota-grants/{grant_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/quota-grants/{s.zeds_grant}", status=403)
+
+
+@probe("PATCH", "/quota-grants/{grant_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/quota-grants/{s.zeds_grant}", {"amount": 3}, status=403)
+
+
+@probe("DELETE", "/quota-grants/{grant_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/quota-grants/{s.zeds_grant}", status=403)
+
+
+@probe("GET", "/quota-allowances/{allowance_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/quota-allowances/{s.zeds_allowance}", status=403)
+
+
+@probe("PATCH", "/quota-allowances/{allowance_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/quota-allowances/{s.zeds_allowance}", {"amount": 3}, status=403)
+
+
+@probe("DELETE", "/quota-allowances/{allowance_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/quota-allowances/{s.zeds_allowance}", status=403)
+
+
+# --- roles -------------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/roles")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/roles", status=200)
+
+
+@probe("POST", "/roles")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/roles", {"name": "Mine", "permissions": ["workspace.view"]}, status=403)
+
+
+@probe("POST", "/roles/presets")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/roles/presets", status=200)  # they exist: nothing to write
+
+
+@probe("GET", "/roles/{role_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/roles/{s.role}", status=200)
+
+
+@probe("PATCH", "/roles/{role_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/roles/{s.role}", {"permissions": [*CLINIC_ADMIN, "booking.view_private"]}, status=403)
+
+
+@probe("DELETE", "/roles/{role_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/roles/{s.role}", status=403)
+
+
+@probe("GET", "/role-assignments")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/role-assignments", status=200, params={"workspace_id": s.clinic})
+
+
+@probe("POST", "/role-assignments")
+def _(frank: TestClient, s: Seed) -> None:
+    body = {"role_id": s.role, "principal": {"kind": "user", "id": "hugo"}, "workspace_id": s.clinic}
+    ask(frank, "POST", "/role-assignments", body, status=201)
+
+
+@probe("GET", "/role-assignments/{role_assignment_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/role-assignments/{s.assignment}", status=200)
+
+
+@probe("DELETE", "/role-assignments/{role_assignment_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/role-assignments/{s.assignment}", status=204)
+
+
+# --- the sweep ---------------------------------------------------------------------------------------------------
+
+
+def documented_routes(app: object) -> set[tuple[str, str]]:
+    """Every (method, path) of the OpenAPI document."""
+    assert isinstance(app, FastAPI)
+    paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
+    return {(method.upper(), path) for path, operations in paths.items() for method in operations}
+
+
+def test_every_route_has_a_probe(client: TestClient) -> None:
+    routes = documented_routes(client.app)
+    assert routes - PROBES.keys() == set(), "add a privacy probe for these routes"
+    assert PROBES.keys() - routes == set(), "these probes name routes that don't exist"
+
+
+def test_alice_finds_the_marker_where_frank_looks(client: TestClient) -> None:
+    """The sweep proves something only if the marker is there to leak: Alice, who may see everything, finds it."""
+    s = seed(client)
+    reads = [
+        f"/bookings/{s.bobs_sick}",
+        f"/bookings/{s.zeds_sick}",
+        f"/bookings/{s.meeting_booking}",
+        f"/bookings/{s.meeting_booking}/history",
+        f"/series/{s.private_series}",
+        f"/series/{s.public_series}",
+        f"/resources/{s.bob}",
+        f"/quota-grants/{s.zeds_grant}",
+        f"/quota-allowances/{s.zeds_allowance}",
+        f"/quotas/{s.sick_days}/balances",
+    ]
+    for path in reads:
+        assert MARKER in client.get(f"/v1{path}").text, path
+    timeline = call(client, "GET", f"/workspaces/{s.clinic}/timeline", status=200, params=TIMELINE)
+    assert (timeline["private_bookings"], timeline["busy"]) == ([], [])
+    assert [b["fields"] for b in timeline["others"]] == [{"topic": MARKER}, {}]  # the training, the checkup
+
+
+@pytest.mark.parametrize("route", sorted(PROBES), ids=lambda route: f"{route[0]} {route[1]}")
+def test_no_answer_to_frank_carries_a_private_value(
+    client: TestClient, frank: TestClient, route: tuple[str, str]
+) -> None:
+    PROBES[route](frank, seed(client))

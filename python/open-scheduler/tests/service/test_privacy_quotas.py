@@ -21,6 +21,7 @@ from open_scheduler.schemas import (
     QuotaIn,
     QuotaOut,
     QuotaPerName,
+    QuotaRecomputeIn,
 )
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
@@ -169,3 +170,15 @@ def test_a_dry_run_leaves_out_the_usage_of_subjects_the_user_may_not_see(
     assert usage("paula") == []
     assert usage("alice") == [(sick_days.id, "bob")]
     assert usage("bob") == [(sick_days.id, "bob")]
+
+
+def test_recomputing_a_subject_the_user_may_not_see_is_403(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:
+    """The answer counts the subject's bookings of the quota's types; naming the subject is 403, as in balances. Without
+    a subject, the count covers every subject, as the timeline's blocks do."""
+    sick_days = quota(setup, clinic, "Sick days", clinic.sick)
+    book(setup, clinic.sick, at(9), at(17), clinic.bob)
+    frank = as_("frank")
+    with pytest.raises(Forbidden, match=QUOTA_REFUSED):
+        frank.quotas.recompute(sick_days.id, QuotaRecomputeIn(subject="bob"))
+    assert frank.quotas.recompute(sick_days.id, QuotaRecomputeIn()).bookings == 1
+    assert as_("alice").quotas.recompute(sick_days.id, QuotaRecomputeIn(subject="bob")).bookings == 1
