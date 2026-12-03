@@ -4,11 +4,11 @@ every occurrence of a series in one transaction.
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import select
 
@@ -37,6 +37,7 @@ from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, raise_issues
 from .convert import booking_out
 from .quota_usage import Usage, quota_checks, quota_spec, usage_of, write_usage
+from .visibility import SplitIds, Visibility
 
 __all__ = [
     "Allocations",
@@ -275,7 +276,6 @@ def check(
         )
         for b, t in rows
     ]
-    owners = {str(b.id): b.workspace_id for b, _ in rows}
     capacities = {str(r): resources[r].capacity for r in ids}
     rules = type_rules(plan.booking_type)
     if rules.granularity is not Granularity.ANY or rules.rules or quotas:  # they read local times and calendars
@@ -301,41 +301,73 @@ def check(
         quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
     )
     findings = ctx.plugins.validate_booking(booking_check)
+    visibility = Visibility(ctx, s)
     rejecting = [f for f in findings if f.reject and not (plan.override_rules and f.overridable)]
     broken = [f for f in rejecting if f.kind == "rule"]
     if broken:
-        raise ValidationFailed([Issue(f.code, f.path, _with_name(f.params, resources)) for f in broken])
+        splits = _split(visibility, workspace_id, broken, "booking_ids")
+        raise ValidationFailed(
+            [
+                Issue(f.code, f.path, _with_name(_listed(f.params, split), resources))
+                for f, split in zip(broken, splits, strict=True)
+            ]
+        )
     if rejecting:
-        raise _conflict(rejecting[0], findings, owners, workspace_id, resources)
+        raise _conflict(rejecting[0], findings, visibility, workspace_id, resources)
+    splits = _split(visibility, workspace_id, findings, "booking_ids")
     warnings = [
-        WarningOut(code=f.code, params=_warning_params(f, resources), overridden=f.reject) for f in findings
+        WarningOut(code=f.code, params=_warning_params(f, split, resources), overridden=f.reject)
+        for f, split in zip(findings, splits, strict=True)
     ]  # each finding that still rejects here was overridden
     return warnings, usage
 
 
-def _warning_params(finding: Finding, resources: Mapping[uuid.UUID, Resource]) -> dict[str, Any]:
+def _split(
+    visibility: Visibility, workspace_id: uuid.UUID, findings: Sequence[Finding], key: str
+) -> list[SplitIds | None]:
+    """Each finding's booking ids under `key` as the user may see them (M3 spec §4.4), all in the same few queries;
+    None for a finding without them."""
+    groups = [_ids(f.params.get(key)) for f in findings]
+    splits = visibility.split_each([group or [] for group in groups], workspace_id)
+    return [None if group is None else split for group, split in zip(groups, splits, strict=True)]
+
+
+def _ids(value: object) -> list[uuid.UUID] | None:
+    if not isinstance(value, list | tuple | set | frozenset):
+        return None
+    return [uuid.UUID(str(id)) for id in cast(Iterable[object], value)]
+
+
+def _listed(params: Mapping[str, object], split: SplitIds | None) -> dict[str, object]:
+    """`params` with `booking_ids` listing the bookings the user may view, from any workspace, and counting the
+    others: in `private` when they're in the caller's workspace, in `other_workspaces` when not (M3 spec §4.4)."""
+    if split is None:
+        return dict(params)
+    seen = {"booking_ids": sorted(str(id) for id in split.listed), "private": split.private}
+    return {**params, **seen, "other_workspaces": split.other_workspaces}
+
+
+def _warning_params(
+    finding: Finding, split: SplitIds | None, resources: Mapping[uuid.UUID, Resource]
+) -> dict[str, Any]:
     if finding.code in _CAPACITY_CODES:
         return to_json_value({k: finding.params[k] for k in _CAPACITY_KEYS if k in finding.params})
-    return _with_name(finding.params, resources)
+    return _with_name(_listed(finding.params, split), resources)
 
 
 def _conflict(
     first: Finding,
     findings: Sequence[Finding],
-    owners: dict[str, uuid.UUID],
+    visibility: Visibility,
     workspace_id: uuid.UUID,
     resources: dict[uuid.UUID, Resource],
 ) -> Conflict:
     conflicts: list[dict[str, Any]] = []
-    for finding in findings:
-        if finding.code not in _CAPACITY_CODES:
-            continue
-        involved = [str(i) for i in finding.params.get("involved_ids", ())]  # type: ignore[union-attr]
+    capacity = [f for f in findings if f.code in _CAPACITY_CODES]
+    for finding, split in zip(capacity, _split(visibility, workspace_id, capacity, "involved_ids"), strict=True):
         item = {k: finding.params[k] for k in _CAPACITY_KEYS}
         item["reject"] = finding.reject
-        item["booking_ids"] = sorted(i for i in involved if owners.get(i) == workspace_id)
-        item["other_workspaces"] = sum(1 for i in involved if owners.get(i) != workspace_id)
-        conflicts.append(to_json_value(item))
+        conflicts.append(to_json_value(_listed(item, split or SplitIds([], 0, 0))))
     params: dict[str, Any] = {k: first.params[k] for k in _CAPACITY_KEYS if k in first.params}
     resource_id = params.get("resource_id")
     name = None

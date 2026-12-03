@@ -208,6 +208,8 @@ def test_two_vacations_of_one_person_dont_overlap(s: SchedulerSession) -> None:
         "start": "2026-12-14T11:00:00Z",
         "end": "2026-12-14T23:00:00Z",
         "booking_ids": [str(first.id)],
+        "private": 0,
+        "other_workspaces": 0,
     }
     assert problems(error.value) == [("booking.overlap", ("resources", 0), overlap)]
     assert book(s, lab.vacation, local(15, 0), local(16, 0), lab.alice).warnings == []

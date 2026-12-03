@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +14,7 @@ class HeaderHooks:
 
     def __init__(self) -> None:
         self.deny: set[str] = set()
+        self.refuse: Callable[[AuthCheck], bool] = lambda check: False  # refuses single checks, besides `deny`
         self.checks: list[AuthCheck] = []
 
     def get_tenant_id(self, request: Request) -> str:
@@ -25,7 +26,7 @@ class HeaderHooks:
 
     def authorize(self, check: AuthCheck) -> bool:
         self.checks.append(check)
-        return check.action not in self.deny
+        return check.action not in self.deny and not self.refuse(check)
 
 
 @pytest.fixture

@@ -195,6 +195,7 @@ def test_equipment_overlap_is_a_conflict(s: SchedulerSession) -> None:
             "capacity": 1,
             "reject": True,
             "booking_ids": [str(first.id)],
+            "private": 0,
             "other_workspaces": 0,
         }
     ]
@@ -220,16 +221,19 @@ def test_quantity_ten_fit_the_eleventh_is_rejected(s: SchedulerSession) -> None:
         book(s, type_, at(9), at(17), AllocationIn(resource_id=laptops.id))
 
 
-def test_maintenance_blocks_every_workspace_and_hides_its_ids(s: SchedulerSession) -> None:
+def test_maintenance_blocks_every_workspace(s: SchedulerSession) -> None:
+    """Ids in conflicts follow viewing, not workspaces (M3 spec §4.4): without hooks everything may be viewed, so the
+    other workspace's booking is listed (M1 counted it in `other_workspaces`)."""
     facility, teaching = workspace(s, "Facility"), workspace(s, "Teaching")
     [scope] = lab(s, "Microscope", ws=facility)
     place(s, teaching, scope)
     maintenance = booking_type(s, facility, "Maintenance", blocks=Blocks.EVERYWHERE)
-    book(s, maintenance, at(8), at(18), scope)
+    service = book(s, maintenance, at(8), at(18), scope)
     with pytest.raises(Conflict) as error:
         book(s, booking_type(s, teaching, on_conflict=WARN), at(9), at(10), scope)
     [overflow] = error.value.conflicts
-    assert (overflow["booking_ids"], overflow["other_workspaces"], overflow["reject"]) == ([], 1, True)
+    found = (overflow["booking_ids"], overflow["private"], overflow["other_workspaces"], overflow["reject"])
+    assert found == ([str(service.id)], 0, 0, True)
 
 
 def test_staffing_over_allocation_is_saved_with_a_warning(s: SchedulerSession) -> None:

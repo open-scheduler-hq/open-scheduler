@@ -131,16 +131,26 @@ class Visibility:
     def split(self, ids: Iterable[uuid.UUID], workspace_id: uuid.UUID) -> SplitIds:
         """Booking ids that the user may see listed, and the others counted by workspace (M3 spec §4.4). Ids of
         bookings that don't exist are left out. A few queries, however many ids there are."""
-        wanted = list(dict.fromkeys(ids))
-        if not wanted:
-            return SplitIds([], 0, 0)
+        return self.split_each([ids], workspace_id)[0]
+
+    def split_each(self, groups: Sequence[Iterable[uuid.UUID]], workspace_id: uuid.UUID) -> list[SplitIds]:
+        """`split` for each of several groups of ids (a check's findings), in the same few queries."""
+        wanted = [list(dict.fromkeys(group)) for group in groups]
+        every = list(dict.fromkeys(id for group in wanted for id in group))
+        if not every:
+            return [SplitIds([], 0, 0) for _ in wanted]
         rows = self._s.scalars(
-            select(Booking).where(Booking.id.in_(wanted)).options(selectinload(Booking.allocations))
+            select(Booking).where(Booking.id.in_(every)).options(selectinload(Booking.allocations))
         ).all()
         types = self._s.scalars(select(BookingType).where(BookingType.id.in_({r.booking_type_id for r in rows})))
         defs = {t.id: field_defs(t.field_defs) for t in types}
         found = {row.id: booking_out(row, defs[row.booking_type_id]) for row in rows}
         self.prime(found.values())
+        return [self._split(group, found, workspace_id) for group in wanted]
+
+    def _split(
+        self, wanted: list[uuid.UUID], found: Mapping[uuid.UUID, BookingOut], workspace_id: uuid.UUID
+    ) -> SplitIds:
         listed: list[uuid.UUID] = []
         private = other_workspaces = 0
         for id in wanted:

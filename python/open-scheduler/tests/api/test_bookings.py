@@ -120,10 +120,20 @@ def test_overlap_is_a_conflict_problem(client: TestClient) -> None:
             "capacity": 1,
             "reject": True,
             "booking_ids": [first["id"]],
+            "private": 0,
             "other_workspaces": 0,
         }
     ]
     assert "Microscope" in body["detail"]
+
+
+def test_conflict_ids_follow_viewing(client: TestClient, hooks: HeaderHooks) -> None:
+    """M3 spec §4.4: a booking the user may not view is counted in `private`, not listed."""
+    room = lab(client)
+    first = book(client, room, at(9), at(11))
+    hooks.refuse = lambda check: check.action == "booking.view" and str(getattr(check.target, "id", "")) == first["id"]
+    body = problem(client.post("/v1/bookings", json=booking_body(room, at(10), at(12))), 409, "booking.conflict")
+    assert [(c["booking_ids"], c["private"], c["other_workspaces"]) for c in body["conflicts"]] == [([], 1, 0)]
 
 
 def test_touching_bookings_are_fine(client: TestClient) -> None:
