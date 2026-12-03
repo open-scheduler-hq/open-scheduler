@@ -3,25 +3,33 @@
     open-scheduler db upgrade --url postgresql+psycopg://user:pass@host/db   # apply all migrations
     open-scheduler roles bootstrap --tenant acme --user alice                # make alice owner of tenant acme
     open-scheduler roles bootstrap --tenant acme --user alice --reset-owner-role   # and reset the owner role
+    open-scheduler events prune --retention 30d                               # delete events older than 30 days
     open-scheduler openapi > openapi.json                                     # print the OpenAPI document
 
 `--url` falls back to the OPEN_SCHEDULER_DATABASE_URL environment variable, so the URL (and its password) need not
-appear in the shell history or the process list.
+appear in the shell history or the process list; `--retention` to OPEN_SCHEDULER_EVENT_RETENTION, then 30d.
 """
 
 import argparse
 import os
+import re
 import sys
 from collections.abc import Callable, Sequence
+from datetime import timedelta
+from typing import NamedTuple
 
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Engine, create_engine
 
 from . import __version__
 
-__all__ = ["ENV_URL", "main"]
+__all__ = ["ENV_RETENTION", "ENV_URL", "main"]
 
 ENV_URL = "OPEN_SCHEDULER_DATABASE_URL"
+ENV_RETENTION = "OPEN_SCHEDULER_EVENT_RETENTION"
+_DEFAULT_RETENTION = "30d"
+_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
+_COMMANDS = {"db": "db upgrade", "roles": "roles bootstrap", "events": "events prune"}
 
 
 def _sized(what: str, most: int) -> Callable[[str], str]:
@@ -31,6 +39,25 @@ def _sized(what: str, most: int) -> Callable[[str], str]:
         return value
 
     return check
+
+
+class _Retention(NamedTuple):
+    text: str  # as written, for the report
+    delta: timedelta
+
+
+def _retention(value: str) -> _Retention:
+    """`<n>s`, `<n>m`, `<n>h` or `<n>d`, at least an hour (M3 spec §5.4)."""
+    found = re.fullmatch(r"([0-9]{1,15})([smhd])", value)
+    if found is None:
+        raise argparse.ArgumentTypeError(f"invalid retention {value!r}: write <n>s, <n>m, <n>h or <n>d, e.g. 30d")
+    try:
+        delta = timedelta(**{_UNITS[found[2]]: int(found[1])})
+    except OverflowError:
+        raise argparse.ArgumentTypeError(f"the retention {value!r} is too long") from None
+    if delta < timedelta(hours=1):
+        raise argparse.ArgumentTypeError(f"the retention must be at least 1h, not {value!r}")
+    return _Retention(value, delta)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -64,6 +91,22 @@ def _parser() -> argparse.ArgumentParser:
         help="also give the owner role back every permission someone took off it",
     )
 
+    events = commands.add_parser("events", help="event log commands")
+    event_commands = events.add_subparsers(dest="events_command", required=True, metavar="COMMAND")
+    prune = event_commands.add_parser(
+        "prune",
+        help="delete the events older than the retention, in every tenant",
+        description="Deletes the events older than the retention in every tenant. Readers whose position is gone "
+        "start again from now. Until something prunes, events stay, with the data of the records they describe.",
+    )
+    prune.add_argument("--url", help=url_help)
+    prune.add_argument(
+        "--retention",
+        type=_retention,
+        help=f"keep events this long: <n>s, <n>m, <n>h or <n>d, at least 1h "
+        f"(default: ${ENV_RETENTION}, then {_DEFAULT_RETENTION})",
+    )
+
     commands.add_parser("openapi", help="print the OpenAPI document as JSON")
     return parser
 
@@ -74,6 +117,17 @@ def _revision(engine: Engine) -> str | None:
     with engine.connect() as connection:
         context = MigrationContext.configure(connection, opts={"version_table": VERSION_TABLE})
         return context.get_current_revision()
+
+
+def _up_to_date(engine: Engine) -> bool:
+    from alembic.script import ScriptDirectory
+
+    from .storage.migrate import alembic_config
+
+    if _revision(engine) == ScriptDirectory.from_config(alembic_config()).get_current_head():
+        return True
+    print("error: the database isn't up to date: run `open-scheduler db upgrade` first", file=sys.stderr)
+    return False
 
 
 def _upgrade(url: str) -> str:
@@ -91,17 +145,35 @@ def _listed(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _bootstrap(url: str, tenant: str, user: str, reset_role: bool) -> int:
-    from alembic.script import ScriptDirectory
+def _counted(n: int, thing: str) -> str:
+    return f"{n} {thing}" if n == 1 else f"{n} {thing}s"
 
-    from .errors import SchedulerError
+
+def _prune(url: str, retention: _Retention) -> int:
     from .service import Scheduler
-    from .storage.migrate import alembic_config
 
     engine = create_engine(url)
     try:
-        if _revision(engine) != ScriptDirectory.from_config(alembic_config()).get_current_head():
-            print("error: the database isn't up to date: run `open-scheduler db upgrade` first", file=sys.stderr)
+        if not _up_to_date(engine):
+            return 1
+        done = Scheduler(engine, load_entry_points=False, event_retention=retention.delta).prune_events()
+    finally:
+        engine.dispose()
+    if done.deleted:
+        deleted, tenants = _counted(done.deleted, "event"), _counted(done.tenants, "tenant")
+        print(f"deleted {deleted} older than {retention.text} in {tenants}")
+    else:
+        print(f"no events older than {retention.text}")
+    return 0
+
+
+def _bootstrap(url: str, tenant: str, user: str, reset_role: bool) -> int:
+    from .errors import SchedulerError
+    from .service import Scheduler
+
+    engine = create_engine(url)
+    try:
+        if not _up_to_date(engine):
             return 1
         try:
             done = Scheduler(engine, load_entry_points=False).bootstrap_owner(tenant, user, reset_role=reset_role)
@@ -135,12 +207,20 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         sys.stdout.write(render_openapi())
         return 0
-    command = "db upgrade" if args.command == "db" else "roles bootstrap"
+    command = _COMMANDS[args.command]
     url: str | None = args.url or os.environ.get(ENV_URL)
     if not url:
         parser.error(f"{command} needs --url or the {ENV_URL} environment variable")
     if args.command == "roles":
         return _bootstrap(url, args.tenant, args.user, args.reset_owner_role)
+    if args.command == "events":
+        retention: _Retention | None = args.retention
+        if retention is None:
+            try:
+                retention = _retention(os.environ.get(ENV_RETENTION) or _DEFAULT_RETENTION)
+            except argparse.ArgumentTypeError as error:
+                parser.error(f"{ENV_RETENTION}: {error}")
+        return _prune(url, retention)
     print(f"database is up to date (revision {_upgrade(url)})")
     return 0
 

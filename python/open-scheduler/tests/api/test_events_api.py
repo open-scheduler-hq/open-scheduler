@@ -1,10 +1,17 @@
 """`GET /v1/events` (M3 spec §5.3, §8): the log through the API. The rules of what each reader sees are tested on the
 service (tests/service/test_event_reads.py); here: the parameters, the answer's shape, the 403 and the 410."""
 
+from datetime import timedelta
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from open_scheduler.api import create_app
+from open_scheduler.api.routing import STATE_KEY
+from open_scheduler.service import Scheduler
+from open_scheduler.storage import Database
 
 from .build import call, create, error_items, problem
 from .conftest import HeaderHooks
@@ -75,3 +82,12 @@ def test_the_document_names_the_410(client: TestClient) -> None:
     operation: dict[str, Any] = app.openapi()["paths"]["/v1/events"]["get"]
     assert {"200", "410"} <= operation["responses"].keys()
     assert [p["name"] for p in operation["parameters"]] == ["after", "limit"]
+
+
+def test_create_app_takes_the_retention(db: Database, hooks: HeaderHooks) -> None:
+    with pytest.raises(ValueError, match="at least one hour"):
+        create_app(db, hooks, load_entry_points=False, event_retention=timedelta(minutes=30))
+    app = create_app(db, hooks, load_entry_points=False, event_retention=timedelta(days=2))
+    scheduler = getattr(app.state, STATE_KEY)
+    assert isinstance(scheduler, Scheduler)
+    assert scheduler.event_retention == timedelta(days=2)

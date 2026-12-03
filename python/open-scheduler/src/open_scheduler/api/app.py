@@ -13,7 +13,7 @@ Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `h
 
 import json
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, FastAPI
@@ -23,6 +23,7 @@ from sqlalchemy import Engine
 from .. import __version__
 from ..hooks import AllowAll, Hooks
 from ..service import Scheduler
+from ..service.events import DEFAULT_RETENTION
 from ..storage import Database
 from .problems import Problem, install_problem_handlers
 from .routes.bookings import bookings
@@ -47,13 +48,17 @@ def create_app(
     plugins: Sequence[object] = (),
     load_entry_points: bool = True,
     clock: Callable[[], datetime] | None = None,
+    event_retention: timedelta = DEFAULT_RETENTION,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `clock` returns the current time as an aware datetime (default: the system
-    clock), for tests and demos that need a fixed "now"."""
+    clock), for tests and demos that need a fixed "now"; `event_retention`, how long `Scheduler.prune_events()` keeps
+    events (at least an hour; M3 spec §5.4)."""
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
-    scheduler = Scheduler(db, hooks, plugins=plugins, load_entry_points=load_entry_points, clock=clock)
+    scheduler = Scheduler(
+        db, hooks, plugins=plugins, load_entry_points=load_entry_points, clock=clock, event_retention=event_retention
+    )
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
     # The document itself is `app.openapi()`, and `openapi.json` in every release.
     app = FastAPI(

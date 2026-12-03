@@ -4,22 +4,40 @@ The services record each changed record through `created`, `updated`, `acted` an
 output before and after the change, as they build it anyway. `Context.write()` calls `append_pending` as the write's
 last step: the counter statement takes the tenant's counter row, the write's last lock, held until the commit, so the
 tenant's next writer waits and `seq` follows commit order with no gaps (§5.1). Dry runs and failed writes roll back,
-taking their events with them.
+taking their events with them. `prune` deletes a tenant's old events and raises its `pruned_through` (§5.4).
 """
 
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, cast
 
 from pydantic import BaseModel
+from sqlalchemy import CursorResult, Engine, case, delete, func, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from ..storage.models import Event, EventCounter
 from ..storage.tenant import OSSession
 
-__all__ = ["PendingEvent", "acted", "append_pending", "changes", "created", "deleted", "pending", "updated"]
+__all__ = [
+    "DEFAULT_RETENTION",
+    "MIN_RETENTION",
+    "PendingEvent",
+    "PruneResult",
+    "acted",
+    "append_pending",
+    "changes",
+    "created",
+    "deleted",
+    "pending",
+    "prune",
+    "tenants_to_prune",
+    "updated",
+]
+
+DEFAULT_RETENTION = timedelta(days=30)
+MIN_RETENTION = timedelta(hours=1)
 
 _PENDING = "open_scheduler.pending_events"
 _UNCOUNTED = frozenset({"updated_at", "version"})  # they change with every write, so alone they're no change
@@ -146,6 +164,36 @@ def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> i
     )
     s.flush()
     return len(recorded)
+
+
+@dataclass(frozen=True, slots=True)
+class PruneResult:
+    """What `Scheduler.prune_events()` did: how many events it deleted, in how many tenants, and the time every
+    deleted event was older than."""
+
+    deleted: int
+    tenants: int
+    before: datetime
+
+
+def tenants_to_prune(engine: Engine) -> list[str]:
+    """The tenants whose log holds events, from the counters (a system table, read outside any tenant)."""
+    with engine.connect() as connection:
+        found = select(EventCounter.tenant_id).where(EventCounter.last_seq > EventCounter.pruned_through)
+        return list(connection.scalars(found.order_by(EventCounter.tenant_id)))
+
+
+def prune(s: OSSession, tenant_id: str, before: datetime) -> int:
+    """Delete the tenant's events up to the newest one that occurred before `before`, and raise its `pruned_through`
+    to that event's seq; returns how many went. The log stays one run of seqs, and nothing older than `before` stays:
+    a write takes its time before it waits for the counter, so an event numbered earlier may carry a later time."""
+    newest = s.scalar(select(func.max(Event.seq)).where(Event.occurred_at < before))
+    if newest is None:
+        return 0
+    gone = cast(CursorResult[Any], s.execute(delete(Event).where(Event.seq <= newest))).rowcount
+    raised = case((EventCounter.pruned_through < newest, newest), else_=EventCounter.pruned_through)
+    s.execute(update(EventCounter).where(EventCounter.tenant_id == tenant_id).values(pruned_through=raised))
+    return gone
 
 
 def _raise_counter(s: OSSession, tenant_id: str, count: int) -> Any:

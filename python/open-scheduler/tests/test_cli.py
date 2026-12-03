@@ -1,6 +1,7 @@
 """The `open-scheduler` command (spec §4.3, §5.7)."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -9,10 +10,10 @@ from sqlalchemy import create_engine, inspect
 
 from open_scheduler import __version__
 from open_scheduler.api import openapi_document
-from open_scheduler.cli import ENV_URL, main
+from open_scheduler.cli import ENV_RETENTION, ENV_URL, main
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS
-from open_scheduler.schemas import RoleIn, RolePatch
+from open_scheduler.schemas import RoleIn, RolePatch, WorkspaceIn
 from open_scheduler.service import Scheduler
 from open_scheduler.storage.migrate import alembic_config
 
@@ -151,5 +152,86 @@ def test_roles_bootstrap_usage_errors(
     url = [] if "--no-url" in args else ["--url", "sqlite://"]
     with pytest.raises(SystemExit) as exit_:
         main(["roles", "bootstrap", *url, *[a for a in args if a != "--no-url"]])
+    assert exit_.value.code == 2
+    assert complaint in capsys.readouterr().err
+
+
+def made_ago(url: str, ago: timedelta, *names: str) -> None:
+    """Workspaces made `ago` before now, each with its event."""
+    scheduler = Scheduler(url, load_entry_points=False, clock=lambda: datetime.now(UTC) - ago)
+    try:
+        with scheduler.session("acme", User(id="setup")) as s:
+            for name in names:
+                s.workspaces.create(WorkspaceIn(name=name))
+    finally:
+        scheduler.db.engine.dispose()
+
+
+def test_events_prune_deletes_old_events_and_says_how_many(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(ENV_RETENTION, raising=False)
+    url = upgraded(tmp_path, capsys)
+    made_ago(url, timedelta(days=40), "Team")
+    made_ago(url, timedelta(days=2), "Lab")
+    assert main(["events", "prune", "--url", url]) == 0
+    assert capsys.readouterr().out == "deleted 1 event older than 30d in 1 tenant\n"
+    monkeypatch.setenv(ENV_URL, url)
+    assert main(["events", "prune"]) == 0
+    assert capsys.readouterr().out == "no events older than 30d\n"
+
+
+def test_events_prune_takes_the_retention_from_the_flag_or_the_environment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    made_ago(url, timedelta(hours=3), "Team", "Lab")
+    monkeypatch.setenv(ENV_RETENTION, "1d")
+    assert main(["events", "prune", "--url", url]) == 0
+    assert capsys.readouterr().out == "no events older than 1d\n"
+    assert main(["events", "prune", "--url", url, "--retention", "7200s"]) == 0
+    assert capsys.readouterr().out == "deleted 2 events older than 7200s in 1 tenant\n"
+
+
+def test_events_prune_needs_an_upgraded_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fresh = f"sqlite:///{tmp_path / 'fresh.db'}"
+    assert main(["events", "prune", "--url", fresh]) == 1
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (
+        "",
+        "error: the database isn't up to date: run `open-scheduler db upgrade` first\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "environment", "complaint"),
+    [
+        (["--retention", "30"], None, "--retention"),
+        (["--retention", "3w"], None, "--retention"),
+        (["--retention", "-1d"], None, "--retention"),
+        (["--retention", "1.5d"], None, "--retention"),
+        (["--retention", "59m"], None, "at least 1h"),
+        (["--retention", "0d"], None, "at least 1h"),
+        (["--retention", "9999999999d"], None, "too long"),
+        ([], "thirty days", ENV_RETENTION),
+        ([], "30m", ENV_RETENTION),
+        (["--no-url"], None, ENV_URL),
+    ],
+)
+def test_events_prune_usage_errors(
+    args: list[str],
+    environment: str | None,
+    complaint: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(ENV_URL, raising=False)
+    if environment is None:
+        monkeypatch.delenv(ENV_RETENTION, raising=False)
+    else:
+        monkeypatch.setenv(ENV_RETENTION, environment)
+    url = [] if "--no-url" in args else ["--url", "sqlite://"]
+    with pytest.raises(SystemExit) as exit_:
+        main(["events", "prune", *url, *[a for a in args if a != "--no-url"]])
     assert exit_.value.code == 2
     assert complaint in capsys.readouterr().err

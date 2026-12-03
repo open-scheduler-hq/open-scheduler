@@ -15,6 +15,7 @@ from ..errors import EventsExpired
 from ..hooks import BookingFacts
 from ..schemas import BookingOut, EventOut, EventPage, QuotaOut, ResourceOut, SeriesOut
 from ..storage.models import Event, EventCounter
+from ..storage.tenant import OSSession
 from . import access
 from .context import Context
 from .visibility import Visibility
@@ -38,16 +39,17 @@ class Events:
         what pruning kept, or past the log's last seq (a restored database)."""
         with self._ctx.read() as s:
             self._ctx.authorize("tenant.admin", None)
-            counter = s.get(EventCounter, self._ctx.tenant_id)
-            last, pruned = (counter.last_seq, counter.pruned_through) if counter is not None else (0, 0)
             if after is None:
-                return EventPage(items=[], last_seq=last)
+                return EventPage(items=[], last_seq=_counter(s, self._ctx.tenant_id)[0])
+            rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
+            # The counter after the events: a prune that commits between the two reads shows in it, so the reader
+            # starts again instead of skipping what the prune took (each read sees the latest commits on PostgreSQL).
+            last, pruned = _counter(s, self._ctx.tenant_id)
             if after < pruned or after > last:
                 raise EventsExpired(
                     f"the log holds the events after {pruned} up to {last}: start again from now",
                     params={"after": after},
                 )
-            rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
             reader = _Reader(self._ctx, Visibility(self._ctx, s))
             items = [shown for row in rows if (shown := reader.shown(row)) is not None]
             return EventPage(items=items, last_seq=rows[-1].seq if rows else after)
@@ -146,6 +148,12 @@ class _Reader:
         return access.booking_facts(
             self._user_id, target.booked_for, target.created_by, list(dict.fromkeys(listed)), private=private
         )
+
+
+def _counter(s: OSSession, tenant_id: str) -> tuple[int, int]:
+    """The tenant's last seq and how far its log is pruned."""
+    counter = s.get(EventCounter, tenant_id)
+    return (counter.last_seq, counter.pruned_through) if counter is not None else (0, 0)
 
 
 def _without_fields(data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
