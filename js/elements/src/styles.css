@@ -23,6 +23,65 @@
   cursor: default;
 }
 
+/* A booking that waits for approval (M2 spec §5): its type's color, lighter and hatched. The class is the event
+   record's `cls`, which Bryntum puts on `.b-sch-event` (docs/bryntum.md). */
+.b-sch-event-wrap.os-pending .b-sch-event,
+.b-sch-event.os-pending {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--os-pending-stripe, rgb(255 255 255 / 45%)) 0 6px,
+    transparent 6px 12px
+  );
+  opacity: 0.85;
+}
+
+/* The dialog before approving, declining or cancelling: an optional comment, then the action or Back. */
+.os-comment {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid #c4c4c4;
+  border-radius: 8px;
+  font: inherit;
+  color: #1f1f1f;
+  background: #fff;
+}
+
+.os-comment::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.os-comment h2 {
+  margin: 0 0 12px;
+  font-size: 1.1em;
+}
+
+.os-comment-label {
+  display: grid;
+  gap: 4px;
+}
+
+.os-comment-label textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+
+.os-comment-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.os-comment-buttons button {
+  min-height: 32px;
+  padding: 4px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
 /* Behind each row's bookings (M2 spec §10.3): a layer in the row's time-axis cell (docs/bryntum.md). Hosts can
    recolor it through the custom properties, which reach into the shadow root. */
 .os-ranges {

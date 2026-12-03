@@ -11,8 +11,11 @@
  * Times show in a display zone (M2 spec §10.2): the `time-zone` attribute's, else the workspace's. Each resource row
  * shades its non-working time and hatches the blocked periods over it, every row has a line at the current time, and
  * drags and resizes snap to the booking type's grid (§10.3, §10.4).
+ *
+ * A booking that waits for approval shows hatched; its menu approves, declines or cancels it after a dialog that asks
+ * for an optional comment (§5.2). A declined or cancelled booking leaves the timeline.
  */
-import { LocaleManager, type Model, Store, StringHelper } from '@bryntum/core-community';
+import { LocaleManager, type MenuItemEntry, type Model, Store, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
 import '@bryntum/grid-community/lib/Grid/column/TreeColumn.js';
 import '@bryntum/grid-community/lib/Grid/feature/Tree.js';
@@ -44,17 +47,20 @@ import {
   type RangeRow,
   type ResourceRow,
   type SchedulerData,
+  type StatusAction,
   TimelineController,
   type Translator,
   type Warning,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
+import { askComment } from './comment';
 import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
 import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
 import { emit, type OsTimelineEventMap } from './events';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { covers, loadWindow, type Range, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
+import { dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
 import { putTimes } from './times';
 import { Toasts } from './toast';
 
@@ -332,8 +338,14 @@ export class OsTimeline extends HTMLElement {
         cellMenu: false,
         eventTooltip: { template: ({ eventRecord }: { eventRecord: EventModel }) => this.#tooltip(eventRecord) },
         eventMenu: {
-          items: { showDetails: false, unassignEvent: false, copyEvent: false, cutEvent: false },
-          processItems: ({ eventRecord }: { eventRecord: EventModel }) => !isBusy(eventRecord),
+          items: {
+            showDetails: false,
+            unassignEvent: false,
+            copyEvent: false,
+            cutEvent: false,
+            ...this.#statusMenuItems(),
+          },
+          processItems: this.#processMenu,
         },
         scheduleMenu: { items: { addEvent: false } },
         eventDrag: {
@@ -397,11 +409,36 @@ export class OsTimeline extends HTMLElement {
     return scheduler;
   }
 
+  /** Approve, decline and cancel (M2 spec §5.2), between Bryntum's Edit and Delete. */
+  #statusMenuItems(): Record<string, object> {
+    return Object.fromEntries(
+      STATUS_ACTIONS.map((action) => {
+        const { id, text, icon, weight } = MENU_ITEMS[action];
+        const onItem = ({ eventRecord }: { eventRecord: EventModel }) => void this.#changeStatus(action, eventRecord);
+        return [id, { text: this.#t(text), icon, weight, onItem }];
+      }),
+    );
+  }
+
+  /** Busy blocks get no menu. A booking's menu offers what its status allows, in the element's language. */
+  #processMenu = ({ eventRecord, items }: { eventRecord: EventModel; items: Record<string, MenuItemEntry> }) => {
+    if (isBusy(eventRecord)) return false;
+    const offered = statusItems(eventRecord.get('status'));
+    for (const action of STATUS_ACTIONS) {
+      const item = items[MENU_ITEMS[action].id];
+      if (typeof item !== 'object' || item === null) continue;
+      item.text = this.#t(MENU_ITEMS[action].text);
+      item.hidden = !offered[action] || eventRecord.isCreating;
+    }
+    return true;
+  };
+
   #tooltip(record: EventModel): string {
     const encode = StringHelper.encodeHtml;
     if (isBusy(record)) return encode(this.#t('ui.busy_load', { load: record.get('load') }));
     const when = new Intl.DateTimeFormat(this.#translator.locale, { dateStyle: 'medium', timeStyle: 'short' });
     const lines = [`<strong>${encode(record.name ?? '')}</strong>`];
+    if (record.get('status') === 'requested') lines.push(`<em>${encode(this.#t('ui.pending'))}</em>`);
     if (record.startDate instanceof Date && record.endDate instanceof Date) {
       // A day-based type's booking reads as the days it includes (M2 spec §10.4).
       const granularity = this.#typeOf(record.get('bookingTypeId'))?.granularity;
@@ -728,6 +765,51 @@ export class OsTimeline extends HTMLElement {
       .finally(() => this.#editDone());
     return false;
   };
+
+  /**
+   * Approve, decline or cancel (M2 spec §5.2): asks for an optional comment, then sends it. A booking that still shows
+   * takes the server's version (approved: no longer hatched); a declined or cancelled one leaves the timeline. Either
+   * way `os-booking-saved` tells the host the new status.
+   */
+  async #changeStatus(action: StatusAction, record: EventModel): Promise<void> {
+    if (isBusy(record) || record.isCreating) return;
+    const id = String(record.id);
+    const answer = await askComment(
+      this.#root,
+      dialogTexts(action, (code) => this.#t(code)),
+    );
+    const controller = this.#controller;
+    if (!answer || !controller) return;
+    this.#pendingEdits++;
+    try {
+      const result = await controller[action](id, answer.comment);
+      if (!result.ok) {
+        this.#reject(result);
+        return;
+      }
+      if (result.shown) await this.#applyBooking(result.booking);
+      else this.#removeBooking(id);
+      emit(this, 'os-booking-saved', { booking: result.booking, warnings: [], created: false });
+    } catch (error) {
+      this.#reject({ ok: false, problem: localProblem('unknown', 0), reload: true });
+      console.error(error);
+    } finally {
+      this.#editDone();
+    }
+  }
+
+  /** A booking that no longer shows leaves the event and assignment stores. */
+  #removeBooking(id: string): void {
+    const scheduler = this.#scheduler;
+    if (!scheduler) return;
+    const { eventStore, assignmentStore } = scheduler;
+    const assignments = assignmentStore.query(
+      (record: Model) => String((record as AssignmentModel).eventId) === id,
+    ) as AssignmentModel[];
+    if (assignments.length > 0) assignmentStore.remove(assignments);
+    const event = eventStore.getById(id);
+    if (event) eventStore.remove(event);
+  }
 
   /**
    * Sends one edit, then lets Bryntum keep or revert it, then brings the stores in line with the server's answer.

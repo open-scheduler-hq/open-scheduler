@@ -141,6 +141,13 @@ one to `false` to remove it. `processItems` returning `false` shows no menu. `be
 call `context.finalize(ok)` when the asynchronous decision is made; `finalize(true)` removes the event and its
 assignments.
 
+**Our own menu items** (approve, decline, cancel): a new key in `eventMenu.items`, `{ text, icon, weight, onItem({
+eventRecord }) }`, adds an item. Edit sits at weight 100 and Delete at 500 (with a separator), so ours use 200–220.
+`processItems({ eventRecord, items })` gets the items for this one showing as `MenuItemEntry` values (a config object,
+`true`, `false` or `null`). Setting `item.text` and `item.hidden` there changes only that showing, so we set both every
+time: the text follows the element's language and `hidden` follows the booking's `status`. Bryntum's own icon font has
+`b-icon b-icon-check`, `b-icon-close`, `b-icon-remove-circle` and `b-icon-trash` (Delete's).
+
 **Features that change data only in the browser,** which we turn off because every change must go through our API:
 `cellEdit` (renames rows in the tree column), `cellMenu`, the schedule menu's `addEvent`, the event menu's
 `unassignEvent`, `copyEvent` and `cutEvent`, and Ctrl-drag copying.
@@ -150,6 +157,11 @@ assignments.
 
 **Busy blocks and other read-only bars:** per-event `draggable: false` and `resizable: false` fields, plus `cls` for
 styling.
+
+**Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
+each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved
+`record.set({ cls: '' })` takes the class off again. Fields the model doesn't define, such as `status`, `busy` or
+`bookingTypeId`, are stored by `set()` and read with `get()`.
 
 **HTML escaping:** tree cells and combo list items are escaped by Bryntum. Our own `eventRenderer` and tooltip
 templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`).

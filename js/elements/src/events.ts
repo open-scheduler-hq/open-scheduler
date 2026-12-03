@@ -2,7 +2,10 @@
 import type { BookingWrite, Problem, Warning } from '@open-scheduler/core';
 
 export interface OsTimelineEventMap {
-  /** The server accepted a booking; `created` tells a new one from an edit. */
+  /**
+   * The server accepted a booking, an edit, or a status change from the menu (approve, decline, cancel; `booking` then
+   * has its new `status`, and `warnings` is empty). `created` tells a new booking from the rest.
+   */
   'os-booking-saved': { booking: BookingWrite; warnings: Warning[]; created: boolean };
   'os-booking-deleted': { id: string };
   /** The server (or the element itself) refused an edit; the bar went back. */
