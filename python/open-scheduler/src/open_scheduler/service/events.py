@@ -23,6 +23,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from ..storage.models import Event, EventCounter
 from ..storage.tenant import OSSession
+from . import webhook_rules
 
 __all__ = [
     "DEFAULT_RETENTION",
@@ -151,7 +152,7 @@ def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> i
     s.flush()
     last = _raise_counter(s, tenant_id, len(recorded))
     first = last - len(recorded) + 1
-    s.add_all(
+    rows = [
         Event(
             seq=first + n,
             type=e.type,
@@ -167,8 +168,10 @@ def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> i
             facts=dict(e.facts),
         )
         for n, e in enumerate(recorded)
-    )
+    ]
+    s.add_all(rows)
     s.flush()
+    webhook_rules.queue_deliveries(s, rows, now)  # in the same transaction (M3 spec §7.3)
     return len(recorded)
 
 

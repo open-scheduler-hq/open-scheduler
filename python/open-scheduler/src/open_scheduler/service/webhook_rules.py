@@ -1,15 +1,32 @@
-"""What every webhook follows (M3 spec §7.3, §7.6): which URLs and patterns it may have, and the kinds of the jobs that
-deliver its messages. It imports nothing that imports `context`, so that recording events can queue deliveries."""
+"""What every webhook follows (M3 spec §7.3, §7.6): which URLs and patterns it may have, which events go to it, and
+the kinds of the jobs that deliver its messages. It imports nothing that imports `context`, so that recording events
+can queue deliveries (`queue_deliveries`)."""
 
 import re
-from collections.abc import Sequence
-from typing import Final
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Any, Final
 from urllib.parse import urlsplit
+
+from sqlalchemy import select
 
 from ..engine.fields import Issue
 from ..schemas import EVENT_ACTIONS
+from ..storage.models import Event, Webhook
+from ..storage.tenant import OSSession
+from . import jobs
 
-__all__ = ["DELIVERY", "PING", "is_pattern", "pattern_issues", "url_issues"]
+__all__ = [
+    "DELIVERY",
+    "PING",
+    "delivered",
+    "is_pattern",
+    "matches",
+    "pattern_issues",
+    "queue_deliveries",
+    "url_issues",
+]
 
 DELIVERY: Final = "webhook.delivery"  # the job that delivers one event to one webhook; payload `webhook_id`, `event_id`
 PING: Final = "webhook.ping"  # the job that delivers a ping; payload `webhook_id`, `message_id`
@@ -66,3 +83,44 @@ def pattern_issues(patterns: Sequence[str]) -> list[Issue]:
             issues.append(Issue("value.invalid", ("events", index), {"reason": "duplicate"}))
         seen.add(pattern)
     return issues
+
+
+def matches(webhook: Webhook, event_type: str, workspace_id: uuid.UUID | None) -> bool:
+    """Whether an event of this type and workspace goes to the webhook (M3 spec §7.3): it's active, one of its patterns
+    names the type, and it reaches every workspace (also no workspace) or the event's. Ids of deleted workspaces match
+    nothing, since no new event names them."""
+    if not webhook.active:
+        return False
+    if webhook.workspace_ids and (workspace_id is None or str(workspace_id) not in webhook.workspace_ids):
+        return False
+    kind = event_type.partition(".")[0]
+    return any(pattern in ("*", event_type, f"{kind}.*") for pattern in webhook.events)
+
+
+def delivered(webhook: Webhook, subject_kind: str, facts: Mapping[str, Any]) -> bool:
+    """Whether the event's subject may go to the webhook at all (M3 spec §7.4): without `include_private`, not a
+    booking's or a series' event if it's private before or after the change, and not an allowance's or a grant's of a
+    quota that counts a private type (the log shows those only with `quota.view_private`, §4.5)."""
+    if webhook.include_private:
+        return True
+    if subject_kind in ("booking", "series"):
+        states: list[Mapping[str, Any] | None] = [facts.get("before"), facts.get("after")]
+        return not any(state is not None and state.get("privacy") == "private" for state in states)
+    if subject_kind in ("quota_allowance", "quota_grant"):
+        return not facts.get("counts_private")
+    return True
+
+
+def queue_deliveries(s: OSSession, rows: Sequence[Event], now: datetime) -> int:
+    """Queue one delivery per event and webhook it goes to, in the write that appends the events (M3 spec §7.3), after
+    one read of the tenant's active webhooks; returns how many. The events must have their ids."""
+    if not rows:
+        return 0
+    webhooks = list(s.scalars(select(Webhook).where(Webhook.active.is_(True)).order_by(Webhook.id)))
+    queued = 0
+    for row in rows:
+        for webhook in webhooks:
+            if matches(webhook, row.type, row.workspace_id) and delivered(webhook, row.subject_kind, row.facts):
+                jobs.queue(s, DELIVERY, {"webhook_id": str(webhook.id), "event_id": str(row.id)}, now=now)
+                queued += 1
+    return queued
