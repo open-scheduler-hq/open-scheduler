@@ -489,13 +489,16 @@ it, which keeps identifying the occurrence after it's moved. A booking never mov
 - Allowed parts: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, exactly one of `COUNT` and `UNTIL`,
   `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` and `WKST`. `UNTIL` is a date (`YYYYMMDD`), included, in the series'
   zone. Anything else, a part twice, or a line break is `series.invalid_rule`.
-- Occurrences are expanded with `dateutil.rrule` (BSD licence) on local date-times without a zone, from the first
-  occurrence's local start, and then become UTC times by §2.3. An occurrence's end is its local start plus the first
+- Occurrences are expanded on local date-times without a zone, from the first occurrence's local start, by our own
+  walk over the rule's periods, and then become UTC times by §2.3. (The tests check the walk against `dateutil.rrule`,
+  which can't be used itself: it scans every period up to the year 9999 when a rule never matches, and reads
+  `BYDAY=MO,-1FR` as Mondays that are also the last Friday.) `BYDAY`'s plain and numbered days add up, as RFC 5545
+  says, and `BYSETPOS` counts over the whole period, a week starting on `WKST`. An occurrence's end is its local start plus the first
   occurrence's local length, turned into UTC the same way; where a DST gap would put the end before the start, it
   keeps the first occurrence's elapsed length.
 - As RFC 5545 says, a monthly series from the 31st skips months without one; `BYMONTHDAY=-1` means the last day.
 - At most 500 occurrences, the last one starting within 3 years of the first (`series.too_long`). A rule that gives no
-  occurrence is `series.empty`.
+  occurrence within 3 years of the start is `series.empty`.
 
 ### 7.3 Creating
 

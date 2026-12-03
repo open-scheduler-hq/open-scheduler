@@ -21,6 +21,8 @@ dev = [
     "ruff>=0.15",
     "pyright>=1.1.400",
     "httpx2>=2.17",
+    # The recurrence tests check the engine's walk against dateutil.rrule (the library itself doesn't use it).
+    "python-dateutil>=2.9",
 ]
 
 [tool.ruff]
