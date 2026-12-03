@@ -58,7 +58,8 @@ def test_create_and_get(s: SchedulerSession) -> None:
     assert (created.start, created.end, created.fields) == (at(9), at(10), {"note": "calibration"})
     assert created.warnings == []
     stored = s.bookings.get(created.id)
-    assert stored.model_dump() == {k: v for k, v in created.model_dump().items() if k != "warnings"}
+    assert created.usage is None  # only dry runs report usage
+    assert stored.model_dump() == {k: v for k, v in created.model_dump().items() if k not in ("warnings", "usage")}
 
 
 def test_amount_omitted_means_type_default_and_null_means_full(s: SchedulerSession) -> None:

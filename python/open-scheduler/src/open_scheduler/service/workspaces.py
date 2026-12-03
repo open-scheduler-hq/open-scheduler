@@ -1,4 +1,5 @@
-"""Workspace operations (spec §2.2). Deleting a workspace also deletes its tree, booking types and bookings."""
+"""Workspace operations (spec §2.2). Deleting a workspace also deletes its tree, booking types, blocked periods and
+bookings, with their history (M2 spec §9)."""
 
 import uuid
 
@@ -6,6 +7,7 @@ from sqlalchemy import delete, select
 
 from ..schemas import Page, WorkspaceIn, WorkspaceOut, WorkspacePatch
 from ..storage.models import BlockedPeriod, Booking, BookingResource, BookingType, Workspace, WorkspaceNode
+from .booking_status import drop_history
 from .context import Context, check_filters, ensure_external_id_free, get_or_404, paginate
 from .convert import workspace_out
 
@@ -74,6 +76,7 @@ class Workspaces:
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             bookings = select(Booking.id).where(Booking.workspace_id == id)
             no_sync = {"synchronize_session": False}
+            drop_history(s, bookings)
             s.execute(
                 delete(BookingResource).where(BookingResource.booking_id.in_(bookings)).execution_options(**no_sync)
             )

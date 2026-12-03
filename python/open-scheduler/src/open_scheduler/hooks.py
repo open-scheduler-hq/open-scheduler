@@ -15,6 +15,8 @@ ACTIONS = (
     "booking.create",
     "booking.update",
     "booking.delete",
+    "booking.approve",
+    "booking.cancel",
 )
 
 

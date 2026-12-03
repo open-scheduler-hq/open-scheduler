@@ -3,6 +3,9 @@ time and blocked periods to draw behind the bookings (M2 spec §10.1).
 
 Busy blocks are a step function of the load other workspaces' `everywhere` and `shared` bookings put on each resource
 of this tree. They carry only resource, start, end and load: no ids, types, fields or booking boundaries.
+
+Only requested and confirmed bookings are drawn or counted; declined and cancelled ones leave the timeline (M2 spec
+§5.1).
 """
 
 import uuid
@@ -13,7 +16,7 @@ from itertools import pairwise
 
 from sqlalchemy import select
 
-from ..engine import Blocks
+from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import localized, non_working
 from ..schemas import BusyBlock, NonWorkingOut, TimelineOut
 from ..storage.models import (
@@ -94,10 +97,16 @@ def build_timeline(
             s.scalars(select(BookingType).where(BookingType.workspace_id == workspace_id).order_by(BookingType.id))
         )
         booking_defs = {t.id: field_defs(t.field_defs) for t in booking_types}
+        active = [status.value for status in ACTIVE_STATUSES]
         bookings = list(
             s.scalars(
                 select(Booking)
-                .where(Booking.workspace_id == workspace_id, Booking.start_at < end, Booking.end_at > start)
+                .where(
+                    Booking.workspace_id == workspace_id,
+                    Booking.status.in_(active),
+                    Booking.start_at < end,
+                    Booking.end_at > start,
+                )
                 .order_by(Booking.start_at, Booking.id)
             )
         )
@@ -109,6 +118,7 @@ def build_timeline(
             .join(BookingType, BookingType.id == Booking.booking_type_id)
             .where(
                 Booking.workspace_id != workspace_id,
+                Booking.status.in_(active),
                 BookingType.blocks.in_([Blocks.EVERYWHERE.value, Blocks.SHARED.value]),
                 Booking.id.in_(using),
                 Booking.start_at < end,

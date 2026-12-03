@@ -10,6 +10,7 @@ __all__ = [
     "ExternalIdTaken",
     "Forbidden",
     "InUse",
+    "InvalidState",
     "Issue",
     "NotFound",
     "SchedulerError",
@@ -68,6 +69,13 @@ class Conflict(SchedulerError):
 
 class InUse(SchedulerError):
     """A delete is blocked: `resource.in_use`, `resource_type.in_use`, `booking_type.in_use` or `node.in_use`."""
+
+    status = 409
+
+
+class InvalidState(SchedulerError):
+    """The booking's status doesn't allow the change: `booking.inactive` (declined or cancelled bookings can only be
+    deleted) or `booking.invalid_transition` (an action from a status it doesn't start from) (M2 spec §5.2)."""
 
     status = 409
 

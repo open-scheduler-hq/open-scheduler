@@ -36,6 +36,7 @@ __all__ = [
     "MAX_METADATA_BYTES",
     "AllocationIn",
     "AllocationOut",
+    "Approval",
     "BlockedPeriodIn",
     "BlockedPeriodOut",
     "BlockedPeriodPatch",
@@ -43,6 +44,7 @@ __all__ = [
     "BookingIn",
     "BookingOut",
     "BookingPatch",
+    "BookingStatusName",
     "BookingTypeIn",
     "BookingTypeOut",
     "BookingTypePatch",
@@ -52,6 +54,7 @@ __all__ = [
     "CalendarIn",
     "CalendarOut",
     "CalendarPatch",
+    "ChosenStatus",
     "DurationRuleIn",
     "HolidayRegionIn",
     "HoursIn",
@@ -71,8 +74,11 @@ __all__ = [
     "ResourceTypeOut",
     "ResourceTypePatch",
     "RuleIn",
+    "StatusChangeIn",
+    "StatusChangeOut",
     "TimeZoneName",
     "TimelineOut",
+    "UsageOut",
     "UtcDateTime",
     "WarningOut",
     "WeekPatternIn",
@@ -215,6 +221,10 @@ DayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 # What a broken rule or blocked period does: fail the request (422), or save and return a warning (M2 spec §4.2).
 OnViolation = Literal["reject", "warn"]
 Granularity = Literal["any", "minute", "half_day", "day"]
+Approval = Literal["none", "required"]
+BookingStatusName = Literal["requested", "confirmed", "declined", "cancelled"]
+ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may ask for (M2 spec §5.2)
+Comment = Annotated[str, Field(max_length=2000)]
 
 T = TypeVar("T")
 
@@ -620,6 +630,7 @@ class BookingTypeIn(_In):
     granularity: Granularity = "any"  # where bookings start and end, in the workspace's zone (M2 spec §4.1)
     minute_step: MinuteStep = 1  # with `minute`: on a multiple of this many minutes after midnight; divides 1440
     rules: Rules = Field(default_factory=list[RuleIn])
+    approval: Approval = "none"  # `required`: new bookings wait for approval (M2 spec §5.1)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -635,12 +646,22 @@ class BookingTypePatch(_Patch):
     granularity: Granularity | None = None
     minute_step: MinuteStep | None = None
     rules: Rules | None = None
+    approval: Approval | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
 
     _check = field_validator(
-        "name", "color", "field_defs", "blocks", "on_conflict", "granularity", "minute_step", "rules", "metadata"
+        "name",
+        "color",
+        "field_defs",
+        "blocks",
+        "on_conflict",
+        "granularity",
+        "minute_step",
+        "rules",
+        "approval",
+        "metadata",
     )(_refuse_null)
 
 
@@ -656,6 +677,7 @@ class BookingTypeOut(_Out):
     granularity: Granularity
     minute_step: int
     rules: list[RuleIn]
+    approval: Approval
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -742,6 +764,9 @@ class BookingIn(_In):
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
+    # Left out: the type decides (`requested` with approval, else `confirmed`). `confirmed` on a type with approval
+    # needs `booking.approve` (M2 spec §5.2).
+    status: ChosenStatus | None = None
 
 
 class BookingPatch(_Patch):
@@ -753,12 +778,16 @@ class BookingPatch(_Patch):
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
+    status: ChosenStatus | None = None
 
-    _check = field_validator("booking_type_id", "start", "end", "resources", "fields", "metadata")(_refuse_null)
+    _check = field_validator("booking_type_id", "start", "end", "resources", "fields", "metadata", "status")(
+        _refuse_null
+    )
 
 
 class BookingDraft(_Out):
-    """A booking as it would be saved: the target of `booking.create` and of the second `booking.update` check."""
+    """A booking as it would be saved: the target of `booking.create` and of the second `booking.update` check, and
+    of `booking.approve` when the request asks for `confirmed`. `created_by` lets a host refuse self-approval."""
 
     workspace_id: uuid.UUID
     booking_type_id: uuid.UUID
@@ -769,6 +798,8 @@ class BookingDraft(_Out):
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
+    created_by: str | None
+    status: BookingStatusName
 
 
 class BookingOut(_Out):
@@ -783,6 +814,7 @@ class BookingOut(_Out):
     metadata: dict[str, Any]
     external_id: str | None
     created_by: str | None
+    status: BookingStatusName
     version: int
     created_at: datetime
     updated_at: datetime
@@ -793,10 +825,41 @@ class WarningOut(_Out):
     params: dict[str, Any]
 
 
+class UsageOut(_Out):
+    """What a booking uses of a quota for one subject in one period (`period_start`/`period_end` None for a quota
+    without periods)."""
+
+    quota_id: uuid.UUID
+    subject: str
+    period_start: date | None
+    period_end: date | None
+    amount: Number
+
+
 class BookingWrite(BookingOut):
-    """The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`)."""
+    """The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`). A dry run
+    adds `usage`: what the booking would use of each quota (M2 spec §8.5)."""
 
     warnings: list[WarningOut] = Field(default_factory=list[WarningOut])
+    usage: list[UsageOut] | None = None
+
+
+class StatusChangeIn(_In):
+    """The optional body of approve, decline and cancel."""
+
+    comment: Comment | None = None
+
+
+class StatusChangeOut(_Out):
+    """One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve
+    it (M2 spec §5.3)."""
+
+    id: uuid.UUID
+    booking_id: uuid.UUID
+    status: BookingStatusName
+    comment: str | None
+    user_id: str | None
+    created_at: datetime
 
 
 # --- timeline -----------------------------------------------------------------------------------------------------

@@ -64,13 +64,21 @@ class Context:
             s.close()
 
     @contextmanager
-    def write(self) -> Generator[OSSession]:
-        """One write transaction: BEGIN IMMEDIATE / READ COMMITTED first, commit on success, rollback otherwise."""
+    def write(self, *, dry_run: bool = False) -> Generator[OSSession]:
+        """One write transaction: BEGIN IMMEDIATE / READ COMMITTED first, commit on success, rollback otherwise.
+
+        `dry_run`: everything runs, including the database's own checks at the flush, then the transaction rolls back
+        (M2 spec §8.5).
+        """
         s = self.db.session(self.tenant_id)
         try:
             self.db.begin_write(s)
             yield s
-            s.commit()
+            if dry_run:
+                s.flush()
+                s.rollback()
+            else:
+                s.commit()
         except IntegrityError as error:
             s.rollback()
             if "external_id" in str(error.orig):

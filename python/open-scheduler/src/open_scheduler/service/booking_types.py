@@ -102,6 +102,7 @@ class BookingTypes:
                 granularity=data.granularity,
                 minute_step=data.minute_step,
                 rules=_dump_rules(data.rules),
+                approval=data.approval,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,

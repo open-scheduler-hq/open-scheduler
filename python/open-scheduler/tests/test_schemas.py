@@ -89,6 +89,7 @@ def test_the_cases_reach_every_kind_of_input() -> None:
         ("DurationRuleIn", "min"),
         ("BlockedPeriodIn", "start"),
         ("BlockedPeriodPatch", "name"),
+        ("StatusChangeIn", "comment"),
     } <= reached
 
 

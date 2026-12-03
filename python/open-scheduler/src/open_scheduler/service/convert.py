@@ -14,12 +14,14 @@ from ..schemas import (
     NodeOut,
     ResourceOut,
     ResourceTypeOut,
+    StatusChangeOut,
     WeekPatternIn,
     WorkspaceOut,
 )
 from ..storage.models import (
     BlockedPeriod,
     Booking,
+    BookingStatusChange,
     BookingType,
     Calendar,
     Resource,
@@ -37,6 +39,7 @@ __all__ = [
     "node_out",
     "resource_out",
     "resource_type_out",
+    "status_change_out",
     "workspace_out",
 ]
 
@@ -128,6 +131,7 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         granularity=t.granularity,  # pyright: ignore[reportArgumentType]
         minute_step=t.minute_step,
         rules=t.rules,  # pyright: ignore[reportArgumentType]
+        approval=t.approval,  # pyright: ignore[reportArgumentType]
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,
@@ -168,7 +172,19 @@ def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None) -> BookingOu
         metadata=b.meta,
         external_id=b.external_id,
         created_by=b.created_by,
+        status=b.status,  # pyright: ignore[reportArgumentType]
         version=b.version,
         created_at=b.created_at,
         updated_at=b.updated_at,
+    )
+
+
+def status_change_out(c: BookingStatusChange, *, show_comment: bool) -> StatusChangeOut:
+    return StatusChangeOut(
+        id=c.id,
+        booking_id=c.booking_id,
+        status=c.status,  # pyright: ignore[reportArgumentType]
+        comment=c.comment if show_comment else None,
+        user_id=c.user_id,
+        created_at=c.created_at,
     )
