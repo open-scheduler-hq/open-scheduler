@@ -153,6 +153,8 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         minute_step=t.minute_step,
         rules=t.rules,  # pyright: ignore[reportArgumentType]
         approval=t.approval,  # pyright: ignore[reportArgumentType]
+        privacy=t.privacy,  # pyright: ignore[reportArgumentType]
+        private_label=t.private_label,
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,

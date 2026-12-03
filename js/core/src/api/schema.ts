@@ -1262,6 +1262,17 @@ export interface components {
              * @enum {string}
              */
             approval?: "none" | "required";
+            /**
+             * Privacy
+             * @default public
+             * @enum {string}
+             */
+            privacy?: "public" | "private";
+            /**
+             * Private Label
+             * @default
+             */
+            private_label?: string;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -1307,6 +1318,13 @@ export interface components {
              * @enum {string}
              */
             approval: "none" | "required";
+            /**
+             * Privacy
+             * @enum {string}
+             */
+            privacy: "public" | "private";
+            /** Private Label */
+            private_label: string;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -1346,6 +1364,10 @@ export interface components {
             rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[] | null;
             /** Approval */
             approval?: ("none" | "required") | null;
+            /** Privacy */
+            privacy?: ("public" | "private") | null;
+            /** Private Label */
+            private_label?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -1619,6 +1641,11 @@ export interface components {
             required?: boolean;
             /** Options */
             options?: components["schemas"]["FieldOption"][] | null;
+            /**
+             * Private
+             * @default false
+             */
+            private?: boolean;
         };
         /** FieldOption */
         FieldOption: {

@@ -294,6 +294,8 @@ DayName = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 OnViolation = Literal["reject", "warn"]
 Granularity = Literal["any", "minute", "half_day", "day"]
 Approval = Literal["none", "required"]
+Privacy = Literal["public", "private"]
+PrivateLabel = Annotated[str, Field(max_length=200)]
 BookingStatusName = Literal["requested", "confirmed", "declined", "cancelled"]
 ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may ask for (M2 spec §5.2)
 Comment = Annotated[str, Field(max_length=2000)]
@@ -715,6 +717,8 @@ class BookingTypeIn(_In):
     minute_step: MinuteStep = 1  # with `minute`: on a multiple of this many minutes after midnight; divides 1440
     rules: Rules = Field(default_factory=list[RuleIn])
     approval: Approval = "none"  # `required`: new bookings wait for approval (M2 spec §5.1)
+    privacy: Privacy = "public"  # `private`: users who may not see its bookings see a block instead (M3 spec §4.1)
+    private_label: PrivateLabel = ""  # what that block says; empty: the UI's word for "Private"
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -731,6 +735,8 @@ class BookingTypePatch(_Patch):
     minute_step: MinuteStep | None = None
     rules: Rules | None = None
     approval: Approval | None = None
+    privacy: Privacy | None = None
+    private_label: PrivateLabel | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -745,6 +751,8 @@ class BookingTypePatch(_Patch):
         "minute_step",
         "rules",
         "approval",
+        "privacy",
+        "private_label",
         "metadata",
     )(_refuse_null)
 
@@ -762,6 +770,8 @@ class BookingTypeOut(_Out):
     minute_step: int
     rules: list[RuleIn]
     approval: Approval
+    privacy: Privacy
+    private_label: str
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None

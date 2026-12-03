@@ -1,5 +1,6 @@
 """The workspace tree and booking types over HTTP (spec §5.2)."""
 
+import httpx2 as httpx
 from fastapi.testclient import TestClient
 
 from .build import at, book, call, create, error_items, lab, problem
@@ -72,6 +73,61 @@ def test_booking_type_crud(client: TestClient) -> None:
     assert client.delete(f"/v1/booking-types/{created['id']}").status_code == 204
     book(client, room, at(9), at(10))
     problem(client.delete(f"/v1/booking-types/{room.booking_type}"), 409, "booking_type.in_use")
+
+
+def test_booking_types_can_be_private_with_a_label_and_private_fields(client: TestClient) -> None:
+    """M3 spec §4.1: `privacy`, `private_label`, and `private` on field definitions, of booking and resource types."""
+    room = lab(client)
+    plain = call(client, "GET", f"/booking-types/{room.booking_type}", status=200)
+    assert (plain["privacy"], plain["private_label"]) == ("public", "")
+    note = {"key": "note", "label": "Note", "type": "text", "private": True}
+    days = {"key": "days", "label": "Days", "type": "number"}
+    created = create(
+        client,
+        "/booking-types",
+        {
+            "workspace_id": room.workspace,
+            "name": "Sick leave",
+            "privacy": "private",
+            "private_label": "Absent",
+            "field_defs": [note, days],
+        },
+    )
+    assert (created["privacy"], created["private_label"]) == ("private", "Absent")
+    assert [(d["key"], d["private"]) for d in created["field_defs"]] == [("note", True), ("days", False)]
+    changed = call(
+        client, "PATCH", f"/booking-types/{created['id']}", {"privacy": "public", "private_label": ""}, status=200
+    )
+    assert (changed["privacy"], changed["private_label"]) == ("public", "")
+    assert call(client, "GET", f"/booking-types/{created['id']}", status=200) == changed
+    person = create(client, "/resource-types", {"name": "Person", "field_defs": [{**note, "key": "salary"}]})
+    assert [(d["key"], d["private"]) for d in person["field_defs"]] == [("salary", True)]
+    assert call(client, "GET", f"/resource-types/{person['id']}", status=200) == person
+
+
+def _reasons(response: httpx.Response) -> list[tuple[str, list[str | int], object]]:
+    """The (code, path, reason) of each item of a 422: the reason tells a bad value from an unknown property."""
+    body = problem(response, 422, "validation_failed")
+    return [(item["code"], item["path"], item["params"].get("reason")) for item in body["errors"]]
+
+
+def test_privacy_values_are_checked(client: TestClient) -> None:
+    room = lab(client)
+    new = {"workspace_id": room.workspace, "name": "X"}
+    assert _reasons(client.post("/v1/booking-types", json=new | {"privacy": "secret"})) == [
+        ("value.invalid", ["privacy"], "literal_error")
+    ]
+    assert _reasons(client.post("/v1/booking-types", json=new | {"private_label": "x" * 201})) == [
+        ("value.invalid", ["private_label"], "string_too_long")
+    ]
+    flag = {"key": "note", "label": "Note", "type": "text", "private": "maybe"}
+    assert _reasons(client.post("/v1/booking-types", json=new | {"field_defs": [flag]})) == [
+        ("value.invalid", ["field_defs", 0, "private"], "bool_parsing")
+    ]
+    for name in ("privacy", "private_label"):
+        refused = client.patch(f"/v1/booking-types/{room.booking_type}", json={name: None})
+        assert error_items(refused) == [("value.invalid", [name])]
+        assert _reasons(refused)[0][2] != "extra_forbidden"
 
 
 def test_booking_type_errors(client: TestClient) -> None:

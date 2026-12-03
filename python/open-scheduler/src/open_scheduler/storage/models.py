@@ -153,6 +153,7 @@ class BookingType(MainEntity, Base):
         CheckConstraint("granularity IN ('any', 'minute', 'half_day', 'day')", name="granularity"),
         CheckConstraint("minute_step BETWEEN 1 AND 1440", name="minute_step"),
         CheckConstraint("approval IN ('none', 'required')", name="approval"),
+        CheckConstraint("privacy IN ('public', 'private')", name="privacy"),
         Index("ix_os_booking_type_workspace", "tenant_id", "workspace_id"),
     )
 
@@ -167,6 +168,8 @@ class BookingType(MainEntity, Base):
     minute_step: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, server_default="[]")
     approval: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    privacy: Mapped[str] = mapped_column(String(16), default="public", server_default="public")
+    private_label: Mapped[str] = mapped_column(String(200), default="", server_default="")
 
 
 class BlockedPeriod(MainEntity, Base):

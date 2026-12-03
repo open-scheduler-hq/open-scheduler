@@ -1024,6 +1024,21 @@
             "title": "Approval",
             "default": "none"
           },
+          "privacy": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ],
+            "title": "Privacy",
+            "default": "public"
+          },
+          "private_label": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Private Label",
+            "default": ""
+          },
           "description": {
             "anyOf": [
               {
@@ -1161,6 +1176,18 @@
             ],
             "title": "Approval"
           },
+          "privacy": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ],
+            "title": "Privacy"
+          },
+          "private_label": {
+            "type": "string",
+            "title": "Private Label"
+          },
           "description": {
             "anyOf": [
               {
@@ -1213,6 +1240,8 @@
           "minute_step",
           "rules",
           "approval",
+          "privacy",
+          "private_label",
           "description",
           "metadata",
           "external_id",
@@ -1376,6 +1405,33 @@
               }
             ],
             "title": "Approval"
+          },
+          "privacy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy"
+          },
+          "private_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private Label"
           },
           "description": {
             "anyOf": [
@@ -2152,6 +2208,11 @@
               }
             ],
             "title": "Options"
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private",
+            "default": false
           }
         },
         "additionalProperties": false,

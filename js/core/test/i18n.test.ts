@@ -35,6 +35,7 @@ const CODES = [
   'field.required',
   'field.invalid_type',
   'field.invalid_option',
+  'field.private',
   'booking.end_before_start',
   'booking.no_resources',
   'booking.duplicate_resource',

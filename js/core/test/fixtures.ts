@@ -130,6 +130,8 @@ export function timeline(): Timeline {
         minute_step: 1,
         rules: [],
         approval: 'none',
+        privacy: 'public',
+        private_label: '',
         description: null,
         metadata: {},
         external_id: null,

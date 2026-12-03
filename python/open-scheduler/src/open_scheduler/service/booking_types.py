@@ -103,6 +103,8 @@ class BookingTypes:
                 minute_step=data.minute_step,
                 rules=_dump_rules(data.rules),
                 approval=data.approval,
+                privacy=data.privacy,
+                private_label=data.private_label,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,

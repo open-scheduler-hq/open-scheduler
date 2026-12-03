@@ -26,6 +26,7 @@
   "field.required": "„{field}“ ist ein Pflichtfeld.",
   "field.invalid_type": "„{field}“ hat einen Wert der falschen Art.",
   "field.invalid_option": "„{field}“ muss einer dieser Werte sein: {options}.",
+  "field.private": "„{field}“ ist privat, deshalb können Sie es nicht ändern.",
   "booking.end_before_start": "Das Ende muss nach dem Beginn liegen.",
   "booking.no_resources": "Wählen Sie mindestens eine Ressource.",
   "booking.duplicate_resource": "Diese Buchung enthält diese Ressource bereits.",

@@ -62,6 +62,7 @@ class FieldDef(BaseModel):
     type: FieldType
     required: bool = False
     options: list[FieldOption] | None = None
+    private: bool = False  # shown only to users allowed to see private data (M3 spec §4.1)
 
 
 def validate_field_defs(defs: Sequence[FieldDef]) -> list[Issue]:
