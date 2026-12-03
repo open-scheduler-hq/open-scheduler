@@ -1,8 +1,11 @@
-"""`Database`: our sessions, the write transaction and row locks (spec §3.5, §4.4)."""
+"""`Database`: our sessions, the write transaction, row locks (spec §3.5, §4.4), and who hears of new events (M3 spec
+§6.4)."""
 
+import logging
 import sqlite3
+import threading
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 from sqlalchemy import Engine, create_engine, event, select
@@ -15,6 +18,7 @@ from .tenant import TENANT_KEY, OSSession
 __all__ = ["Database"]
 
 _SUPPORTED = ("sqlite", "postgresql")
+_log = logging.getLogger(__name__)
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:
@@ -38,6 +42,32 @@ class Database:
         if self.dialect_name not in _SUPPORTED:
             raise ValueError(f"unsupported database {self.dialect_name!r}; use SQLite or PostgreSQL")
         self._sessions = sessionmaker(bind=self.engine, class_=OSSession, expire_on_commit=False)
+        self._listeners: list[Callable[[str], None]] = []
+        self._listeners_lock = threading.Lock()
+
+    def add_commit_listener(self, listener: Callable[[str], None]) -> Callable[[], None]:
+        """Call `listener(tenant_id)` after each commit through this `Database` that appended events to the tenant's
+        log (M3 spec §6.4), in the writer's thread. Returns a function that removes it. A listener that raises is
+        logged; the write has committed, and the other listeners still run."""
+        with self._listeners_lock:
+            self._listeners.append(listener)
+
+        def remove() -> None:
+            with self._listeners_lock:
+                if listener in self._listeners:
+                    self._listeners.remove(listener)
+
+        return remove
+
+    def events_committed(self, tenant_id: str) -> None:
+        """Tell the listeners that `tenant_id`'s log grew; called after the commit."""
+        with self._listeners_lock:
+            listeners = list(self._listeners)
+        for listener in listeners:
+            try:
+                listener(tenant_id)
+            except Exception:
+                _log.exception("an event listener failed")
 
     def session(self, tenant_id: str) -> OSSession:
         """A new session that only ever sees `tenant_id`'s rows."""

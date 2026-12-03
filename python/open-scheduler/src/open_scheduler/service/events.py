@@ -1,0 +1,169 @@
+"""The event log (M3 spec §5): the events a write records as it goes, numbered and stored right before its commit.
+
+The services record each changed record through `created`, `updated`, `acted` and `deleted`, with the record's API
+output before and after the change, as they build it anyway. `Context.write()` calls `append_pending` as the write's
+last step: the counter statement takes the tenant's counter row, the write's last lock, held until the commit, so the
+tenant's next writer waits and `seq` follows commit order with no gaps (§5.1). Dry runs and failed writes roll back,
+taking their events with them.
+"""
+
+import uuid
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel
+from sqlalchemy.dialects import postgresql, sqlite
+
+from ..storage.models import Event, EventCounter
+from ..storage.tenant import OSSession
+
+__all__ = ["PendingEvent", "acted", "append_pending", "changes", "created", "deleted", "pending", "updated"]
+
+_PENDING = "open_scheduler.pending_events"
+_UNCOUNTED = frozenset({"updated_at", "version"})  # they change with every write, so alone they're no change
+
+
+@dataclass(frozen=True, slots=True)
+class PendingEvent:
+    """An event the write has recorded, not yet numbered."""
+
+    type: str
+    workspace_id: uuid.UUID | None
+    subject_kind: str
+    subject_id: uuid.UUID
+    data: dict[str, Any]
+    changes: dict[str, Any] | None = None
+    comment: str | None = None
+    overridden: tuple[str, ...] = ()
+    facts: Mapping[str, Any] = field(default_factory=dict[str, Any])
+
+
+def pending(s: OSSession) -> list[PendingEvent]:
+    """The events the write in `s` has recorded so far, in order."""
+    found: list[PendingEvent] = s.info.setdefault(_PENDING, [])
+    return found
+
+
+def changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
+    """Each property whose value differs, with its value before, leaving out `updated_at` and `version`."""
+    return {key: before.get(key) for key, value in after.items() if key not in _UNCOUNTED and before.get(key) != value}
+
+
+def created(
+    s: OSSession, kind: str, out: BaseModel, *, workspace_id: uuid.UUID | None, facts: Mapping[str, Any] | None = None
+) -> None:
+    """Record `<kind>.created` with the record's API output."""
+    _record(s, f"{kind}.created", kind, out, workspace_id, data=_dump(out), facts=facts)
+
+
+def updated(
+    s: OSSession,
+    kind: str,
+    before: BaseModel,
+    after: BaseModel,
+    *,
+    workspace_id: uuid.UUID | None,
+    facts: Mapping[str, Any] | None = None,
+    comment: str | None = None,
+    overridden: Iterable[str] = (),
+) -> bool:
+    """Record `<kind>.updated`, unless no property changed (§5.2). Returns whether it recorded."""
+    old, new = _dump(before), _dump(after)
+    changed = changes(old, new)
+    if not changed:
+        return False
+    _record(s, f"{kind}.updated", kind, after, workspace_id, data=new, changed=changed, comment=comment,
+            overridden=overridden, facts=facts)  # fmt: skip
+    return True
+
+
+def acted(
+    s: OSSession,
+    kind: str,
+    action: str,
+    before: BaseModel,
+    after: BaseModel,
+    *,
+    workspace_id: uuid.UUID | None,
+    facts: Mapping[str, Any] | None = None,
+    comment: str | None = None,
+    overridden: Iterable[str] = (),
+) -> None:
+    """Record a status action, `<kind>.approved`, `.declined` or `.cancelled`, with what changed."""
+    old, new = _dump(before), _dump(after)
+    _record(s, f"{kind}.{action}", kind, after, workspace_id, data=new, changed=changes(old, new), comment=comment,
+            overridden=overridden, facts=facts)  # fmt: skip
+
+
+def deleted(
+    s: OSSession, kind: str, before: BaseModel, *, workspace_id: uuid.UUID | None, facts: Mapping[str, Any] | None = None
+) -> None:
+    """Record `<kind>.deleted` with the record as it was before."""
+    _record(s, f"{kind}.deleted", kind, before, workspace_id, data=_dump(before), facts=facts)
+
+
+def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> int:
+    """Number the write's recorded events and add them to the log, right before the commit; returns how many.
+
+    Everything else the write does is flushed first. Then one statement raises the tenant's `last_seq` by the number
+    of events (`INSERT … ON CONFLICT DO UPDATE … RETURNING`, on both databases), taking the counter's row until the
+    commit."""
+    recorded: list[PendingEvent] = s.info.pop(_PENDING, [])
+    if not recorded:
+        return 0
+    s.flush()
+    last = s.execute(_raise_counter(s, tenant_id, len(recorded))).scalar_one()
+    first = last - len(recorded) + 1
+    s.add_all(
+        Event(
+            seq=first + n,
+            type=e.type,
+            occurred_at=now,
+            actor=actor,
+            workspace_id=e.workspace_id,
+            subject_kind=e.subject_kind,
+            subject_id=e.subject_id,
+            data=e.data,
+            changes=e.changes,
+            comment=e.comment,
+            overridden=list(e.overridden),
+            facts=dict(e.facts),
+        )
+        for n, e in enumerate(recorded)
+    )
+    s.flush()
+    return len(recorded)
+
+
+def _raise_counter(s: OSSession, tenant_id: str, count: int) -> Any:
+    insert = postgresql.insert if s.get_bind().dialect.name == "postgresql" else sqlite.insert
+    statement = insert(EventCounter).values(tenant_id=tenant_id, last_seq=count, pruned_through=0)
+    return statement.on_conflict_do_update(
+        index_elements=[EventCounter.tenant_id], set_={"last_seq": EventCounter.last_seq + count}
+    ).returning(EventCounter.last_seq)
+
+
+def _record(
+    s: OSSession,
+    type_: str,
+    kind: str,
+    out: BaseModel,
+    workspace_id: uuid.UUID | None,
+    *,
+    data: dict[str, Any],
+    changed: dict[str, Any] | None = None,
+    comment: str | None = None,
+    overridden: Iterable[str] = (),
+    facts: Mapping[str, Any] | None = None,
+) -> None:
+    subject = getattr(out, "id", None)
+    assert isinstance(subject, uuid.UUID), f"{type_} needs a record with an id"
+    pending(s).append(
+        PendingEvent(type_, workspace_id, kind, subject, data, changed, comment, tuple(overridden), dict(facts or {}))
+    )
+
+
+def _dump(out: BaseModel) -> dict[str, Any]:
+    return out.model_dump(mode="json")
