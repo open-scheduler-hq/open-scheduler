@@ -61,6 +61,7 @@ from .context import (
 )
 from .convert import quota_allowance_out, quota_grant_out, quota_out, workspace_out
 from .quota_usage import allowance_specs, grant_specs, quota_spec, recount
+from .visibility import Visibility
 
 __all__ = ["QuotaAllowances", "QuotaGrants", "Quotas"]
 
@@ -114,6 +115,37 @@ def _type_uuids(quota: Quota) -> list[uuid.UUID]:
     return [uuid.UUID(id) for id in quota.booking_type_ids]
 
 
+def _first_shown(visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int) -> tuple[list[str], bool]:
+    """The first `limit` of `ordered` whose numbers the user may see (M3 spec §4.5), and whether more follow. Subjects
+    are asked about a page at a time, so a page is still full when some are left out."""
+    if not visibility.hides_quota_subjects(quota):
+        return list(ordered[:limit]), len(ordered) > limit
+    shown: list[str] = []
+    for start in range(0, len(ordered), limit + 1):
+        chunk = ordered[start : start + limit + 1]
+        allowed = visibility.quota_subjects(quota, chunk)
+        shown.extend(subject for subject in chunk if subject in allowed)
+        if len(shown) > limit:
+            break
+    return shown[:limit], len(shown) > limit
+
+
+class _ShownSubjects:
+    """Which grants or allowances of a list the user may see (M3 spec §4.5): each batch's subjects are asked at
+    once."""
+
+    def __init__(self, visibility: Visibility, quota: QuotaOut) -> None:
+        self._visibility = visibility
+        self._quota = quota
+        self._allowed: set[str] = set()
+
+    def prime(self, rows: Sequence[QuotaGrant] | Sequence[QuotaAllowance]) -> None:
+        self._allowed |= self._visibility.quota_subjects(self._quota, [row.subject for row in rows])
+
+    def keep(self, item: QuotaGrantOut | QuotaAllowanceOut) -> bool:
+        return item.subject in self._allowed
+
+
 class _QuotaAccess:
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
@@ -132,6 +164,22 @@ class _QuotaAccess:
         self._ctx.db.lock_quotas(s, [quota.id])
         s.refresh(quota)
         return quota
+
+    def _require_subject(self, s: OSSession, quota: Quota, subject: str) -> None:
+        """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5): reading a grant or an
+        allowance, and writing one, since nobody changes what they can't see (§4.2)."""
+        Visibility(self._ctx, s).require_quota_subject(quota_out(quota), subject)
+
+    def _shown_subjects(
+        self, s: OSSession, quota: Quota, subject: str | None
+    ) -> tuple[str | None, _ShownSubjects | None]:
+        """A list's `subject` filter in its stored form, which the user must be allowed to see (403, M3 spec §4.5);
+        without one, what keeps the rows of the subjects they may see."""
+        if subject is not None:
+            stored = _filter_subject(quota, subject)
+            self._require_subject(s, quota, stored)
+            return stored, None
+        return None, _ShownSubjects(Visibility(self._ctx, s), quota_out(quota))
 
 
 class Quotas(_QuotaAccess):
@@ -270,6 +318,8 @@ class Quotas(_QuotaAccess):
             workspace = get_or_404(s, Workspace, quota.workspace_id)
             if day is None:
                 day = local_date(self._ctx.now(), zone(workspace.time_zone))
+            visibility = Visibility(self._ctx, s)
+            shown = quota_out(quota)
             if subjects is not None:
                 issues: list[Issue] = []
                 names: set[str] = set()
@@ -278,12 +328,13 @@ class Quotas(_QuotaAccess):
                     issues.extend(problems)
                     names.add(name)
                 raise_issues(issues)
+                for name in sorted(names):
+                    visibility.require_quota_subject(shown, name)
             else:
                 names = _every_subject(s, quota)
             ordered = sorted(name for name in names if after is None or name > after)
-            page = ordered[:limit]
+            page, more = _first_shown(visibility, shown, ordered, limit)
             items = _balances(s, quota, day, page)
-            more = len(ordered) > limit
             return Page[BalanceOut](items=items, next_cursor=encode_text_cursor(page[-1]) if more else None)
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
@@ -357,15 +408,16 @@ class QuotaGrants(_QuotaAccess):
     def get(self, id: uuid.UUID) -> QuotaGrantOut:
         with self._ctx.read() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            self._readable(s, grant.quota_id)
+            self._require_subject(s, self._readable(s, grant.quota_id), grant.subject)
             return quota_grant_out(grant)
 
     def create(self, quota_id: uuid.UUID, data: QuotaGrantIn) -> QuotaGrantOut:
         with self._ctx.write() as s:
             quota = self._writable(s, quota_id)
             subject, issues = _subject(s, quota, data.subject, ("subject",))
-            issues.extend(_range_issues(data.valid_from, data.valid_until))
             raise_issues(issues)
+            self._require_subject(s, quota, subject)
+            raise_issues(_range_issues(data.valid_from, data.valid_until))
             ensure_external_id_free(s, QuotaGrant, data.external_id)
             grant = QuotaGrant(
                 quota_id=quota.id,
@@ -384,7 +436,7 @@ class QuotaGrants(_QuotaAccess):
     def update(self, id: uuid.UUID, patch: QuotaGrantPatch) -> QuotaGrantOut:
         with self._ctx.write() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            self._writable(s, grant.quota_id)
+            self._require_subject(s, self._writable(s, grant.quota_id), grant.subject)
             s.refresh(grant)
             changes = patch.changes()
             raise_issues(
@@ -402,7 +454,7 @@ class QuotaGrants(_QuotaAccess):
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            self._writable(s, grant.quota_id)
+            self._require_subject(s, self._writable(s, grant.quota_id), grant.subject)
             s.delete(grant)
 
     def list(
@@ -412,9 +464,19 @@ class QuotaGrants(_QuotaAccess):
         with self._ctx.read() as s:
             quota = self._readable(s, quota_id)
             base = select(QuotaGrant).where(QuotaGrant.quota_id == quota.id)
-            if subject is not None:
-                base = base.where(QuotaGrant.subject == _filter_subject(quota, subject))
-            return paginate(s, base, QuotaGrant, limit=limit, cursor=cursor, convert=quota_grant_out)
+            named, shown = self._shown_subjects(s, quota, subject)
+            if named is not None:
+                base = base.where(QuotaGrant.subject == named)
+            return paginate(
+                s,
+                base,
+                QuotaGrant,
+                limit=limit,
+                cursor=cursor,
+                convert=quota_grant_out,
+                keep=None if shown is None else shown.keep,
+                prime=None if shown is None else shown.prime,
+            )
 
 
 def _range_issues(valid_from: date, valid_until: date | None) -> list[Issue]:
@@ -427,7 +489,7 @@ class QuotaAllowances(_QuotaAccess):
     def get(self, id: uuid.UUID) -> QuotaAllowanceOut:
         with self._ctx.read() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            self._readable(s, row.quota_id)
+            self._require_subject(s, self._readable(s, row.quota_id), row.subject)
             return quota_allowance_out(row)
 
     def create(self, quota_id: uuid.UUID, data: QuotaAllowanceIn) -> QuotaAllowanceOut:
@@ -435,6 +497,7 @@ class QuotaAllowances(_QuotaAccess):
             quota = self._writable(s, quota_id)
             subject, issues = _subject(s, quota, data.subject, ("subject",))
             raise_issues(issues)
+            self._require_subject(s, quota, subject)
             raise_issues(_duplicate_issues(s, quota.id, subject, data.valid_from))
             row = QuotaAllowance(quota_id=quota.id, subject=subject, amount=data.amount, valid_from=data.valid_from)
             s.add(row)
@@ -444,7 +507,7 @@ class QuotaAllowances(_QuotaAccess):
     def update(self, id: uuid.UUID, patch: QuotaAllowancePatch) -> QuotaAllowanceOut:
         with self._ctx.write() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            self._writable(s, row.quota_id)
+            self._require_subject(s, self._writable(s, row.quota_id), row.subject)
             s.refresh(row)
             changes = patch.changes()
             if "valid_from" in changes:
@@ -457,7 +520,7 @@ class QuotaAllowances(_QuotaAccess):
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            self._writable(s, row.quota_id)
+            self._require_subject(s, self._writable(s, row.quota_id), row.subject)
             s.delete(row)
 
     def list(
@@ -467,9 +530,19 @@ class QuotaAllowances(_QuotaAccess):
         with self._ctx.read() as s:
             quota = self._readable(s, quota_id)
             base = select(QuotaAllowance).where(QuotaAllowance.quota_id == quota.id)
-            if subject is not None:
-                base = base.where(QuotaAllowance.subject == _filter_subject(quota, subject))
-            return paginate(s, base, QuotaAllowance, limit=limit, cursor=cursor, convert=quota_allowance_out)
+            named, shown = self._shown_subjects(s, quota, subject)
+            if named is not None:
+                base = base.where(QuotaAllowance.subject == named)
+            return paginate(
+                s,
+                base,
+                QuotaAllowance,
+                limit=limit,
+                cursor=cursor,
+                convert=quota_allowance_out,
+                keep=None if shown is None else shown.keep,
+                prime=None if shown is None else shown.prime,
+            )
 
 
 def _duplicate_issues(

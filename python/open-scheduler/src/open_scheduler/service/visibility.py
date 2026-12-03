@@ -18,9 +18,10 @@ from sqlalchemy.orm import selectinload
 
 from ..engine.fields import FieldDef, Issue
 from ..errors import Forbidden
-from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, ResourceOut, SeriesOut
+from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, ResourceOut, SeriesOut, UsageOut
 from ..storage import OSSession
 from ..storage.models import Booking, BookingSeries, BookingType
+from . import access
 from .context import BookingTarget, Context, field_defs
 from .convert import booking_out
 
@@ -128,6 +129,33 @@ class Visibility:
             return True
         return self._ask("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
 
+    def hides_quota_subjects(self, quota: QuotaOut) -> bool:
+        """Whether some subject's numbers of the quota may be hidden from the user: it counts a private type, and a
+        host decides (M3 spec §4.5)."""
+        return self._ctx.hooks is not None and self.quota_counts_private(quota)
+
+    def quota_subjects(self, quota: QuotaOut, subjects: Iterable[str]) -> set[str]:
+        """The subjects whose numbers of the quota the user may see (M3 spec §4.5): every one, unless the quota counts
+        a private type; then those `quota.view_private` allows, each asked with the user the subject is."""
+        listed = list(dict.fromkeys(subjects))
+        if not listed or not self.hides_quota_subjects(quota):
+            return set(listed)
+        users = subject_users(self._s, quota.per, listed)
+        return {subject for subject in listed if self.quota_subject(quota, subject, users.get(subject))}
+
+    def require_quota_subject(self, quota: QuotaOut, subject: str) -> None:
+        """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5)."""
+        if subject not in self.quota_subjects(quota, [subject]):
+            raise Forbidden("quota.view_private is not allowed")
+
+    def usage(self, quotas: Iterable[QuotaOut], items: Sequence[UsageOut]) -> list[UsageOut]:
+        """A dry run's `usage` without the subjects whose numbers the user may not see (M3 spec §4.5)."""
+        allowed = {
+            quota.id: self.quota_subjects(quota, [item.subject for item in items if item.quota_id == quota.id])
+            for quota in quotas
+        }
+        return [item for item in items if item.subject in allowed.get(item.quota_id, set())]
+
     def split(self, ids: Iterable[uuid.UUID], workspace_id: uuid.UUID) -> SplitIds:
         """Booking ids that the user may see listed, and the others counted by workspace (M3 spec §4.4). Ids of
         bookings that don't exist are left out. A few queries, however many ids there are."""
@@ -187,6 +215,23 @@ def _key(action: str, target: object) -> tuple[object, ...] | None:
     if isinstance(target, QuotaSubject):
         return (action, target.quota.id, target.subject)
     return None
+
+
+def subject_users(s: OSSession, per: str, subjects: Sequence[str]) -> dict[str, str]:
+    """The user each quota subject is (M3 spec §4.5): the subject itself for `per: user`, the user the resource is for
+    `per: resource`, nobody for `per: workspace`."""
+    if per == "user":
+        return {subject: subject for subject in subjects if subject}
+    if per != "resource":
+        return {}
+    ids: dict[str, uuid.UUID] = {}
+    for subject in subjects:
+        try:
+            ids[subject] = uuid.UUID(subject)
+        except ValueError:
+            continue
+    users = access.users_of(s, ids.values())
+    return {subject: users[id] for subject, id in ids.items() if id in users}
 
 
 def redact_fields(values: Mapping[str, object], defs: Sequence[FieldDef]) -> dict[str, object]:

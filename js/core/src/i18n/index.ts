@@ -104,6 +104,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     hasPath: parts.length > 0 ? 'yes' : 'no',
     hasResource: present(params.resource_name),
     hasPeriod: present(params.period_start),
+    // a quota finding about a subject the user may not see has no amounts (M3 spec §4.5)
+    hasAmounts: params.used === undefined || params.used === null ? 'no' : 'yes',
   };
   for (const [key, value] of Object.entries(params)) {
     if (typeof value === 'string' && DURATION_PARAMS.get(code) === key) values[key] = durationText(value, locale);

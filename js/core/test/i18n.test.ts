@@ -306,6 +306,17 @@ describe('quota messages', () => {
     );
   });
 
+  it('leave out the amounts of a subject the user may not see (M3 spec §4.5)', () => {
+    const { quota_id, name, period_start, period_end } = EXCEEDED;
+    const hidden = { quota_id, name, period_start, period_end };
+    expect(createTranslator('en').t('quota.exceeded', hidden)).toBe(
+      'This exceeds “Annual leave” from Jan 1, 2027 to Dec 31, 2027.',
+    );
+    expect(createTranslator('de').t('quota.exceeded', hidden)).toBe(
+      'Damit wird „Annual leave“ vom 01.01.2027 bis 31.12.2027 überschritten.',
+    );
+  });
+
   it.each([
     ['en', 'days', '2.5 days in total, 1 day available'],
     ['de', 'days', 'insgesamt 2,5 Tage, verfügbar: 1 Tag'],

@@ -46,7 +46,7 @@ from .context import (
     raise_issues,
 )
 from .convert import booking_out, status_change_out, workspace_out
-from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, usage_out, write_usage
+from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, write_usage
 from .visibility import Visibility
 
 __all__ = ["Bookings"]
@@ -119,7 +119,7 @@ class Bookings:
             warnings, usage = steps.check(self._ctx, s, booking_id, booking_type.workspace_id, plan, resources, quotas)
             booking = steps.insert(s, booking_id, plan, usage)
             answer = steps.answer(
-                booking, plan.defs, warnings, usage_out(steps.quota_specs(quotas), usage) if dry_run else None
+                booking, plan.defs, warnings, steps.shown_usage(visibility, quotas, usage) if dry_run else None
             )
             return visibility.redacted(answer, plan.defs)
 
@@ -234,7 +234,7 @@ class Bookings:
                 booking,
                 defs,
                 warnings,
-                usage_out(steps.quota_specs(quotas), stored_usage(s, booking.id) if usage is None else usage),
+                steps.shown_usage(visibility, quotas, stored_usage(s, booking.id) if usage is None else usage),
             )
             return visibility.redacted(answer, defs)
 

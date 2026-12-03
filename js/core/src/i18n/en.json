@@ -69,7 +69,7 @@
   "ui.now": "Now",
   "booking.inactive": "This booking is {status, select, declined {declined} cancelled {cancelled} other {closed}}: it can only be deleted.",
   "booking.invalid_transition": "This booking is {from, select, requested {requested} confirmed {confirmed} declined {declined} cancelled {cancelled} other {closed}}, so it can’t be {to, select, confirmed {approved} declined {declined} cancelled {cancelled} other {changed}}.",
-  "quota.exceeded": "This exceeds “{name}”{hasResource, select, yes { for {resource_name}} other {}}{hasPeriod, select, yes { from {period_start} to {period_end}} other {}}: {used} in total, {available} available.",
+  "quota.exceeded": "This exceeds “{name}”{hasResource, select, yes { for {resource_name}} other {}}{hasPeriod, select, yes { from {period_start} to {period_end}} other {}}{hasAmounts, select, yes {: {used} in total, {available} available} other {}}.",
   "ui.approve": "Approve",
   "ui.decline": "Decline",
   "ui.cancel_booking": "Cancel booking",

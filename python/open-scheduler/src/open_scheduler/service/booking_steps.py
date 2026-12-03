@@ -5,7 +5,7 @@ every occurrence of a series in one transaction.
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, cast
@@ -35,8 +35,8 @@ from .booking_status import record_status
 from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, raise_issues
-from .convert import booking_out
-from .quota_usage import Usage, quota_checks, quota_spec, usage_of, write_usage
+from .convert import booking_out, quota_out
+from .quota_usage import Usage, quota_checks, quota_spec, usage_of, usage_out, write_usage
 from .visibility import SplitIds, Visibility
 
 __all__ = [
@@ -300,8 +300,8 @@ def check(
         blocked_periods=covering_periods(s, workspace_id, plan.start, plan.end),
         quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
     )
-    findings = ctx.plugins.validate_booking(booking_check)
     visibility = Visibility(ctx, s)
+    findings = _quota_shown(visibility, quotas, ctx.plugins.validate_booking(booking_check))
     rejecting = [f for f in findings if f.reject and not (plan.override_rules and f.overridable)]
     broken = [f for f in rejecting if f.kind == "rule"]
     if broken:
@@ -320,6 +320,40 @@ def check(
         for f, split in zip(findings, splits, strict=True)
     ]  # each finding that still rejects here was overridden
     return warnings, usage
+
+
+# What a finding about a quota subject whose numbers the user may not see keeps (M3 spec §4.5).
+_QUOTA_KEPT = ("quota_id", "name", "period_start", "period_end")
+
+
+def _quota_shown(visibility: Visibility, quotas: Sequence[Quota], findings: Sequence[Finding]) -> list[Finding]:
+    """Findings about a quota subject whose numbers the user may not see keep only the quota and the period (M3 spec
+    §4.5). A finding is about a subject when its params name the `quota_id` of one of `quotas` and a `subject`."""
+    known = {str(quota.id): quota for quota in quotas}
+
+    def about(finding: Finding) -> tuple[str, str] | None:
+        quota_id, subject = str(finding.params.get("quota_id")), finding.params.get("subject")
+        return (quota_id, subject) if quota_id in known and isinstance(subject, str) else None
+
+    named: dict[str, list[str]] = {}
+    for finding in findings:
+        if (found := about(finding)) is not None:
+            named.setdefault(found[0], []).append(found[1])
+    allowed = {id: visibility.quota_subjects(quota_out(known[id]), subjects) for id, subjects in named.items()}
+    shown: list[Finding] = []
+    for finding in findings:
+        found = about(finding)
+        if found is not None and found[1] not in allowed[found[0]]:
+            finding = replace(
+                finding, params={key: finding.params[key] for key in _QUOTA_KEPT if key in finding.params}
+            )
+        shown.append(finding)
+    return shown
+
+
+def shown_usage(visibility: Visibility, quotas: Sequence[Quota], usage: Usage) -> list[UsageOut]:
+    """A dry run's `usage` of `quotas`, without the subjects whose numbers the user may not see (M3 spec §4.5)."""
+    return visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage))
 
 
 def _split(
