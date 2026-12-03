@@ -21,7 +21,15 @@ __all__ = ["ACTIONS", "AllowAll", "AuthCheck", "BookingFacts", "Hooks", "User"]
 # - `booking.override`: the `BookingDraft` of a write that sets `override_rules`.
 # - `role.write`: the `RoleOut`, as stored and as it would be saved.
 # - `role.assign`: the `RoleAssignmentOut`, with its role.
+# - `booking.view`: the stored `BookingOut`, the `BookingDraft` or a series' template (`SeriesOut`): before showing a
+#   booking, and before and after every write to one (M3 spec §4.2).
+# - `booking.view_private`: the same, before showing a booking's private fields.
+# - `workspace.view_private`: the workspace, before making private data public (M3 spec §4.8).
+# - `quota.view_private`: a `QuotaSubject`, before showing a subject's numbers of a quota that counts a private type.
+# - `resource.view_private`: the `ResourceOut`, before showing its private fields.
 # `open_scheduler.permissions.decide()` answers them from the user's role assignments (M3 spec §3.3).
+# A host whose `authorize` refuses actions it doesn't know must allow the new ones: from M3 part B on, every read of a
+# booking asks `booking.view`.
 ACTIONS = (
     "tenant.admin",
     "workspace.view",
@@ -35,6 +43,11 @@ ACTIONS = (
     "booking.override",
     "role.write",
     "role.assign",
+    "booking.view",
+    "booking.view_private",
+    "workspace.view_private",
+    "quota.view_private",
+    "resource.view_private",
 )
 
 

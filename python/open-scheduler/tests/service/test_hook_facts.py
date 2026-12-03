@@ -14,6 +14,8 @@ from open_scheduler.schemas import (
     BookingOut,
     BookingPatch,
     BookingTypeOut,
+    QuotaIn,
+    QuotaSubject,
     ResourceOut,
     SeriesPatch,
     WorkspaceOut,
@@ -148,6 +150,43 @@ def test_the_second_update_check_has_the_drafts_facts(
     assert moved.booked_for == "alice"
     stored, draft = (c.booking for c in hooks.checks if c.action == "booking.update")
     assert (stored, draft) == (BookingFacts(own=False, involved=False), BookingFacts(own=True, involved=True))
+
+
+def test_facts_say_whether_the_type_is_private(s: SchedulerSession, hooks: Recorder, team: Team) -> None:
+    sick = booking_type(s, team.ws, "Sick leave", privacy="private", private_label="Absent")
+    hidden = book(s, sick, at(9), at(10), team.bob)
+    shown = book(s, team.meeting, at(11), at(12), team.bob)
+    assert [facts.private for facts in facts_of(hooks, s, hidden)] == [True, True]
+    assert [facts.private for facts in facts_of(hooks, s, shown)] == [False, False]
+    hooks.checks.clear()
+    s.bookings.update(shown.id, BookingPatch(booking_type_id=sick.id))
+    stored, draft = (c.booking for c in hooks.checks if c.action == "booking.update")
+    assert stored is not None and draft is not None
+    assert (stored.private, draft.private) == (False, True)
+
+
+def test_a_series_template_and_a_quota_subject_are_asked_about_like_the_rest(
+    s: SchedulerSession, hooks: Recorder, team: Team
+) -> None:
+    """Part B asks `booking.view` of series templates and `quota.view_private` of a quota's subjects (M3 spec §3.1):
+    a template has a booking's facts, and a subject is asked in its quota's workspace."""
+    sick = booking_type(s, team.ws, "Sick leave", privacy="private")
+    made = repeat(s, sick, week(1), week(1, 11), team.bob, rule=THREE_WEEKS)  # a SeriesOut
+    days = QuotaIn(
+        workspace_id=team.ws.id, name="Days", booking_type_ids=[sick.id], unit="days", per="user", period="year"
+    )
+    quota = s.quotas.create(days)
+    hooks.checks.clear()
+    ctx = s._ctx  # pyright: ignore[reportPrivateUsage]
+    with ctx.read():
+        ctx.allowed("booking.view", made)
+        ctx.allowed("quota.view_private", QuotaSubject(quota=quota, subject="bob", user_id="bob"))
+    template, subject = hooks.checks
+    assert (template.workspace_id, template.booking) == (
+        team.ws.id,
+        BookingFacts(own=False, involved=True, private=True),
+    )
+    assert (subject.workspace_id, subject.booking, subject.permissions) == (team.ws.id, None, frozenset())
 
 
 # --- the workspace ----------------------------------------------------------------------------------------------------

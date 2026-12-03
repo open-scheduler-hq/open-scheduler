@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from sqlalchemy import and_, or_, select
 
 from ..hooks import BookingFacts, User
-from ..storage.models import Resource, Role, RoleAssignment
+from ..storage.models import BookingType, Resource, Role, RoleAssignment
 from ..storage.tenant import OSSession
 
 __all__ = [
@@ -55,11 +55,23 @@ def followed_booked_for(stored: str | None, before: Sequence[str], after: Sequen
     return stored
 
 
-def booking_facts(user_id: str, booked_for: str | None, created_by: str | None, users: Sequence[str]) -> BookingFacts:
-    """What `user_id` is to a booking (M3 spec §2.3); `users`: the users its resources are."""
+def booking_facts(
+    user_id: str, booked_for: str | None, created_by: str | None, users: Sequence[str], *, private: bool = False
+) -> BookingFacts:
+    """What `user_id` is to a booking (M3 spec §2.3); `users`: the users its resources are; `private`: whether its
+    type is private (§4.1)."""
     own = booked_for == user_id and all(user == user_id for user in users)
     involved = user_id in (created_by, booked_for) or user_id in users
-    return BookingFacts(own=own, involved=involved)
+    return BookingFacts(own=own, involved=involved, private=private)
+
+
+def private_types(s: OSSession, type_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    """Whether each of these booking types is private, for those that exist."""
+    ids = list(dict.fromkeys(type_ids))
+    if not ids:
+        return {}
+    rows = s.execute(select(BookingType.id, BookingType.privacy).where(BookingType.id.in_(ids)))
+    return {id: privacy == "private" for id, privacy in rows}
 
 
 def permissions_from(

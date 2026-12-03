@@ -1070,6 +1070,20 @@ class BookingDraft(_Out):
     status: BookingStatusName
 
 
+class QuotaSubject(_Out):
+    """One subject of a quota, the target of `quota.view_private` (M3 spec §4.5). `subject` is as balances name it;
+    `user_id` is the user it is: the subject itself for `per: user`, the resource's `user_id` for `per: resource`, None
+    for `per: workspace`. It's asked in its quota's workspace."""
+
+    quota: QuotaOut
+    subject: str
+    user_id: str | None
+
+    @property
+    def workspace_id(self) -> uuid.UUID:
+        return self.quota.workspace_id
+
+
 class BookingOut(_Out):
     id: uuid.UUID
     workspace_id: uuid.UUID

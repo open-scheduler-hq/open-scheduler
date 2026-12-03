@@ -12,7 +12,7 @@ A host that uses the model returns `decide(check)` from its `authorize` hook, or
 from collections.abc import Iterable
 
 from .hooks import AuthCheck
-from .schemas import RoleAssignmentOut, RoleOut
+from .schemas import QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
 
 __all__ = ["PERMISSIONS", "PRESETS", "PRESET_NAMES", "decide"]
 
@@ -72,8 +72,15 @@ def decide(check: AuthCheck) -> bool:
       would be saved, so nobody adds or removes a permission they don't hold).
     - `role.assign`: `workspace.admin` in the assignment's workspace, or `tenant.admin` for a tenant-wide one, and
       every permission of the role there.
+    - `booking.view`: `workspace.view`, and the booking isn't private, or they're involved, or
+      `booking.view_private` (M3 part B).
+    - `booking.view_private`: `workspace.view`, and they're involved or `booking.view_private`.
+    - `workspace.view_private`: `workspace.view` and `booking.view_private`.
+    - `quota.view_private`: the subject is the user, or `workspace.view` and `booking.view_private`.
+    - `resource.view_private`: `tenant.admin` (tenant-wide), or the resource is the user.
 
-    A booking check without facts counts as someone else's booking that the user is involved in.
+    A booking check without facts counts as someone else's private booking that the user is involved in: approving
+    it needs `booking.self_approve`, and viewing it `booking.view_private`.
     """
     action = check.action
     held = check.permissions
@@ -95,6 +102,18 @@ def decide(check: AuthCheck) -> bool:
             return False
         admin = "tenant.admin" if target.workspace_id is None else "workspace.admin"
         return admin in held and _holds(check, target.role.permissions)
+    if action == "resource.view_private":
+        target = check.target
+        if isinstance(target, ResourceOut) and target.user_id is not None and target.user_id == check.user.id:
+            return True
+        return check.workspace_id is None and "tenant.admin" in held
+    if action == "quota.view_private":
+        target = check.target
+        if isinstance(target, QuotaSubject) and target.user_id is not None and target.user_id == check.user.id:
+            return True
+        return "workspace.view" in held and "booking.view_private" in held
+    if action == "workspace.view_private":
+        return "workspace.view" in held and "booking.view_private" in held
     if action != "workspace.book" and not action.startswith("booking."):
         return False
     if "workspace.view" not in held:
@@ -110,4 +129,10 @@ def decide(check: AuthCheck) -> bool:
         return "booking.self_approve" in held if involved else "booking.approve" in held
     if action == "booking.override":
         return "booking.override_rules" in held
+    if action in ("booking.view", "booking.view_private"):
+        if facts is None:
+            return "booking.view_private" in held
+        if action == "booking.view" and not facts.private:
+            return True
+        return facts.involved or "booking.view_private" in held
     return False

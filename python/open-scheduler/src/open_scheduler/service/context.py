@@ -17,7 +17,7 @@ from ..engine.fields import FieldDef, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
 from ..hooks import AuthCheck, BookingFacts, Hooks, User
 from ..plugins import Plugins
-from ..schemas import BookingDraft, BookingOut, Page, WorkspaceOut
+from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 from ..storage.models import QuotaGrant
@@ -41,6 +41,10 @@ Out = TypeVar("Out")
 _operation: ContextVar[OSSession | None] = ContextVar("open_scheduler_operation", default=None)
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
+_PRIVATE_TYPES = "open_scheduler.private_types"
+
+# What booking checks are asked about: a stored booking, a booking as it would be saved, or a series' template.
+BookingTarget = BookingOut | BookingDraft | SeriesOut
 
 
 def system_clock() -> datetime:
@@ -117,13 +121,13 @@ class Context:
     def allowed(self, action: str, target: object | None, *, booking: BookingFacts | None = None) -> bool:
         """Ask the host's `authorize` hook (M3 spec §3.1). The check carries the workspace it's about, the user's
         permissions there and, on `booking.*` actions, the booking's facts: `booking`, or else derived from the target,
-        the booking or draft. Runs inside an operation (`read()` or `write()`)."""
+        the booking, draft or series template. Runs inside an operation (`read()` or `write()`)."""
         if self.hooks is None:
             return True
         s = _operation.get()
         assert s is not None, "authorization runs inside an operation's session"
         if booking is None and action.startswith("booking."):
-            assert isinstance(target, BookingOut | BookingDraft), f"{action} needs a booking or a draft"
+            assert isinstance(target, BookingTarget), f"{action} needs a booking, a draft or a series"
             booking = self.facts(s, target)
         workspace_id = _workspace_of(target)
         check = AuthCheck(
@@ -141,18 +145,25 @@ class Context:
         if not self.allowed(action, target, booking=booking):
             raise Forbidden(f"{action} is not allowed")
 
-    def facts(self, s: OSSession, target: BookingOut | BookingDraft) -> BookingFacts:
-        """What the user is to a booking or draft (M3 spec §2.3). The users of resources are read once per session."""
+    def facts(self, s: OSSession, target: BookingTarget) -> BookingFacts:
+        """What the user is to a booking, draft or series template (M3 spec §2.3), and whether its type is private
+        (§4.1). The users of resources and the privacy of types are read once per session."""
         ids = [a.resource_id for a in target.resources]
         known = self._resource_users(s, ids)
         users = {id: user for id in ids if (user := known[id]) is not None}
-        return access.booking_facts(self.user.id, target.booked_for, target.created_by, access.users_in(ids, users))
+        private = self._private_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
+        return access.booking_facts(
+            self.user.id, target.booked_for, target.created_by, access.users_in(ids, users), private=private
+        )
 
-    def prime_facts(self, s: OSSession, targets: Iterable[BookingOut | BookingDraft]) -> None:
-        """Read which users the resources of all these bookings are, in one query, before asking about each of them
-        (the timeline asks about every booking it lists). Without hooks no check needs facts, so nothing is read."""
+    def prime_facts(self, s: OSSession, targets: Iterable[BookingTarget]) -> None:
+        """Read which users the resources of all these bookings are, and whether their types are private, in one
+        query each, before asking about each of them (a timeline or a list asks about every booking it shows).
+        Without hooks no check needs facts, so nothing is read."""
         if self.hooks is not None:
-            self._resource_users(s, [a.resource_id for target in targets for a in target.resources])
+            listed = list(targets)
+            self._resource_users(s, [a.resource_id for target in listed for a in target.resources])
+            self._private_types(s, [target.booking_type_id for target in listed])
 
     def _resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
         """The user each resource is, or None, for at least `ids`: each resource is read once per session."""
@@ -161,6 +172,14 @@ class Context:
         if missing:
             found = access.users_of(s, missing)
             known.update({id: found.get(id) for id in missing})
+        return known
+
+    def _private_types(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, bool]:
+        """Whether each booking type is private, for at least `ids`: each type is read once per session."""
+        known: dict[uuid.UUID, bool] = s.info.setdefault(_PRIVATE_TYPES, {})
+        missing = [id for id in dict.fromkeys(ids) if id not in known]
+        if missing:
+            known.update(access.private_types(s, missing))
         return known
 
     def _assignments(self, s: OSSession) -> access.Assignments:
