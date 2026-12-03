@@ -75,9 +75,8 @@ class MyHooks:
         return User(id=user_id) if user_id else None  # None: the API answers 401
 
     def authorize(self, check: AuthCheck) -> bool:
-        # check.action: tenant.admin, workspace.view, workspace.admin, booking.create, booking.update,
-        # booking.delete, booking.approve or booking.cancel. check.target: the record, or the booking as it would be
-        # saved.
+        # check.action: e.g. workspace.view or booking.create; section 9 lists them all, with a ready-made model.
+        # check.target: the record, or the booking as it would be saved.
         return check.action != "tenant.admin" or check.user.id in ADMINS
 
 
@@ -327,8 +326,9 @@ some branches of its tree, to some or all booking types for a while, such as a y
 
 A booking type with `approval: "required"` takes new bookings as `requested`. A request counts against capacity and
 quotas while it waits, and someone allowed `booking.approve` confirms or declines it. Who that is, is your `authorize`
-hook's call: its target carries `created_by`, so a host can refuse self-approval. Each status change goes into the
-booking's history, with an optional comment. Continuing the example:
+hook's call: its target carries `created_by`, so a host can refuse self-approval, as here. The ready-made model of
+section 9 does so too, unless the user's role allows it. Each status change goes into the booking's history, with an
+optional comment. Continuing the example:
 
 ```python
 from open_scheduler.errors import Forbidden
@@ -581,13 +581,175 @@ document.querySelector('os-timeline').addEventListener('os-booking-saved', (even
 });
 ```
 
+## 9. Permissions
+
+Your `authorize` hook decides every operation, as in section 1. Open Scheduler also comes with a ready-made model that
+most hosts can use as it is, or with rules of their own on top:
+
+- A **role** is a named set of permissions. A tenant starts from six **presets**, `viewer`, `member`, `planner`,
+  `approver`, `admin` and `owner`, and can change them or add its own, such as "HR".
+- A **role assignment** gives a role to a user, to a group or to everyone, in one workspace or tenant-wide. Groups
+  come from your app: the `groups` of the `User` your hook returns.
+- Before it asks your hook, the library puts the user's permissions where the operation happens into
+  `check.permissions`, and what the user is to the booking into `check.booking`. `decide(check)` answers from those
+  two alone, and refuses anything it doesn't know.
+
+| Permission | Allows | Presets that have it |
+|---|---|---|
+| `tenant.admin` | workspaces, resource types, resources, calendars, roles and tenant-wide assignments; it counts only tenant-wide | `owner` |
+| `workspace.view` | the workspace, its tree, types, bookings and timeline; everything below needs it too | all six |
+| `workspace.admin` | changing the workspace, its tree, types, rules, blocked periods, quotas and its assignments | `admin`, `owner` |
+| `booking.book_own` | creating, changing, cancelling and deleting your own bookings | all but `viewer` |
+| `booking.book_any` | the same for any booking | `planner`, `admin`, `owner` |
+| `booking.approve` | approving and declining requests you aren't involved in, and booking `confirmed` where the type needs approval | `approver`, `admin`, `owner` |
+| `booking.self_approve` | the same for bookings you're involved in | `admin`, `owner` |
+| `booking.view_private` | private bookings in full (private types come with M3's part B) | `owner` |
+| `booking.override_rules` | saving through a broken rule, with `override_rules` | `admin`, `owner` |
+
+**Whose booking is it?** Every booking has `booked_for`, the user it's for. When a write doesn't say, it's the user of
+the booking's only resource that is a user, or else its creator: Alice entering a vacation on Bob's row books it for
+Bob. A booking is someone's *own* when it's for them and none of its resources is another user; they're *involved*
+when they created it, it's for them, or one of its resources is them. Approving needs the user not to be involved,
+unless their role has `booking.self_approve`. So link people's rows to their users (`user_id` on the resource) before
+giving them `member`: a row that isn't linked counts as nobody, and a member's booking on it is their own.
+
+**The first owner.** Under `decide()`, a tenant without assignments allows nobody anything. The command line lets the
+first owner in, without asking your hook: it creates the presets the tenant lacks and makes the user `owner`,
+tenant-wide.
+
+```bash
+open-scheduler roles bootstrap --url sqlite:///scheduler.db --tenant default --user alice
+```
+
+`--url` falls back to the `OPEN_SCHEDULER_DATABASE_URL` environment variable. Running it again changes nothing, and it's
+also the way back in when no owner is left. Once there is one, the tenant keeps one: deleting the last tenant-wide
+assignment of a role with `tenant.admin`, or taking `tenant.admin` from the last such role, is 409
+`role_assignment.last_admin`. Continuing the example, with `Scheduler.bootstrap_owner`, which does what the command
+does, and a rule of your own on top of the model:
+
+```python
+from open_scheduler.permissions import decide
+from open_scheduler.schemas import Principal, RoleAssignmentIn
+
+KNOWN_USERS = {"alice", "bob", "dana"}
+
+
+class ModelHooks(MyHooks):
+    def authorize(self, check: AuthCheck) -> bool:
+        # A rule of your own first: bookings are only for users your app knows.
+        if isinstance(check.target, BookingDraft) and check.target.booked_for not in {None, *KNOWN_USERS}:
+            return False
+        return decide(check)  # the user's permissions come with the check, from their role assignments
+
+
+first = Scheduler("sqlite:///scheduler.db").bootstrap_owner("default", "alice")
+print(first.presets_created, first.assigned)  # ('viewer', 'member', 'planner', 'approver', 'admin', 'owner') True
+
+model = Scheduler("sqlite:///scheduler.db", ModelHooks())
+bob = User(id="bob", display_name="Bob", groups=("staff",))  # your app says which groups a user is in
+dana = User(id="dana", display_name="Dana")
+
+with model.session(tenant_id="default", user=alice) as s:  # Alice is owner now
+    roles = {role.preset: role.id for role in s.roles.presets()}  # the presets: all six exist already
+    s.resources.update(bob_row.id, ResourcePatch(user_id="bob"))  # Bob's row is Bob
+    s.role_assignments.create(
+        RoleAssignmentIn(role_id=roles["member"], principal=Principal(kind="group", id="staff"), workspace_id=team.id)
+    )
+    s.role_assignments.create(
+        RoleAssignmentIn(role_id=roles["viewer"], principal=Principal(kind="user", id="dana"), workspace_id=team.id)
+    )
+```
+
+Bob is a member of Team through his group, so he may book for himself there, and Dana may only look. The timeline
+says what the user may do: `actions` in the workspace (`book`, `admin`), and `allowed` for each booking (`update`,
+`delete`, `cancel`, `approve`). Both come from your hook, so they follow your own rules too:
+
+```python
+with model.session(tenant_id="default", user=bob) as s:
+    days_off = s.bookings.create(
+        BookingIn(
+            booking_type_id=vacation.id,
+            start=datetime(2027, 2, 1, tzinfo=BERLIN),  # Monday and Tuesday
+            end=datetime(2027, 2, 3, tzinfo=BERLIN),
+            resources=[AllocationIn(resource_id=bob_row.id)],
+        )
+    )
+    view = s.timeline(team.id, start=datetime(2027, 2, 1, tzinfo=BERLIN), end=datetime(2027, 2, 8, tzinfo=BERLIN))
+
+print(days_off.status, days_off.booked_for)  # requested bob
+print(view.actions, view.allowed[days_off.id])  # ['book'] ['update', 'delete', 'cancel']
+
+with model.session(tenant_id="default", user=dana) as s:
+    print([workspace.name for workspace in s.workspaces.list().items])  # ['Team']
+    try:
+        s.bookings.cancel(days_off.id)
+    except Forbidden as error:
+        print(error.code)  # forbidden
+
+with model.session(tenant_id="default", user=alice) as s:
+    late = s.bookings.create(
+        BookingIn(
+            booking_type_id=instrument_time.id,
+            start=datetime(2026, 12, 16, 13, tzinfo=BERLIN),  # Wednesday 13:00 to 19:00
+            end=datetime(2026, 12, 16, 19, tzinfo=BERLIN),
+            resources=[AllocationIn(resource_id=microscope.id)],
+            override_rules=True,  # save it although it breaks the type's rules
+        )
+    )
+    try:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=instrument_time.id,
+                start=datetime(2026, 12, 17, 9, tzinfo=BERLIN),
+                end=datetime(2026, 12, 17, 10, tzinfo=BERLIN),
+                resources=[AllocationIn(resource_id=microscope.id)],
+                booked_for="mallory",  # someone your app doesn't know: your rule refuses it
+            )
+        )
+    except Forbidden as error:
+        print(error.code)  # forbidden
+
+print([warning.code for warning in late.warnings])  # ['booking.too_long', 'booking.outside_working_time']
+print({warning.overridden for warning in late.warnings})  # {True}
+```
+
+**`override_rules`** asks your hook `booking.override` with the booking as it would be saved. Then the broken rules
+that can be overridden don't refuse the booking: they come back as warnings marked `overridden`. Those are the type's
+rules (duration, notice, advance booking, working time and overlap) and blocked periods. The grid, quotas and the
+capacity check never give way, since other bookings rely on them. A plugin decides for its own findings
+(`Finding.overridable`).
+
+`<os-timeline>` follows `actions` and `allowed`: a bar the user may not change is read-only, the menu offers only what
+the user may do, and drawing a new booking is off without `book`. The server still checks every change, and a change
+it refuses snaps back with its message.
+
+**The actions your hook is asked**, and what `decide()` needs for each. Every one needs `workspace.view` as well, except
+those tenant-wide:
+
+| Action | Asked | `decide()` allows it with |
+|---|---|---|
+| `tenant.admin` | for tenant-wide records: workspaces, resource types, resources, calendars | `tenant.admin`, tenant-wide |
+| `workspace.view`, `workspace.admin` | to see the workspace and what's in it, and to change it | the permission of the same name |
+| `workspace.book` | for the timeline's `actions`: may the user book here at all? | `booking.book_own` or `booking.book_any` |
+| `booking.create`, `booking.update`, `booking.delete`, `booking.cancel` | for each write, with the booking (an update twice: as stored and as it would be saved) | `booking.book_any`, or `booking.book_own` and the booking is their own |
+| `booking.approve` | to approve or decline, and to book `confirmed` where the type needs approval | `booking.approve` if they aren't involved, `booking.self_approve` if they are |
+| `booking.override` | when a write sets `override_rules` | `booking.override_rules` |
+| `role.write` | to create, change or delete a role, with the role as stored and as it would be saved | `tenant.admin` and every permission of the role |
+| `role.assign` | to create or delete an assignment | `workspace.admin` in its workspace (`tenant.admin` for a tenant-wide one), and every permission of the role |
+
+`check.booking` holds `own` and `involved` on every `booking.*` action. If your hook refuses actions it doesn't know,
+allow the new ones as later milestones add them, or users lose access: with M3's part B, every read of a booking asks
+`booking.view`. Over HTTP, roles are at `/v1/roles` (`POST /v1/roles/presets` creates the missing presets) and
+assignments at `/v1/role-assignments`.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
-  types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas and the
-  timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also holds each row's non-working time.
+  types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas, roles, role
+  assignments and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also holds each row's
+  non-working time and what the user may do.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
   (`2026-12-14T08:00:00Z`).
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as
@@ -596,7 +758,8 @@ document.querySelector('os-timeline').addEventListener('os-booking-saved', (even
   only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`.
 
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
-[its spec](specs/2026-12-02-m1-walking-skeleton.md), and M2's in [its spec](specs/2026-12-02-m2-rules-engine.md).
+[its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md), and
+M3's in [its spec](specs/2026-12-03-m3-permissions-events.md).
 
 ## Working on Open Scheduler
 

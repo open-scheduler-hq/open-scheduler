@@ -7,10 +7,11 @@ from typing import TypeAlias
 
 import pytest
 from open_scheduler.errors import Conflict, ValidationFailed
+from open_scheduler.permissions import PRESETS
 from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut, QuotaOut
 from open_scheduler.service import Scheduler, SchedulerSession
 
-from demo_host.hooks import TENANT_ID
+from demo_host.hooks import TENANT_ID, USERS, DemoHooks
 from demo_host.seed import AlreadySeeded, SeedReport, main, seed
 
 from .conftest import READER, berlin
@@ -373,6 +374,48 @@ def test_bob_asks_for_a_week_off_three_weeks_on(scheduler: Scheduler, report: Se
     assert [(h.status, h.user_id) for h in history] == [("requested", "bob")]
     # Four days: Wednesday is Epiphany, a public holiday in Bavaria. A request counts while it waits.
     assert (balance.used, balance.requested, balance.remaining) == (Decimal(4), Decimal(4), Decimal(21))
+
+
+def test_who_may_do_what_as_the_spec_says(scheduler: Scheduler, report: SeedReport) -> None:
+    """M3 spec §9: the preset roles and their assignments, and the people's rows linked to their users."""
+    names = {w.id: name for name, w in report.workspaces.items()}
+    with open_session(scheduler) as s:
+        presets = sorted(str(r.preset) for r in s.roles.list().items)
+        given = {
+            (a.role.preset, a.principal.kind, a.principal.id, names[a.workspace_id] if a.workspace_id else None)
+            for a in s.role_assignments.list().items
+        }
+        users = {r.name: r.user_id for r in s.resources.list().items}
+    assert presets == sorted(PRESETS)
+    assert given == {
+        ("owner", "user", "alice", None),
+        ("member", "group", "staff", "Vacation"),
+        ("member", "user", "bob", "Lab equipment"),
+        ("member", "user", "bob", "On-call"),
+        ("viewer", "user", "chris", "Lab equipment"),
+        ("viewer", "user", "chris", "Projects"),
+        ("viewer", "user", "dana", "Lab equipment"),
+        ("viewer", "user", "dana", "Projects"),
+        ("viewer", "everyone", None, "On-call"),
+    }
+    people = {"Alice": "alice", "Bob": "bob", "Chris": "chris"}
+    assert users == {**people, "Microscope 1": None, "Microscope 2": None, "Laptops": None}
+    assert report.bookings["chris_vacation"].booked_for == "chris"  # on his row, so his, though the sample made it
+    assert report.bookings["microscope_1_imaging"].booked_for == "demo-seed"
+    assert report.requests["bob_vacation"].booked_for == "bob"
+
+    hooked = Scheduler(scheduler.db, DemoHooks(), load_entry_points=False)
+    seen: dict[str, list[str]] = {}
+    for user in USERS:
+        with hooked.session(TENANT_ID, USERS[user]) as s:
+            seen[user] = [w.name for w in s.workspaces.list().items]
+    everything = ["Lab equipment", "Vacation", "Projects", "On-call"]
+    assert seen == {
+        "alice": everything,
+        "bob": ["Lab equipment", "Vacation", "On-call"],
+        "chris": everything,
+        "dana": ["Lab equipment", "Projects", "On-call"],
+    }
 
 
 def test_alice_has_her_carried_over_days_until_march(scheduler: Scheduler, report: SeedReport) -> None:

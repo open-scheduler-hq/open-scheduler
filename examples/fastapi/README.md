@@ -2,7 +2,7 @@
 
 A small app that hosts Open Scheduler the way your own app would: it mounts the API, answers the three host hooks
 and puts `<os-timeline>` on a page. It also loads sample data that shows every capacity rule, calendars with
-holidays, booking rules, approvals and a vacation quota.
+holidays, booking rules, approvals, a vacation quota, and roles that say who may do what.
 
 > **Not secure.** The demo login is a list of users to pick from, without a password, so the server listens on
 > 127.0.0.1 only. Don't expose it, and don't copy the login into a real app.
@@ -31,9 +31,9 @@ uv run demo-host --db demo.db --port 8000                     # serve it (needs 
 
 | File | Shows how to |
 |---|---|
-| [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user, and `authorize` (only Alice approves; everything else is allowed) |
+| [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user with their groups, and `authorize` with the ready-made permission model, `decide()` |
 | [`src/demo_host/app.py`](src/demo_host/app.py) | mount the API at `/scheduler` next to the host's own routes and session cookie |
-| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; and make a request in Bob's name |
+| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; and make a request in Bob's name |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 
 ## The sample data
@@ -55,8 +55,19 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 
 The Vacation workspace has a blocked period, the year-end closing (December 28 to 31), which warns about vacations.
 
-Vacations need approval, which only Alice gives (the demo's `authorize` hook); the sample's own vacations are
-confirmed. The quota "Annual leave" allows 25 working days of vacation a year per person. Chris works part-time and
+Who may do what comes from the preset roles (see [the guide's "Permissions"
+section](../../docs/getting-started.md#9-permissions)):
+
+| User | Role |
+|---|---|
+| Alice | `owner`, tenant-wide: everything, everywhere |
+| Bob | `member` in Vacation (through the group `staff`), Lab equipment and On-call: books for himself |
+| Chris | `member` in Vacation (through `staff`); `viewer` in Lab equipment and Projects |
+| Dana | `viewer` in Lab equipment and Projects |
+| everyone | `viewer` in On-call |
+
+Alice's, Bob's and Chris's rows are linked to their users, so a vacation on Bob's row is his own. Vacations need
+approval, which only Alice gives here: nobody approves their own; the sample's own vacations are confirmed. The quota "Annual leave" allows 25 working days of vacation a year per person. Chris works part-time and
 gets 15; Alice carries 3 days over into the next year, to take by the end of March. Three weeks on, Bob has asked for
 a week off, and his request waits for Alice.
 
@@ -79,8 +90,11 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   still on vacation, which was saved with a warning.
 - **Approvals:** in the Vacation workspace, go three weeks on. Bob's request is hatched, and its tooltip says it's
   waiting for approval. Signed in as Alice, right-click it and pick Approve or Decline, with a comment if you like:
-  approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, Approve is refused. Cancel takes a
-  request or a vacation off the timeline.
+  approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, the menu offers no Approve or Decline:
+  he can't approve his own request. Cancel takes a request or a vacation off the timeline.
+- **Permissions:** sign in as Dana. She sees Lab equipment, Projects and On-call, but not Vacation; her bars can't be
+  moved, and drawing does nothing. Sign in as Bob and drag his request onto Alice's row: it would be hers, so it snaps
+  back with the permission message.
 - **Series:** on Thursday afternoon, Microscope 1's microscopy training has a ↻ before its name, and its tooltip says
   it's part of a repeating series. Drag one week's session to Friday: only that one moves, and it stays part of the
   series. `GET /scheduler/v1/series?workspace_id=…` lists the series, and `GET /scheduler/v1/bookings?series_id=…` its

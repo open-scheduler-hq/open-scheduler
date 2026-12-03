@@ -271,7 +271,8 @@ Booking types get `rules`: a list of up to 20 rules, each with a `kind` and `on_
   `outside_working_time`, `overlap` and `blocked`.
 - `reject` makes the request fail with 422 and the code; `warn` saves the booking and returns the code as a warning
   (§8.1).
-- In M2 nobody can get around a rule; M3's permission model can add a way for admins.
+- In M2 nobody can get around a rule; M3's permission model can add a way for admins (done: `override_rules`,
+  M3 spec §3.7).
 
 Examples: a microscope is booked in 30-minute steps, for 30 minutes to 8 hours, at least 1 hour and at most 90 days
 ahead, within the lab's hours. A laptop loan starts and ends while the counter is open (`endpoints`). A vacation is
@@ -385,7 +386,7 @@ A quota limits how much the bookings of some types may use per period. It's a ma
 | `on_exceed` | `reject` or `warn` |
 
 `unit` and `per` can't change once the quota exists (`value.invalid`). Until M3 adds a "booked for" user, `per: user`
-charges the booking's creator.
+charges the booking's creator. (M3 added `booked_for`, which `per: user` counts now: M3 spec §2.2.)
 
 ### 6.2 Usage
 

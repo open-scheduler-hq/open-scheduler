@@ -17,9 +17,9 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 10, (
+    assert len(blocks) == 12, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
-        "calendars, booking rules, approvals, quotas and series"
+        "calendars, booking rules, approvals, quotas, series, and the two on permissions"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -34,3 +34,6 @@ def test_the_guide_tells_hosts_what_the_spec_asks_it_to() -> None:
     assert "SameSite=Lax" in guide  # spec §5.1: with JSON-only bodies, this stops cross-site form posts
     assert "only trusted plugins" in guide  # spec §4.8
     assert "PRAGMA foreign_keys" in guide  # a host's own SQLite engine needs it for the tenant foreign keys
+    assert "link people's rows to their users" in guide  # M3 spec §2.3, before giving them `member`
+    assert "roles bootstrap --url" in guide  # M3 spec §3.4: how the first owner comes in
+    assert "allow the new ones as later milestones add them" in guide  # M3 spec §3.1

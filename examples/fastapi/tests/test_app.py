@@ -1,11 +1,13 @@
+import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.hooks import AuthCheck, BookingFacts, User
 from open_scheduler.service import Scheduler
 from starlette.requests import Request
 
@@ -16,9 +18,10 @@ from demo_host.hooks import DemoHooks
 from .conftest import READER
 
 USERS = [
-    {"id": "alice", "display_name": "Alice"},
-    {"id": "bob", "display_name": "Bob"},
-    {"id": "chris", "display_name": "Chris"},
+    {"id": "alice", "display_name": "Alice", "groups": []},
+    {"id": "bob", "display_name": "Bob", "groups": ["staff"]},
+    {"id": "chris", "display_name": "Chris", "groups": ["staff"]},
+    {"id": "dana", "display_name": "Dana", "groups": []},
 ]
 
 
@@ -70,6 +73,7 @@ def test_signing_in_sets_a_lax_http_only_session_cookie(client: TestClient) -> N
 
 
 def test_signed_in_the_api_works_in_the_default_tenant(client: TestClient, scheduler: Scheduler) -> None:
+    scheduler.bootstrap_owner("default", "alice")
     sign_in(client)
     assert client.post("/scheduler/v1/workspaces", json={"name": "Team"}).status_code == 201
     with scheduler.session(tenant_id="default", user=READER) as s:
@@ -112,27 +116,45 @@ def request_with(session: dict[str, Any]) -> Request:
     return Request({"type": "http", "method": "GET", "path": "/", "headers": [], "session": session})
 
 
-def test_the_hooks_use_one_tenant_and_let_only_alice_approve() -> None:
+def test_the_hooks_use_one_tenant_the_demo_users_and_the_ready_made_model() -> None:
     hooks = DemoHooks()
     assert hooks.get_tenant_id(request_with({})) == "default"
     assert hooks.get_current_user(request_with({})) is None
     assert hooks.get_current_user(request_with({"user": "nobody"})) is None
-    assert hooks.get_current_user(request_with({"user": "bob"})) == User(id="bob", display_name="Bob")
-    assert hooks.authorize(AuthCheck("default", User(id="bob"), "tenant.admin", None)) is True
-    assert hooks.authorize(AuthCheck("default", User(id="bob"), "booking.cancel", None)) is True
-    assert hooks.authorize(AuthCheck("default", User(id="bob"), "booking.approve", None)) is False
-    assert hooks.authorize(AuthCheck("default", User(id="alice"), "booking.approve", None)) is True
+    assert hooks.get_current_user(request_with({"user": "bob"})) == User(
+        id="bob", display_name="Bob", groups=("staff",)
+    )
+    assert hooks.get_current_user(request_with({"user": "dana"})) == User(id="dana", display_name="Dana")
+    approving = AuthCheck(
+        "default",
+        User(id="alice"),
+        "booking.approve",
+        None,
+        workspace_id=uuid.uuid4(),
+        booking=BookingFacts(own=False, involved=False),
+        permissions=frozenset({"workspace.view", "booking.approve"}),
+    )
+    assert hooks.authorize(approving) is True
+    assert hooks.authorize(replace(approving, permissions=frozenset({"workspace.view", "booking.book_any"}))) is False
+    assert hooks.authorize(replace(approving, booking=BookingFacts(own=True, involved=True))) is False  # her own
 
 
-def test_bob_cannot_approve_and_alice_can(client: TestClient) -> None:
-    sign_in(client, "bob")
+def test_bob_books_his_own_but_cannot_approve_it_and_alice_can(client: TestClient, scheduler: Scheduler) -> None:
+    scheduler.bootstrap_owner("default", "alice")
+    sign_in(client, "alice")
     workspace = client.post("/scheduler/v1/workspaces", json={"name": "Team"}).json()["id"]
     person = client.post("/scheduler/v1/resource-types", json={"name": "Person"}).json()["id"]
-    bob = client.post("/scheduler/v1/resources", json={"resource_type_id": person, "name": "Bob"}).json()["id"]
+    row = {"resource_type_id": person, "name": "Bob", "user_id": "bob"}
+    bob = client.post("/scheduler/v1/resources", json=row).json()["id"]
     client.post(f"/scheduler/v1/workspaces/{workspace}/nodes", json={"resource_id": bob})
     vacation = client.post(
         "/scheduler/v1/booking-types", json={"workspace_id": workspace, "name": "Vacation", "approval": "required"}
     ).json()["id"]
+    member = client.get("/scheduler/v1/roles", params={"preset": "member"}).json()["items"][0]["id"]
+    given = {"role_id": member, "principal": {"kind": "group", "id": "staff"}, "workspace_id": workspace}
+    assert client.post("/scheduler/v1/role-assignments", json=given).status_code == 201
+
+    sign_in(client, "bob")
     body: dict[str, Any] = {
         "booking_type_id": vacation,
         "start": "2027-01-04T00:00:00Z",

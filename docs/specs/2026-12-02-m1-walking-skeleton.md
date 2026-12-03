@@ -351,7 +351,7 @@ class AuthCheck:
   | `booking.delete` | the stored `Booking` | deleting bookings |
 
 - Reading resource types and resources needs only a logged-in user in M1. M3 adds a ready-made permission model behind
-  `authorize`.
+  `authorize` (done: M3 spec §3; resources stay readable by every signed-in user, M3 spec §2.1).
 - `GET /v1/workspaces` lists only the workspaces for which `workspace.view` is allowed.
 - Called without HTTP (`scheduler.session(...)`), the service skips the first two hooks and still calls `authorize`.
 

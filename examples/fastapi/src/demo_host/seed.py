@@ -16,10 +16,14 @@ spec §4):
   Allocations are whole days.
 - Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows her busy); Chris's,
   which ends at noon. Vacations are half days, one person's never overlap, and the year-end closing warns about them.
-  They need approval, which only Alice gives (the demo's hooks); the sample's own are confirmed. Bob asks for a week off
-  three weeks on, a request that waits for her. "Annual leave" allows 25 days a year per person: Chris, part-time, gets
+  They need approval, which only Alice may give; the sample's own are confirmed. Bob asks for a week off three weeks
+  on, a request that waits for her. "Annual leave" allows 25 days a year per person: Chris, part-time, gets
   15, and Alice carries 3 days over into the next year, to take by the end of March (M2 spec §11).
 - On-call: Bob's weekend, and Alice's, which starts while she's still on vacation (a warning).
+- Permissions (M3 spec §9): the preset roles. Alice is `owner`, tenant-wide. The group `staff` (Bob and Chris) is
+  `member` in Vacation; Bob is `member` in Lab equipment and On-call; Chris and Dana are `viewer` in Lab equipment and
+  Projects; everyone is `viewer` in On-call. Alice's, Bob's and Chris's rows are linked to their users, so a booking on
+  Bob's row is his own.
 
 The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
 them, the whole sample moves on a week.
@@ -56,6 +60,8 @@ from open_scheduler.schemas import (
     HoursIn,
     NodeIn,
     OverlapRuleIn,
+    Principal,
+    PrincipalKind,
     QuotaAllowanceIn,
     QuotaGrantIn,
     QuotaIn,
@@ -63,6 +69,7 @@ from open_scheduler.schemas import (
     ResourceIn,
     ResourceTypeIn,
     ResourceTypeOut,
+    RoleAssignmentIn,
     RuleIn,
     SeriesIn,
     SeriesWrite,
@@ -198,6 +205,7 @@ class _Seed:
             ["Alice", "Bob"],
             [BookingTypeDef("On-call", "#ea580c", Blocks.WORKSPACE, OnConflict.WARN)],
         )
+        self.permissions()
         self.year_end_closing()
         self.quota = self.annual_leave()
         self.sample_bookings()
@@ -288,13 +296,16 @@ class _Seed:
                 field_defs=[FieldDef(key="serial_number", label="Serial number", type=FieldType.TEXT)],
             )
         )
-        self.resource(person, "Alice", fields={"department": "engineering", "role": "Backend developer"})
-        self.resource(person, "Bob", fields={"department": "engineering", "role": "Frontend developer"})
+        self.resource(
+            person, "Alice", fields={"department": "engineering", "role": "Backend developer"}, user_id="alice"
+        )
+        self.resource(person, "Bob", fields={"department": "engineering", "role": "Frontend developer"}, user_id="bob")
         self.resource(
             person,
             "Chris",
             fields={"department": "design", "role": "Product designer"},
             calendar_id=self.calendars["Part-time (Mon–Wed)"],
+            user_id="chris",
         )
         self.resource(device, "Microscope 1", fields={"serial_number": "MS-1001"})
         self.resource(device, "Microscope 2", fields={"serial_number": "MS-1002"})
@@ -309,6 +320,7 @@ class _Seed:
         fields: dict[str, str] | None = None,
         description: str | None = None,
         calendar_id: uuid.UUID | None = None,
+        user_id: str | None = None,
     ) -> None:
         data = ResourceIn(
             resource_type_id=resource_type.id,
@@ -316,6 +328,7 @@ class _Seed:
             fields=fields or {},
             description=description,
             calendar_id=calendar_id,
+            user_id=user_id,
         )
         if capacity is not None:
             data.capacity = capacity  # left out (not null): the type's default capacity
@@ -327,6 +340,27 @@ class _Seed:
         self.tree(workspace.id, tree)
         for definition in types:
             self.types[definition.name] = self.s.booking_types.create(definition.input(workspace.id))
+
+    def permissions(self) -> None:
+        """The preset roles, and who has which where (M3 spec §9)."""
+        presets = {str(r.preset): r for r in self.s.roles.presets()}
+
+        def give(preset: str, kind: PrincipalKind, id: str | None, *workspaces: str) -> None:
+            for workspace in workspaces or (None,):
+                self.s.role_assignments.create(
+                    RoleAssignmentIn(
+                        role_id=presets[preset].id,
+                        principal=Principal(kind=kind, id=id),
+                        workspace_id=self.workspaces[workspace].id if workspace else None,
+                    )
+                )
+
+        give("owner", "user", "alice")  # tenant-wide
+        give("member", "group", "staff", "Vacation")
+        give("member", "user", "bob", "Lab equipment", "On-call")
+        for user in ("chris", "dana"):
+            give("viewer", "user", user, "Lab equipment", "Projects")
+        give("viewer", "everyone", None, "On-call")
 
     def tree(self, workspace_id: uuid.UUID, items: Tree, parent_id: uuid.UUID | None = None) -> None:
         for item in items:
