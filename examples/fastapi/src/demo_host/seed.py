@@ -26,6 +26,8 @@ spec §4):
   `member` in Vacation; Bob is `member` in Lab equipment and On-call; Chris and Dana are `viewer` in Lab equipment and
   Projects; everyone is `viewer` in On-call. Alice's, Bob's and Chris's rows are linked to their users, so a booking on
   Bob's row is his own.
+- Webhooks (M3 spec §9): with `--inbox-url`, a webhook to the demo host's inbox, made just before Bob's request, so
+  the inbox starts with it.
 
 The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
 them, the whole sample moves on a week.
@@ -76,13 +78,16 @@ from open_scheduler.schemas import (
     RuleIn,
     SeriesIn,
     SeriesWrite,
+    WebhookIn,
     WeekPatternIn,
     WorkingTimeRuleIn,
     WorkspaceIn,
     WorkspaceOut,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.service.webhook_rules import url_issues
 from open_scheduler.storage import migrate
+from pydantic import ValidationError
 
 from .hooks import TENANT_ID, USERS
 
@@ -125,14 +130,17 @@ def berlin(day: date, hour: int = 0) -> datetime:
     return datetime(day.year, day.month, day.day, hour, tzinfo=ZoneInfo(TIME_ZONE)).astimezone(UTC)
 
 
-def seed(scheduler: Scheduler, *, today: date) -> SeedReport:
+def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> SeedReport:
     """Loads the sample data into the `default` tenant, with the bookings in `today`'s week and the next, or a few
-    weeks later when holidays would close the lab on its sample days."""
+    weeks later when holidays would close the lab on its sample days. With `inbox_url`, a webhook delivers every event
+    from Bob's request on to the demo host's inbox there."""
     with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
         if s.workspaces.list(limit=1).items:
             raise AlreadySeeded("the database already has workspaces")
         sample = _Seed(s, monday=today - timedelta(days=today.weekday()))
         report = sample.run()
+        if inbox_url is not None:
+            s.webhooks.create(WebhookIn(url=inbox_url, description="The demo host's inbox"))
     # Made in Bob's own session, so it's his request: Monday to Friday, three weeks on. It waits for Alice.
     with scheduler.session(tenant_id=TENANT_ID, user=USERS["bob"]) as s:
         request = s.bookings.create(
@@ -554,6 +562,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="place the bookings around this day, YYYY-MM-DD (default: today)",
     )
+    parser.add_argument(
+        "--inbox-url",
+        type=_webhook_url,
+        default=None,
+        metavar="URL",
+        help="deliver the events from Bob's request on to the demo host's inbox there, such as "
+        "http://127.0.0.1:8000/demo/inbox (default: no webhook)",
+    )
     args = parser.parse_args(argv)
     path = Path(args.db)
     if args.fresh:
@@ -561,7 +577,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     scheduler = Scheduler(f"sqlite:///{path.resolve()}")
     try:
         migrate(scheduler.db.engine)
-        report = seed(scheduler, today=args.today or date.today())
+        report = seed(scheduler, today=args.today or date.today(), inbox_url=args.inbox_url)
     except AlreadySeeded:
         print(f"{path} already has data. Use --fresh to start over.", file=sys.stderr)
         return 1
@@ -595,7 +611,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"Waiting for approval: {who}'s vacation, {first.isoformat()} to {last.isoformat()}. "
             "Sign in as Alice to approve or decline it."
         )
+    if args.inbox_url is not None:
+        print(f"Webhook deliveries go to {args.inbox_url}, where the demo host shows them.")
     return 0
+
+
+def _webhook_url(value: str) -> str:
+    """`value`, checked as the library checks a webhook's URL, so that a URL it refuses stops the seed before it loads
+    anything."""
+    try:
+        valid = not url_issues(WebhookIn(url=value).url)
+    except ValidationError:
+        valid = False
+    if not valid:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} isn't a webhook URL: http:// or https://, without a user name or password"
+        )
+    return value
 
 
 if __name__ == "__main__":

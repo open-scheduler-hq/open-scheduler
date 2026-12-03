@@ -17,9 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 15, (
+    assert len(blocks) == 16, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
-        "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, and the two on events"
+        "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
+        "and webhooks"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -38,3 +39,6 @@ def test_the_guide_tells_hosts_what_the_spec_asks_it_to() -> None:
     assert "roles bootstrap --url" in guide  # M3 spec §3.4: how the first owner comes in
     assert "allow the new ones as later milestones add them" in guide  # M3 spec §3.1
     assert "Plugins receive everything" in guide  # M3 spec §4.4: privacy doesn't reach into the host's own code
+    assert "order them by the event's `seq`" in guide  # M3 spec §7.5: deliveries aren't ordered
+    assert "webhooks_allow_private_networks=True" in guide  # M3 spec §7.6: a receiver on your own network
+    assert "open-scheduler worker" in guide and "run_jobs=False" in guide  # M3 spec §7.2: a worker of its own

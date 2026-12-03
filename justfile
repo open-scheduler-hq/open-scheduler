@@ -64,11 +64,12 @@ dev port="8000": build
     (cd js/elements && exec node_modules/.bin/vite build --mode standalone --watch --logLevel warn) &
     trap "kill $! 2>/dev/null || true" EXIT
     cd examples/fastapi
-    uv run demo-seed --fresh --db demo.db
+    uv run demo-seed --fresh --db demo.db --inbox-url http://127.0.0.1:{{port}}/demo/inbox
     uv run demo-host --db demo.db --port {{port}}
 
-# Run the demo on http://127.0.0.1:8000 with fresh sample data in examples/fastapi/demo.db (not secure).
+# Run the demo on http://127.0.0.1:8000 with fresh sample data in examples/fastapi/demo.db (not secure); its webhook
+# inbox is http://127.0.0.1:8000/demo/inbox.
 demo port="8000": build
-    cd examples/fastapi && uv run demo-seed --fresh --db demo.db
+    cd examples/fastapi && uv run demo-seed --fresh --db demo.db --inbox-url http://127.0.0.1:{{port}}/demo/inbox
     cd examples/fastapi && uv run demo-host --db demo.db --port {{port}}
 

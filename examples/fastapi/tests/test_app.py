@@ -9,17 +9,15 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import AuthCheck, BookingFacts, User
 from open_scheduler.service import Scheduler
 from starlette.requests import Request
-from starlette.routing import Mount
 
 from demo_host import app as demo_app
 from demo_host.app import SESSION_COOKIE, create_host, main
 from demo_host.hooks import DemoHooks
 
-from .conftest import READER
+from .conftest import READER, scheduler_of
 
 USERS = [
     {"id": "alice", "display_name": "Alice", "groups": []},
@@ -224,12 +222,25 @@ def test_main_takes_a_shorter_stream_age(monkeypatch: pytest.MonkeyPatch, tmp_pa
         main(["--db", str(tmp_path / "new.db"), "--stream-max-age", "0"])
 
 
-def scheduler_of(host: FastAPI) -> Scheduler:
-    """The scheduler of the API the host mounts under /scheduler."""
-    mounted = next(route for route in host.routes if isinstance(route, Mount) and route.path == "/scheduler")
-    api = mounted.app
-    assert isinstance(api, FastAPI)
-    return getattr(api.state, STATE_KEY)
+def test_main_points_the_inbox_at_its_own_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, elements_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    options: list[dict[str, Any]] = []
+    real = demo_app.create_host
+
+    def create(database_url: str, **given: Any) -> FastAPI:
+        options.append(given)
+        return real(database_url, **given)
+
+    def run(app: FastAPI, **given: Any) -> None:
+        pass
+
+    monkeypatch.setattr(demo_app, "ELEMENTS_DIR", elements_dir)
+    monkeypatch.setattr(demo_app, "create_host", create)
+    monkeypatch.setattr(demo_app.uvicorn, "run", run)
+    assert main(["--db", str(tmp_path / "new.db"), "--port", "8123"]) == 0
+    assert [given["inbox_url"] for given in options] == ["http://127.0.0.1:8123/demo/inbox"]
+    assert "Webhook inbox: http://127.0.0.1:8123/demo/inbox" in capsys.readouterr().out
 
 
 def test_main_needs_the_element_bundle(

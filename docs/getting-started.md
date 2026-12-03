@@ -879,9 +879,8 @@ with model.session(tenant_id="default", user=alice) as s:  # the log is for `ten
 
 **Keeping events.** Events stay until something prunes them. `Scheduler.prune_events()` deletes those older than its
 `event_retention` (30 days unless you pass another, at least an hour) in every tenant; `open-scheduler events prune
---retention 30d` runs it once on the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL`, e.g. from cron, until the
-background worker that comes with webhooks runs it daily. A
-reader whose position was pruned gets 410 `events.expired` and starts again from now; one that had caught up goes
+--retention 30d` runs it once on the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL`, and the worker (section 12)
+runs it daily. A reader whose position was pruned gets 410 `events.expired` and starts again from now; one that had caught up goes
 on. A scheduler whose clock runs a month ahead stands in for the month here:
 
 ```python
@@ -955,14 +954,120 @@ up when it shows again, but serve pages that show several timelines over HTTP/2.
 when it stops, and a stream lasts up to 15 minutes, so give it a limit: uvicorn's `--timeout-graceful-shutdown 5`
 (`timeout_graceful_shutdown=5` in `uvicorn.run`), as the demo host does.
 
+## 12. Webhooks and the worker
+
+A webhook sends the tenant's events to a URL of yours as they happen, for another system to act on: a calendar sync,
+a chat message, a payroll export. `POST /v1/webhooks`, for `tenant.admin`, takes the `url` (`http` or `https`),
+`events` (patterns: `*`, the default, for all; `booking.*`; `booking.approved`), `workspace_ids` (empty: every
+workspace, and the events of none, such as resources'), `include_private` and `active`. The answer holds the webhook's
+`secret`. Keep it: only `POST /v1/webhooks/{id}/rotate-secret` shows a secret again, a new one.
+
+Each message is the event as the log shows it (section 11), with the same `id`. Without `include_private`, a private
+booking's events aren't sent at all, and private fields and comments are left out of the rest; `include_private` needs
+`workspace.view_private` in every workspace the webhook reaches. A webhook's own events never hold its URL, which
+often holds the receiver's token.
+
+**Signatures.** Messages follow [Standard Webhooks](https://www.standardwebhooks.com/): `webhook-id` (the event's
+id, the same on every attempt), `webhook-timestamp` (seconds since 1970) and `webhook-signature`, which is `v1,` and
+the base64 of an HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, keyed with the base64 after the secret's
+`whsec_`. The standard's libraries check them in most languages, or a few lines do, as below. Check a message before
+you act on it, refuse old timestamps (a replay), and skip an id you've seen: a message can come twice. Messages don't
+come in order; order them by the event's `seq`.
+
+**Delivery.** A change queues its deliveries in its own transaction, and the worker posts them, each within 15
+seconds (`webhook_timeout`). A 2xx answer is a success, and 410 switches the webhook off. After anything else, a
+redirect or no answer, the worker tries again after 5 seconds, 5 minutes, 30 minutes, then 2, 5, 10, 14, 20 and 24
+hours, or at the answer's `Retry-After` if that's later; then it gives up. `GET /v1/webhooks/{id}/attempts` lists each
+try for 30 days, with the status or the error and the start of the answer, and `POST /v1/webhooks/{id}/ping` sends a
+`webhook.ping` to try a receiver out, also while the webhook is off.
+
+Deliveries go only to public addresses: the worker resolves the host, refuses private, loopback and other local
+addresses, so that a webhook can't reach into your network, and connects to the address it checked. A receiver on
+your own network needs `webhooks_allow_private_networks=True`, which `create_app` and `Scheduler` take, and so does
+this example's, on this machine. Continuing the example:
+
+```python
+import base64
+import hashlib
+import hmac
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from open_scheduler.schemas import BookingPatch, WebhookIn
+
+received: list[tuple[dict[str, str], bytes]] = []
+
+
+class Receiver(BaseHTTPRequestHandler):  # the other system's endpoint
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        received.append(({name.lower(): value for name, value in self.headers.items()}, body))
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass  # quiet
+
+
+receiver = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+threading.Thread(target=receiver.serve_forever, daemon=True).start()
+
+delivering = Scheduler("sqlite:///scheduler.db", ModelHooks(), webhooks_allow_private_networks=True)
+with delivering.session(tenant_id="default", user=alice) as s:  # webhooks are for `tenant.admin`
+    url = f"http://127.0.0.1:{receiver.server_port}/scheduler-events"
+    hook = s.webhooks.create(WebhookIn(url=url, events=["booking.*"]))
+    secret = hook.secret  # whsec_…: keep it
+    s.bookings.update(days_off.id, BookingPatch(description="Skiing"))
+    s.bookings.update(sick_day.id, BookingPatch(fields={"note": "Back on Friday"}))  # private: not sent
+
+print(delivering.run_due_jobs())  # JobsRun(done=1, retried=0, failed=0)
+[(headers, body)] = received
+message = json.loads(body)
+print(message["type"], message["data"]["description"])  # booking.updated Skiing
+
+
+def verified(secret: str, headers: dict[str, str], body: bytes, tolerance: int = 5 * 60) -> bool:
+    """Whether `secret` signed the message (Standard Webhooks), at most `tolerance` seconds from now."""
+    timestamp = headers.get("webhook-timestamp", "")
+    if not timestamp.isdigit() or abs(time.time() - int(timestamp)) > tolerance:
+        return False  # an old message may be a replay
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    signed = f"{headers.get('webhook-id', '')}.{timestamp}.".encode() + body
+    expected = b"v1," + base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest())
+    return any(hmac.compare_digest(expected, given.encode()) for given in headers.get("webhook-signature", "").split())
+
+
+print(verified(secret, headers, body), headers["webhook-id"] == message["id"])  # True True
+print(verified(secret, headers, body.replace(b"Skiing", b"Hiking")))  # False
+
+with delivering.session(tenant_id="default", user=alice) as s:
+    [attempt] = s.webhooks.attempts(hook.id).items
+    print(attempt.attempt, attempt.status_code, attempt.succeeded)  # 1 204 True
+receiver.shutdown()
+```
+
+**The worker.** `create_app` starts a worker in your app's process at the first request: four threads that run the
+jobs of every tenant, at once for the jobs that process queues, and every 5 seconds for the others'. To start it with
+your app instead, so that deliveries don't wait for a request after a restart, call `scheduler_of(app).start_worker()`
+at startup and `stop_worker()` at shutdown, as the demo host does. To run jobs in a process of their own, pass
+`run_jobs=False` and run `open-scheduler worker`, with the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL` and the
+settings in `OPEN_SCHEDULER_EVENT_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and
+`OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM, after the jobs it runs (up to 30
+seconds). Workers on several processes and machines can run side by side: each job runs on one of them at a time, and
+again after 5 minutes if that one died. Every day, the worker prunes the events older than `event_retention`, done
+jobs after 7 days, failed ones and webhook attempts after 30. `Scheduler.run_due_jobs()` runs what's due in the
+calling thread, as above, for tests and scripts.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
   types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas, roles, role
-  assignments and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also holds each row's
-  non-working time and what the user may do.
+  assignments, the event log, webhooks and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also
+  holds each row's non-working time and what the user may do.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
   (`2026-12-14T08:00:00Z`).
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as

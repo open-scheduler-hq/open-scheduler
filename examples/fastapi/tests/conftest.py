@@ -4,10 +4,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi import FastAPI
+from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import User
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import migrate
 from sqlalchemy import create_engine
+from starlette.routing import Mount
 
 READER = User(id="reader", display_name="Reader")
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -41,3 +44,11 @@ def elements_dir(tmp_path: Path) -> Path:
     folder.mkdir()
     (folder / "os-elements.js").write_text("customElements.define('os-timeline', class extends HTMLElement {});\n")
     return folder
+
+
+def scheduler_of(host: FastAPI) -> Scheduler:
+    """The scheduler of the API the host mounts under /scheduler."""
+    mounted = next(route for route in host.routes if isinstance(route, Mount) and route.path == "/scheduler")
+    api = mounted.app
+    assert isinstance(api, FastAPI)
+    return getattr(api.state, STATE_KEY)

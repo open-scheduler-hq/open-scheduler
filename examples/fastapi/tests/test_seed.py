@@ -10,6 +10,8 @@ from open_scheduler.errors import Conflict, Forbidden, ValidationFailed
 from open_scheduler.permissions import PRESETS
 from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut, QuotaOut
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage.models import Event, Job
+from sqlalchemy import select
 
 from demo_host.hooks import TENANT_ID, USERS, DemoHooks
 from demo_host.seed import AlreadySeeded, SeedReport, main, seed
@@ -19,6 +21,7 @@ from .conftest import READER, berlin
 TODAY = date(2026, 12, 16)  # a Wednesday
 MONDAY = date(2026, 12, 14)
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"]
+INBOX = "http://127.0.0.1:8000/demo/inbox"
 
 
 def day(n: int) -> date:
@@ -474,6 +477,29 @@ def test_seeding_twice_is_refused(scheduler: Scheduler, report: SeedReport) -> N
         seed(scheduler, today=TODAY)
 
 
+def test_a_webhook_to_the_inbox_gets_bobs_request_and_what_follows(scheduler: Scheduler) -> None:
+    """The webhook comes just before Bob's request, so the inbox starts with it (and the webhook's own creation)."""
+    report = seed(scheduler, today=TODAY, inbox_url=INBOX)
+    with open_session(scheduler) as s:
+        [webhook] = s.webhooks.list().items
+    assert (webhook.url, webhook.events, webhook.workspace_ids) == (INBOX, ["*"], [])
+    assert (webhook.include_private, webhook.active) == (False, True)
+    with scheduler.db.session("any") as session:
+        queued = [job.payload for job in session.scalars(select(Job).order_by(Job.created_at, Job.id))]
+    with scheduler.db.session(TENANT_ID) as session:
+        events = {str(e.id): (e.type, e.subject_id) for e in session.scalars(select(Event))}
+    assert all(payload["webhook_id"] == str(webhook.id) for payload in queued)
+    assert [events[payload["event_id"]] for payload in queued] == [
+        ("webhook.created", webhook.id),
+        ("booking.created", report.requests["bob_vacation"].id),
+    ]
+
+
+def test_without_an_inbox_the_sample_has_no_webhook(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        assert s.webhooks.list().items == []
+
+
 def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     db = tmp_path / "demo.db"
     assert main(["--db", str(db), "--today", "2026-12-16"]) == 0
@@ -488,8 +514,18 @@ def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsy
     ) in out
     assert main(["--db", str(db), "--today", "2026-12-16"]) == 1
     assert "--fresh" in capsys.readouterr().err
-    assert main(["--db", str(db), "--today", "2026-12-16", "--fresh"]) == 0
+    assert main(["--db", str(db), "--today", "2026-12-16", "--fresh", "--inbox-url", INBOX]) == 0
+    assert f"Webhook deliveries go to {INBOX}, where the demo host shows them." in capsys.readouterr().out
     scheduler = Scheduler(f"sqlite:///{db}", load_entry_points=False)
     with open_session(scheduler) as s:
         assert len(s.workspaces.list().items) == 4
+        assert [webhook.url for webhook in s.webhooks.list().items] == [INBOX]
     scheduler.db.engine.dispose()
+
+
+def test_main_refuses_an_inbox_url_a_webhook_cant_have(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = tmp_path / "demo.db"
+    with pytest.raises(SystemExit):
+        main(["--db", str(db), "--inbox-url", "ftp://127.0.0.1/demo/inbox"])
+    assert "isn't a webhook URL" in capsys.readouterr().err
+    assert not db.exists()

@@ -54,8 +54,9 @@ const RESTART_MAX_AGE = 2;
 const browser = { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 800 } };
 
 function demoHost(database: string, onPort: string, options = '') {
+  const inbox = `http://127.0.0.1:${onPort}/demo/inbox`; // the host's own, which its sample's webhook delivers to
   return {
-    command: `uv run demo-seed --fresh --db "${database}" --today ${TODAY} && uv run demo-host --db "${database}" --port ${onPort}${options}`,
+    command: `uv run demo-seed --fresh --db "${database}" --today ${TODAY} --inbox-url ${inbox} && uv run demo-host --db "${database}" --port ${onPort}${options}`,
     cwd: HOST_DIR,
     env: { TZ: 'UTC' },
     url: `http://127.0.0.1:${onPort}/`,

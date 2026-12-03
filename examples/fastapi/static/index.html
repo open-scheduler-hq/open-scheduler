@@ -52,6 +52,7 @@
     <span data-text="banner">Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.</span></p>
   <header>
     <h1 data-text="title">Open Scheduler demo</h1>
+    <a id="inbox" href="/demo/inbox" target="_blank" rel="noopener" data-text="inbox">Webhook inbox</a>
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
       <label><span data-text="view">View</span>
@@ -94,6 +95,7 @@
         browserZone: 'This browser’s',
         noWorkspaces: 'No workspaces yet. Load the sample data with: just demo',
         unreachable: 'The demo server can’t be reached.',
+        inbox: 'Webhook inbox',
       },
       de: {
         title: 'Open-Scheduler-Demo',
@@ -112,6 +114,7 @@
         browserZone: 'Die dieses Browsers',
         noWorkspaces: 'Noch keine Arbeitsbereiche. Beispieldaten laden mit: just demo',
         unreachable: 'Der Demo-Server ist nicht erreichbar.',
+        inbox: 'Webhook-Posteingang',
       },
     };
     const EVENTS = ['os-booking-saved', 'os-booking-deleted', 'os-booking-rejected', 'os-error'];
@@ -141,6 +144,7 @@
       document.title = t('title');
       for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
       if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
+      $('inbox').href = `/demo/inbox?locale=${state.locale}`;
       $('locale').value = state.locale;
       $('view').value = state.view;
       $('zone').value = state.zone;

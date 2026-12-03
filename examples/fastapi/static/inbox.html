@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Webhook inbox</title>
+  <style>
+    body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }
+    .banner { margin: 0; padding: 0.5rem 1rem; background: #fff8c5; border-bottom: 1px solid #d4a72c; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    main { max-width: 64rem; padding: 0.75rem 1rem; }
+    #deliveries { display: flex; flex-direction: column; gap: 0.75rem; }
+    article { padding: 0.75rem 1rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    article h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; margin: 0 0 0.5rem; font-size: 1rem; }
+    .signature { padding: 0 0.5rem; border-radius: 1rem; font-size: 12px; font-weight: 600; }
+    .valid { color: #1a7f37; background: #dafbe1; }
+    .invalid { color: #cf222e; background: #ffebe9; }
+    time { margin-left: auto; color: #57606a; font-size: 12px; font-weight: normal; }
+    summary { cursor: pointer; color: #57606a; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 1rem; margin: 0.25rem 0 0.5rem; }
+    dt, dd, pre { font-family: ui-monospace, monospace; font-size: 12px; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    pre { margin: 0.25rem 0 0; padding: 0.5rem; overflow-x: auto; background: #f6f8fa; border-radius: 6px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <p class="banner"><strong data-text="bannerTitle">Demo inbox: not secure.</strong>
+    <span data-text="banner">Anyone who can reach this server can read what arrives here, and post to it.</span></p>
+  <header>
+    <h1 data-text="title">Webhook inbox</h1>
+    <a id="back" href="/" data-text="back">Back to the timeline</a>
+  </header>
+  <main>
+    <p data-text="intro">What the sample's webhook delivers, newest first. The host gave the webhook a new secret when it started, and checks each message's signature with it.</p>
+    <p id="empty" data-text="empty" hidden>Nothing has arrived yet. Change a booking, and it shows here within seconds.</p>
+    <p id="message" hidden></p>
+    <div id="deliveries"></div>
+  </main>
+
+  <script type="module">
+    // Every text from a delivery goes into the page through textContent, never as HTML: anyone may post here.
+    const TEXTS = {
+      en: {
+        title: 'Webhook inbox',
+        bannerTitle: 'Demo inbox: not secure.',
+        banner: 'Anyone who can reach this server can read what arrives here, and post to it.',
+        back: 'Back to the timeline',
+        intro: 'What the sample’s webhook delivers, newest first. The host gave the webhook a new secret when it started, and checks each message’s signature with it.',
+        empty: 'Nothing has arrived yet. Change a booking, and it shows here within seconds.',
+        unreachable: 'The demo server can’t be reached.',
+        valid: 'Signature valid',
+        invalid: 'Signature not valid',
+        noType: '(no type)',
+        headers: 'Headers',
+      },
+      de: {
+        title: 'Webhook-Posteingang',
+        bannerTitle: 'Demo-Posteingang: nicht sicher.',
+        banner: 'Wer diesen Server erreicht, kann lesen, was hier ankommt, und selbst etwas senden.',
+        back: 'Zurück zur Zeitleiste',
+        intro: 'Was der Webhook der Beispieldaten liefert, das Neueste zuerst. Der Host hat dem Webhook beim Start ein neues Geheimnis gegeben und prüft damit die Signatur jeder Nachricht.',
+        empty: 'Noch ist nichts angekommen. Ändern Sie eine Buchung, dann erscheint sie hier nach wenigen Sekunden.',
+        unreachable: 'Der Demo-Server ist nicht erreichbar.',
+        valid: 'Signatur gültig',
+        invalid: 'Signatur ungültig',
+        noType: '(ohne Typ)',
+        headers: 'Header',
+      },
+    };
+    const $ = (id) => document.getElementById(id);
+    const locale = (new URLSearchParams(location.search).get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en';
+    const t = (key) => TEXTS[locale][key];
+    let shownUpTo = 0; // the number of the newest delivery on the page
+
+    document.documentElement.lang = locale;
+    document.title = t('title');
+    for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
+    $('back').href = `/?locale=${locale}`;
+
+    function element(tag, text, className) {
+      const made = document.createElement(tag);
+      if (text !== undefined) made.textContent = text;
+      if (className) made.className = className;
+      return made;
+    }
+
+    function pretty(body) {
+      try {
+        return JSON.stringify(JSON.parse(body), null, 2);
+      } catch {
+        return body;
+      }
+    }
+
+    function article(delivery) {
+      const heading = element('h2');
+      heading.append(
+        element('code', delivery.type ?? t('noType')),
+        element('span', t(delivery.valid ? 'valid' : 'invalid'), `signature ${delivery.valid ? 'valid' : 'invalid'}`),
+      );
+      const time = element('time', new Date(delivery.received_at).toLocaleTimeString(locale));
+      time.dateTime = delivery.received_at;
+      heading.append(time);
+      const headers = element('dl');
+      for (const [name, value] of Object.entries(delivery.headers)) headers.append(element('dt', name), element('dd', value));
+      const details = element('details');
+      details.append(element('summary', t('headers')), headers);
+      const shown = element('article');
+      shown.append(heading, details, element('pre', pretty(delivery.body)));
+      return shown;
+    }
+
+    function show(deliveries) {
+      const list = $('deliveries');
+      const newest = deliveries[0]?.number ?? 0;
+      if (newest < shownUpTo) {
+        list.replaceChildren(); // the host started again
+        shownUpTo = 0;
+      }
+      for (const delivery of deliveries.filter((d) => d.number > shownUpTo).reverse()) list.prepend(article(delivery));
+      shownUpTo = Math.max(shownUpTo, newest);
+      while (list.children.length > deliveries.length) list.lastElementChild.remove(); // the host keeps the newest
+      $('empty').hidden = deliveries.length > 0;
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch('/demo/inbox/deliveries', { cache: 'no-store' });
+        if (!response.ok) throw new Error(String(response.status));
+        show((await response.json()).deliveries);
+        $('message').hidden = true;
+      } catch {
+        $('message').textContent = t('unreachable');
+        $('message').hidden = false;
+      }
+    }
+
+    await refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

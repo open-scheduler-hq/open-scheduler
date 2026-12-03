@@ -31,7 +31,7 @@ everything works through the API, without HTTP, and as plain engine functions, a
 | Not in M2 | Comes in |
 |---|---|
 | A ready-made permission model (who may approve, book for others, see details elsewhere); a "booked for" user apart from the creator; a way around rules for admins | M3 |
-| Domain events, email about requests and decisions, webhooks | M3, M7 (domain events: M3 part C, [M3 spec §5](2026-12-03-m3-permissions-events.md#5-events-part-c)) |
+| Domain events, email about requests and decisions, webhooks | M3, M7 (domain events: M3 part C, [M3 spec §5](2026-12-03-m3-permissions-events.md#5-events-part-c); webhooks: M3 part D, [M3 spec §7](2026-12-03-m3-permissions-events.md#7-jobs-and-webhooks-part-d)) |
 | Rule kinds from plugins inside a type's `rules` list | M4 |
 | Forms for calendars, quotas and series; a booking form with half-day pickers and recurrence; balances on screen; a year view; the utilization row | M5 |
 | Template policies built on M2: pro-rating formulas, a yearly carry-over job, two-stage approval, substitute approvers, "max N away" limits, bridge-day suggestions; an equipment lifecycle (check-out, return, overdue), kept apart from the approval status | M8 |
