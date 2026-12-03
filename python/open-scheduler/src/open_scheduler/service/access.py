@@ -1,15 +1,29 @@
-"""Who a booking is for (M3 spec §2.2): the users a booking's resources are, its default `booked_for`, and how
-`booked_for` follows the row when the resources change."""
+"""Who a booking is for and what a user is to it (M3 spec §2), and the user's permissions from their role
+assignments (§3): the users a booking's resources are, its default `booked_for`, how `booked_for` follows the row when
+the resources change, the facts the authorize hook gets, and the permissions per workspace."""
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
-from ..storage.models import Resource
+from ..hooks import BookingFacts, User
+from ..storage.models import Resource, Role, RoleAssignment
 from ..storage.tenant import OSSession
 
-__all__ = ["default_booked_for", "followed_booked_for", "users_in", "users_of"]
+__all__ = [
+    "Assignments",
+    "booking_facts",
+    "default_booked_for",
+    "followed_booked_for",
+    "load_assignments",
+    "permissions_from",
+    "users_in",
+    "users_of",
+]
+
+# A user's role assignments as (workspace, permissions); workspace None is tenant-wide.
+Assignments = list[tuple[uuid.UUID | None, frozenset[str]]]
 
 
 def users_of(s: OSSession, resource_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
@@ -39,3 +53,39 @@ def followed_booked_for(stored: str | None, before: Sequence[str], after: Sequen
     if len(before) == 1 and stored == before[0] and len(after) == 1:
         return after[0]
     return stored
+
+
+def booking_facts(user_id: str, booked_for: str | None, created_by: str | None, users: Sequence[str]) -> BookingFacts:
+    """What `user_id` is to a booking (M3 spec §2.3); `users`: the users its resources are."""
+    own = booked_for == user_id and all(user == user_id for user in users)
+    involved = user_id in (created_by, booked_for) or user_id in users
+    return BookingFacts(own=own, involved=involved)
+
+
+def permissions_from(
+    assignments: Sequence[tuple[uuid.UUID | None, frozenset[str]]], workspace_id: uuid.UUID | None
+) -> frozenset[str]:
+    """The permissions in a workspace: every tenant-wide assignment's and that workspace's; with `workspace_id` None,
+    the tenant-wide ones only (M3 spec §3.2)."""
+    found: set[str] = set()
+    for scope, permissions in assignments:
+        if scope is None or scope == workspace_id:
+            found |= permissions
+    return frozenset(found)
+
+
+def load_assignments(s: OSSession, user: User) -> Assignments:
+    """The role assignments that name the user, one of their groups, or everyone, with their roles' permissions."""
+    principal = or_(
+        and_(RoleAssignment.principal_kind == "user", RoleAssignment.principal_id == user.id),
+        RoleAssignment.principal_kind == "everyone",
+    )
+    if user.groups:
+        named = and_(RoleAssignment.principal_kind == "group", RoleAssignment.principal_id.in_(user.groups))
+        principal = or_(principal, named)
+    rows = s.execute(
+        select(RoleAssignment.workspace_id, Role.permissions)
+        .join(Role, Role.id == RoleAssignment.role_id)
+        .where(principal)
+    )
+    return [(workspace_id, frozenset(permissions)) for workspace_id, permissions in rows]

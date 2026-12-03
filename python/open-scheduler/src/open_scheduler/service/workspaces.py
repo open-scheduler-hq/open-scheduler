@@ -53,8 +53,8 @@ class Workspaces:
     def get(self, id: uuid.UUID) -> WorkspaceOut:
         with self._ctx.read() as s:
             out = workspace_out(get_or_404(s, Workspace, id))
-        self._ctx.authorize("workspace.view", out)
-        return out
+            self._ctx.authorize("workspace.view", out)
+            return out
 
     def create(self, data: WorkspaceIn) -> WorkspaceOut:
         with self._ctx.write() as s:

@@ -5,6 +5,7 @@ import binascii
 import uuid
 from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
@@ -14,12 +15,13 @@ from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import FieldDef, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
-from ..hooks import AuthCheck, Hooks, User
+from ..hooks import AuthCheck, BookingFacts, Hooks, User
 from ..plugins import Plugins
-from ..schemas import Page
+from ..schemas import BookingDraft, BookingOut, Page, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 from ..storage.models import QuotaGrant
+from . import access
 
 __all__ = ["EARLIEST_CALENDAR_TIME", "LATEST_CALENDAR_TIME", "MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
 
@@ -34,8 +36,23 @@ M = TypeVar("M", bound=Record)
 Out = TypeVar("Out")
 
 
+# The session of the operation that is running, so authorization can read the user's role assignments and the users
+# of a booking's resources in it (M3 spec §3): once per operation, cached in the session's `info`.
+_operation: ContextVar[OSSession | None] = ContextVar("open_scheduler_operation", default=None)
+_ASSIGNMENTS = "open_scheduler.assignments"
+_RESOURCE_USERS = "open_scheduler.resource_users"
+
+
 def system_clock() -> datetime:
     return datetime.now(UTC)
+
+
+def _workspace_of(target: object | None) -> uuid.UUID | None:
+    """The workspace a check is about: a workspace's id, else the target's `workspace_id`, if it has one."""
+    if isinstance(target, WorkspaceOut):
+        return target.id
+    found = getattr(target, "workspace_id", None)
+    return found if isinstance(found, uuid.UUID) else None
 
 
 @dataclass(frozen=True)
@@ -59,9 +76,11 @@ class Context:
     @contextmanager
     def read(self) -> Generator[OSSession]:
         s = self.db.session(self.tenant_id)
+        token = _operation.set(s)
         try:
             yield s
         finally:
+            _operation.reset(token)
             s.close()
 
     @contextmanager
@@ -72,6 +91,7 @@ class Context:
         (M2 spec §8.5).
         """
         s = self.db.session(self.tenant_id)
+        token = _operation.set(s)
         try:
             self.db.begin_write(s)
             yield s
@@ -89,18 +109,56 @@ class Context:
             s.rollback()
             raise
         finally:
+            _operation.reset(token)
             s.close()
 
     # --- authorization ------------------------------------------------------------------------------------------
 
-    def allowed(self, action: str, target: object | None) -> bool:
+    def allowed(self, action: str, target: object | None, *, booking: BookingFacts | None = None) -> bool:
+        """Ask the host's `authorize` hook (M3 spec §3.1). The check carries the workspace it's about, the user's
+        permissions there and, on `booking.*` actions, the booking's facts: `booking`, or else derived from the target,
+        the booking or draft. Runs inside an operation (`read()` or `write()`)."""
         if self.hooks is None:
             return True
-        return bool(self.hooks.authorize(AuthCheck(self.tenant_id, self.user, action, target)))
+        s = _operation.get()
+        assert s is not None, "authorization runs inside an operation's session"
+        if booking is None and action.startswith("booking."):
+            assert isinstance(target, BookingOut | BookingDraft), f"{action} needs a booking or a draft"
+            booking = self.facts(s, target)
+        workspace_id = _workspace_of(target)
+        check = AuthCheck(
+            self.tenant_id,
+            self.user,
+            action,
+            target,
+            workspace_id=workspace_id,
+            booking=booking,
+            permissions=access.permissions_from(self._assignments(s), workspace_id),
+        )
+        return bool(self.hooks.authorize(check))
 
-    def authorize(self, action: str, target: object | None) -> None:
-        if not self.allowed(action, target):
+    def authorize(self, action: str, target: object | None, *, booking: BookingFacts | None = None) -> None:
+        if not self.allowed(action, target, booking=booking):
             raise Forbidden(f"{action} is not allowed")
+
+    def facts(self, s: OSSession, target: BookingOut | BookingDraft) -> BookingFacts:
+        """What the user is to a booking or draft (M3 spec §2.3). The users of resources are read once per session."""
+        known: dict[uuid.UUID, str | None] = s.info.setdefault(_RESOURCE_USERS, {})
+        ids = [a.resource_id for a in target.resources]
+        missing = [id for id in dict.fromkeys(ids) if id not in known]
+        if missing:
+            found = access.users_of(s, missing)
+            known.update({id: found.get(id) for id in missing})
+        users = {id: user for id in ids if (user := known[id]) is not None}
+        return access.booking_facts(self.user.id, target.booked_for, target.created_by, access.users_in(ids, users))
+
+    def _assignments(self, s: OSSession) -> access.Assignments:
+        """The user's role assignments, read once per operation."""
+        found: access.Assignments | None = s.info.get(_ASSIGNMENTS)
+        if found is None:
+            found = access.load_assignments(s, self.user)
+            s.info[_ASSIGNMENTS] = found
+        return found
 
 
 # --- lookups ----------------------------------------------------------------------------------------------------------
