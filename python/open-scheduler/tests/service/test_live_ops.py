@@ -14,8 +14,7 @@ from sqlalchemy.orm import ORMExecuteState
 from open_scheduler.engine import Blocks
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import EventsExpired, Forbidden, NotFound
-from open_scheduler.hooks import AuthCheck, User
-from open_scheduler.permissions import decide
+from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     BlockedPeriodIn,
     BookingPatch,
@@ -47,7 +46,7 @@ from open_scheduler.storage.models import Workspace
 from open_scheduler.storage.tenant import OSSession
 
 from .build import alloc, at, book, booking_type, place, resource, workspace
-from .rules import Rules, always, private_unless_involved
+from .rules import Decided, Rules, always, private_unless_involved
 from .series_build import repeat, week
 
 AGENDA = FieldDef(key="agenda", label="Agenda", type=FieldType.TEXT, private=True)
@@ -330,14 +329,6 @@ def test_series_show_through_their_occurrences(setup: SchedulerSession, vera: Sc
     start = now(setup)
     made = repeat(setup, team.meeting, week(1, 9), week(1, 10), team.room, rule="FREQ=WEEKLY;COUNT=2")
     assert brief(watch(vera, team.team, start)) == [[("booking", b.id)] for b in made.bookings]
-
-
-class Decided(Rules):
-    """Setup may do anything; everyone else gets what `decide()` answers from their role assignments."""
-
-    def authorize(self, check: AuthCheck) -> bool:
-        self.checks.append(check)
-        return check.user.id == "setup" or decide(check)
 
 
 def test_role_changes_reload_until_the_user_may_not_view_the_workspace(db: Database, team: Team) -> None:

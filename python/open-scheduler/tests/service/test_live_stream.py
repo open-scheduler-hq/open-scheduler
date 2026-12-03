@@ -1,0 +1,330 @@
+"""The stream (M3 spec §6.2, §6.4, §6.5): what a viewer gets, as messages, while the log grows. A stream catches up
+from `after`, then follows its tenant's feed, which reads each new event once for all the tenant's streams: when a
+commit in this process says the log grew, and at least every `check_every`. A stream pings with the last seq it
+looked at, and ends with `restart` (after `max_age`, or for an `after` outside the log), `forbidden` or `gone`.
+
+The tests wait for what they cause, never for the real intervals: pings and checks come only when a test shortens
+them (the fixture sets both to a minute).
+"""
+
+import asyncio
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import event
+from sqlalchemy.orm import ORMExecuteState, Session
+from sqlalchemy.pool import QueuePool
+
+from open_scheduler.engine import Blocks
+from open_scheduler.errors import Forbidden, NotFound
+from open_scheduler.hooks import User
+from open_scheduler.schemas import (
+    BookingTypeOut,
+    LiveBookingOp,
+    Principal,
+    ResourceOut,
+    RoleAssignmentIn,
+    RoleAssignmentOut,
+    WorkspaceOut,
+)
+from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.service.stream import StreamMessage
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Event
+from open_scheduler.storage.tenant import OSSession
+
+from .build import at, book, booking_type, place, resource, workspace
+from .rules import Decided
+
+pytestmark = pytest.mark.anyio
+WAIT = 10.0  # seconds: a stream that hangs fails its test instead of blocking the run
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@dataclass
+class World:
+    team: WorkspaceOut  # Vera views it
+    lab: WorkspaceOut  # Vera has no role there
+    room: ResourceOut  # on the team's tree
+    van: ResourceOut  # on the lab's tree only
+    meeting: BookingTypeOut  # the team's
+    errand: BookingTypeOut  # the lab's, blocking the lab only
+    veras_role: RoleAssignmentOut
+
+
+@pytest.fixture
+def scheduler(db: Database) -> Scheduler:
+    scheduler = Scheduler(db, Decided(), load_entry_points=False)
+    scheduler.hub.ping_every = scheduler.hub.check_every = 60.0
+    return scheduler
+
+
+@pytest.fixture
+def setup(scheduler: Scheduler) -> Iterator[SchedulerSession]:
+    with scheduler.session("acme", User(id="setup")) as session:
+        yield session
+
+
+@pytest.fixture
+def world(setup: SchedulerSession) -> World:
+    team, lab = workspace(setup, "Team"), workspace(setup, "Lab")
+    room, van = resource(setup, "Room"), resource(setup, "Van")
+    place(setup, team, room)
+    place(setup, lab, van)
+    viewer = next(role for role in setup.roles.presets() if role.preset == "viewer")
+    vera = RoleAssignmentIn(role_id=viewer.id, principal=Principal(kind="user", id="vera"), workspace_id=team.id)
+    veras_role = setup.role_assignments.create(vera)
+    meeting = booking_type(setup, team, "Meeting")
+    errand = booking_type(setup, lab, "Errand", blocks=Blocks.WORKSPACE)
+    return World(team, lab, room, van, meeting, errand, veras_role)
+
+
+class Watch:
+    """A stream being read: `next()` takes its next message; `ahead()` starts taking it while the test goes on."""
+
+    def __init__(self, messages: AsyncGenerator[StreamMessage]) -> None:
+        self._messages = messages
+        self._pending: asyncio.Task[StreamMessage] | None = None
+
+    async def _take(self) -> StreamMessage:
+        return await anext(self._messages)
+
+    def ahead(self) -> None:
+        self._pending = asyncio.ensure_future(self._take())
+
+    async def next(self) -> StreamMessage:
+        pending, self._pending = self._pending, None
+        return await asyncio.wait_for(pending or self._take(), WAIT)
+
+    async def close(self) -> None:
+        """As when the client goes away: a message being waited for is cancelled, and the stream is closed."""
+        if self._pending is not None:
+            self._pending.cancel()
+            with suppress(asyncio.CancelledError, StopAsyncIteration):
+                await self._pending
+            self._pending = None
+        await self._messages.aclose()
+
+
+Opener = Callable[..., Watch]
+
+
+@pytest.fixture
+async def watch(scheduler: Scheduler, world: World) -> AsyncIterator[Opener]:
+    """Opens Vera's stream of the team (after `after`; None: from now); every stream is closed at the end."""
+    opened: list[Watch] = []
+
+    def open_stream(after: int | None = None) -> Watch:
+        with scheduler.session("acme", User(id="vera")) as vera:
+            found = Watch(vera.stream(world.team.id, after).messages())
+        opened.append(found)
+        return found
+
+    yield open_stream
+    for found in opened:
+        await found.close()
+
+
+def now(s: SchedulerSession) -> int:
+    return s.events.list().last_seq
+
+
+async def until(condition: Callable[[], bool]) -> None:
+    """Wait for what the streams do on other threads, at most WAIT seconds."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + WAIT
+    while not condition():
+        assert loop.time() < deadline, "the streams never got there"
+        await asyncio.sleep(0.002)
+
+
+def booked(message: StreamMessage) -> list[uuid.UUID]:
+    return [op.booking.id for op in message.ops if isinstance(op, LiveBookingOp)]
+
+
+async def test_a_stream_catches_up_then_follows_the_log(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    start = now(setup)
+    first = book(setup, world.meeting, at(9), at(10), world.room)
+    stream = watch(start)
+    caught = await stream.next()
+    assert (caught.kind, caught.seq, booked(caught)) == ("ops", start + 1, [first.id])
+    stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    later = book(setup, world.meeting, at(11), at(12), world.room)
+    followed = await stream.next()  # the check waits a minute: only the commit's word brings it this soon
+    assert (followed.kind, followed.seq, booked(followed)) == ("ops", start + 2, [later.id])
+
+
+async def test_a_stream_goes_on_after_the_seq_it_is_given(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    start = now(setup)
+    made = [book(setup, world.meeting, at(9 + hour), at(10 + hour), world.room).id for hour in range(3)]
+    resumed = watch(start + 1)  # as with `Last-Event-ID`: the first booking's message had arrived
+    got = [await resumed.next(), await resumed.next()]
+    assert [(m.seq, booked(m)) for m in got] == [(start + 2, [made[1]]), (start + 3, [made[2]])]
+    fresh = watch()  # without `after`: from now
+    fresh.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    later = book(setup, world.meeting, at(14), at(15), world.room)
+    assert (await fresh.next()).seq == start + 4
+    assert booked(await resumed.next()) == [later.id]  # the first stream gets it too
+
+
+async def test_a_ping_carries_the_last_seq_looked_at(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    scheduler.hub.ping_every = 0.05
+    start = now(setup)
+    book(setup, world.errand, at(9), at(10), world.van)  # the lab's, on a row the team doesn't have: nothing for Vera
+    assert await watch(start).next() == StreamMessage("ping", start + 1)
+
+
+async def test_a_stream_ends_with_restart_after_its_max_age(scheduler: Scheduler, watch: Opener) -> None:
+    scheduler.hub.max_age = timedelta(milliseconds=50)
+    stream = watch()
+    assert await stream.next() == StreamMessage("restart", reason="max_age")
+    with pytest.raises(StopAsyncIteration):
+        await stream.next()
+
+
+async def test_an_after_outside_the_log_restarts(
+    db: Database, scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    last = now(setup)
+    assert await watch(last + 1).next() == StreamMessage("restart", reason="expired")  # a restored database
+    later = datetime.now(UTC) + timedelta(days=60)
+    pruner = Scheduler(db, load_entry_points=False, clock=lambda: later, event_retention=timedelta(hours=1))
+    assert pruner.prune_events().deleted == last
+    assert await watch(0).next() == StreamMessage("restart", reason="expired")  # pruned
+
+
+async def test_a_user_who_loses_workspace_view_is_told_forbidden(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    stream = watch()
+    stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    setup.role_assignments.delete(world.veras_role.id)
+    assert await stream.next() == StreamMessage("forbidden")
+    with pytest.raises(StopAsyncIteration):
+        await stream.next()
+
+
+async def test_the_workspaces_deletion_ends_its_streams_with_gone(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    stream = watch()
+    stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    setup.workspaces.delete(world.team.id)
+    assert await stream.next() == StreamMessage("gone")
+    with pytest.raises(StopAsyncIteration):
+        await stream.next()
+
+
+async def test_a_stream_that_ends_leaves_the_feed(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    start = now(setup)
+    book(setup, world.meeting, at(9), at(10), world.room)
+    dropped, closed = watch(), watch(start)
+    dropped.ahead()
+    await closed.next()  # it waits at its message, not for news
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    assert scheduler.hub.tenants == {"acme"}
+    await dropped.close()  # the client went away while the stream waited
+    assert (scheduler.hub.waiting("acme"), scheduler.hub.tenants) == (0, {"acme"})
+    await closed.close()  # it went away while the stream sent
+    assert scheduler.hub.tenants == frozenset()
+
+
+async def test_another_tenants_events_never_arrive(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    stream = watch()
+    stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    start = now(setup)
+    with scheduler.session("globex", User(id="setup")) as globex:
+        for n in range(start + 3):  # more events than acme's log holds: a feed reading every tenant would take them
+            workspace(globex, f"Depot {n}")
+    made = book(setup, world.meeting, at(9), at(10), world.room)
+    message = await stream.next()
+    assert (message.seq, booked(message)) == (start + 1, [made.id])
+
+
+async def test_each_new_event_is_read_once_for_all_streams(
+    db: Database, scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    streams = [watch(), watch(), watch()]
+    for stream in streams:
+        stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 3)
+    if isinstance(db.engine.pool, QueuePool):
+        assert db.engine.pool.checkedout() == 0  # waiting streams hold no connection
+    reads: list[ORMExecuteState] = []
+    loaded: list[int] = []
+
+    def read(state: ORMExecuteState) -> None:
+        if state.is_select and Event in {mapper.class_ for mapper in state.all_mappers}:
+            reads.append(state)
+
+    def load(session: Session, instance: object) -> None:
+        if isinstance(instance, Event):
+            loaded.append(instance.seq)
+
+    event.listen(OSSession, "do_orm_execute", read)
+    event.listen(OSSession, "loaded_as_persistent", load)
+    try:
+        made = book(setup, world.meeting, at(9), at(10), world.room)
+        assert [booked(await stream.next()) for stream in streams] == [[made.id]] * 3
+    finally:
+        event.remove(OSSession, "do_orm_execute", read)
+        event.remove(OSSession, "loaded_as_persistent", load)
+    assert (len(reads), loaded) == (1, [now(setup)])  # one read for the three streams
+
+
+async def test_the_check_finds_events_no_commit_announced(
+    db: Database, scheduler: Scheduler, world: World, watch: Opener
+) -> None:
+    scheduler.hub.check_every = 0.05
+    stream = watch()
+    stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 1)
+    elsewhere = Database(db.engine.url)  # another process on the same database: its commits don't reach this hub
+    try:
+        with Scheduler(elsewhere, load_entry_points=False).session("acme", User(id="setup")) as other:
+            made = book(other, world.meeting, at(9), at(10), world.room)
+        assert booked(await stream.next()) == [made.id]
+    finally:
+        elsewhere.engine.dispose()
+
+
+async def test_opening_a_stream_needs_the_workspace_and_workspace_view(scheduler: Scheduler, world: World) -> None:
+    with scheduler.session("acme", User(id="vera")) as vera:
+        with pytest.raises(NotFound):
+            vera.stream(uuid.uuid4())
+        with pytest.raises(Forbidden):
+            vera.stream(world.lab.id)
+    assert scheduler.hub.tenants == frozenset()  # nothing to clean up: no stream started
+
+
+def test_streams_end_after_fifteen_minutes_by_default(db: Database) -> None:
+    assert Scheduler(db, load_entry_points=False).stream_max_age == timedelta(minutes=15)
+    assert Scheduler(db, load_entry_points=False, stream_max_age=timedelta(seconds=1)).hub.max_age == timedelta(
+        seconds=1
+    )
+    for wrong in (timedelta(0), timedelta(seconds=-1)):
+        with pytest.raises(ValueError, match="stream_max_age must be positive"):
+            Scheduler(db, load_entry_points=False, stream_max_age=wrong)

@@ -20,8 +20,7 @@ from hypothesis import strategies as st
 from open_scheduler.engine import Blocks, OnConflict
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import SchedulerError
-from open_scheduler.hooks import AuthCheck, User
-from open_scheduler.permissions import decide
+from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     BookingIn,
     BookingOut,
@@ -47,7 +46,7 @@ from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 
 from .build import alloc, at, booking_type, place, resource, resource_type, workspace
-from .rules import Rules
+from .rules import Decided
 
 AGENDA = FieldDef(key="agenda", label="Agenda", type=FieldType.TEXT, private=True)
 TOPIC = FieldDef(key="topic", label="Topic", type=FieldType.TEXT, private=True)
@@ -58,12 +57,6 @@ TYPES = {"team": ("Meeting", "Sick"), "lab": ("Training", "Checkup", "Local", "S
 TREES = {"team": ("Bob", "Carol", "Room"), "lab": ("Bob", "Carol", "Van")}
 PEOPLE = ("bob", "carol", "vera")
 TENANTS = itertools.count()
-
-
-class Decided(Rules):
-    def authorize(self, check: AuthCheck) -> bool:
-        self.checks.append(check)
-        return check.user.id == "setup" or decide(check)
 
 
 @dataclass

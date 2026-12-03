@@ -2474,6 +2474,219 @@
         ],
         "title": "IntervalOut"
       },
+      "LiveBookingOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "booking",
+            "title": "Op"
+          },
+          "booking": {
+            "$ref": "#/components/schemas/BookingOut"
+          },
+          "allowed": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "update",
+                "delete",
+                "cancel",
+                "approve"
+              ]
+            },
+            "type": "array",
+            "title": "Allowed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "booking",
+          "allowed"
+        ],
+        "title": "LiveBookingOp",
+        "description": "Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with\nit."
+      },
+      "LiveBookingRemovedOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "booking_removed",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "LiveBookingRemovedOp",
+        "description": "Remove the booking from `bookings`."
+      },
+      "LiveOps": {
+        "properties": {
+          "ops": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/LiveBookingOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LiveBookingRemovedOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LivePrivateOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LivePrivateRemovedOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LiveOtherOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LiveOtherRemovedOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LiveReloadOp"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "op",
+                "mapping": {
+                  "booking": "#/components/schemas/LiveBookingOp",
+                  "booking_removed": "#/components/schemas/LiveBookingRemovedOp",
+                  "other": "#/components/schemas/LiveOtherOp",
+                  "other_removed": "#/components/schemas/LiveOtherRemovedOp",
+                  "private": "#/components/schemas/LivePrivateOp",
+                  "private_removed": "#/components/schemas/LivePrivateRemovedOp",
+                  "reload": "#/components/schemas/LiveReloadOp"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Ops"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ops"
+        ],
+        "title": "LiveOps",
+        "description": "One message of a workspace's stream: the ops one event makes in the user's timeline, applied in order."
+      },
+      "LiveOtherOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "other",
+            "title": "Op"
+          },
+          "booking": {
+            "$ref": "#/components/schemas/BookingOut"
+          },
+          "booking_type": {
+            "$ref": "#/components/schemas/OtherBookingTypeOut"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/OtherWorkspaceOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "booking",
+          "booking_type",
+          "workspace"
+        ],
+        "title": "LiveOtherOp",
+        "description": "Put another workspace's booking in `others`, unless the client holds a later version; its type and workspace,\nas `other_booking_types` and `other_workspaces` name them."
+      },
+      "LiveOtherRemovedOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "other_removed",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "LiveOtherRemovedOp",
+        "description": "Remove the booking from `others`."
+      },
+      "LivePrivateOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "private",
+            "title": "Op"
+          },
+          "block": {
+            "$ref": "#/components/schemas/PrivateBookingOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "block"
+        ],
+        "title": "LivePrivateOp",
+        "description": "Put the block in `private_bookings`."
+      },
+      "LivePrivateRemovedOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "private_removed",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "LivePrivateRemovedOp",
+        "description": "Remove the block from `private_bookings` (`id`: the block's)."
+      },
+      "LiveReloadOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "reload",
+            "title": "Op"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "reason"
+        ],
+        "title": "LiveReloadOp",
+        "description": "Load the timeline again (at most once a second) and go on. `reason`: the kind of record whose change the ops\ndon't carry (`workspace`, `node`, `booking_type`, …), or `busy` when another workspace's booking changed its load\non the tree."
+      },
       "NodeIn": {
         "properties": {
           "parent_id": {
@@ -14643,6 +14856,118 @@
           },
           "410": {
             "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace_id}/stream": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Stream Workspace",
+        "description": "What changes in the workspace's timeline for the user, as it happens (`workspace.view`): the ops that turn the\ntimeline the client holds into the one it would load now, for each event after `after`, and `reload` where the\nops don't carry the change. The stream ends after 15 minutes (`restart`), so that the client loads the timeline\nagain; a reconnect with `Last-Event-ID` goes on where the stream stopped. 404 and 403 come before the stream\nstarts.",
+        "operationId": "stream_workspace",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The seq to go on after: the timeline's `last_seq`, or the last message's `id`. Left out: from now.",
+              "title": "After"
+            },
+            "description": "The seq to go on after: the timeline's `last_seq`, or the last message's `id`. Left out: from now."
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last message's `id`, which a reconnecting client sends: it goes before `after`.",
+              "title": "Last-Event-Id"
+            },
+            "description": "The last message's `id`, which a reconnecting client sends: it goes before `after`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last message ends the stream: `restart` (`data` `{\"reason\": \"max_age\"}` or `{\"reason\": \"expired\"}`: load the timeline again and reconnect after its `last_seq`), `forbidden` or `gone` (`data` `{}`).",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOps"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {

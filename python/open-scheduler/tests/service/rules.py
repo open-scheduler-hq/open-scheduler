@@ -5,6 +5,7 @@ from collections.abc import Callable
 from starlette.requests import Request
 
 from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.permissions import decide
 
 
 class Rules:
@@ -25,6 +26,15 @@ class Rules:
         self.checks.append(check)
         rule = self.refuse.get(check.action)
         return rule is None or not rule(check)
+
+
+class Decided(Rules):
+    """The user "setup" may do anything; everyone else gets what the ready-made model, `decide()`, answers from their
+    role assignments."""
+
+    def authorize(self, check: AuthCheck) -> bool:
+        self.checks.append(check)
+        return check.user.id == "setup" or decide(check)
 
 
 def private_unless_involved(check: AuthCheck) -> bool:

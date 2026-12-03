@@ -33,17 +33,19 @@ from .resource_types import ResourceTypes
 from .resources import Resources
 from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
 from .series import Series
+from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .timeline import build_timeline
 from .workspaces import Workspaces
 
-__all__ = ["OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
+__all__ = ["LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
 
 
 class SchedulerSession:
     """The operations for one tenant and one user. Each call runs in its own transaction."""
 
-    def __init__(self, ctx: Context) -> None:
+    def __init__(self, ctx: Context, hub: Hub) -> None:
         self._ctx = ctx
+        self._hub = hub
         self.workspaces = Workspaces(ctx)
         self.resource_types = ResourceTypes(ctx)
         self.resources = Resources(ctx)
@@ -76,6 +78,13 @@ class SchedulerSession:
         in the language that matches `locale` (None: each country's own)."""
         return build_timeline(self._ctx, workspace_id, start, end, locale)
 
+    def stream(self, workspace_id: uuid.UUID, after: int | None = None) -> LiveStream:
+        """The user's stream of the workspace's timeline (M3 spec §6.2), going on after the seq `after`: a timeline's
+        `last_seq`, or the last message's (None: from now). 404 for a workspace that doesn't exist; `workspace.view`.
+        Iterate its `messages()` on an asyncio event loop; `live` gives the same changes to a transport of a host's
+        own."""
+        return self._hub.open(self._ctx, workspace_id, after)
+
 
 class Scheduler:
     def __init__(
@@ -87,21 +96,31 @@ class Scheduler:
         load_entry_points: bool = True,
         clock: Callable[[], datetime] | None = None,
         event_retention: timedelta = DEFAULT_RETENTION,
+        stream_max_age: timedelta = DEFAULT_MAX_AGE,
     ) -> None:
         """`clock` returns the current time as an aware datetime (default: the system clock); tests fix it.
-        `event_retention`: how long `prune_events` keeps events, at least an hour (M3 spec §5.4); else `ValueError`."""
+        `event_retention`: how long `prune_events` keeps events, at least an hour (M3 spec §5.4); else `ValueError`.
+        `stream_max_age`: how long a stream runs before it tells the client to load the timeline again and reconnect
+        (M3 spec §6.5), so that changes to a host's own rules reach open timelines; positive, else `ValueError`."""
         if event_retention < MIN_RETENTION:
             raise ValueError("event_retention must be at least one hour")
+        if stream_max_age <= timedelta(0):
+            raise ValueError("stream_max_age must be positive")
         self.db = db if isinstance(db, Database) else Database(db)
         self.hooks = hooks
         self.plugins = Plugins(plugins, load_entry_points=load_entry_points)
         self.clock: Callable[[], datetime] = clock or system_clock
         self.event_retention = event_retention
+        self.hub = Hub(self.db, max_age=stream_max_age)  # the streams; its timings are knobs for tests
+
+    @property
+    def stream_max_age(self) -> timedelta:
+        return self.hub.max_age
 
     @contextmanager
     def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:
         self.db.session(tenant_id).close()  # validates the tenant id
-        yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock))
+        yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock), self.hub)
 
     def prune_events(self) -> PruneResult:
         """Delete the events older than `event_retention` in every tenant, each tenant in its own transaction, and

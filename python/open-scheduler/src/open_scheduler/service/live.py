@@ -11,7 +11,7 @@ of the resources on it, when the client loads the timeline again too.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, Literal
@@ -72,7 +72,8 @@ class LiveBatch:
 
 class Live:
     """The changes a workspace's stream sends one user (M3 spec §6): `open` it, then ask for the `changes` after a seq,
-    again and again. A host with a transport of its own (a WebSocket, say) can use it as the stream does."""
+    again and again. A host with a transport of its own (a WebSocket, say) can use it as the stream does; the stream
+    itself (`SchedulerSession.stream`) also looks at the events its hub's feed read (`look_at`)."""
 
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
@@ -95,17 +96,33 @@ class Live:
                     f"the log holds the events after {pruned} up to {last}: start again from now",
                     params={"after": after},
                 )
-            looking = _Looking(self._ctx, s, viewer)
-            items: list[tuple[int, Change]] = []
-            looked = after
-            for row in rows:
-                looked = row.seq
-                found = looking.change(row)
-                if found:
-                    items.append((row.seq, found))
-                    if isinstance(found, str):
-                        break
-            return LiveBatch(items, looked)
+            return _look(self._ctx, s, viewer, rows, after)
+
+    def look_at(self, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
+        """What events read elsewhere change for the user, as `changes` (the hub's feed read them, once for all its
+        streams): `rows` are the events after `after`, in order."""
+        with self._ctx.read() as s:
+            return _look(self._ctx, s, viewer, rows, after)
+
+    def last_seq(self) -> int:
+        """The log's last seq: a stream opened without `after` goes on from it."""
+        with self._ctx.read() as s:
+            return events.position(s, self._ctx.tenant_id)[0]
+
+
+def _look(ctx: Context, s: OSSession, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
+    """What each event changes for the user, up to the first ending; `last_seq`: the last seq looked at."""
+    looking = _Looking(ctx, s, viewer)
+    items: list[tuple[int, Change]] = []
+    looked = after
+    for row in rows:
+        looked = row.seq
+        found = looking.change(row)
+        if found:
+            items.append((row.seq, found))
+            if isinstance(found, str):
+                break
+    return LiveBatch(items, looked)
 
 
 class _Looking:

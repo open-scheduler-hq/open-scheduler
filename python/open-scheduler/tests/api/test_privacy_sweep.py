@@ -20,14 +20,17 @@ subjects Frank may not see.
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.permissions import decide
+from open_scheduler.service import Scheduler
 
 from .build import at, call, create
 from .conftest import HeaderHooks
@@ -762,6 +765,23 @@ def _(frank: TestClient, s: Seed) -> None:
     assert [e["subject_id"] for e in events if MARKER in json.dumps(e)] == [s.bob]
     hidden = {s.bobs_sick, s.zeds_sick, s.private_series, s.zeds_grant, s.zeds_allowance}
     assert {e["subject_id"] for e in events} & hidden == set()
+
+
+@probe("GET", "/workspaces/{workspace_id}/stream")
+def _(frank: TestClient, s: Seed) -> None:
+    """Every event of the seed, as messages to Frank: of the clinic, which he administers, and of the lab, which he
+    views. Alice's streams carry the marker, so the probe can't pass by missing its target."""
+    assert isinstance(frank.app, FastAPI)
+    scheduler: Scheduler = getattr(frank.app.state, STATE_KEY)
+    scheduler.hub.max_age = timedelta(milliseconds=200)  # the stream ends, so the test client can read it whole
+    alice = TestClient(frank.app, headers={"X-User": "alice"})
+    for workspace in (s.clinic, s.lab):
+        path = f"/v1/workspaces/{workspace}/stream"
+        sent = frank.get(path, params={"after": 0})
+        assert sent.status_code == 200, sent.text
+        assert any(frame.startswith("id: ") for frame in sent.text.split("\n\n"))  # ops, not just the ending
+        assert MARKER not in sent.text, f"the stream of {workspace} sends Frank a private value: {sent.text}"
+        assert MARKER in alice.get(path, params={"after": 0}).text
 
 
 # --- the sweep ---------------------------------------------------------------------------------------------------

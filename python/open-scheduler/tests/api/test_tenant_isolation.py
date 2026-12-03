@@ -788,6 +788,12 @@ def _(b: TestClient, a: Seed) -> None:
     assert b.get("/v1/events").json()["last_seq"] == 0  # each tenant has its own log
 
 
+@check("GET", "/workspaces/{workspace_id}/stream")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/stream"))
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/stream", params={"after": 0}))
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 

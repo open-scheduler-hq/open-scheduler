@@ -24,6 +24,7 @@ from .. import __version__
 from ..hooks import AllowAll, Hooks
 from ..service import Scheduler
 from ..service.events import DEFAULT_RETENTION
+from ..service.stream import DEFAULT_MAX_AGE
 from ..storage import Database
 from .problems import Problem, install_problem_handlers
 from .routes.bookings import bookings
@@ -49,15 +50,23 @@ def create_app(
     load_entry_points: bool = True,
     clock: Callable[[], datetime] | None = None,
     event_retention: timedelta = DEFAULT_RETENTION,
+    stream_max_age: timedelta = DEFAULT_MAX_AGE,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `clock` returns the current time as an aware datetime (default: the system
     clock), for tests and demos that need a fixed "now"; `event_retention`, how long `Scheduler.prune_events()` keeps
-    events (at least an hour; M3 spec §5.4)."""
+    events (at least an hour; M3 spec §5.4); `stream_max_age`, how long a workspace's stream runs before the client
+    loads the timeline again (§6.5)."""
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
     scheduler = Scheduler(
-        db, hooks, plugins=plugins, load_entry_points=load_entry_points, clock=clock, event_retention=event_retention
+        db,
+        hooks,
+        plugins=plugins,
+        load_entry_points=load_entry_points,
+        clock=clock,
+        event_retention=event_retention,
+        stream_max_age=stream_max_age,
     )
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
     # The document itself is `app.openapi()`, and `openapi.json` in every release.
@@ -110,11 +119,23 @@ def create_app(
             nested: dict[str, Any] = problem.pop("$defs", {})
             components: dict[str, Any] = schema.setdefault("components", {}).setdefault("schemas", {})
             components.update({**nested, "Problem": problem})
+            _stream_schemas(schema)
             app.openapi_schema = dict(sorted(schema.items()))
         return app.openapi_schema
 
     app.openapi = openapi
     return app
+
+
+def _stream_schemas(schema: dict[str, Any]) -> None:
+    """A stream's messages carry a model (`LiveOps`, M3 spec §6.2): FastAPI documents every answer that isn't JSON as
+    a string too, which no message would match."""
+    for path in schema["paths"].values():
+        for operation in path.values():
+            for response in operation.get("responses", {}).values():
+                stream = response.get("content", {}).get("text/event-stream")
+                if stream is not None and "$ref" in stream.get("schema", {}):
+                    stream["schema"] = {"$ref": stream["schema"]["$ref"]}
 
 
 def openapi_document() -> dict[str, Any]:

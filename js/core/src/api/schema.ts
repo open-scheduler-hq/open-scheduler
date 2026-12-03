@@ -930,6 +930,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Workspace
+         * @description What changes in the workspace's timeline for the user, as it happens (`workspace.view`): the ops that turn the
+         *     timeline the client holds into the one it would load now, for each event after `after`, and `reload` where the
+         *     ops don't carry the change. The stream ends after 15 minutes (`restart`), so that the client loads the timeline
+         *     again; a reconnect with `Last-Event-ID` goes on where the stream stopped. 404 and 403 come before the stream
+         *     starts.
+         */
+        get: operations["stream_workspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1789,6 +1813,119 @@ export interface components {
              * Format: date-time
              */
             end: string;
+        };
+        /**
+         * LiveBookingOp
+         * @description Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with
+         *     it.
+         */
+        LiveBookingOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "booking";
+            booking: components["schemas"]["BookingOut"];
+            /** Allowed */
+            allowed: ("update" | "delete" | "cancel" | "approve")[];
+        };
+        /**
+         * LiveBookingRemovedOp
+         * @description Remove the booking from `bookings`.
+         */
+        LiveBookingRemovedOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "booking_removed";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * LiveOps
+         * @description One message of a workspace's stream: the ops one event makes in the user's timeline, applied in order.
+         */
+        LiveOps: {
+            /** Ops */
+            ops: (components["schemas"]["LiveBookingOp"] | components["schemas"]["LiveBookingRemovedOp"] | components["schemas"]["LivePrivateOp"] | components["schemas"]["LivePrivateRemovedOp"] | components["schemas"]["LiveOtherOp"] | components["schemas"]["LiveOtherRemovedOp"] | components["schemas"]["LiveReloadOp"])[];
+        };
+        /**
+         * LiveOtherOp
+         * @description Put another workspace's booking in `others`, unless the client holds a later version; its type and workspace,
+         *     as `other_booking_types` and `other_workspaces` name them.
+         */
+        LiveOtherOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "other";
+            booking: components["schemas"]["BookingOut"];
+            booking_type: components["schemas"]["OtherBookingTypeOut"];
+            workspace: components["schemas"]["OtherWorkspaceOut"];
+        };
+        /**
+         * LiveOtherRemovedOp
+         * @description Remove the booking from `others`.
+         */
+        LiveOtherRemovedOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "other_removed";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * LivePrivateOp
+         * @description Put the block in `private_bookings`.
+         */
+        LivePrivateOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "private";
+            block: components["schemas"]["PrivateBookingOut"];
+        };
+        /**
+         * LivePrivateRemovedOp
+         * @description Remove the block from `private_bookings` (`id`: the block's).
+         */
+        LivePrivateRemovedOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "private_removed";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * LiveReloadOp
+         * @description Load the timeline again (at most once a second) and go on. `reason`: the kind of record whose change the ops
+         *     don't carry (`workspace`, `node`, `booking_type`, …), or `busy` when another workspace's booking changed its load
+         *     on the tree.
+         */
+        LiveReloadOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "reload";
+            /** Reason */
+            reason: string;
         };
         /**
          * NodeIn
@@ -8914,6 +9051,70 @@ export interface operations {
             };
             /** @description Gone */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stream_workspace: {
+        parameters: {
+            query?: {
+                /** @description The seq to go on after: the timeline's `last_seq`, or the last message's `id`. Left out: from now. */
+                after?: number | null;
+            };
+            header?: {
+                /** @description The last message's `id`, which a reconnecting client sends: it goes before `after`. */
+                "Last-Event-ID"?: number | null;
+            };
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last message ends the stream: `restart` (`data` `{"reason": "max_age"}` or `{"reason": "expired"}`: load the timeline again and reconnect after its `last_seq`), `forbidden` or `gone` (`data` `{}`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["LiveOps"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
