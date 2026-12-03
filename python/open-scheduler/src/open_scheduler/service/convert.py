@@ -95,6 +95,7 @@ def resource_out(r: Resource, defs: Sequence[FieldDef] | None = None) -> Resourc
         capacity=r.capacity,
         fields=visible_values(defs, r.fields),
         calendar_id=r.calendar_id,
+        user_id=r.user_id,
         description=r.description,
         metadata=r.meta,
         external_id=r.external_id,

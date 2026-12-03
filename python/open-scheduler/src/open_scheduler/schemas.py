@@ -199,6 +199,7 @@ SignedAmount = Annotated[
 Name = Annotated[str, Field(min_length=1, max_length=200)]
 Description = Annotated[str, Field(max_length=10_000)]
 ExternalId = Annotated[str, Field(min_length=1, max_length=255)]
+UserId = Annotated[str, Field(min_length=1, max_length=255)]  # a user as the host knows them (M3 spec §2)
 Metadata = Annotated[dict[str, Any], AfterValidator(_metadata_size)]
 Fields = dict[str, Any]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -447,6 +448,7 @@ class ResourceIn(_In):
     capacity: Amount | None = None  # left out: the type's default_capacity
     fields: Fields = Field(default_factory=dict)
     calendar_id: uuid.UUID | None = None  # None: the type's calendar, if it has one (M2 spec §3.4)
+    user_id: UserId | None = None  # the user this resource is, for people (M3 spec §2.1)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -460,6 +462,7 @@ class ResourcePatch(_Patch):
     capacity: Amount | None = None
     fields: Fields | None = None
     calendar_id: uuid.UUID | None = None
+    user_id: UserId | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -474,6 +477,7 @@ class ResourceOut(_Out):
     capacity: Number
     fields: dict[str, Any]
     calendar_id: uuid.UUID | None  # its own; without one it uses its type's
+    user_id: str | None  # the user this resource is, if it's a person (M3 spec §2.1)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None

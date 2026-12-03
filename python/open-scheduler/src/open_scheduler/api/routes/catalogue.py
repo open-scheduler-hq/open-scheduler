@@ -16,7 +16,7 @@ from ...schemas import (
     WorkspaceOut,
     WorkspacePatch,
 )
-from ..routing import Cursor, ExternalIdFilter, Limit, Session, make_router, no_content, problems
+from ..routing import Cursor, ExternalIdFilter, Limit, Session, UserIdFilter, make_router, no_content, problems
 
 __all__ = ["resource_types", "resources", "workspaces"]
 
@@ -103,9 +103,12 @@ def list_resources(
     resource_type_id: uuid.UUID | None = None,
     external_id: ExternalIdFilter = None,
     q: str | None = None,
+    user_id: UserIdFilter = None,
 ) -> Page[ResourceOut]:
-    """`q` finds resources whose name contains the text, ignoring case."""
-    return s.resources.list(limit=limit, cursor=cursor, resource_type_id=resource_type_id, external_id=external_id, q=q)
+    """`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user."""
+    return s.resources.list(
+        limit=limit, cursor=cursor, resource_type_id=resource_type_id, external_id=external_id, q=q, user_id=user_id
+    )
 
 
 @resources.post("/resources", status_code=201, responses=problems(409, 415))

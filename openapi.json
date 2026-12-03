@@ -3903,6 +3903,19 @@
             ],
             "title": "Calendar Id"
           },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -3986,6 +3999,17 @@
             ],
             "title": "Calendar Id"
           },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -4032,6 +4056,7 @@
           "capacity",
           "fields",
           "calendar_id",
+          "user_id",
           "description",
           "metadata",
           "external_id",
@@ -4103,6 +4128,19 @@
               }
             ],
             "title": "Calendar Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
           },
           "description": {
             "anyOf": [
@@ -6533,7 +6571,7 @@
           "resources"
         ],
         "summary": "List Resources",
-        "description": "`q` finds resources whose name contains the text, ignoring case.",
+        "description": "`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.",
         "operationId": "list_resources",
         "parameters": [
           {
@@ -6617,6 +6655,24 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
             }
           }
         ],

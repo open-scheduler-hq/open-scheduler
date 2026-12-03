@@ -4,9 +4,10 @@ import uuid
 from typing import Any
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import Issue, validate_values, visible_values
-from ..errors import InUse
+from ..errors import InUse, UserIdTaken
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
 from ..storage.models import (
     BookingResource,
@@ -48,6 +49,27 @@ def _siblings(s: OSSession, node: WorkspaceNode) -> list[WorkspaceNode]:
     return list(s.scalars(statement.order_by(WorkspaceNode.position)))
 
 
+def _ensure_user_free(s: OSSession, user_id: str | None, own_id: uuid.UUID | None = None) -> None:
+    """A user is at most one resource (M3 spec §2.1)."""
+    if user_id is None:
+        return
+    statement = select(Resource.id).where(Resource.user_id == user_id)
+    if own_id is not None:
+        statement = statement.where(Resource.id != own_id)
+    if s.scalar(statement.limit(1)) is not None:
+        raise UserIdTaken("another resource already is this user", params={"user_id": user_id})
+
+
+def _flush(s: OSSession, user_id: str | None) -> None:
+    """Flush, turning a race for the same user that the unique index caught into the same 409 as the check."""
+    try:
+        s.flush()
+    except IntegrityError as error:
+        if user_id is not None and "user_id" in str(error.orig):
+            raise UserIdTaken("another resource already is this user", params={"user_id": user_id}) from error
+        raise
+
+
 def remove_node_keep_children(s: OSSession, node: WorkspaceNode) -> None:
     """Delete one node; its children move up to its parent, at its position (spec §2.2)."""
     children = list(
@@ -77,14 +99,18 @@ class Resources:
         resource_type_id: uuid.UUID | None = None,
         external_id: str | None = None,
         q: str | None = None,
+        user_id: str | None = None,
     ) -> Page[ResourceOut]:
-        check_filters(external_id=external_id, q=q)
+        """`user_id`: the resource that is this user, if any (M3 spec §2.1)."""
+        check_filters(external_id=external_id, q=q, user_id=user_id)
         with self._ctx.read() as s:
             base = select(Resource)
             if resource_type_id is not None:
                 base = base.where(Resource.resource_type_id == resource_type_id)
             if external_id is not None:
                 base = base.where(Resource.external_id == external_id)
+            if user_id is not None:
+                base = base.where(Resource.user_id == user_id)
             if q:
                 base = base.where(Resource.name.ilike(f"%{_like_escape(q)}%", escape="\\"))
             return paginate(s, base, Resource, limit=limit, cursor=cursor, convert=resource_out)
@@ -105,18 +131,20 @@ class Resources:
             defs = field_defs(resource_type.field_defs)
             raise_issues(validate_values(defs, data.fields))
             ensure_external_id_free(s, Resource, data.external_id)
+            _ensure_user_free(s, data.user_id)
             resource = Resource(
                 resource_type_id=resource_type.id,
                 name=data.name,
                 capacity=resource_type.default_capacity if data.capacity is None else data.capacity,
                 fields=visible_values(defs, data.fields),
                 calendar_id=data.calendar_id,
+                user_id=data.user_id,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
             )
             s.add(resource)
-            s.flush()
+            _flush(s, data.user_id)
             return resource_out(resource, defs)
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
@@ -142,9 +170,11 @@ class Resources:
                 changes["fields"] = visible_values(defs, values)
             if "external_id" in changes:
                 ensure_external_id_free(s, Resource, changes["external_id"], resource.id)
+            if "user_id" in changes:
+                _ensure_user_free(s, changes["user_id"], resource.id)
             for name, value in changes.items():
                 setattr(resource, "meta" if name == "metadata" else name, value)
-            s.flush()
+            _flush(s, changes.get("user_id"))
             s.expire(resource, ["resource_type"])
             return resource_out(resource, defs)
 

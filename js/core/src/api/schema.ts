@@ -96,7 +96,7 @@ export interface paths {
         };
         /**
          * List Resources
-         * @description `q` finds resources whose name contains the text, ignoring case.
+         * @description `q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.
          */
         get: operations["list_resources"];
         put?: never;
@@ -2141,6 +2141,8 @@ export interface components {
             };
             /** Calendar Id */
             calendar_id?: string | null;
+            /** User Id */
+            user_id?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2172,6 +2174,8 @@ export interface components {
             };
             /** Calendar Id */
             calendar_id: string | null;
+            /** User Id */
+            user_id: string | null;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -2205,6 +2209,8 @@ export interface components {
             } | null;
             /** Calendar Id */
             calendar_id?: string | null;
+            /** User Id */
+            user_id?: string | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -3469,6 +3475,7 @@ export interface operations {
                 resource_type_id?: string | null;
                 external_id?: string | null;
                 q?: string | null;
+                user_id?: string | null;
             };
             header?: never;
             path?: never;

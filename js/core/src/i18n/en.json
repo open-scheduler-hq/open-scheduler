@@ -9,6 +9,7 @@
   "booking_type.in_use": "Bookings still use this booking type, so it can’t be deleted.",
   "node.in_use": "A resource in this part of the tree still has bookings in this workspace.",
   "external_id.taken": "This external ID is already in use.",
+  "resource.user_id_taken": "Another resource already belongs to this user.",
   "booking.stale": "Someone else changed this booking in the meantime. The view now shows the latest state.",
   "unsupported_media_type": "The request was sent in a format the server doesn’t accept.",
   "validation_failed": "Please check your input.",

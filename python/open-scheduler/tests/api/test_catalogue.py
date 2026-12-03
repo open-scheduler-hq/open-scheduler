@@ -129,6 +129,21 @@ def test_resource_list_filters(client: TestClient) -> None:
     assert names(external_id="c-1") == ["Centrifuge"]
 
 
+def test_resources_that_are_users(client: TestClient) -> None:
+    person = create(client, "/resource-types", {"name": "Person"})
+    bob = create(client, "/resources", {"resource_type_id": person["id"], "name": "Bob", "user_id": "bob"})
+    assert bob["user_id"] == "bob"
+    create(client, "/resources", {"resource_type_id": person["id"], "name": "Ana"})
+    found = call(client, "GET", "/resources", status=200, params={"user_id": "bob"})["items"]
+    assert [r["id"] for r in found] == [bob["id"]]
+    taken = client.post("/v1/resources", json={"resource_type_id": person["id"], "name": "Bobby", "user_id": "bob"})
+    assert problem(taken, 409, "resource.user_id_taken")["params"] == {"user_id": "bob"}
+    cleared = call(client, "PATCH", f"/resources/{bob['id']}", {"user_id": None}, status=200)
+    assert cleared["user_id"] is None
+    empty = client.post("/v1/resources", json={"resource_type_id": person["id"], "name": "Eve", "user_id": ""})
+    assert error_items(empty) == [("value.invalid", ["user_id"])]
+
+
 def test_decimals_must_be_json_numbers(client: TestClient) -> None:
     device = create(client, "/resource-types", {"name": "Device"})
     as_text = client.post("/v1/resources", json={"resource_type_id": device["id"], "name": "Scope", "capacity": "2"})

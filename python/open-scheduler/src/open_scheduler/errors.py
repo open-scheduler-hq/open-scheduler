@@ -99,6 +99,13 @@ class ExternalIdTaken(SchedulerError):
     default_code = "external_id.taken"
 
 
+class UserIdTaken(SchedulerError):
+    """Another resource already is this user (M3 spec §2.1): a user is at most one resource."""
+
+    status = 409
+    default_code = "resource.user_id_taken"
+
+
 class Stale(SchedulerError):
     status = 412
     default_code = "booking.stale"

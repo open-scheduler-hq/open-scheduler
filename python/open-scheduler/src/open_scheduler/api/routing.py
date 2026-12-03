@@ -30,6 +30,7 @@ __all__ = [
     "Session",
     "TimeFrom",
     "TimeTo",
+    "UserIdFilter",
     "expected_version",
     "make_router",
     "no_content",
@@ -98,6 +99,7 @@ Session = Annotated[SchedulerSession, Depends(_session)]
 Limit = Annotated[int, Query(ge=1, le=1000, description="Page size (1–1000).")]
 Cursor = Annotated[str | None, Query(description="`next_cursor` of the previous page.")]
 ExternalIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
+UserIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
 TimeFrom = Annotated[UtcDateTime, Query(alias="from", description="Window start, with an offset (e.g. `Z`).")]
 TimeTo = Annotated[UtcDateTime, Query(alias="to", description="Window end (exclusive), at most 400 days after `from`.")]
 OptionalTimeFrom = Annotated[UtcDateTime | None, Query(alias="from", description="Window start, with an offset.")]

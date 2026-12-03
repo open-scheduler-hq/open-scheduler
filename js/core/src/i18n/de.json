@@ -9,6 +9,7 @@
   "booking_type.in_use": "Diese Buchungsart wird noch von Buchungen verwendet und kann daher nicht gelöscht werden.",
   "node.in_use": "Eine Ressource in diesem Teil des Baums hat in diesem Arbeitsbereich noch Buchungen.",
   "external_id.taken": "Diese externe ID wird bereits verwendet.",
+  "resource.user_id_taken": "Diesem Benutzer gehört bereits eine andere Ressource.",
   "booking.stale": "Jemand anderes hat diese Buchung inzwischen geändert. Die Ansicht zeigt jetzt den aktuellen Stand.",
   "unsupported_media_type": "Die Anfrage wurde in einem Format gesendet, das der Server nicht annimmt.",
   "validation_failed": "Bitte überprüfen Sie Ihre Eingaben.",
