@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from open_scheduler.api import create_app
+from open_scheduler.schemas import EVENT_ACTIONS
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event
 
@@ -26,6 +27,7 @@ WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 DAILY_2 = "FREQ=DAILY;COUNT=2"
 PRESETS = 6  # owner, admin, planner, approver, member, viewer
 OFFICE = {"name": "Office", "time_zone": "Europe/Berlin"}
+HOOK = {"url": "https://hooks.example.com/open-scheduler"}
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,10 @@ def quota(c: TestClient, a: Seed) -> str:
 
 def role(c: TestClient) -> str:
     return create(c, "/roles", {"name": "Helpers", "permissions": ["workspace.view"]})["id"]
+
+
+def webhook(c: TestClient) -> str:
+    return create(c, "/webhooks", HOOK)["id"]
 
 
 @route("POST", "/workspaces", "workspace.created")
@@ -394,6 +400,31 @@ def _(c: TestClient, a: Seed) -> Act:
     return remove(c, f"/role-assignments/{create(c, '/role-assignments', body)['id']}")
 
 
+@route("POST", "/webhooks", "webhook.created")
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, "/webhooks", HOOK)
+
+
+@route("PATCH", "/webhooks/{webhook_id}", "webhook.updated")
+def _(c: TestClient, a: Seed) -> Act:
+    return patch(c, f"/webhooks/{webhook(c)}", {"active": False})
+
+
+@route("DELETE", "/webhooks/{webhook_id}", "webhook.deleted")
+def _(c: TestClient, a: Seed) -> Act:
+    return remove(c, f"/webhooks/{webhook(c)}")
+
+
+@route("POST", "/webhooks/{webhook_id}/rotate-secret", "webhook.updated")  # §5.2; the event holds no secret
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/webhooks/{webhook(c)}/rotate-secret", status=200)
+
+
+@route("POST", "/webhooks/{webhook_id}/ping")  # a ping isn't a change (§5.2, §7.5)
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/webhooks/{webhook(c)}/ping", status=202)
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 
@@ -414,6 +445,12 @@ def test_a_write_route_appends_its_events(db: Database, client: TestClient, seed
     seq = last(db)
     act()
     assert types_since(db, seq) == expected
+
+
+def test_webhooks_can_name_every_type_the_routes_append_and_no_other() -> None:
+    """A webhook's patterns name the kinds and actions of §5.2 (`EVENT_ACTIONS`), which must be the types appended."""
+    named = {f"{kind}.{action}" for kind, actions in EVENT_ACTIONS.items() for action in actions}
+    assert {type_ for types, _ in TABLE.values() for type_ in types} == named
 
 
 def test_a_dry_run_appends_nothing(db: Database, client: TestClient, seed: Seed) -> None:

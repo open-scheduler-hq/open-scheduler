@@ -91,6 +91,7 @@
   "series.rejected": "{count, plural, one {One occurrence was} other {# occurrences were}} rejected, so nothing was saved.",
   "series.stale": "Someone else changed this series in the meantime. The view now shows the latest state.",
   "events.expired": "Some changes are no longer available here. The view now shows the latest state.",
+  "webhook.url_invalid": "Enter an http or https address, without a user name or password.",
   "series.all_started": "Every occurrence of this series has already started. Give a new start to repeat it again.",
   "series.start_in_past": "A new schedule must start in the future: occurrences that have started stay as they are."
 }

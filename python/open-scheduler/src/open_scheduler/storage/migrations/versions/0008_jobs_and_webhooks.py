@@ -82,6 +82,7 @@ def upgrade() -> None:
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("response", sa.Text(), nullable=False),
         sa.Column("succeeded", sa.Boolean(), nullable=False),
+        sa.Column("private", sa.Boolean(), nullable=False),
         _time("created_at"),
         _time("updated_at"),
         sa.ForeignKeyConstraint(

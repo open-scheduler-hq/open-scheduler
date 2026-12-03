@@ -1,5 +1,6 @@
 """Storage rows → output models. Custom field values are filtered to the keys still defined (spec §2.3)."""
 
+import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -23,6 +24,8 @@ from ..schemas import (
     RoleOut,
     SeriesOut,
     StatusChangeOut,
+    WebhookAttemptOut,
+    WebhookOut,
     WeekPatternIn,
     WorkspaceOut,
 )
@@ -40,6 +43,8 @@ from ..storage.models import (
     ResourceType,
     Role,
     RoleAssignment,
+    Webhook,
+    WebhookAttempt,
     Workspace,
     WorkspaceNode,
 )
@@ -60,6 +65,8 @@ __all__ = [
     "role_out",
     "series_out",
     "status_change_out",
+    "webhook_attempt_out",
+    "webhook_out",
     "workspace_out",
 ]
 
@@ -316,4 +323,40 @@ def role_assignment_out(a: RoleAssignment, role: Role | None = None) -> RoleAssi
         workspace_id=a.workspace_id,
         created_at=a.created_at,
         updated_at=a.updated_at,
+    )
+
+
+def webhook_out(w: Webhook) -> WebhookOut:
+    """Without the secret, which no output but `WebhookSecretOut` holds."""
+    return WebhookOut(
+        id=w.id,
+        url=w.url,
+        events=list(w.events),
+        workspace_ids=[uuid.UUID(id) for id in w.workspace_ids],
+        include_private=w.include_private,
+        active=w.active,
+        description=w.description,
+        metadata=w.meta,
+        external_id=w.external_id,
+        secret_rotated_at=w.secret_rotated_at,
+        created_at=w.created_at,
+        updated_at=w.updated_at,
+    )
+
+
+def webhook_attempt_out(a: WebhookAttempt, *, response: bool) -> WebhookAttemptOut:
+    """`response`: whether to show the receiver's answer (M3 spec §7.5)."""
+    return WebhookAttemptOut(
+        id=a.id,
+        webhook_id=a.webhook_id,
+        message_id=a.message_id,
+        type=a.type,
+        attempt=a.attempt,
+        attempted_at=a.attempted_at,
+        duration_ms=a.duration_ms,
+        status_code=a.status_code,
+        error=a.error,
+        response=a.response if response else None,
+        succeeded=a.succeeded,
+        private=a.private,
     )

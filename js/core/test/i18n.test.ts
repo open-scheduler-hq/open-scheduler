@@ -37,6 +37,7 @@ const CODES = [
   'field.invalid_type',
   'field.invalid_option',
   'field.private',
+  'webhook.url_invalid',
   'booking.end_before_start',
   'booking.no_resources',
   'booking.duplicate_resource',

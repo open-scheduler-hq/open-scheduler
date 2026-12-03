@@ -39,6 +39,7 @@ from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
 from .series import Series
 from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .timeline import build_timeline
+from .webhooks import Webhooks
 from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
 
@@ -67,6 +68,7 @@ class SchedulerSession:
         self.role_assignments = RoleAssignments(ctx)
         self.events = Events(ctx)
         self.live = Live(ctx)
+        self.webhooks = Webhooks(ctx)
 
     @property
     def tenant_id(self) -> str:

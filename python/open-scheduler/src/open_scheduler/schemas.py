@@ -34,6 +34,7 @@ from .engine.types import Blocks, OnConflict
 
 __all__ = [
     "EARLIEST_DATE",
+    "EVENT_ACTIONS",
     "LATEST_DATE",
     "MAX_METADATA_BYTES",
     "AllocationIn",
@@ -134,6 +135,12 @@ __all__ = [
     "UsageOut",
     "UtcDateTime",
     "WarningOut",
+    "WebhookAttemptOut",
+    "WebhookIn",
+    "WebhookOut",
+    "WebhookPatch",
+    "WebhookPingOut",
+    "WebhookSecretOut",
     "WeekPatternIn",
     "WorkingTimeOut",
     "WorkingTimeRuleIn",
@@ -1536,3 +1543,123 @@ class EventPage(_Out):
 
     items: list[EventOut]
     last_seq: int
+
+
+# --- webhooks (M3 spec §7.3–§7.5) -------------------------------------------------------------------------------------
+
+_CHANGED = ("created", "updated", "deleted")
+_DECIDED = ("approved", "declined", "cancelled")
+EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        (
+            "workspace",
+            "node",
+            "resource_type",
+            "resource",
+            "calendar",
+            "booking_type",
+            "blocked_period",
+            "quota",
+            "quota_allowance",
+            "quota_grant",
+            "role",
+            "webhook",
+        ),
+        _CHANGED,
+    ),
+    "role_assignment": ("created", "deleted"),  # assignments are made and removed, never changed
+    "booking": _CHANGED + _DECIDED,
+    "series": _CHANGED + _DECIDED,
+}
+"""The kinds of the event log, each with the actions its writes append (M3 spec §5.2): an event's type is
+`<kind>.<action>`, and a webhook's patterns name them."""
+
+WebhookUrl = Annotated[str, Field(min_length=1, max_length=2048)]  # `http` or `https`, checked by the service
+EventPattern = Annotated[str, Field(max_length=64)]  # `*`, `<kind>.*` or `<kind>.<action>`, checked by the service
+
+
+class WebhookIn(_In):
+    """Where the tenant's events go (M3 spec §7.3). `url`: `http` or `https`, without a user name or password, in
+    printable ASCII (a host with other letters in its punycode form; 422 `webhook.url_invalid`). `events`: patterns,
+    each once: `*` (every event), `<kind>.*` or `<kind>.<action>`, such as `booking.*` or `booking.approved`.
+    `workspace_ids`: only these workspaces' events; empty, every event, also those of no workspace. `include_private`:
+    deliver private bookings' events, private fields and comments too, which needs `workspace.view_private` in every
+    workspace the webhook reaches (reaching all of them: also tenant-wide). `active`: off, nothing is delivered."""
+
+    url: WebhookUrl
+    events: list[EventPattern] = Field(default_factory=lambda: ["*"], min_length=1, max_length=100)
+    workspace_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=1000)
+    include_private: bool = False
+    active: bool = True
+    description: Description | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None
+
+
+class WebhookPatch(_Patch):
+    """Pointing private data somewhere new needs what creating the webhook does: with `include_private` on, changing
+    `url`, `events` or `workspace_ids`, or turning `include_private` or `active` on, asks `workspace.view_private` in
+    every workspace it then reaches. `workspace_ids` may keep the ids of workspaces deleted since."""
+
+    url: WebhookUrl | None = None
+    events: list[EventPattern] | None = Field(default=None, min_length=1, max_length=100)
+    workspace_ids: list[uuid.UUID] | None = Field(default=None, max_length=1000)
+    include_private: bool | None = None
+    active: bool | None = None
+    description: Description | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+
+    _check = field_validator("url", "events", "workspace_ids", "include_private", "active", "metadata")(_refuse_null)
+
+
+class WebhookOut(_Out):
+    """A webhook, without its secret (M3 spec §7.4): `secret_rotated_at` says when the secret last changed, null if
+    never."""
+
+    id: uuid.UUID
+    url: str
+    events: list[str]
+    workspace_ids: list[uuid.UUID]
+    include_private: bool
+    active: bool
+    description: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    secret_rotated_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class WebhookSecretOut(WebhookOut):
+    """A webhook with its secret, `whsec_` and the base64 of the 32 bytes that sign its messages (Standard Webhooks):
+    the answer to creating the webhook and to rotating its secret, and to nothing else. Keep it."""
+
+    secret: str
+
+
+class WebhookPingOut(_Out):
+    """A ping on its way: `message_id` is its `webhook-id`, which its attempt carries (M3 spec §7.5)."""
+
+    message_id: uuid.UUID
+
+
+class WebhookAttemptOut(_Out):
+    """One try at delivering a message (M3 spec §7.5). `message_id`: the event's id, or a ping's; `attempt`: 1 for the
+    first try; `status_code`: the receiver's answer, or `error` says why there was none (a timeout, a refused
+    address); `response`: the first 1 KiB of the answer. `private`: the message held private data
+    (`include_private`); a receiver may echo what it got, so then `response` is null unless the reader may see private
+    data tenant-wide."""
+
+    id: uuid.UUID
+    webhook_id: uuid.UUID
+    message_id: uuid.UUID
+    type: str
+    attempt: int
+    attempted_at: datetime
+    duration_ms: int
+    status_code: int | None
+    error: str | None
+    response: str | None
+    succeeded: bool
+    private: bool

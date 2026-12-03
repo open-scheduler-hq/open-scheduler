@@ -322,9 +322,11 @@ def paginate(
     convert: Callable[[M], Out],
     keep: Callable[[Out], bool] | None = None,
     prime: Callable[[Sequence[M]], None] | None = None,
+    descending: bool = False,
 ) -> Page[Out]:
-    """Items in id order after `cursor`. With `keep`, rows are scanned until `limit` items pass the filter. `prime`
-    gets each batch of rows read before its rows are converted and kept (to read what `keep` needs in one query)."""
+    """Items in id order after `cursor` (`descending`: newest first, ids being UUIDv7). With `keep`, rows are scanned
+    until `limit` items pass the filter. `prime` gets each batch of rows read before its rows are converted and kept
+    (to read what `keep` needs in one query)."""
     check_limit(limit)
     after = decode_cursor(cursor)
     items: list[Out] = []
@@ -334,9 +336,9 @@ def paginate(
     def rows() -> Iterator[M]:
         last = after
         while True:
-            statement = base.order_by(model.id).limit(limit + 1)
+            statement = base.order_by(model.id.desc() if descending else model.id).limit(limit + 1)
             if last is not None:
-                statement = statement.where(model.id > last)
+                statement = statement.where(model.id < last if descending else model.id > last)
             batch = list(s.scalars(statement))
             if prime is not None and batch:
                 prime(batch)

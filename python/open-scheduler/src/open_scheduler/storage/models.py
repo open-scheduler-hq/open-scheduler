@@ -594,3 +594,4 @@ class WebhookAttempt(Record, Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     response: Mapped[str] = mapped_column(Text, default="")
     succeeded: Mapped[bool] = mapped_column(Boolean, default=False)
+    private: Mapped[bool] = mapped_column(Boolean, default=False)  # the message held private data (`include_private`)

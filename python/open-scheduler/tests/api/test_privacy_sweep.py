@@ -15,27 +15,37 @@ a private series; the private agenda of Bob's meeting, a public type, and the co
 private topic of Bob's training in the lab; the lab's private checkup on Bob; the private note on Bob's row; a grant
 to Zed. Numbers can't hold the marker: the probes check that balances, `usage` and quota findings leave out the
 subjects Frank may not see.
+
+A second marker, `whsec_`, starts every webhook secret: no answer holds it but the answers to creating a webhook and
+rotating its secret (M3 spec §7.4, §10). Tess administers the tenant without `booking.view_private`: the webhook
+probes ask as her too, since Frank may not reach webhooks at all.
 """
 
 import json
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from open_scheduler.api import scheduler_of
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import AuthCheck
+from open_scheduler.ids import uuid7
 from open_scheduler.permissions import decide
 from open_scheduler.service import Scheduler
+from open_scheduler.storage.models import WebhookAttempt
 
 from .build import at, call, create
 from .conftest import HeaderHooks
 
 MARKER = "s3cr3t"
+SECRET = "whsec_"  # how every webhook secret starts
+HOOK = "https://hooks.example.com/clinic"
 ZED = f"zed-{MARKER}"  # a user only private data names
 CLINIC_ADMIN = ["workspace.view", "workspace.admin", "booking.book_own", "booking.book_any"]
 AUDITOR = ["tenant.admin", "workspace.view"]  # Tess's, tenant-wide: she reads the event log
@@ -74,6 +84,7 @@ class Seed:
     blocked_period: str
     role: str
     assignment: str
+    webhook: str  # Alice's, with private data, reaching every workspace
 
 
 def booking(kind: str, resource: str, start: str, end: str, **extra: Any) -> dict[str, Any]:
@@ -156,6 +167,8 @@ def seed(alice: TestClient) -> Seed:
         "/role-assignments",
         {"role_id": presets["viewer"], "principal": {"kind": "user", "id": "gina"}, "workspace_id": clinic},
     )["id"]
+    webhook = create(alice, "/webhooks", {"url": HOOK, "include_private": True})
+    assert webhook["secret"].startswith(SECRET)  # what the second marker looks for
     return Seed(
         clinic=clinic,
         lab=lab,
@@ -179,6 +192,7 @@ def seed(alice: TestClient) -> Seed:
         blocked_period=blocked_period,
         role=role,
         assignment=assignment,
+        webhook=webhook["id"],
     )
 
 
@@ -207,14 +221,29 @@ def approver(frank: TestClient) -> TestClient:
 
 
 def ask(
-    frank: TestClient, method: str, path: str, body: Any = None, *, status: int, params: dict[str, Any] | None = None
+    frank: TestClient,
+    method: str,
+    path: str,
+    body: Any = None,
+    *,
+    status: int,
+    params: dict[str, Any] | None = None,
+    secret: bool = False,
 ) -> Any:
-    """Frank's (or Ann's) request: it must get `status`, and its answer must not carry the marker."""
+    """Frank's (or Ann's, or Tess's) request: it must get `status`, and its answer must not carry the marker. It holds
+    a webhook secret if and only if `secret` (creating a webhook, rotating its secret)."""
     response = frank.request(method, f"/v1{path}", json=body, params=params)
     assert response.status_code == status, response.text
     assert MARKER not in response.text, f"{method} {path} answers a private value: {response.text}"
     assert MARKER not in str(response.headers), f"{method} {path} answers a private value in a header"
+    assert (SECRET in response.text) is secret, f"{method} {path}: a webhook secret where none belongs, or none"
+    assert SECRET not in str(response.headers), f"{method} {path} answers a webhook secret in a header"
     return response.json() if response.content else None
+
+
+def auditor(frank: TestClient) -> TestClient:
+    """Tess, who administers the tenant without `booking.view_private`."""
+    return TestClient(frank.app, headers={"X-User": "tess"})
 
 
 def ids(page: dict[str, Any]) -> list[str]:
@@ -765,6 +794,8 @@ def _(frank: TestClient, s: Seed) -> None:
     assert [e["subject_id"] for e in events if MARKER in json.dumps(e)] == [s.bob]
     hidden = {s.bobs_sick, s.zeds_sick, s.private_series, s.zeds_grant, s.zeds_allowance}
     assert {e["subject_id"] for e in events} & hidden == set()
+    assert "webhook.created" in {e["type"] for e in events}
+    assert SECRET not in json.dumps(events)
 
 
 @probe("GET", "/workspaces/{workspace_id}/stream")
@@ -781,7 +812,88 @@ def _(frank: TestClient, s: Seed) -> None:
         assert sent.status_code == 200, sent.text
         assert any(frame.startswith("id: ") for frame in sent.text.split("\n\n"))  # ops, not just the ending
         assert MARKER not in sent.text, f"the stream of {workspace} sends Frank a private value: {sent.text}"
+        assert SECRET not in sent.text
         assert MARKER in alice.get(path, params={"after": 0}).text
+
+
+# --- webhooks: tenant admins only; with private data only where they may see it ---------------------------------
+
+
+@probe("GET", "/webhooks")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/webhooks", status=403)
+    assert ids(ask(auditor(frank), "GET", "/webhooks", status=200)) == [s.webhook]
+
+
+@probe("POST", "/webhooks")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/webhooks", {"url": HOOK}, status=403)
+    tess = auditor(frank)
+    ask(tess, "POST", "/webhooks", {"url": HOOK, "include_private": True}, status=403)
+    ask(tess, "POST", "/webhooks", {"url": HOOK, "workspace_ids": [s.clinic], "include_private": True}, status=403)
+    ask(tess, "POST", "/webhooks", {"url": HOOK, "workspace_ids": [s.clinic]}, status=201, secret=True)
+
+
+@probe("GET", "/webhooks/{webhook_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/webhooks/{s.webhook}", status=403)
+    assert ask(auditor(frank), "GET", f"/webhooks/{s.webhook}", status=200)["include_private"] is True
+
+
+@probe("PATCH", "/webhooks/{webhook_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/webhooks/{s.webhook}", {"description": "Mine"}, status=403)
+    tess = auditor(frank)
+    ask(tess, "PATCH", f"/webhooks/{s.webhook}", {"url": f"{HOOK}/tess"}, status=403)  # private data to her own URL
+    ask(tess, "PATCH", f"/webhooks/{s.webhook}", {"description": "Audited"}, status=200)
+
+
+@probe("DELETE", "/webhooks/{webhook_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/webhooks/{s.webhook}", status=403)
+    ask(auditor(frank), "DELETE", f"/webhooks/{s.webhook}", status=204)
+
+
+@probe("POST", "/webhooks/{webhook_id}/rotate-secret")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/webhooks/{s.webhook}/rotate-secret", status=403)
+    ask(auditor(frank), "POST", f"/webhooks/{s.webhook}/rotate-secret", status=200, secret=True)
+
+
+@probe("POST", "/webhooks/{webhook_id}/ping")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/webhooks/{s.webhook}/ping", status=403)
+    ask(auditor(frank), "POST", f"/webhooks/{s.webhook}/ping", status=202)
+
+
+@probe("GET", "/webhooks/{webhook_id}/attempts")
+def _(frank: TestClient, s: Seed) -> None:
+    """A receiver may echo what it was sent (a FastAPI receiver's 422 shows the input): the answer to a delivery that
+    held private data shows only to those who may see private data tenant-wide."""
+    assert isinstance(frank.app, FastAPI)
+    db = scheduler_of(frank.app).db
+    with db.session("acme") as session:
+        for private, answer in ((True, f'{{"detail": [{{"input": "{MARKER}"}}]}}'), (False, "ok")):
+            session.add(
+                WebhookAttempt(
+                    webhook_id=uuid.UUID(s.webhook),
+                    message_id=uuid7(),
+                    type="booking.created",
+                    attempt=1,
+                    attempted_at=datetime(2026, 12, 3, 9, tzinfo=UTC),
+                    duration_ms=5,
+                    status_code=422,
+                    response=answer,
+                    succeeded=False,
+                    private=private,
+                )
+            )
+        session.commit()
+    ask(frank, "GET", f"/webhooks/{s.webhook}/attempts", status=403)
+    shown = ask(auditor(frank), "GET", f"/webhooks/{s.webhook}/attempts", status=200)["items"]
+    assert sorted((a["private"], a["response"]) for a in shown) == [(False, "ok"), (True, None)]
+    alice = TestClient(frank.app, headers={"X-User": "alice"})
+    assert MARKER in alice.get(f"/v1/webhooks/{s.webhook}/attempts").text
 
 
 # --- the sweep ---------------------------------------------------------------------------------------------------

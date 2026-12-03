@@ -83,7 +83,13 @@ def test_upgrade_adds_jobs_webhooks_and_attempts(part_c_engine: Engine) -> None:
         assert (stored.events, stored.workspace_ids, stored.include_private, stored.active) == (["*"], [], False, True)
         assert (stored.secret, stored.secret_rotated_at, stored.meta) == (SECRET, None, {})
         tried = s.scalars(select(WebhookAttempt)).one()
-        assert (tried.status_code, tried.error, tried.response, tried.succeeded) == (None, None, "", False)
+        assert (tried.status_code, tried.error, tried.response, tried.succeeded, tried.private) == (
+            None,
+            None,
+            "",
+            False,
+            False,
+        )
         queued = s.scalars(select(Job)).one()
         assert (queued.status, queued.attempts, queued.last_error, queued.locked_until) == ("queued", 0, None, None)
         assert queued.finished_at is None

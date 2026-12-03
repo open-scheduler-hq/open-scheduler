@@ -37,6 +37,7 @@ class Seed:
     series: str
     role: str
     assignment: str
+    webhook: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -123,6 +124,11 @@ def seed(client: TestClient) -> Seed:
         "/role-assignments",
         {"role_id": role, "principal": {"kind": "user", "id": "carol"}, "workspace_id": workspace},
     )["id"]
+    webhook = create(
+        client,
+        "/webhooks",
+        {"url": "https://hooks.example.com/acme", "workspace_ids": [workspace], "external_id": "wh-1"},
+    )["id"]
     return Seed(
         workspace,
         resource_type,
@@ -139,6 +145,7 @@ def seed(client: TestClient) -> Seed:
         series,
         role,
         assignment,
+        webhook,
     )
 
 
@@ -179,6 +186,9 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "role": get(f"/roles/{a.role}"),
         "assignments": get("/role-assignments"),
         "assignment": get(f"/role-assignments/{a.assignment}"),
+        "webhooks": get("/webhooks"),
+        "webhook": get(f"/webhooks/{a.webhook}"),
+        "attempts": get(f"/webhooks/{a.webhook}/attempts"),
     }
 
 
@@ -792,6 +802,55 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/workspaces/{a.workspace}/stream"))
     not_found(b.get(f"/v1/workspaces/{a.workspace}/stream", params={"after": 0}))
+
+
+GLOBEX_HOOK = "https://hooks.example.com/globex"
+
+
+@check("GET", "/webhooks")
+def _(b: TestClient, a: Seed) -> None:
+    for params in ({}, {"external_id": "wh-1"}):
+        assert ids(b.get("/v1/webhooks", params=params)) == set(), params
+
+
+@check("POST", "/webhooks")
+def _(b: TestClient, a: Seed) -> None:
+    created = create(b, "/webhooks", {"url": GLOBEX_HOOK, "external_id": "wh-1"})  # unique per tenant only
+    assert created["id"] != a.webhook
+    response = b.post("/v1/webhooks", json={"url": GLOBEX_HOOK, "workspace_ids": [a.workspace]})
+    reference_not_found(response, "workspace_ids", 0)
+
+
+@check("GET", "/webhooks/{webhook_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/webhooks/{a.webhook}"))
+
+
+@check("PATCH", "/webhooks/{webhook_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/webhooks/{a.webhook}", json={"url": GLOBEX_HOOK}))
+    own = create(b, "/webhooks", {"url": GLOBEX_HOOK})["id"]
+    reference_not_found(b.patch(f"/v1/webhooks/{own}", json={"workspace_ids": [a.workspace]}), "workspace_ids", 0)
+
+
+@check("DELETE", "/webhooks/{webhook_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/webhooks/{a.webhook}"))
+
+
+@check("POST", "/webhooks/{webhook_id}/rotate-secret")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/webhooks/{a.webhook}/rotate-secret"))
+
+
+@check("POST", "/webhooks/{webhook_id}/ping")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/webhooks/{a.webhook}/ping"))
+
+
+@check("GET", "/webhooks/{webhook_id}/attempts")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/webhooks/{a.webhook}/attempts"))
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

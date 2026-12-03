@@ -36,6 +36,7 @@ from .routes.events import events
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
+from .routes.webhooks import webhooks
 from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline
 from .routing import STATE_KEY
 
@@ -114,6 +115,7 @@ def create_app(
         roles,
         role_assignments,
         events,
+        webhooks,
     )
     for router in routers:
         v1.include_router(router)
