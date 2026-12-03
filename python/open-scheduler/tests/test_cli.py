@@ -10,6 +10,9 @@ from sqlalchemy import create_engine, inspect
 from open_scheduler import __version__
 from open_scheduler.api import openapi_document
 from open_scheduler.cli import ENV_URL, main
+from open_scheduler.hooks import User
+from open_scheduler.schemas import RoleIn
+from open_scheduler.service import Scheduler
 from open_scheduler.storage.migrate import alembic_config
 
 
@@ -54,3 +57,70 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--version"])
     assert exit_.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def upgraded(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> str:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    assert main(["db", "upgrade", "--url", url]) == 0
+    capsys.readouterr()
+    return url
+
+
+def test_roles_bootstrap_makes_the_first_owner_says_so_and_can_run_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    assert main(["roles", "bootstrap", "--url", url, "--tenant", "acme", "--user", "alice"]) == 0
+    assert capsys.readouterr().out == (
+        "created the preset roles viewer, member, planner, approver, admin and owner in tenant acme\n"
+        "alice is now owner of tenant acme\n"
+    )
+    monkeypatch.setenv(ENV_URL, url)
+    assert main(["roles", "bootstrap", "--tenant", "acme", "--user", "alice"]) == 0
+    assert capsys.readouterr().out == "alice already was owner of tenant acme\n"
+    scheduler = Scheduler(url, load_entry_points=False)
+    try:
+        with scheduler.session("acme", User(id="check")) as s:
+            listed = s.role_assignments.list().items
+    finally:
+        scheduler.db.engine.dispose()
+    assert [(a.principal.id, a.role.preset, a.workspace_id) for a in listed] == [("alice", "owner", None)]
+
+
+def test_roles_bootstrap_says_what_stops_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fresh = f"sqlite:///{tmp_path / 'fresh.db'}"
+    assert main(["roles", "bootstrap", "--url", fresh, "--tenant", "acme", "--user", "alice"]) == 1
+    assert "open-scheduler db upgrade" in capsys.readouterr().err
+    url = upgraded(tmp_path, capsys)
+    scheduler = Scheduler(url, load_entry_points=False)
+    try:
+        with scheduler.session("acme", User(id="setup")) as s:
+            s.roles.create(RoleIn(name="Owner"))
+    finally:
+        scheduler.db.engine.dispose()
+    assert main(["roles", "bootstrap", "--url", url, "--tenant", "acme", "--user", "alice"]) == 1
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "error: another role is already named “Owner”: rename it first\n")
+
+
+@pytest.mark.parametrize(
+    ("args", "complaint"),
+    [
+        (["--user", "alice"], "--tenant"),
+        (["--tenant", "acme"], "--user"),
+        (["--tenant", "", "--user", "alice"], "--tenant"),
+        (["--tenant", "x" * 65, "--user", "alice"], "--tenant"),
+        (["--tenant", "acme", "--user", ""], "--user"),
+        (["--tenant", "acme", "--user", "x" * 256], "--user"),
+        (["--tenant", "acme", "--user", "alice", "--no-url"], ENV_URL),
+    ],
+)
+def test_roles_bootstrap_usage_errors(
+    args: list[str], complaint: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(ENV_URL, raising=False)
+    url = [] if "--no-url" in args else ["--url", "sqlite://"]
+    with pytest.raises(SystemExit) as exit_:
+        main(["roles", "bootstrap", *url, *[a for a in args if a != "--no-url"]])
+    assert exit_.value.code == 2
+    assert complaint in capsys.readouterr().err

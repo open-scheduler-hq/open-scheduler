@@ -345,3 +345,75 @@ def test_no_guard_while_the_tenant_has_no_admin_assignment(s: SchedulerSession, 
     assert s.roles.update(boss.id, RolePatch(permissions=["workspace.view"])).permissions == ["workspace.view"]
     viewer = role(s, "Viewer", "workspace.view")
     s.role_assignments.delete(give(s, viewer, "everyone").id)
+
+
+# --- the first owner --------------------------------------------------------------------------------------------------
+
+
+def owners(s: SchedulerSession) -> list[str | None]:
+    owner = s.roles.list(preset="owner").items[0]
+    return [a.principal.id for a in s.role_assignments.list(role_id=owner.id, tenant_wide=True).items]
+
+
+def test_bootstrap_makes_the_first_owner_without_asking_the_hook(
+    db: Database, s: SchedulerSession, hooks: Recorder
+) -> None:
+    hooks.allow = lambda check: False
+    scheduler = Scheduler(db, hooks, load_entry_points=False)
+    first = scheduler.bootstrap_owner("acme", "alice")
+    assert (first.presets_created, first.assigned, first.restored_tenant_admin) == (tuple(PRESETS), True, False)
+    made = first.assignment
+    assert (made.principal.kind, made.principal.id, made.workspace_id, made.role.preset) == (
+        "user",
+        "alice",
+        None,
+        "owner",
+    )
+    assert hooks.checks == []
+    again = scheduler.bootstrap_owner("acme", "alice")
+    assert (again.presets_created, again.assigned, again.restored_tenant_admin) == ((), False, False)
+    assert again.assignment == made
+    hooks.allow = lambda check: True
+    assert owners(s) == ["alice"]
+    assert len(s.roles.list().items) == len(PRESETS)
+
+
+def test_bootstrap_creates_only_the_missing_presets_and_keeps_other_roles(db: Database, s: SchedulerSession) -> None:
+    s.roles.presets()
+    s.roles.delete(s.roles.list(preset="planner").items[0].id)
+    hr = role(s, "HR", "workspace.view", "booking.view_private")
+    give(s, s.roles.list(preset="owner").items[0], "user", "alice")
+    done = Scheduler(db, load_entry_points=False).bootstrap_owner("acme", "bob")  # a second owner
+    assert (done.presets_created, done.assigned) == (("planner",), True)
+    assert s.roles.get(hr.id) == hr
+    assert owners(s) == ["alice", "bob"]
+
+
+def test_bootstrap_gives_the_owner_role_back_tenant_admin_and_nothing_else(db: Database, s: SchedulerSession) -> None:
+    """The way back in when no owner is left: the only tenant admin can't sign in any more, and the tenant had taken
+    `tenant.admin` and `booking.view_private` from `owner`."""
+    owner = {r.preset: r for r in s.roles.presets()}["owner"]
+    give(s, role(s, "Keeper", "tenant.admin"), "user", "gone")
+    trimmed = [p for p in PERMISSIONS if p not in ("tenant.admin", "booking.view_private")]
+    s.roles.update(owner.id, RolePatch(permissions=trimmed))
+    done = Scheduler(db, load_entry_points=False).bootstrap_owner("acme", "alice")
+    assert (done.presets_created, done.assigned, done.restored_tenant_admin) == ((), True, True)
+    assert sorted(done.assignment.role.permissions) == sorted([*trimmed, "tenant.admin"])
+    assert s.roles.get(owner.id).permissions == done.assignment.role.permissions
+    again = Scheduler(db, load_entry_points=False).bootstrap_owner("acme", "alice")
+    assert (again.assigned, again.restored_tenant_admin) == (False, False)
+
+
+def test_bootstrap_changes_nothing_when_a_missing_presets_name_is_taken(db: Database, s: SchedulerSession) -> None:
+    taken = role(s, "Owner", "workspace.view")
+    with pytest.raises(SchedulerError) as error:
+        Scheduler(db, load_entry_points=False).bootstrap_owner("acme", "alice")
+    assert (code_of(error), error.value.params) == ((409, "role.name_taken"), {"name": "Owner"})
+    assert s.roles.list().items == [taken]
+    assert s.role_assignments.list().items == []
+
+
+@pytest.mark.parametrize(("tenant", "user"), [("", "alice"), ("x" * 65, "alice"), ("acme", ""), ("acme", "x" * 256)])
+def test_bootstrap_checks_the_tenant_and_the_user(db: Database, tenant: str, user: str) -> None:
+    with pytest.raises(ValueError):  # pydantic's ValidationError is one
+        Scheduler(db, load_entry_points=False).bootstrap_owner(tenant, user)

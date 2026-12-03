@@ -27,12 +27,12 @@ from .nodes import Nodes
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
-from .roles import RoleAssignments, Roles
+from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
 from .series import Series
 from .timeline import build_timeline
 from .workspaces import Workspaces
 
-__all__ = ["Scheduler", "SchedulerSession"]
+__all__ = ["OwnerBootstrap", "Scheduler", "SchedulerSession"]
 
 
 class SchedulerSession:
@@ -91,3 +91,11 @@ class Scheduler:
     def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:
         self.db.session(tenant_id).close()  # validates the tenant id
         yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock))
+
+    def bootstrap_owner(self, tenant_id: str, user_id: str) -> OwnerBootstrap:
+        """Make `user_id` owner of the tenant without asking any hook (M3 spec §3.4); running it again changes nothing.
+        It acts as that user. `open-scheduler roles bootstrap` runs it. Raises `ValueError` for a tenant id that isn't
+        1 to 64 characters or a user id that isn't 1 to 255."""
+        self.db.session(tenant_id).close()  # validates the tenant id
+        ctx = Context(self.db, tenant_id, User(id=user_id), None, self.plugins, self.clock)
+        return bootstrap_owner(ctx, user_id)

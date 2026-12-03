@@ -12,6 +12,7 @@ row against deletion (`FOR KEY SHARE`).
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import and_, or_, select
@@ -21,7 +22,7 @@ from ..engine.fields import Issue
 from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
 from ..ids import uuid7
 from ..permissions import PERMISSIONS, PRESET_NAMES, PRESETS
-from ..schemas import Page, PresetName, RoleAssignmentIn, RoleAssignmentOut, RoleIn, RoleOut, RolePatch
+from ..schemas import Page, PresetName, Principal, RoleAssignmentIn, RoleAssignmentOut, RoleIn, RoleOut, RolePatch
 from ..storage.base import utcnow
 from ..storage.models import Role, RoleAssignment, Workspace
 from ..storage.tenant import OSSession
@@ -36,7 +37,7 @@ from .context import (
 )
 from .convert import role_assignment_out, role_out, workspace_out
 
-__all__ = ["RoleAssignments", "Roles"]
+__all__ = ["OwnerBootstrap", "RoleAssignments", "Roles", "bootstrap_owner"]
 
 TENANT_ADMIN = "tenant.admin"
 _ATTRIBUTES = {"metadata": "meta"}  # patch property → model attribute, where they differ
@@ -111,6 +112,40 @@ def _admins(assignments: Sequence[RoleAssignment], roles: Sequence[Role]) -> lis
 
 def _last_admin() -> LastAdmin:
     return LastAdmin("the tenant would have no tenant-wide assignment of a role with tenant.admin left")
+
+
+def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[dict[str, Role], list[str]]:
+    """The tenant's preset roles by preset, after creating the missing ones, asking `role.write` for each; and the
+    presets created, in `PRESETS` order. `roles` are all the tenant's roles, locked. All or nothing: when another role
+    has a missing preset's name, `role.name_taken` and nothing is created."""
+    found: dict[str, Role] = {r.preset: r for r in roles if r.preset is not None}
+    now = utcnow()
+    made = {
+        preset: Role(
+            id=uuid7(),
+            name=PRESET_NAMES[preset],
+            permissions=list(permissions),
+            preset=preset,
+            description=None,
+            meta={},
+            external_id=None,
+            created_at=now,
+            updated_at=now,
+        )
+        for preset, permissions in PRESETS.items()
+        if preset not in found
+    }
+    for role in made.values():
+        ctx.authorize("role.write", role_out(role))
+    names = {r.name for r in roles}
+    for role in made.values():
+        if role.name in names:
+            raise RoleNameTaken(f"another role is named {role.name!r}", params={"name": role.name})
+    if made:
+        s.add_all(made.values())
+        _flush_role(s, next(iter(made.values())).name)
+    found.update(made)
+    return found, list(made)
 
 
 class Roles:
@@ -193,34 +228,7 @@ class Roles:
         all six (M3 spec §3.2). All or nothing: when another role has a missing preset's name, 409 `role.name_taken`
         and nothing is created."""
         with self._ctx.write() as s:
-            roles = _lock_roles(s)
-            found: dict[str, Role] = {r.preset: r for r in roles if r.preset is not None}
-            now = utcnow()
-            made = {
-                preset: Role(
-                    id=uuid7(),
-                    name=PRESET_NAMES[preset],
-                    permissions=list(permissions),
-                    preset=preset,
-                    description=None,
-                    meta={},
-                    external_id=None,
-                    created_at=now,
-                    updated_at=now,
-                )
-                for preset, permissions in PRESETS.items()
-                if preset not in found
-            }
-            for role in made.values():
-                self._ctx.authorize("role.write", role_out(role))
-            names = {r.name for r in roles}
-            for role in made.values():
-                if role.name in names:
-                    raise RoleNameTaken(f"another role is named {role.name!r}", params={"name": role.name})
-            if made:
-                s.add_all(made.values())
-                _flush_role(s, next(iter(made.values())).name)
-            found.update(made)
+            found, _ = _ensure_presets(self._ctx, s, _lock_roles(s))
             return [role_out(found[preset]) for preset in PRESETS]
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
@@ -348,3 +356,55 @@ class RoleAssignments:
             if principal_id is not None:
                 base = base.where(RoleAssignment.principal_id == principal_id)
             return paginate(s, base, RoleAssignment, limit=limit, cursor=cursor, convert=role_assignment_out)
+
+
+# --- the first owner --------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class OwnerBootstrap:
+    """What `bootstrap_owner` did (M3 spec §3.4)."""
+
+    presets_created: tuple[str, ...]  # in `PRESETS` order
+    assignment: RoleAssignmentOut  # the user's tenant-wide `owner` assignment, made now or found
+    assigned: bool  # False when the user already had it
+    restored_tenant_admin: bool  # the `owner` role had lost `tenant.admin`, and got it back
+
+
+def bootstrap_owner(ctx: Context, user_id: str) -> OwnerBootstrap:
+    """Make `user_id` owner of the tenant, in one transaction (M3 spec §3.4): create the preset roles it lacks (all or
+    nothing, as `Roles.presets`), give the `owner` role back `tenant.admin` if it lost it (its other permissions stay
+    as the tenant left them), and assign it to the user tenant-wide unless they have it. Running it again changes
+    nothing. Meant for a `ctx` without hooks: it's how the first owner comes in, and the way back in when none is
+    left. A user id that isn't 1 to 255 characters raises pydantic's `ValidationError`."""
+    principal = Principal(kind="user", id=user_id)
+    assert principal.id is not None
+    with ctx.write() as s:
+        found, created = _ensure_presets(ctx, s, _lock_roles(s))
+        owner = found["owner"]
+        now = utcnow()
+        restored = TENANT_ADMIN not in owner.permissions
+        if restored:
+            owner.permissions = [*owner.permissions, TENANT_ADMIN]
+            owner.updated_at = now
+        existing = s.scalars(
+            select(RoleAssignment).where(
+                RoleAssignment.role_id == owner.id,
+                RoleAssignment.principal_kind == principal.kind,
+                RoleAssignment.principal_id == principal.id,
+                RoleAssignment.workspace_id.is_(None),
+            )
+        ).first()
+        assignment = existing or RoleAssignment(
+            id=uuid7(),
+            role_id=owner.id,
+            principal_kind=principal.kind,
+            principal_id=principal.id,
+            workspace_id=None,
+            created_at=now,
+            updated_at=now,
+        )
+        if existing is None:
+            s.add(assignment)
+        s.flush()
+        return OwnerBootstrap(tuple(created), role_assignment_out(assignment, owner), existing is None, restored)
