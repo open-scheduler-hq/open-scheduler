@@ -1,0 +1,207 @@
+"""The worker (M3 spec §7.2): a claiming thread and a pool that runs the due jobs, woken by its own process's commits
+and checking every few seconds for the rest, surviving jobs that raise and a database that's briefly gone, stopping
+after the jobs it runs, and pruning at start."""
+
+import threading
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+
+from open_scheduler.hooks import User
+from open_scheduler.plugins import Plugins
+from open_scheduler.schemas import WorkspaceIn
+from open_scheduler.service import Scheduler, jobs
+from open_scheduler.service.context import Context
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Event, Job
+
+KIND = "test.worker"
+ALICE = User(id="alice")
+LONG = timedelta(seconds=60)  # a poll too slow to explain a quick run
+
+
+def eventually(check: Callable[[], bool], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+class Kind:
+    """The test kind: records the payloads it ran; a payload may ask it to raise or to wait for `release`."""
+
+    def __init__(self) -> None:
+        self.ran: list[dict[str, Any]] = []
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def __call__(self, running: jobs.Running) -> None:
+        payload = running.job.payload
+        if payload.get("block"):
+            self.started.set()
+            assert self.release.wait(10)
+        if payload.get("raise"):
+            raise RuntimeError("the job broke")
+        self.ran.append(payload)
+
+
+@pytest.fixture
+def kind(monkeypatch: pytest.MonkeyPatch) -> Kind:
+    kind = Kind()
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(kind))
+    return kind
+
+
+@pytest.fixture
+def scheduler(db: Database) -> Iterator[Scheduler]:
+    scheduler = Scheduler(db, load_entry_points=False)
+    yield scheduler
+    scheduler.stop_worker(timeout=10)
+
+
+def queue(db: Database, **payload: Any) -> None:
+    ctx = Context(db, "acme", ALICE, None, Plugins((), load_entry_points=False))
+    with ctx.write() as s:
+        jobs.queue(s, KIND, payload, now=ctx.now())
+
+
+def statuses(db: Database) -> list[str]:
+    with db.session("any") as s:
+        return list(s.scalars(select(Job.status).order_by(Job.created_at)))
+
+
+def test_the_worker_runs_a_job_as_soon_as_a_write_here_queues_it(scheduler: Scheduler, kind: Kind) -> None:
+    scheduler.start_worker(poll_every=LONG)
+    assert scheduler.worker_running
+    time.sleep(0.2)  # the worker's first look found nothing; now it waits for a wake or its minute
+    queue(scheduler.db, n=1)
+    eventually(lambda: kind.ran == [{"n": 1}], timeout=3)
+    eventually(lambda: statuses(scheduler.db) == ["done"])
+
+
+def test_the_worker_finds_the_jobs_other_processes_queue_when_it_checks(
+    scheduler: Scheduler, kind: Kind, db: Database
+) -> None:
+    other = Database(db.engine.url.render_as_string(hide_password=False))  # another process's engine: no wake here
+    try:
+        scheduler.start_worker(poll_every=timedelta(milliseconds=200))
+        queue(other, n=1)
+        eventually(lambda: kind.ran == [{"n": 1}], timeout=3)
+    finally:
+        other.engine.dispose()
+
+
+def test_a_job_that_raises_leaves_the_worker_running(scheduler: Scheduler, kind: Kind) -> None:
+    scheduler.start_worker(poll_every=LONG)
+    queue(scheduler.db, n=1, **{"raise": True})
+    eventually(lambda: statuses(scheduler.db) == ["failed"])  # its kind has no retries
+    queue(scheduler.db, n=2)
+    eventually(lambda: kind.ran == [{"n": 2}])
+    assert scheduler.worker_running
+
+
+def test_the_worker_outlives_a_database_that_is_briefly_gone(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    claim = jobs.claim
+    failures = [OperationalError("SELECT", {}, Exception("the server went away"))] * 3
+
+    def flaky(*args: Any, **options: Any) -> list[jobs.Claimed]:
+        if failures:
+            raise failures.pop()
+        return claim(*args, **options)
+
+    monkeypatch.setattr(jobs, "claim", flaky)
+    queue(scheduler.db, n=1)
+    scheduler.start_worker(poll_every=timedelta(milliseconds=50))
+    eventually(lambda: kind.ran == [{"n": 1}])
+    assert caplog.text.count("could not claim jobs") == 1  # the first failure in a row; the rest go to debug
+
+
+def test_stop_waits_for_the_running_jobs_and_claims_nothing_more(scheduler: Scheduler, kind: Kind) -> None:
+    scheduler.start_worker(poll_every=timedelta(milliseconds=50))
+    queue(scheduler.db, n=1, block=True)
+    assert kind.started.wait(5)
+    assert scheduler.stop_worker(timeout=0.1) is False  # the job still runs
+    assert not scheduler.worker_running
+    kind.release.set()
+    eventually(lambda: statuses(scheduler.db) == ["done"])
+    queue(scheduler.db, n=2)
+    time.sleep(0.3)
+    assert statuses(scheduler.db) == ["done", "queued"]  # a stopped worker claims nothing
+    assert scheduler.stop_worker() is True  # none runs
+
+
+def test_stop_returns_once_the_running_jobs_finish(scheduler: Scheduler, kind: Kind) -> None:
+    scheduler.start_worker(poll_every=timedelta(milliseconds=50))
+    queue(scheduler.db, n=1, block=True)
+    assert kind.started.wait(5)
+    threading.Timer(0.2, kind.release.set).start()
+    assert scheduler.stop_worker(timeout=10) is True
+    assert statuses(scheduler.db) == ["done"]
+
+
+def test_the_worker_prunes_events_and_jobs_when_it_starts(db: Database, kind: Kind) -> None:
+    now = datetime(2026, 12, 3, 9, tzinfo=UTC)
+    earlier = Scheduler(db, load_entry_points=False, clock=lambda: now - timedelta(days=40))
+    with earlier.session("acme", ALICE) as s:
+        s.workspaces.create(WorkspaceIn(name="Old"))  # an event 40 days old
+    with db.session("any") as s:
+        s.add(
+            Job(tenant_id="acme", kind=KIND, payload={}, run_at=now, status="done", finished_at=now - timedelta(days=8))
+        )
+        s.commit()
+    scheduler = Scheduler(db, load_entry_points=False, clock=lambda: now)
+    try:
+        scheduler.start_worker(poll_every=LONG)
+
+        def pruned() -> bool:
+            with db.session("acme") as s:
+                return s.scalars(select(Event)).first() is None and statuses(db) == []
+
+        eventually(pruned)
+    finally:
+        scheduler.stop_worker()
+
+
+def test_run_worker_runs_in_the_calling_thread_until_stopped(scheduler: Scheduler, kind: Kind) -> None:
+    caller = threading.Thread(target=lambda: scheduler.run_worker(poll_every=timedelta(milliseconds=50)))
+    caller.start()
+    eventually(lambda: scheduler.worker_running)
+    with pytest.raises(RuntimeError, match="already runs"):
+        scheduler.run_worker()
+    scheduler.start_worker()  # one runs already: nothing happens
+    queue(scheduler.db, n=1)
+    eventually(lambda: kind.ran == [{"n": 1}])
+    assert scheduler.stop_worker(timeout=5) is True
+    caller.join(5)
+    assert not caller.is_alive()
+    assert not scheduler.worker_running
+
+
+def test_run_worker_stops_on_keyboard_interrupt_after_its_running_jobs(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl+C (and SIGTERM, which `open-scheduler worker` turns into the same) lands in the claiming loop, which runs in
+    the calling thread: the worker stops claiming and waits for the jobs it runs."""
+    claim = jobs.claim
+    interrupted = threading.Event()
+
+    def claim_then_interrupt(*args: Any, **options: Any) -> list[jobs.Claimed]:
+        if kind.started.is_set() and not interrupted.is_set():
+            interrupted.set()
+            threading.Timer(0.2, kind.release.set).start()
+            raise KeyboardInterrupt
+        return claim(*args, **options)
+
+    monkeypatch.setattr(jobs, "claim", claim_then_interrupt)
+    queue(scheduler.db, n=1, block=True)
+    scheduler.run_worker(poll_every=timedelta(milliseconds=20))  # returns once the job finished
+    assert interrupted.is_set()
+    assert statuses(scheduler.db) == ["done"]
+    assert not scheduler.worker_running

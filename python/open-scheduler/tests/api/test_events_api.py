@@ -87,7 +87,7 @@ def test_the_document_names_the_410(client: TestClient) -> None:
 def test_create_app_takes_the_retention(db: Database, hooks: HeaderHooks) -> None:
     with pytest.raises(ValueError, match="at least one hour"):
         create_app(db, hooks, load_entry_points=False, event_retention=timedelta(minutes=30))
-    app = create_app(db, hooks, load_entry_points=False, event_retention=timedelta(days=2))
+    app = create_app(db, hooks, load_entry_points=False, event_retention=timedelta(days=2), run_jobs=False)
     scheduler = getattr(app.state, STATE_KEY)
     assert isinstance(scheduler, Scheduler)
     assert scheduler.event_retention == timedelta(days=2)

@@ -31,7 +31,7 @@ USERS = [
 
 @pytest.fixture
 def client(database_url: str, elements_dir: Path) -> Iterator[TestClient]:
-    with TestClient(create_host(database_url, elements_dir=elements_dir)) as c:
+    with TestClient(create_host(database_url, elements_dir=elements_dir, run_jobs=False)) as c:
         yield c
 
 
@@ -107,11 +107,11 @@ def test_signing_out_closes_the_api(client: TestClient) -> None:
 
 
 def test_every_start_has_its_own_secret(database_url: str, elements_dir: Path) -> None:
-    with TestClient(create_host(database_url, elements_dir=elements_dir)) as first:
+    with TestClient(create_host(database_url, elements_dir=elements_dir, run_jobs=False)) as first:
         sign_in(first)
         cookie = first.cookies.get(SESSION_COOKIE)
     assert cookie
-    with TestClient(create_host(database_url, elements_dir=elements_dir)) as second:
+    with TestClient(create_host(database_url, elements_dir=elements_dir, run_jobs=False)) as second:
         second.cookies.set(SESSION_COOKIE, cookie)
         assert second.get("/scheduler/v1/workspaces").status_code == 401
 

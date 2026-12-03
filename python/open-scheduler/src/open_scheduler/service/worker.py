@@ -1,0 +1,158 @@
+"""The worker (M3 spec §7.2): runs the due jobs of every tenant on a small pool of threads.
+
+One thread claims jobs, at most as many as the pool has free threads, and hands them to the pool, which runs each with
+`jobs.run`. It claims again when a job ends, when a commit through its scheduler's database queued jobs, and at least
+every `poll_every` (5 seconds), which finds the jobs other processes queue and those whose time came. When it starts,
+then every 24 hours, it prunes events and jobs.
+
+Its threads are daemon threads, since a mounted app gets no shutdown event: they end with the process, and a job cut
+short keeps its claim until the lease runs out, then runs again (at least once, §7.1).
+"""
+
+import logging
+import queue
+import threading
+import time
+from datetime import timedelta
+from typing import TYPE_CHECKING, Final
+
+from . import jobs
+
+if TYPE_CHECKING:
+    from . import Scheduler
+
+__all__ = ["MAINTAIN_EVERY", "POLL_EVERY", "THREADS", "Worker"]
+
+THREADS: Final = 4
+POLL_EVERY: Final = timedelta(seconds=5)
+MAINTAIN_EVERY: Final = timedelta(days=1)
+
+_log = logging.getLogger(__name__)
+
+
+class Worker:
+    """Claims and runs a scheduler's due jobs: in threads of its own (`start`, `stop`) or in the calling thread
+    (`run`). Use it through `Scheduler.start_worker`, `stop_worker` and `run_worker`."""
+
+    def __init__(self, scheduler: "Scheduler", *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY) -> None:
+        if threads < 1:
+            raise ValueError("a worker needs at least one thread")
+        if poll_every <= timedelta(0):
+            raise ValueError("poll_every must be positive")
+        self._scheduler = scheduler
+        self._size = threads
+        self._poll = poll_every.total_seconds()
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._ended = threading.Event()  # the claiming loop ended
+        self._idle = threading.Condition()
+        self._busy = 0  # jobs claimed and not yet ended
+        self._todo: queue.SimpleQueue[jobs.Claimed | None] = queue.SimpleQueue()
+        self._pool: list[threading.Thread] = []
+        self._thread: threading.Thread | None = None
+        self._maintain_at = 0.0  # `time.monotonic()` of the next pruning: at once
+        self._failing: set[str] = set()
+
+    def start(self) -> None:
+        """Claim in a thread of its own."""
+        self._thread = threading.Thread(target=self._loop, name="open-scheduler-worker", daemon=True)
+        self._thread.start()
+
+    def run(self, *, drain: float | None) -> bool:
+        """Claim in the calling thread until `stop()` (from another thread) or KeyboardInterrupt, then wait up to
+        `drain` seconds (None: as long as it takes) for the jobs the pool runs; whether they finished."""
+        try:
+            self._loop()
+        except KeyboardInterrupt:
+            self._stopping.set()
+            _log.info("the worker was interrupted: it waits for the jobs it runs")
+        return self._drain(drain)
+
+    def stop(self, timeout: float | None) -> bool:
+        """Claim nothing more, and wait up to `timeout` seconds (None: as long as it takes) for the jobs the pool
+        runs; whether they finished. Those still running end in their threads, or with the process."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        self._stopping.set()
+        self._wake.set()
+        self._ended.wait(timeout)  # a claim under way hands its jobs to the pool first
+        return self._drain(None if deadline is None else max(0.0, deadline - time.monotonic()))
+
+    def _loop(self) -> None:
+        remove = self._scheduler.db.add_jobs_listener(self._wake.set)
+        try:
+            for n in range(self._size):
+                thread = threading.Thread(target=self._work, name=f"open-scheduler-job-{n + 1}", daemon=True)
+                thread.start()
+                self._pool.append(thread)
+            while not self._stopping.is_set():
+                self._wake.clear()
+                self._maintain()
+                self._claim()
+                self._wake.wait(self._poll)
+        finally:
+            remove()
+            self._ended.set()
+
+    def _claim(self) -> None:
+        with self._idle:
+            free = self._size - self._busy
+        if free <= 0 or self._stopping.is_set():
+            return
+        scheduler = self._scheduler
+        try:
+            claimed = jobs.claim(scheduler.db, scheduler.clock(), limit=free)
+        except Exception:
+            self._trouble("could not claim jobs")
+            return
+        self._fine("could not claim jobs")
+        with self._idle:
+            self._busy += len(claimed)
+        for job in claimed:
+            self._todo.put(job)
+
+    def _maintain(self) -> None:
+        """Prune events (M3 spec §5.4) and jobs (§7.1) when it's time: at start, then daily."""
+        if time.monotonic() < self._maintain_at:
+            return
+        scheduler = self._scheduler
+        try:
+            events = scheduler.prune_events()
+            pruned_jobs = jobs.prune(scheduler.db, scheduler.clock())
+        except Exception:
+            self._trouble("could not prune")
+            return
+        self._fine("could not prune")
+        self._maintain_at = time.monotonic() + MAINTAIN_EVERY.total_seconds()
+        _log.info("the worker pruned %d events and %d jobs", events.deleted, pruned_jobs)
+
+    def _work(self) -> None:
+        while (job := self._todo.get()) is not None:
+            try:
+                jobs.run(self._scheduler, job)
+            except Exception:  # the outcome couldn't be recorded: the claim holds until its lease runs out
+                _log.exception("the worker could not record how job %s went; it runs again after its lease", job.id)
+            finally:
+                with self._idle:
+                    self._busy -= 1
+                    self._idle.notify_all()
+                self._wake.set()  # a thread is free
+
+    def _drain(self, timeout: float | None) -> bool:
+        with self._idle:
+            finished = self._idle.wait_for(lambda: self._busy == 0, timeout)
+        for _ in self._pool:
+            self._todo.put(None)  # each thread ends after the job it runs
+        return finished
+
+    def _trouble(self, what: str) -> None:
+        """Log a failure (a database that's gone, mostly): with its traceback the first time in a row, then quietly."""
+        if what in self._failing:
+            _log.debug("the worker failed again", exc_info=True)
+            return
+        self._failing.add(what)
+        _log.exception("the worker %s; it tries again in %g seconds", what, self._poll)
+
+    def _fine(self, what: str) -> None:
+        if what in self._failing:
+            self._failing.discard(what)
+            _log.info("the worker works again (it %s before)", what)

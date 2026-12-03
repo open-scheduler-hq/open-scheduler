@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import pytest
 
 from open_scheduler.hooks import User
+from open_scheduler.plugins import Plugins
 from open_scheduler.service import JobsRun, Scheduler, jobs
 from open_scheduler.service.context import Context
 from open_scheduler.storage import Database
@@ -43,7 +44,7 @@ def ran(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 def queue_many(db: Database, count: int) -> set[uuid.UUID]:
-    ctx = Context(db, "acme", User(id="alice"), None, Scheduler(db, load_entry_points=False).plugins, lambda: T0)
+    ctx = Context(db, "acme", User(id="alice"), None, Plugins((), load_entry_points=False), lambda: T0)
     with ctx.write() as s:
         queued = [jobs.queue(s, KIND, {"n": n}, now=T0) for n in range(count)]
     return {job.id for job in queued}

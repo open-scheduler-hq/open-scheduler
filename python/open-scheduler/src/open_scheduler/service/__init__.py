@@ -7,6 +7,7 @@
 Without hooks, `authorize` always allows (scripts and tests). With hooks, every operation asks `hooks.authorize`.
 """
 
+import threading
 import uuid
 from collections import Counter
 from collections.abc import Callable, Generator, Sequence
@@ -25,6 +26,7 @@ from .booking_types import BookingTypes
 from .bookings import Bookings
 from .calendars import Calendars
 from .context import Context, system_clock
+from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
 from .jobs import JobsRun
@@ -37,6 +39,7 @@ from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
 from .series import Series
 from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .timeline import build_timeline
+from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
 
 __all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
@@ -99,21 +102,32 @@ class Scheduler:
         clock: Callable[[], datetime] | None = None,
         event_retention: timedelta = DEFAULT_RETENTION,
         stream_max_age: timedelta = DEFAULT_MAX_AGE,
+        webhooks_allow_private_networks: bool = False,
+        webhook_timeout: timedelta = DEFAULT_TIMEOUT,
     ) -> None:
         """`clock` returns the current time as an aware datetime (default: the system clock); tests fix it.
         `event_retention`: how long `prune_events` keeps events, at least an hour (M3 spec §5.4); else `ValueError`.
         `stream_max_age`: how long a stream runs before it tells the client to load the timeline again and reconnect
-        (M3 spec §6.5), so that changes to a host's own rules reach open timelines; positive, else `ValueError`."""
+        (M3 spec §6.5), so that changes to a host's own rules reach open timelines; positive, else `ValueError`.
+        `webhooks_allow_private_networks`: deliver webhooks to private, loopback and other non-global addresses too
+        (§7.6; demos and tests). `webhook_timeout`: how long a delivery may take, the whole request (§7.5); positive
+        and at most a minute, so it ends well inside its job's lease, else `ValueError`."""
         if event_retention < MIN_RETENTION:
             raise ValueError("event_retention must be at least one hour")
         if stream_max_age <= timedelta(0):
             raise ValueError("stream_max_age must be positive")
+        if not timedelta(0) < webhook_timeout <= MAX_TIMEOUT:
+            raise ValueError("webhook_timeout must be positive and at most a minute")
         self.db = db if isinstance(db, Database) else Database(db)
         self.hooks = hooks
         self.plugins = Plugins(plugins, load_entry_points=load_entry_points)
         self.clock: Callable[[], datetime] = clock or system_clock
         self.event_retention = event_retention
+        self.webhooks_allow_private_networks = webhooks_allow_private_networks
+        self.webhook_timeout = webhook_timeout
         self.hub = Hub(self.db, max_age=stream_max_age)  # the streams; its timings are knobs for tests
+        self._worker: Worker | None = None
+        self._worker_lock = threading.Lock()
 
     @property
     def stream_max_age(self) -> timedelta:
@@ -141,6 +155,50 @@ class Scheduler:
             if gone:
                 deleted, tenants = deleted + gone, tenants + 1
         return PruneResult(deleted=deleted, tenants=tenants, before=before)
+
+    @property
+    def worker_running(self) -> bool:
+        """Whether this scheduler's worker runs: started by `start_worker`, `run_worker` or `create_app`'s first
+        request, and not stopped."""
+        return self._worker is not None
+
+    def start_worker(self, *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY) -> None:
+        """Start a worker in this process, in threads of its own (M3 spec §7.2): `threads` (4) run the jobs of every
+        tenant, as soon as a write through this scheduler queues them, and those of other processes when it checks,
+        every `poll_every` (5 seconds); it prunes events and jobs at start, then daily. A host whose jobs should run
+        right after a restart calls it at startup; `create_app` calls it at the first request. Starting it again does
+        nothing. Its threads end with the process: a job cut short runs again once its lease runs out (5 minutes)."""
+        with self._worker_lock:
+            if self._worker is None:
+                worker = Worker(self, threads=threads, poll_every=poll_every)
+                worker.start()
+                self._worker = worker
+
+    def stop_worker(self, timeout: float | None = 30.0) -> bool:
+        """Stop this scheduler's worker: it claims nothing more, and this waits up to `timeout` seconds (None: as long
+        as it takes) for the jobs it runs. Returns whether they finished, True when no worker ran. Jobs still running
+        end in their threads, or, if the process ends first, run again once their lease runs out."""
+        with self._worker_lock:
+            worker, self._worker = self._worker, None
+        return worker.stop(timeout) if worker is not None else True
+
+    def run_worker(
+        self, *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY, drain: float | None = 30.0
+    ) -> bool:
+        """Run a worker as `start_worker` does, but claiming in the calling thread, until `stop_worker()` is called
+        from another thread or KeyboardInterrupt; then wait up to `drain` seconds for the jobs it runs, and return
+        whether they finished. `open-scheduler worker` runs it. Raises `RuntimeError` if this scheduler's worker
+        already runs."""
+        with self._worker_lock:
+            if self._worker is not None:
+                raise RuntimeError("this scheduler's worker already runs")
+            worker = self._worker = Worker(self, threads=threads, poll_every=poll_every)
+        try:
+            return worker.run(drain=drain)
+        finally:
+            with self._worker_lock:
+                if self._worker is worker:
+                    self._worker = None
 
     def run_due_jobs(self) -> JobsRun:
         """Run the jobs that are due by the scheduler's clock, one after another in this thread, until none is due, and

@@ -49,9 +49,11 @@ class SessionOut(BaseModel):
     users: list[User]
 
 
-def create_host(database_url: str, *, elements_dir: Path, stream_max_age: timedelta = DEFAULT_MAX_AGE) -> FastAPI:
+def create_host(
+    database_url: str, *, elements_dir: Path, stream_max_age: timedelta = DEFAULT_MAX_AGE, run_jobs: bool = True
+) -> FastAPI:
     """The demo app. Run the migrations first (`main` does). `stream_max_age`: how long a timeline's stream runs before
-    the page loads the timeline again."""
+    the page loads the timeline again; `run_jobs`: run the scheduler's worker, started by the first request."""
     hooks = DemoHooks()
     host = FastAPI(title="Open Scheduler demo host", openapi_url=None, docs_url=None, redoc_url=None)
     host.add_middleware(
@@ -83,7 +85,7 @@ def create_host(database_url: str, *, elements_dir: Path, stream_max_age: timede
         request.session.clear()
         return Response(status_code=204)
 
-    host.mount("/scheduler", create_app(database_url, hooks, stream_max_age=stream_max_age))
+    host.mount("/scheduler", create_app(database_url, hooks, stream_max_age=stream_max_age, run_jobs=run_jobs))
     host.mount("/elements", StaticFiles(directory=elements_dir, check_dir=False), name="elements")
     return host
 

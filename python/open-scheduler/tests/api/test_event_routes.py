@@ -39,7 +39,7 @@ class Seed:
 @pytest.fixture
 def client(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
     """The API at a fixed "now", before every booking the entries make."""
-    app = create_app(db, hooks, load_entry_points=False, clock=lambda: NOW)
+    app = create_app(db, hooks, load_entry_points=False, clock=lambda: NOW, run_jobs=False)
     with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c
 

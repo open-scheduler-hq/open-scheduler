@@ -19,10 +19,12 @@ from typing import Any
 from fastapi import APIRouter, FastAPI
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy import Engine
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .. import __version__
 from ..hooks import AllowAll, Hooks
 from ..service import Scheduler
+from ..service.delivery import DEFAULT_TIMEOUT
 from ..service.events import DEFAULT_RETENTION
 from ..service.stream import DEFAULT_MAX_AGE
 from ..storage import Database
@@ -37,7 +39,7 @@ from .routes.series import series
 from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline
 from .routing import STATE_KEY
 
-__all__ = ["create_app", "openapi_document", "render_openapi"]
+__all__ = ["create_app", "openapi_document", "render_openapi", "scheduler_of"]
 
 API_PREFIX = "/v1"
 
@@ -51,12 +53,20 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     event_retention: timedelta = DEFAULT_RETENTION,
     stream_max_age: timedelta = DEFAULT_MAX_AGE,
+    run_jobs: bool = True,
+    webhooks_allow_private_networks: bool = False,
+    webhook_timeout: timedelta = DEFAULT_TIMEOUT,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `clock` returns the current time as an aware datetime (default: the system
-    clock), for tests and demos that need a fixed "now"; `event_retention`, how long `Scheduler.prune_events()` keeps
-    events (at least an hour; M3 spec §5.4); `stream_max_age`, how long a workspace's stream runs before the client
-    loads the timeline again (§6.5)."""
+    clock), for tests and demos that need a fixed "now"; `event_retention`, how long the worker keeps events (at
+    least an hour; M3 spec §5.4); `stream_max_age`, how long a workspace's stream runs before the client loads the
+    timeline again (§6.5).
+
+    `run_jobs`: start the scheduler's worker at the first request (§7.2), since a mounted app gets no startup event;
+    a host that runs jobs itself (`open-scheduler worker`, `Scheduler.run_worker`) passes False. `scheduler_of(app)`
+    gives the scheduler, to start the worker at startup instead. `webhooks_allow_private_networks` and
+    `webhook_timeout` are the scheduler's (`Scheduler`)."""
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
     scheduler = Scheduler(
@@ -67,6 +77,8 @@ def create_app(
         clock=clock,
         event_retention=event_retention,
         stream_max_age=stream_max_age,
+        webhooks_allow_private_networks=webhooks_allow_private_networks,
+        webhook_timeout=webhook_timeout,
     )
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
     # The document itself is `app.openapi()`, and `openapi.json` in every release.
@@ -81,6 +93,8 @@ def create_app(
     )
     setattr(app.state, STATE_KEY, scheduler)
     install_problem_handlers(app)
+    if run_jobs:
+        app.add_middleware(_StartWorker, scheduler=scheduler)
 
     v1 = APIRouter(prefix=API_PREFIX)
     routers = (
@@ -125,6 +139,32 @@ def create_app(
 
     app.openapi = openapi
     return app
+
+
+def scheduler_of(app: FastAPI) -> Scheduler:
+    """The scheduler of an app `create_app` built. A host calls `scheduler_of(app).start_worker()` at its startup to
+    run jobs right after a restart, `stop_worker()` at shutdown, or `run_due_jobs()`. Raises `ValueError` for another
+    app."""
+    scheduler = getattr(app.state, STATE_KEY, None)
+    if not isinstance(scheduler, Scheduler):
+        raise ValueError("this app wasn't built by create_app")
+    return scheduler
+
+
+class _StartWorker:
+    """Starts the scheduler's worker at the app's first request or WebSocket (M3 spec §7.2): a mounted app gets no
+    startup event. Later requests start nothing, also after the host stopped the worker."""
+
+    def __init__(self, app: ASGIApp, scheduler: Scheduler) -> None:
+        self.app = app
+        self.scheduler = scheduler
+        self.started = False
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if not self.started and scope["type"] in ("http", "websocket"):
+            self.started = True
+            self.scheduler.start_worker()
+        await self.app(scope, receive, send)
 
 
 def _stream_schemas(schema: dict[str, Any]) -> None:

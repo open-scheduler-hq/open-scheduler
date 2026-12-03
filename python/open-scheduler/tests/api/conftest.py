@@ -36,5 +36,6 @@ def hooks() -> HeaderHooks:
 
 @pytest.fixture
 def client(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
-    with TestClient(create_app(db, hooks, load_entry_points=False), headers={"X-User": "alice"}) as c:
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False)  # tests run jobs with run_due_jobs()
+    with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c

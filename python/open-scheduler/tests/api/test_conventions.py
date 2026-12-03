@@ -94,7 +94,7 @@ def test_path_ids_must_be_uuids(client: TestClient) -> None:
 
 def test_the_api_mounts_under_a_host_path(db: Database, hooks: HeaderHooks) -> None:
     host = FastAPI()
-    host.mount("/scheduler", create_app(db, hooks, load_entry_points=False))
+    host.mount("/scheduler", create_app(db, hooks, load_entry_points=False, run_jobs=False))
     with TestClient(host, headers={"X-User": "alice"}) as c:
         response = c.post("/scheduler/v1/workspaces", json={"name": "Lab"})
         assert response.status_code == 201, response.text

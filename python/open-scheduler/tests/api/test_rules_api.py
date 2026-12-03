@@ -25,7 +25,7 @@ LAB_HOURS = {day: [{"start": "08:00", "end": "18:00"}] for day in ("mon", "tue",
 
 @pytest.fixture
 def client(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
-    app = create_app(db, hooks, load_entry_points=False, clock=lambda: NOW)
+    app = create_app(db, hooks, load_entry_points=False, clock=lambda: NOW, run_jobs=False)
     with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c
 

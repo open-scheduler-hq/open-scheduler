@@ -438,7 +438,8 @@ Every write appends its events to `os_event`, in the same transaction:
 
 **Order.** Right before commit, a transaction with events takes its tenant's row of `os_event_counter` (`tenant_id`,
 `last_seq`, `pruned_through`) and raises `last_seq` by its number of events, in one statement
-(`INSERT … ON CONFLICT DO UPDATE … RETURNING`, on both databases). The row stays locked until the commit, so the
+(`INSERT … ON CONFLICT DO UPDATE`, with `RETURNING` on PostgreSQL; SQLite, which has `RETURNING` only since 3.35,
+reads the row back in the same transaction). The row stays locked until the commit, so the
 tenant's next writer waits, and `seq` follows commit order with no gaps. It's the last lock a write takes, held only
 for the end of the transaction, so it adds no cycle to M2's lock order (M2 §8.3). `os_event_counter` is a system
 table: it has no automatic tenant filter, and only this statement and pruning (§5.4) touch it. Dry runs write no
@@ -595,8 +596,9 @@ of every tenant through a session without a tenant, and each job runs in a sessi
 - `create_app(..., run_jobs=True)` (the default) starts the worker on the first request, since a mounted app doesn't
   get the host's startup events. A host that wants jobs to run right after a restart calls
   `Scheduler.start_worker()` at startup; `stop_worker()` stops it.
-- `Scheduler.run_worker()` runs a worker in the calling thread until stopped, and `open-scheduler worker
-  <database-url>` runs one as its own process; hosts that use either pass `run_jobs=False` to the API.
+- `Scheduler.run_worker()` runs a worker in the calling thread until stopped, and `open-scheduler worker` (with
+  `--url` or `OPEN_SCHEDULER_DATABASE_URL`, as the other commands) runs one as its own process; hosts that use either
+  pass `run_jobs=False` to the API.
 - A worker runs jobs on a small pool (4 threads), so one slow receiver doesn't hold up the others. It wakes at once
   for jobs its own process queues, and checks for others every 5 seconds.
 - `Scheduler.run_due_jobs()` runs the jobs that are due by the scheduler's clock, once, and returns; tests and the
@@ -654,9 +656,10 @@ Each event that matches an active webhook queues one delivery job in the event's
 
 ### 7.7 Settings
 
-`create_app()` and `Scheduler()` take `run_jobs`, `event_retention`, `stream_max_age`,
-`webhooks_allow_private_networks` and `webhook_timeout`. The `worker` and `events prune` commands read the same
-settings from the environment (`OPEN_SCHEDULER_*`).
+`create_app()` and `Scheduler()` take `event_retention`, `stream_max_age`, `webhooks_allow_private_networks` and
+`webhook_timeout` (positive and at most a minute, so a delivery ends well inside its job's lease); `create_app()` also
+takes `run_jobs`, since a `Scheduler` never starts a worker by itself. The `worker` and `events prune` commands read
+the same settings from the environment (`OPEN_SCHEDULER_*`).
 
 ## 8. API summary
 
