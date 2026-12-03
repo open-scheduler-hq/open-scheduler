@@ -77,13 +77,14 @@ def lock_booking_quotas(
     s: OSSession,
     workspace_id: uuid.UUID,
     type_ids: Iterable[uuid.UUID],
-    booking_id: uuid.UUID | None = None,
+    booking_ids: Iterable[uuid.UUID] = (),
 ) -> list[Quota]:
     """Lock, in id order, the quotas a booking write touches: those of `type_ids` (the old and the new type), plus
-    those the booking has usage in. Returns them as they are once locked."""
+    those the bookings `booking_ids` have usage in. Returns them as they are once locked."""
     ids = {quota.id for quota in quotas_of(s, workspace_id, type_ids)}
-    if booking_id is not None:
-        ids.update(s.scalars(select(QuotaUsage.quota_id).where(QuotaUsage.booking_id == booking_id).distinct()))
+    if booking_ids := list(booking_ids):
+        used = select(QuotaUsage.quota_id).where(QuotaUsage.booking_id.in_(booking_ids)).distinct()
+        ids.update(s.scalars(used))
     if not ids:
         return []
     db.lock_quotas(s, sorted(ids))

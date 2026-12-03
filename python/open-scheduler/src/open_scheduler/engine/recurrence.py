@@ -31,6 +31,7 @@ __all__ = [
     "SeriesEmpty",
     "SeriesTooLong",
     "expand",
+    "expand_local",
     "parse_rule",
 ]
 
@@ -234,7 +235,15 @@ def expand(rule: RecurrenceRule, start: datetime, end: datetime, tz: ZoneInfo) -
     """
     local_start = start.astimezone(tz).replace(tzinfo=None)
     local_length = end.astimezone(tz).replace(tzinfo=None) - local_start
-    elapsed = end - start
+    return expand_local(rule, local_start, local_length, end - start, tz)
+
+
+def expand_local(
+    rule: RecurrenceRule, local_start: datetime, local_length: timedelta, elapsed: timedelta, tz: ZoneInfo
+) -> list[Occurrence]:
+    """`expand` for a pattern given in wall-clock times: the naive `local_start` in `tz`, the local length, and the
+    elapsed length an occurrence keeps where a DST gap would put its end before its start. A series that starts again
+    from a date (M2 spec §7.4) keeps its wall-clock times this way even where that date's start falls in a gap."""
     until = _LAST_MOMENT if rule.until is None else min(datetime.combine(rule.until, time.max), _LAST_MOMENT)
     first = next(_starts(rule, local_start, min(until, _years_later(local_start))), None)
     if first is None:

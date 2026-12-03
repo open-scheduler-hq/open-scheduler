@@ -19,6 +19,7 @@ const CODES = [
   'unsupported_media_type',
   'validation_failed',
   'series.rejected',
+  'series.stale',
   // validation items
   'value.invalid',
   'reference.not_found',
@@ -60,6 +61,8 @@ const CODES = [
   'series.invalid_rule',
   'series.too_long',
   'series.empty',
+  'series.all_started',
+  'series.start_in_past',
   // warnings
   'booking.over_capacity',
   // the client's own

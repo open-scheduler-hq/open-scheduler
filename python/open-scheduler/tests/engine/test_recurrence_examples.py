@@ -16,6 +16,7 @@ from open_scheduler.engine.recurrence import (
     SeriesEmpty,
     SeriesTooLong,
     expand,
+    expand_local,
     parse_rule,
 )
 
@@ -173,6 +174,15 @@ def test_an_end_inside_the_gap_moves_forward_with_it() -> None:
     found = series("FREQ=DAILY;COUNT=2", local(2027, 3, 27, 1, 30))  # 01:30–02:30
     assert [o.end - o.start for o in found] == [HOUR, HOUR]
     assert found[1].end.astimezone(BERLIN).replace(tzinfo=None) == datetime(2027, 3, 28, 3, 30)
+
+
+def test_a_pattern_in_wall_clock_times_keeps_them_where_its_first_date_falls_in_the_gap() -> None:
+    # A series that starts again from March 28 at 02:30 (M2 spec §7.4): only that day moves forward.
+    rule = parse_rule("FREQ=DAILY;COUNT=3")
+    found = expand_local(rule, datetime(2027, 3, 28, 2, 30), timedelta(minutes=40), timedelta(minutes=40), BERLIN)
+    assert walls(found) == [datetime(2027, 3, 28, 3, 30), datetime(2027, 3, 29, 2, 30), datetime(2027, 3, 30, 2, 30)]
+    assert [o.end - o.start for o in found] == [timedelta(minutes=40)] * 3
+    assert found == expand(rule, local(2027, 3, 28, 3, 30), local(2027, 3, 28, 4, 10), BERLIN)[:1] + found[1:]
 
 
 def test_a_start_off_the_rule_moves_to_the_first_occurrence() -> None:

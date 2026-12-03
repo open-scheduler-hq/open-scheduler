@@ -23,7 +23,15 @@ from ..schemas import BookingIn, BookingOut, BookingPatch, BookingWrite, Page, S
 from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
 from . import booking_steps as steps
-from .booking_status import PERMISSIONS, TARGETS, drop_history, ensure_active, invalid_transition, record_status
+from .booking_status import (
+    PERMISSIONS,
+    TARGETS,
+    drop_history,
+    ensure_active,
+    exclude_occurrence,
+    invalid_transition,
+    record_status,
+)
 from .context import (
     Context,
     check_filters,
@@ -189,13 +197,16 @@ class Bookings:
             )
 
     def delete(self, id: uuid.UUID, *, expected_version: int | None = None) -> None:
-        """Deleting takes the booking's history and quota usage with it (M2 spec §5.3)."""
+        """Deleting takes the booking's history and quota usage with it (M2 spec §5.3); an occurrence joins its
+        series' `excluded` (§7.4)."""
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
             self._ctx.authorize("booking.delete", booking_out(booking))
+            self._lock_series(s, booking)
             booking, _ = self._lock_and_reread(s, booking)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
+            exclude_occurrence(s, booking)
             drop_usage(s, booking.id)
             drop_history(s, [booking.id])
             s.delete(booking)
@@ -211,7 +222,8 @@ class Bookings:
         return self._act(id, StatusAction.DECLINE, comment, expected_version)
 
     def cancel(self, id: uuid.UUID, comment: str | None = None, *, expected_version: int | None = None) -> BookingOut:
-        """`requested` or `confirmed` → `cancelled` (`booking.cancel`): the booking stops counting."""
+        """`requested` or `confirmed` → `cancelled` (`booking.cancel`): the booking stops counting; an occurrence
+        joins its series' `excluded` (M2 spec §7.4)."""
         return self._act(id, StatusAction.CANCEL, comment, expected_version)
 
     def _act(
@@ -220,6 +232,8 @@ class Bookings:
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
             self._ctx.authorize(PERMISSIONS[action], booking_out(booking))
+            if action is StatusAction.CANCEL:
+                self._lock_series(s, booking)
             # Approving keeps what the booking uses; declining and cancelling drop it, under its quotas' locks.
             closing = TARGETS[action] not in ACTIVE_STATUSES
             booking, _ = self._lock_and_reread(s, booking, lock_quotas=closing, lock_resources=False)
@@ -233,6 +247,8 @@ class Bookings:
             record_status(s, booking.id, target, self._ctx.user.id, comment)
             if target not in ACTIVE_STATUSES:
                 drop_usage(s, booking.id)
+            if target is BookingStatus.CANCELLED:
+                exclude_occurrence(s, booking)
             s.flush()
             return booking_out(booking)
 
@@ -256,6 +272,13 @@ class Bookings:
             )
 
     # --- steps --------------------------------------------------------------------------------------------------
+
+    def _lock_series(self, s: OSSession, booking: Booking) -> None:
+        """Cancelling or deleting an occurrence changes its series' `excluded` (M2 spec §7.4), so it locks the series'
+        row before the booking's, as series writes do (§8.3). A booking never moves to another series, so the one
+        read before the lock is the one to lock."""
+        if booking.series_id is not None:
+            self._ctx.db.lock_series(s, booking.series_id)
 
     def _lock_and_reread(
         self,
@@ -282,7 +305,7 @@ class Bookings:
         if fresh is None:
             raise NotFound(f"Booking {id} not found")
         quotas = (
-            lock_booking_quotas(self._ctx.db, s, fresh.workspace_id, [fresh.booking_type_id, *extra_types], fresh.id)
+            lock_booking_quotas(self._ctx.db, s, fresh.workspace_id, [fresh.booking_type_id, *extra_types], [fresh.id])
             if lock_quotas
             else []
         )

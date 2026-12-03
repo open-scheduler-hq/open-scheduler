@@ -77,5 +77,8 @@
   "series.invalid_rule": "The repeat rule isn’t valid: {reason, select, syntax {it can’t be read at “{part}”} unknown_part {“{part}” isn’t supported} duplicate_part {“{part}” appears twice} missing_part {{part, select, COUNT {it needs COUNT or UNTIL} other {“{part}” is missing}}} invalid_value {the value of “{part}” isn’t allowed} not_allowed {“{part}” can’t be used here} other {check “{part}”}}.",
   "series.too_long": "A series can have at most {max_occurrences, number} occurrences, all within {max_years, number} years.",
   "series.empty": "The repeat rule gives no date within {max_years, number} years of the start.",
-  "series.rejected": "{count, plural, one {One occurrence was} other {# occurrences were}} rejected, so nothing was saved."
+  "series.rejected": "{count, plural, one {One occurrence was} other {# occurrences were}} rejected, so nothing was saved.",
+  "series.stale": "Someone else changed this series in the meantime. The view now shows the latest state.",
+  "series.all_started": "Every occurrence of this series has already started. Give a new start to repeat it again.",
+  "series.start_in_past": "A new schedule must start in the future: occurrences that have started stay as they are."
 }

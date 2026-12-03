@@ -101,6 +101,7 @@ __all__ = [
     "SeriesConflictMode",
     "SeriesIn",
     "SeriesOut",
+    "SeriesPatch",
     "SeriesWrite",
     "StatusChangeIn",
     "StatusChangeOut",
@@ -1116,6 +1117,30 @@ class SeriesIn(_In):
     rule: RuleText
     time_zone: TimeZoneName | None = None
     on_conflict: SeriesConflictMode = "fail"
+
+
+class SeriesPatch(_Patch):
+    """A template change (`resources`, `fields`, `description`, `metadata`, `external_id`) updates each requested or
+    confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`, `time_zone`) ends
+    the series before its next occurrence and starts a new series there (M2 spec §7.4). `on_conflict` is how this
+    request treats rejected occurrences."""
+
+    resources: list[AllocationIn] | None = None
+    fields: Fields | None = None
+    description: Description | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+    rule: RuleText | None = None
+    start: UtcDateTime | None = None
+    end: UtcDateTime | None = None
+    time_zone: TimeZoneName | None = None
+    on_conflict: SeriesConflictMode = "fail"
+
+    _check = field_validator("resources", "fields", "metadata", "rule", "start", "end", "time_zone")(_refuse_null)
+
+    def changes(self) -> dict[str, Any]:
+        """The properties to change: `on_conflict` isn't one."""
+        return {name: value for name, value in super().changes().items() if name != "on_conflict"}
 
 
 class SeriesOut(_Out):

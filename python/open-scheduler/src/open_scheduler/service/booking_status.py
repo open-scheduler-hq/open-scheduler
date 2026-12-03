@@ -1,17 +1,29 @@
-"""Booking statuses (M2 spec §5): the history, which permission each action needs, and the 409s."""
+"""Booking statuses (M2 spec §5): the history, which permission each action needs, and the 409s; and the occurrences
+that cancelling or deleting takes out of their series (§7.4)."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from datetime import datetime
 
 from sqlalchemy import Select, delete
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
 from ..engine.statuses import StatusAction
 from ..errors import InvalidState
-from ..storage.models import Booking, BookingStatusChange
+from ..schemas import to_json_value
+from ..storage.models import Booking, BookingSeries, BookingStatusChange
 from ..storage.tenant import OSSession
 
-__all__ = ["PERMISSIONS", "TARGETS", "drop_history", "ensure_active", "invalid_transition", "record_status"]
+__all__ = [
+    "PERMISSIONS",
+    "TARGETS",
+    "add_excluded",
+    "drop_history",
+    "ensure_active",
+    "exclude_occurrence",
+    "invalid_transition",
+    "record_status",
+]
 
 PERMISSIONS = {
     StatusAction.APPROVE: "booking.approve",
@@ -56,3 +68,24 @@ def drop_history(s: OSSession, booking_ids: Select[uuid.UUID] | Sequence[uuid.UU
     """Delete the history of these bookings (a booking's delete takes its history with it)."""
     statement = delete(BookingStatusChange).where(BookingStatusChange.booking_id.in_(booking_ids))
     s.execute(statement.execution_options(synchronize_session=False))
+
+
+def add_excluded(series: BookingSeries, recurrence_ids: Iterable[datetime]) -> bool:
+    """Add occurrences to the series' `excluded`, which holds their `recurrence_id`s as UTC ISO strings in time order
+    (parsed, since strings with and without microseconds don't sort by time). Returns whether it changed."""
+    stored = {datetime.fromisoformat(text) for text in series.excluded}
+    times = stored | set(recurrence_ids)
+    if times == stored:
+        return False
+    series.excluded = [to_json_value(t) for t in sorted(times)]
+    return True
+
+
+def exclude_occurrence(s: OSSession, booking: Booking) -> None:
+    """Take a cancelled or deleted occurrence out of its series: its `recurrence_id` joins `excluded`, and the series'
+    version goes up if that changed it (M2 spec §7.4). The caller locked the series row before the booking's."""
+    if booking.series_id is None or booking.recurrence_id is None:
+        return
+    series = s.get(BookingSeries, booking.series_id, populate_existing=True)
+    if series is not None and add_excluded(series, [booking.recurrence_id]):
+        series.version += 1
