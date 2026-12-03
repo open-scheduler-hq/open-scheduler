@@ -26,6 +26,7 @@ from ..schemas import Page, PresetName, Principal, RoleAssignmentIn, RoleAssignm
 from ..storage.base import utcnow
 from ..storage.models import Role, RoleAssignment, Workspace
 from ..storage.tenant import OSSession
+from . import events
 from .context import (
     Context,
     check_filters,
@@ -144,6 +145,8 @@ def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[
     if made:
         s.add_all(made.values())
         _flush_role(s, next(iter(made.values())).name)
+        for role in made.values():
+            events.created(s, "role", role_out(role), workspace_id=None)
     found.update(made)
     return found, list(made)
 
@@ -176,7 +179,9 @@ class Roles:
             ensure_external_id_free(s, Role, data.external_id)
             s.add(role)
             _flush_role(s, data.name)
-            return role_out(role)
+            out = role_out(role)
+            events.created(s, "role", out, workspace_id=None)
+            return out
 
     def update(self, id: uuid.UUID, patch: RolePatch) -> RoleOut:
         """Removing `tenant.admin` from a role with tenant-wide assignments is refused when no other role's would
@@ -191,6 +196,7 @@ class Roles:
             role = next((r for r in roles if r.id == id), None)
             if role is None:
                 raise NotFound(f"Role {id} not found")
+            before = role_out(role)
             changed = {
                 name: value for name, value in changes.items() if getattr(role, _ATTRIBUTES.get(name, name)) != value
             }
@@ -210,7 +216,9 @@ class Roles:
             if changed:
                 role.updated_at = updated_at
             _flush_role(s, role.name)
-            return role_out(role)
+            out = role_out(role)
+            events.updated(s, "role", before, out, workspace_id=None)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         """A role that is still assigned stays (409 `role.in_use`)."""
@@ -221,6 +229,7 @@ class Roles:
                 raise NotFound(f"Role {id} not found")
             if s.scalar(select(RoleAssignment.id).where(RoleAssignment.role_id == id).limit(1)) is not None:
                 raise InUse("the role is still assigned", code="role.in_use")
+            events.deleted(s, "role", role_out(role), workspace_id=None)
             s.delete(role)
 
     def presets(self) -> list[RoleOut]:
@@ -307,6 +316,7 @@ class RoleAssignments:
                 if _unique_violation(error):
                     raise AssignmentExists("the role is already assigned to this principal here") from error
                 raise
+            events.created(s, "role_assignment", out, workspace_id=data.workspace_id)
             return out
 
     def delete(self, id: uuid.UUID) -> None:
@@ -323,6 +333,7 @@ class RoleAssignments:
             admins = _admins(locked, roles)
             if any(a.id == id for a in admins) and all(a.id == id for a in admins):
                 raise _last_admin()
+            events.deleted(s, "role_assignment", role_assignment_out(fresh), workspace_id=fresh.workspace_id)
             s.delete(fresh)
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
@@ -385,6 +396,7 @@ def bootstrap_owner(ctx: Context, user_id: str, *, reset_role: bool = False) -> 
     with ctx.write() as s:
         found, created = _ensure_presets(ctx, s, _lock_roles(s))
         owner = found["owner"]
+        before = role_out(owner)
         now = utcnow()
         wanted = PERMISSIONS if reset_role else (TENANT_ADMIN,)
         restored = tuple(p for p in PERMISSIONS if p in wanted and p not in owner.permissions)
@@ -412,6 +424,9 @@ def bootstrap_owner(ctx: Context, user_id: str, *, reset_role: bool = False) -> 
         if existing is None:
             s.add(assignment)
         s.flush()
+        events.updated(s, "role", before, role_out(owner), workspace_id=None)
+        if existing is None:
+            events.created(s, "role_assignment", role_assignment_out(assignment, owner), workspace_id=None)
         return OwnerBootstrap(
             tuple(created), role_assignment_out(assignment, owner), existing is None, restored, missing
         )

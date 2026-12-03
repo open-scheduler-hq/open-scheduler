@@ -15,6 +15,7 @@ from ..engine.rules import BlockedPeriodSpec, OnViolation
 from ..schemas import BlockedPeriodIn, BlockedPeriodOut, BlockedPeriodPatch, Page
 from ..storage.models import BlockedPeriod, BookingType, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
+from . import events
 from .context import (
     Context,
     check_filters,
@@ -71,13 +72,16 @@ class BlockedPeriods:
             )
             s.add(period)
             s.flush()
-            return blocked_period_out(period)
+            out = blocked_period_out(period)
+            events.created(s, "blocked_period", out, workspace_id=workspace.id)
+            return out
 
     def update(self, id: uuid.UUID, patch: BlockedPeriodPatch) -> BlockedPeriodOut:
         with self._ctx.write() as s:
             period = get_or_404(s, BlockedPeriod, id)
             workspace = get_or_404(s, Workspace, period.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            before = blocked_period_out(period)
             changes = patch.changes()
             issues: list[Issue] = []
             if "start" in changes or "end" in changes:
@@ -91,13 +95,16 @@ class BlockedPeriods:
                     value = [str(item) for item in value]
                 setattr(period, _COLUMNS.get(name, name), value)
             s.flush()
-            return blocked_period_out(period)
+            out = blocked_period_out(period)
+            events.updated(s, "blocked_period", before, out, workspace_id=period.workspace_id)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             period = get_or_404(s, BlockedPeriod, id)
             workspace = get_or_404(s, Workspace, period.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            events.deleted(s, "blocked_period", blocked_period_out(period), workspace_id=period.workspace_id)
             s.delete(period)
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.

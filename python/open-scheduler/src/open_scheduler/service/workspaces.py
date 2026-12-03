@@ -21,6 +21,7 @@ from ..storage.models import (
     Workspace,
     WorkspaceNode,
 )
+from . import events
 from .booking_status import drop_history
 from .context import Context, check_filters, ensure_external_id_free, get_or_404, paginate
 from .convert import workspace_out
@@ -70,24 +71,32 @@ class Workspaces:
             )
             s.add(workspace)
             s.flush()
-            return workspace_out(workspace)
+            out = workspace_out(workspace)
+            events.created(s, "workspace", out, workspace_id=workspace.id)
+            return out
 
     def update(self, id: uuid.UUID, patch: WorkspacePatch) -> WorkspaceOut:
         with self._ctx.write() as s:
             workspace = get_or_404(s, Workspace, id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            before = workspace_out(workspace)
+            self._ctx.authorize("workspace.admin", before)
             changes = patch.changes()
             if "external_id" in changes:
                 ensure_external_id_free(s, Workspace, changes["external_id"], workspace.id)
             for name, value in changes.items():
                 setattr(workspace, "meta" if name == "metadata" else name, value)
             s.flush()
-            return workspace_out(workspace)
+            out = workspace_out(workspace)
+            events.updated(s, "workspace", before, out, workspace_id=workspace.id)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             workspace = get_or_404(s, Workspace, id)
-            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            before = workspace_out(workspace)
+            self._ctx.authorize("workspace.admin", before)
+            # Everything it holds goes with it: only its own event (M3 spec §5.2).
+            events.deleted(s, "workspace", before, workspace_id=workspace.id)
             bookings = select(Booking.id).where(Booking.workspace_id == id)
             no_sync = {"synchronize_session": False}
             drop_history(s, bookings)

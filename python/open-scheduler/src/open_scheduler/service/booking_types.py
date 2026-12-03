@@ -33,6 +33,7 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingSeries, BookingType, Quota, Workspace
 from ..storage.tenant import OSSession
+from . import events
 from .context import (
     Context,
     check_filters,
@@ -113,7 +114,9 @@ class BookingTypes:
             )
             s.add(booking_type)
             s.flush()
-            return booking_type_out(booking_type)
+            out = booking_type_out(booking_type)
+            events.created(s, "booking_type", out, workspace_id=workspace.id)
+            return out
 
     def update(self, id: uuid.UUID, patch: BookingTypePatch) -> BookingTypeOut:
         with self._ctx.write() as s:
@@ -122,6 +125,7 @@ class BookingTypes:
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             if _publishes(s, booking_type, patch):
                 self._ctx.authorize("workspace.view_private", workspace_out(workspace))
+            before = booking_type_out(booking_type)
             changes = patch.changes()
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
@@ -140,7 +144,9 @@ class BookingTypes:
                     value = value.value
                 setattr(booking_type, "meta" if name == "metadata" else name, value)
             s.flush()
-            return booking_type_out(booking_type)
+            out = booking_type_out(booking_type)
+            events.updated(s, "booking_type", before, out, workspace_id=booking_type.workspace_id)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
@@ -153,6 +159,7 @@ class BookingTypes:
                 raise InUse("bookings still use this booking type", code="booking_type.in_use")
             if s.scalar(select(BookingSeries.id).where(BookingSeries.booking_type_id == id).limit(1)) is not None:
                 raise InUse("a series still uses this booking type", code="booking_type.in_use")
+            events.deleted(s, "booking_type", booking_type_out(booking_type), workspace_id=booking_type.workspace_id)
             s.delete(booking_type)
 
 

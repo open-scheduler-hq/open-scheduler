@@ -98,7 +98,12 @@ def acted(
 
 
 def deleted(
-    s: OSSession, kind: str, before: BaseModel, *, workspace_id: uuid.UUID | None, facts: Mapping[str, Any] | None = None
+    s: OSSession,
+    kind: str,
+    before: BaseModel,
+    *,
+    workspace_id: uuid.UUID | None,
+    facts: Mapping[str, Any] | None = None,
 ) -> None:
     """Record `<kind>.deleted` with the record as it was before."""
     _record(s, f"{kind}.deleted", kind, before, workspace_id, data=_dump(before), facts=facts)

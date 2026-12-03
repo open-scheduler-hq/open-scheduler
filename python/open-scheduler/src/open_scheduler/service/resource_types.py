@@ -8,6 +8,7 @@ from ..engine.fields import Issue, validate_field_defs
 from ..errors import InUse
 from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch
 from ..storage.models import Calendar, Resource, ResourceType
+from . import events
 from .context import (
     Context,
     check_filters,
@@ -61,12 +62,15 @@ class ResourceTypes:
             )
             s.add(resource_type)
             s.flush()
-            return resource_type_out(resource_type)
+            out = resource_type_out(resource_type)
+            events.created(s, "resource_type", out, workspace_id=None)
+            return out
 
     def update(self, id: uuid.UUID, patch: ResourceTypePatch) -> ResourceTypeOut:
         with self._ctx.write() as s:
             resource_type = get_or_404(s, ResourceType, id)
             self._ctx.authorize("tenant.admin", None)
+            before = resource_type_out(resource_type)
             changes = patch.changes()
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
@@ -80,7 +84,9 @@ class ResourceTypes:
             for name, value in changes.items():
                 setattr(resource_type, "meta" if name == "metadata" else name, value)
             s.flush()
-            return resource_type_out(resource_type)
+            out = resource_type_out(resource_type)
+            events.updated(s, "resource_type", before, out, workspace_id=None)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
@@ -88,4 +94,5 @@ class ResourceTypes:
             self._ctx.authorize("tenant.admin", None)
             if s.scalar(select(Resource.id).where(Resource.resource_type_id == id).limit(1)) is not None:
                 raise InUse("resources still use this resource type", code="resource_type.in_use")
+            events.deleted(s, "resource_type", resource_type_out(resource_type), workspace_id=None)
             s.delete(resource_type)

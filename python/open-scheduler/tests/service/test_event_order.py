@@ -48,7 +48,7 @@ def test_concurrent_writers_get_gapless_seqs_in_commit_order(db: Database, slow_
                 with ctx.write() as s:
                     for k in range(1 + (n + i) % 3):
                         events.created(s, "workspace", Thing(id=uuid.uuid4(), name=f"{n}-{i}-{k}"), workspace_id=None)
-        except BaseException as error:  # noqa: BLE001 — reported below
+        except BaseException as error:
             errors.append(error)
 
     def reader() -> None:

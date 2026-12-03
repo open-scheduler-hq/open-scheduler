@@ -1,12 +1,13 @@
 """Resource operations (spec §2.2, §2.3). Resources belong to the tenant; workspaces place them in their trees."""
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from ..engine.fields import Issue, validate_values, visible_values
+from ..engine.fields import FieldDef, Issue, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
 from ..storage.models import (
@@ -21,6 +22,7 @@ from ..storage.models import (
     WorkspaceNode,
 )
 from ..storage.tenant import OSSession
+from . import events
 from .context import (
     Context,
     check_filters,
@@ -33,6 +35,7 @@ from .context import (
     raise_issues,
 )
 from .convert import resource_out
+from .nodes import record_moves, tree_outs
 from .visibility import Visibility
 
 __all__ = ["Resources", "remove_node_keep_children"]
@@ -148,19 +151,22 @@ class Resources:
             )
             s.add(resource)
             _flush(s, data.user_id)
-            return Visibility(self._ctx, s).redacted_resource(resource_out(resource, defs), defs)
+            out = resource_out(resource, defs)
+            events.created(s, "resource", out, workspace_id=None, facts=_facts(defs))
+            return Visibility(self._ctx, s).redacted_resource(out, defs)
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
             self._ctx.authorize("tenant.admin", None)
+            stored_defs = field_defs(resource.resource_type.field_defs)
+            before = resource_out(resource, stored_defs)
             changes: dict[str, Any] = patch.changes()
             if changes.get("user_id") is not None and changes["user_id"] != resource.user_id:
                 # A row's user is involved in the bookings on it, private ones too (M3 spec §2.3, §4.1): linking it
                 # shows them that user, which publishes private data (§4.8). Asked tenant-wide, with the resource as
                 # it would be linked.
-                linked = resource_out(resource, field_defs(resource.resource_type.field_defs))
-                self._ctx.authorize("workspace.view_private", linked.model_copy(update={"user_id": changes["user_id"]}))
+                self._ctx.authorize("workspace.view_private", before.model_copy(update={"user_id": changes["user_id"]}))
             issues: list[Issue] = []
             if changes.get("calendar_id") is not None:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
@@ -185,12 +191,15 @@ class Resources:
                 setattr(resource, "meta" if name == "metadata" else name, value)
             _flush(s, changes.get("user_id"))
             s.expire(resource, ["resource_type"])
-            return Visibility(self._ctx, s).redacted_resource(resource_out(resource, defs), defs)
+            out = resource_out(resource, defs)
+            events.updated(s, "resource", before, out, workspace_id=None, facts=_facts(stored_defs, defs))
+            return Visibility(self._ctx, s).redacted_resource(out, defs)
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)
             self._ctx.authorize("tenant.admin", None)
+            stored_defs = field_defs(resource.resource_type.field_defs)
             # The trees it's in, then the resource (the lock order of tree writes). A tree that got the resource
             # between the first read and the resource's lock is locked as well; after that no tree can get it.
             nodes = select(WorkspaceNode).where(WorkspaceNode.resource_id == id)
@@ -203,7 +212,11 @@ class Resources:
                 raise InUse("a series still uses this resource", code="resource.in_use")
             later = [n.workspace_id for n in s.scalars(nodes) if n.workspace_id not in trees]
             self._ctx.db.lock_workspaces(s, later)
-            for node in list(s.scalars(nodes.execution_options(populate_existing=True))):
+            s.refresh(resource)
+            before = resource_out(resource, stored_defs)
+            held = list(s.scalars(nodes.execution_options(populate_existing=True)))
+            outs = {workspace_id: tree_outs(s, workspace_id) for workspace_id in sorted({n.workspace_id for n in held})}
+            for node in held:
                 remove_node_keep_children(s, node)
             # Its grants and allowances in per-resource quotas (M2 spec §6.3); with no bookings left, it has no usage.
             per_resource = select(Quota.id).where(Quota.per == "resource")
@@ -214,9 +227,19 @@ class Resources:
                     .execution_options(synchronize_session=False)
                 )
             s.delete(resource)
+            # Its nodes, grants and allowances go with it; the children its nodes held move up (M3 spec §5.2).
+            events.deleted(s, "resource", before, workspace_id=None, facts=_facts(stored_defs))
+            for workspace_id, tree in outs.items():
+                record_moves(s, workspace_id, tree, skip={n.id for n in held})
 
 
 def _shown(visibility: Visibility, resource: Resource) -> ResourceOut:
     """The resource as the user may see it: without private fields' values unless they may see them."""
     defs = field_defs(resource.resource_type.field_defs)
     return visibility.redacted_resource(resource_out(resource, defs), defs)
+
+
+def _facts(*defs: Sequence[FieldDef]) -> dict[str, list[str]]:
+    """What reading the log must hide of a resource event (M3 spec §5.1): the keys of its type's private fields, of
+    the types before and after a change of type."""
+    return {"private_keys": sorted({d.key for group in defs for d in group if d.private})}

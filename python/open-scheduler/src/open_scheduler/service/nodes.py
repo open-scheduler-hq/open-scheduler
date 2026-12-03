@@ -14,10 +14,11 @@ from ..errors import InUse, NotFound, ValidationFailed
 from ..schemas import NodeIn, NodeOut, NodePatch
 from ..storage.models import Booking, BookingResource, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
+from . import events
 from .context import Context, get_or_404, lookup, raise_issues
 from .convert import node_out, workspace_out
 
-__all__ = ["Nodes"]
+__all__ = ["Nodes", "record_moves", "tree_outs"]
 
 
 def _under(parent_id: uuid.UUID | None) -> ColumnElement[bool]:
@@ -85,6 +86,7 @@ class Nodes:
             workspace = get_or_404(s, Workspace, workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             self._lock_tree(s, workspace_id)
+            tree = tree_outs(s, workspace_id)
             if (data.resource_id is None) == (data.label is None):
                 raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
             issues: list[Issue] = []
@@ -108,7 +110,10 @@ class Nodes:
             )
             s.add(node)
             s.flush()
-            return node_out(node)
+            out = node_out(node)
+            events.created(s, "node", out, workspace_id=workspace_id)
+            record_moves(s, workspace_id, tree, skip={node.id})
+            return out
 
     def update(self, node_id: uuid.UUID, patch: NodePatch) -> NodeOut:
         with self._ctx.write() as s:
@@ -116,6 +121,7 @@ class Nodes:
             workspace = get_or_404(s, Workspace, node.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             node = self._lock_tree_and_reread(s, node)
+            tree = tree_outs(s, node.workspace_id)
             changes: dict[str, Any] = patch.changes()
             issues: list[Issue] = []
             new_parent_id: uuid.UUID | None = changes.get("parent_id", node.parent_id)
@@ -131,7 +137,10 @@ class Nodes:
             if "parent_id" in changes or "position" in changes:
                 self._move(s, node, new_parent_id, changes.get("position"))
             s.flush()
-            return node_out(node)
+            out = node_out(node)
+            events.updated(s, "node", tree[node.id], out, workspace_id=node.workspace_id)
+            record_moves(s, node.workspace_id, tree, skip={node.id})
+            return out
 
     @staticmethod
     def _would_cycle(s: OSSession, node: WorkspaceNode, new_parent_id: uuid.UUID | None) -> bool:
@@ -159,6 +168,7 @@ class Nodes:
             workspace = get_or_404(s, Workspace, node.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             node = self._lock_tree_and_reread(s, node)
+            tree = tree_outs(s, node.workspace_id)
             subtree = [node]
             frontier = [node.id]
             while frontier:
@@ -184,3 +194,24 @@ class Nodes:
             s.execute(
                 delete(WorkspaceNode).where(WorkspaceNode.id.in_(ids)).execution_options(synchronize_session=False)
             )
+            # Its subtree goes with it: only its own `deleted`, and `updated` for the siblings it shifted (§5.2).
+            events.deleted(s, "node", tree[node.id], workspace_id=node.workspace_id)
+            record_moves(s, node.workspace_id, tree, skip=set(ids))
+
+
+def tree_outs(s: OSSession, workspace_id: uuid.UUID) -> dict[uuid.UUID, NodeOut]:
+    """Every node of the workspace's tree as the API shows it, by id: what a write's events compare against."""
+    nodes = s.scalars(
+        select(WorkspaceNode).where(WorkspaceNode.workspace_id == workspace_id).order_by(WorkspaceNode.id)
+    )
+    return {node.id: node_out(node) for node in nodes}
+
+
+def record_moves(
+    s: OSSession, workspace_id: uuid.UUID, before: dict[uuid.UUID, NodeOut], *, skip: set[uuid.UUID]
+) -> None:
+    """`node.updated` for every other node of the tree that the write moved: the siblings it shifted, the children it
+    lifted (M3 spec §5.2: one changed record makes one event)."""
+    for id, out in tree_outs(s, workspace_id).items():
+        if id not in skip and id in before:
+            events.updated(s, "node", before[id], out, workspace_id=workspace_id)

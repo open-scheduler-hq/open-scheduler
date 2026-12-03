@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import delete, select
 
@@ -47,6 +48,7 @@ from ..storage.models import (
     WorkspaceNode,
 )
 from ..storage.tenant import OSSession
+from . import access, events
 from .context import (
     Context,
     check_filters,
@@ -61,7 +63,7 @@ from .context import (
 )
 from .convert import quota_allowance_out, quota_grant_out, quota_out, workspace_out
 from .quota_usage import allowance_specs, grant_specs, quota_spec, recount
-from .visibility import Visibility
+from .visibility import Visibility, subject_users
 
 __all__ = ["QuotaAllowances", "QuotaGrants", "Quotas"]
 
@@ -218,13 +220,16 @@ class Quotas(_QuotaAccess):
             )
             recount(s, quota, ids)
             s.flush()
-            return quota_out(quota)
+            out = quota_out(quota)
+            events.created(s, "quota", out, workspace_id=quota.workspace_id)
+            return out
 
     def update(self, id: uuid.UUID, patch: QuotaPatch) -> QuotaOut:
         """A change of `booking_type_ids` drops the usage of the types that left and counts the active bookings of the
         types that joined, with today's calendars. Nothing is checked again (M2 spec §6.4)."""
         with self._ctx.write() as s:
             quota = self._writable(s, id)
+            before_out = quota_out(quota)
             changes = patch.changes()
             if "booking_type_ids" in changes:
                 counted = [uuid.UUID(t) for t in quota.booking_type_ids]
@@ -269,12 +274,16 @@ class Quotas(_QuotaAccess):
                         ),
                     )
                 s.flush()
-            return quota_out(quota)
+            out = quota_out(quota)
+            events.updated(s, "quota", before_out, out, workspace_id=quota.workspace_id)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         """Deleting a quota deletes its grants, allowances and usage."""
         with self._ctx.write() as s:
             quota = self._writable(s, id)
+            # Its grants, allowances and usage go with it: only its own event (M3 spec §5.2).
+            events.deleted(s, "quota", quota_out(quota), workspace_id=quota.workspace_id)
             for model in (QuotaUsage, QuotaGrant, QuotaAllowance):
                 s.execute(delete(model).where(model.quota_id == quota.id).execution_options(**_NO_SYNC))
             s.delete(quota)
@@ -439,13 +448,19 @@ class QuotaGrants(_QuotaAccess):
             )
             s.add(grant)
             s.flush()
-            return quota_grant_out(grant)
+            out = quota_grant_out(grant)
+            events.created(
+                s, "quota_grant", out, workspace_id=quota.workspace_id, facts=_subject_facts(s, quota, subject)
+            )
+            return out
 
     def update(self, id: uuid.UUID, patch: QuotaGrantPatch) -> QuotaGrantOut:
         with self._ctx.write() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            self._require_subject(s, self._writable(s, grant.quota_id), grant.subject)
+            quota = self._writable(s, grant.quota_id)
+            self._require_subject(s, quota, grant.subject)
             s.refresh(grant)
+            before = quota_grant_out(grant)
             changes = patch.changes()
             raise_issues(
                 _range_issues(
@@ -457,12 +472,18 @@ class QuotaGrants(_QuotaAccess):
             for name, value in changes.items():
                 setattr(grant, _COLUMNS.get(name, name), value)
             s.flush()
-            return quota_grant_out(grant)
+            out = quota_grant_out(grant)
+            facts = _subject_facts(s, quota, grant.subject)
+            events.updated(s, "quota_grant", before, out, workspace_id=quota.workspace_id, facts=facts)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            self._require_subject(s, self._writable(s, grant.quota_id), grant.subject)
+            quota = self._writable(s, grant.quota_id)
+            self._require_subject(s, quota, grant.subject)
+            facts = _subject_facts(s, quota, grant.subject)
+            events.deleted(s, "quota_grant", quota_grant_out(grant), workspace_id=quota.workspace_id, facts=facts)
             s.delete(grant)
 
     def list(
@@ -510,25 +531,36 @@ class QuotaAllowances(_QuotaAccess):
             row = QuotaAllowance(quota_id=quota.id, subject=subject, amount=data.amount, valid_from=data.valid_from)
             s.add(row)
             s.flush()
-            return quota_allowance_out(row)
+            out = quota_allowance_out(row)
+            facts = _subject_facts(s, quota, subject)
+            events.created(s, "quota_allowance", out, workspace_id=quota.workspace_id, facts=facts)
+            return out
 
     def update(self, id: uuid.UUID, patch: QuotaAllowancePatch) -> QuotaAllowanceOut:
         with self._ctx.write() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            self._require_subject(s, self._writable(s, row.quota_id), row.subject)
+            quota = self._writable(s, row.quota_id)
+            self._require_subject(s, quota, row.subject)
             s.refresh(row)
+            before = quota_allowance_out(row)
             changes = patch.changes()
             if "valid_from" in changes:
                 raise_issues(_duplicate_issues(s, row.quota_id, row.subject, changes["valid_from"], row.id))
             for name, value in changes.items():
                 setattr(row, name, value)
             s.flush()
-            return quota_allowance_out(row)
+            out = quota_allowance_out(row)
+            facts = _subject_facts(s, quota, row.subject)
+            events.updated(s, "quota_allowance", before, out, workspace_id=quota.workspace_id, facts=facts)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            self._require_subject(s, self._writable(s, row.quota_id), row.subject)
+            quota = self._writable(s, row.quota_id)
+            self._require_subject(s, quota, row.subject)
+            facts = _subject_facts(s, quota, row.subject)
+            events.deleted(s, "quota_allowance", quota_allowance_out(row), workspace_id=quota.workspace_id, facts=facts)
             s.delete(row)
 
     def list(
@@ -565,3 +597,15 @@ def _duplicate_issues(
     if s.scalar(statement.limit(1)) is None:
         return []
     return [Issue("value.invalid", ("valid_from",), {"reason": "duplicate"})]
+
+
+def _subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
+    """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether the quota
+    counts a private type, the user the subject is, and the quota, which may be gone by then."""
+    counted = [uuid.UUID(t) for t in quota.booking_type_ids]
+    private = access.private_types(s, counted)
+    return {
+        "counts_private": any(private.get(t, False) for t in counted),
+        "user_id": subject_users(s, quota.per, [subject]).get(subject),
+        "quota": quota_out(quota).model_dump(mode="json"),
+    }

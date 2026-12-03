@@ -45,6 +45,7 @@ from ..schemas import (
 )
 from ..storage.models import Calendar, Resource, ResourceType
 from ..storage.tenant import OSSession
+from . import events
 from .context import (
     Context,
     check_calendar_window,
@@ -115,7 +116,9 @@ class Calendars:
             )
             s.add(row)
             s.flush()
-            return calendar_out(row)
+            out = calendar_out(row)
+            events.created(s, "calendar", out, workspace_id=None)
+            return out
 
     def update(self, id: uuid.UUID, patch: CalendarPatch) -> CalendarOut:
         with self._ctx.write() as s:
@@ -128,6 +131,7 @@ class Calendars:
                 if fresh is None:
                     raise NotFound(f"Calendar {id} not found")
                 row = fresh
+            before = calendar_out(row)
             issues: list[Issue] = []
             if patch.weeks is not None:
                 issues.extend(_week_issues(patch.weeks))
@@ -149,7 +153,9 @@ class Calendars:
             for name, value in changes.items():
                 setattr(row, "meta" if name == "metadata" else name, _dump(value) if name in _CONTENT else value)
             s.flush()
-            return calendar_out(row)
+            out = calendar_out(row)
+            events.updated(s, "calendar", before, out, workspace_id=None)
+            return out
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
@@ -170,6 +176,7 @@ class Calendars:
             row = s.get(Calendar, id, populate_existing=True)
             if row is None:
                 raise NotFound(f"Calendar {id} not found")
+            events.deleted(s, "calendar", calendar_out(row), workspace_id=None)
             s.delete(row)
 
     def working_time(
