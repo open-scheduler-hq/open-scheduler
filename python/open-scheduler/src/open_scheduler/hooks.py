@@ -9,6 +9,19 @@ from starlette.requests import Request
 
 __all__ = ["ACTIONS", "AllowAll", "AuthCheck", "BookingFacts", "Hooks", "User"]
 
+# The actions the service asks about, and their targets (spec §4.7, M2 spec §5, M3 spec §3.1):
+# - `tenant.admin`: None. Creating workspaces; resource types, resources and calendars; reading every assignment.
+# - `workspace.view`, `workspace.admin`: the workspace (`WorkspaceOut`): reading it and its parts; changing them.
+# - `workspace.book`: the workspace, for the timeline's `actions`: may the user book here at all?
+# - `booking.create`: the `BookingDraft` (for a series, each occurrence's).
+# - `booking.update`: the stored `BookingOut`, then the `BookingDraft`, so nobody moves a booking where they can't book.
+# - `booking.delete`, `booking.cancel`: the stored `BookingOut`.
+# - `booking.approve`: the stored `BookingOut` (approving, declining, and whose status-change comments show), or the
+#   `BookingDraft` of a create or update that chooses `confirmed` where the type needs approval.
+# - `booking.override`: the `BookingDraft` of a write that sets `override_rules`.
+# - `role.write`: the `RoleOut`, as stored and as it would be saved.
+# - `role.assign`: the `RoleAssignmentOut`, with its role.
+# `open_scheduler.permissions.decide()` answers them from the user's role assignments (M3 spec §3.3).
 ACTIONS = (
     "tenant.admin",
     "workspace.view",
