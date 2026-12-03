@@ -603,7 +603,7 @@ most hosts can use as it is, or with rules of their own on top:
 | `booking.book_any` | the same for any booking | `planner`, `admin`, `owner` |
 | `booking.approve` | approving and declining requests you aren't involved in, and booking `confirmed` where the type needs approval | `approver`, `admin`, `owner` |
 | `booking.self_approve` | the same for bookings you're involved in | `admin`, `owner` |
-| `booking.view_private` | private bookings in full (private types come with M3's part B) | `owner` |
+| `booking.view_private` | private bookings and private fields in full (section 10) | `owner` |
 | `booking.override_rules` | saving through a broken rule, with `override_rules` | `admin`, `owner` |
 
 **Whose booking is it?** Every booking has `booked_for`, the user it's for. When a write doesn't say, it's the user of
@@ -745,6 +745,101 @@ those tenant-wide:
 allow the new ones as later milestones add them, or users lose access: with M3's part B, every read of a booking asks
 `booking.view`. Over HTTP, roles are at `/v1/roles` (`POST /v1/roles/presets` creates the missing presets) and
 assignments at `/v1/role-assignments`.
+
+## 10. Privacy
+
+Some bookings are nobody else's business: sick leave is health data under the GDPR. A booking type with
+`privacy: "private"` shows its bookings only to the users involved in them (section 9) and to those allowed
+`booking.view_private`. Everyone else who may view the workspace sees a block that says the type's `private_label`,
+such as "Absent", or the UI's word for "Private" when it's empty. Types whose very names are sensitive should share a
+label, since different labels tell the blocks apart.
+
+A single field can be private too: `private: true` on its definition, on a booking type or a resource type. A
+booking's private fields show to users allowed `booking.view_private` on it: in the ready-made model, those involved
+and roles with that permission. A resource's private fields show to users allowed `resource.view_private`: tenant
+admins and the user the resource is. Everyone else gets the record without them, as if they weren't set; `field_defs`
+still list them, marked `private`. Continuing the example:
+
+```python
+from open_scheduler.engine.fields import FieldDef, FieldType
+
+with model.session(tenant_id="default", user=alice) as s:
+    sick_leave = s.booking_types.create(
+        BookingTypeIn(
+            workspace_id=team.id,
+            name="Sick leave",
+            granularity="day",
+            privacy="private",  # only those involved, and `booking.view_private`, see its bookings
+            private_label="Absent",  # what everyone else sees
+            field_defs=[FieldDef(key="note", label="Note", type=FieldType.TEXT)],
+        )
+    )
+    sick_day = s.bookings.create(
+        BookingIn(
+            booking_type_id=sick_leave.id,
+            start=datetime(2027, 2, 4, tzinfo=BERLIN),  # Thursday
+            end=datetime(2027, 2, 5, tzinfo=BERLIN),
+            resources=[AllocationIn(resource_id=bob_row.id)],  # Bob's row, so it's for Bob
+            fields={"note": "Doctor's note on file"},
+        )
+    )
+
+with model.session(tenant_id="default", user=dana) as s:  # Dana may view Team, but she isn't involved
+    week = s.timeline(team.id, start=datetime(2027, 2, 1, tzinfo=BERLIN), end=datetime(2027, 2, 8, tzinfo=BERLIN))
+    [block] = week.private_bookings
+    print(block.label, block.start == sick_day.start)  # Absent True
+    print(sorted(block.model_dump()))  # ['end', 'id', 'label', 'resources', 'start']
+    print(sick_day.id in {booking.id for booking in week.bookings})  # False
+    try:
+        s.bookings.get(sick_day.id)
+    except Forbidden as error:  # 403 over HTTP
+        print(error.code)  # forbidden
+
+with model.session(tenant_id="default", user=bob) as s:  # his own sick day
+    print(s.bookings.get(sick_day.id).fields)  # {'note': "Doctor's note on file"}
+```
+
+**Every read follows.** A booking the user may not view is left out of lists (`GET /v1/bookings`,
+`GET /v1/series`) and is 403 on its own, its history included. On the timeline it's a block in `private_bookings`
+with exactly `id`, `resources`, `start`, `end` and `label`; the block's `id` comes from the booking's, so it stays
+the same across changes without telling when the booking was made. Where an answer names other bookings, in
+conflicts, the `overlap` rule's findings and a series' skipped or rejected occurrences, it lists those the user may
+view and counts the others: `private` in this workspace, `other_workspaces` elsewhere. A history's comments show to
+the users involved and to those who may approve the booking. Other workspaces' bookings that block this tree's rows
+come in `others`, with `other_booking_types` and `other_workspaces` to name them, when the user may view them, and
+as load in `busy` when not.
+
+**Writing what you can't see.** An update replaces `fields` as a whole. For a user who may not see the booking's
+private fields, those keep their stored values, and sending one is 422 `field.private`. Every write asks
+`booking.view` on the booking as stored and as it would be saved, so nobody changes a booking they can't see, or
+makes one they couldn't see afterwards. Answers to writes are redacted like reads.
+
+**Quotas** that count a private type tell about private bookings through their numbers. So each subject's balance,
+grants, allowances, dry-run usage and quota findings show only to the subject and to users allowed
+`quota.view_private`. A refused booking still tells a planner that the subject has no room left, without the
+numbers.
+
+**Publishing** asks for more. Making a private type public, making a private field public, or removing a private
+field (whose stored values would show if a public field took its key) asks `workspace.view_private` as well as
+`workspace.admin`: an admin who can't see private data can't publish it. A resource type's fields need
+`tenant.admin`, whose holders see resources' private fields anyway.
+
+The actions your hook is asked for privacy, and what `decide()` needs for each:
+
+| Action | Asked | `decide()` allows it with |
+|---|---|---|
+| `booking.view` | for every read of a booking, and before every write to one | `workspace.view`, and the type is public, or they're involved, or `booking.view_private` |
+| `booking.view_private` | for a booking's private fields | `workspace.view`, and they're involved or `booking.view_private` |
+| `resource.view_private` | for a resource's private fields | `tenant.admin`, tenant-wide, or the resource is the user |
+| `quota.view_private` | for one subject's numbers, in a quota that counts a private type | the subject is the user, or `workspace.view` and `booking.view_private` |
+| `workspace.view_private` | to make private data public | `workspace.view` and `booking.view_private` |
+
+No preset short of `owner` has `booking.view_private`; give it with a role of your own, such as "HR".
+Plugins receive everything, since they run inside your app.
+
+`<os-timeline>` draws a private block as a read-only grey bar with its label, and another workspace's booking as a
+read-only, faded bar whose tooltip names its workspace. Neither opens the editor or the menu. Their colours come from
+`--os-private-color`, `--os-private-border-color`, `--os-private-text-color` and `--os-other-opacity`.
 
 ## The REST API
 

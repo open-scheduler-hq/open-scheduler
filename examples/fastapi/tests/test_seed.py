@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TypeAlias
 
 import pytest
-from open_scheduler.errors import Conflict, ValidationFailed
+from open_scheduler.errors import Conflict, Forbidden, ValidationFailed
 from open_scheduler.permissions import PRESETS
 from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut, QuotaOut
 from open_scheduler.service import Scheduler, SchedulerSession
@@ -111,7 +111,10 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
             ("Booking", "shared", "reject", Decimal(1), "minute", 30, [duration, working_time]),
             ("Maintenance", "everywhere", "reject", None, "any", 1, []),
         ],
-        "Vacation": [("Vacation", "everywhere", "warn", None, "half_day", 1, [overlap])],
+        "Vacation": [
+            ("Vacation", "everywhere", "warn", None, "half_day", 1, [overlap]),
+            ("Sick leave", "everywhere", "warn", None, "day", 1, []),
+        ],
         "Projects": [("Allocation", "shared", "warn", Decimal(50), "day", 1, [])],
         "On-call": [("On-call", "workspace", "warn", None, "any", 1, [])],
     }
@@ -192,7 +195,7 @@ def test_a_year_end_closing_stops_vacations_with_a_warning(scheduler: Scheduler,
     vacation = report.workspaces["Vacation"]
     with open_session(scheduler) as s:
         [closing] = s.blocked_periods.list(vacation.id).items
-        [vacation_type] = s.booking_types.list(vacation.id).items
+        [vacation_type] = [t for t in s.booking_types.list(vacation.id).items if t.name == "Vacation"]
         saved = s.bookings.create(
             BookingIn(
                 booking_type_id=vacation_type.id,
@@ -237,6 +240,7 @@ def test_each_warning_case_shows_once(report: SeedReport) -> None:
         "alice_zephyr": ["booking.over_capacity"],  # staffing: Alice at 120 %
         "alice_vacation": ["booking.over_capacity"],  # a vacation over her project allocation
         "alice_on_call": ["booking.over_capacity"],  # on call while still on vacation
+        "bob_sick": ["booking.over_capacity"],  # a private sick day over his allocation
     }
     assert report.bookings["alice_zephyr"].warnings[0].params["load"] == 120
 
@@ -259,6 +263,26 @@ def test_projects_shows_alices_vacation_in_detail_or_as_busy(scheduler: Schedule
     assert [b.resource_id for b in own.busy] == []
     assert [w.name for w in own.other_workspaces] == ["Vacation"]
     assert {t.name for t in own.other_booking_types} == {"Vacation"}
+
+
+def test_bobs_sick_day_shows_only_as_absent_to_whom_may_not_see_it(scheduler: Scheduler, report: SeedReport) -> None:
+    """A private type with a private note (M3 spec §4): Alice, the owner, sees it all; Chris, a member of Vacation,
+    sees an "Absent" block on Bob's row and may not read the booking."""
+    sick = report.bookings["bob_sick"]
+    assert (sick.start, sick.end, sick.description) == (berlin(day(3)), berlin(day(4)), "Flu")
+    hooked = Scheduler(scheduler.db, DemoHooks(), load_entry_points=False)
+    vacation = report.workspaces["Vacation"].id
+    with hooked.session(TENANT_ID, USERS["alice"]) as s:
+        kind = s.booking_types.get(sick.booking_type_id)
+        assert (kind.name, kind.privacy, kind.private_label) == ("Sick leave", "private", "Absent")
+        assert [(d.key, d.private) for d in kind.field_defs] == [("note", True)]
+        assert s.bookings.get(sick.id).fields == {"note": "Doctor's note on file"}
+    with hooked.session(TENANT_ID, USERS["chris"]) as s:
+        timeline = s.timeline(vacation, start=berlin(day(0)), end=berlin(day(7)))
+        assert [(b.label, b.start) for b in timeline.private_bookings] == [("Absent", berlin(day(3)))]
+        assert sick.id not in {b.id for b in timeline.bookings}
+        with pytest.raises(Forbidden):
+            s.bookings.get(sick.id)
 
 
 def test_a_microscopy_training_repeats_on_thursday_afternoons(scheduler: Scheduler, report: SeedReport) -> None:
@@ -343,6 +367,7 @@ def test_vacations_need_approval_and_the_sample_ones_are_confirmed(scheduler: Sc
         "Booking": "none",
         "Maintenance": "none",
         "Vacation": "required",
+        "Sick leave": "none",
         "Allocation": "none",
         "On-call": "none",
     }
@@ -352,7 +377,7 @@ def test_vacations_need_approval_and_the_sample_ones_are_confirmed(scheduler: Sc
 def test_annual_leave_is_25_days_a_year_per_person(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
         quota = vacation_quota(s, report)
-        [vacation] = s.booking_types.list(report.workspaces["Vacation"].id).items
+        [vacation] = [t for t in s.booking_types.list(report.workspaces["Vacation"].id).items if t.name == "Vacation"]
         ids = {name: str(id) for name, id in resource_ids(s).items()}
         allowances = s.quota_allowances.list(quota.id).items
         grants = s.quota_grants.list(quota.id).items

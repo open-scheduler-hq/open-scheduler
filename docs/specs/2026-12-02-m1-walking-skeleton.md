@@ -66,7 +66,9 @@ web component. It tests the riskiest parts early:
   - `metadata`: a JSON object, `{}` by default, up to 16 KiB when serialized. Free-form data for host apps and plugins,
     for example an HR system's employee id. The engine doesn't check it and the UI doesn't show it. It is **not
     confidential**: anyone who can read the record can read its `metadata` and `fields`. Don't put secrets or
-    sensitive personal data there; M3 adds finer visibility.
+    sensitive personal data there; M3 adds finer visibility (done: private booking types and private fields, M3
+    spec §4; a booking's `metadata` is hidden only with the rest of a private booking, so sensitive data belongs in
+    a private field).
   - `external_id`: an optional string of up to 255 characters, unique per tenant within its table, and indexed, so
     other systems can look records up by their own ids.
 
@@ -480,7 +482,7 @@ Errors use the standard problem format (RFC 9457, `application/problem+json`) wi
   "detail": "Microscope 2 is fully booked from 10:00 to 12:00 UTC.",
   "params": {"resource_id": "…", "resource_name": "Microscope 2", "start": "…", "end": "…"},
   "conflicts": [{"resource_id": "…", "start": "…", "end": "…", "load": 2, "capacity": 1, "reject": true,
-                 "booking_ids": ["…"], "other_workspaces": 0}]
+                 "booking_ids": ["…"], "private": 0, "other_workspaces": 0}]
 }
 ```
 
@@ -489,7 +491,9 @@ Errors use the standard problem format (RFC 9457, `application/problem+json`) wi
 - For `booking.conflict`, `params` describes the first rejecting overflow; `conflicts` lists every overflow, rejecting
   or not, each with its `reject` flag.
 - Involved bookings of the caller's own workspace appear in `booking_ids`; the booking being saved is never listed.
-  Bookings of other workspaces are only counted, in `other_workspaces`.
+  Bookings of other workspaces are only counted, in `other_workspaces`. (M3 spec §4.4 changed this: `booking_ids`
+  lists the bookings the user may view, from any workspace, and the others are counted, in `private` when they're in
+  the caller's workspace and in `other_workspaces` when not.)
 - `type` is left out, which per RFC 9457 means `about:blank`.
 
 | Status | `code` | When |

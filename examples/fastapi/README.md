@@ -43,7 +43,7 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 | Workspace | Tree | Booking types |
 |---|---|---|
 | Lab equipment | Erlangen → Lab A → Microscope 1, Microscope 2; Erlangen → Laptops (capacity 10) | Booking (`shared`, amount 1, `reject`; 30-minute steps, 30 minutes to 8 hours, within working time); Maintenance (`everywhere`, `reject`) |
-| Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person; needs approval) |
+| Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person; needs approval); Sick leave (`everywhere`, `warn`; whole days; private, labelled "Absent", with a private note) |
 | Projects | Alice, Bob, Chris | Allocation (`shared`, amount 50 %, `warn`; whole days) |
 | On-call | Alice, Bob | On-call (`workspace`, `warn`) |
 
@@ -83,7 +83,8 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   bar snaps back. Nights, weekends and holidays are shaded; hover over one to see its name. Microscope 2 is in
   maintenance on Thursday. Next Tuesday afternoon all 10 laptops are out, so an 11th is refused.
 - **Projects:** Alice is on two projects at 60 % each from Wednesday to Friday, which was saved with a warning. Next
-  week her vacation shows as a grey busy block: other workspaces see that she's away, not why.
+  week her vacation shows on her row: as a faded bar from the Vacation workspace to Alice and Chris, who may view
+  Vacation, and as a grey busy block to Dana, who sees that Alice is away, not why.
 - **Vacation:** vacations move in half days. Drop Chris's vacation on Alice's row: she's on vacation already, so it
   snaps back. Drag one into the year-end closing: it's saved, with a warning.
 - **On-call:** an on-call shift doesn't use anyone's project capacity, but Alice's next weekend starts while she's
@@ -92,6 +93,10 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   waiting for approval. Signed in as Alice, right-click it and pick Approve or Decline, with a comment if you like:
   approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, the menu offers no Approve or Decline:
   he can't approve his own request. Cancel takes a request or a vacation off the timeline.
+- **Privacy:** Bob is off sick on Thursday, a private "Sick leave" with a private note. Signed in as Chris, the
+  Vacation workspace shows a grey "Absent" block on Bob's row that opens nothing, and
+  `GET /scheduler/v1/bookings/{id}` is 403 for him; in Projects, Bob's sick day is a busy block. Signed in as Alice,
+  who may see private data, it's "Sick leave", and the API shows the note.
 - **Permissions:** sign in as Dana. She sees Lab equipment, Projects and On-call, but not Vacation; her bars can't be
   moved, and drawing does nothing. Sign in as Bob and drag his request onto Alice's row: it would be hers, so it snaps
   back with the permission message.

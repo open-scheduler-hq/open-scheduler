@@ -181,7 +181,10 @@ workspaces' bookings (`cls: 'os-other'`) carry `readOnly`, `draggable: false` an
 everywhere: `beforeEventEdit` returns false (so no read-only editor either), `processItems` returns false (no menu),
 the drop, Delete and status handlers skip them. A private block's id is the server's name-based block id; another
 workspace's booking keeps its own id, and gets assignments only on this tree's rows, since Bryntum has no row for its
-other resources.
+other resources. Our stylesheet in the shadow root styles them (`.b-sch-event.os-private`, `.b-sch-event.os-other`,
+since `cls` lands on `.b-sch-event`). A host page's CSS can't reach in, but custom properties inherit through the
+shadow boundary, so hosts restyle them with `--os-private-color`, `--os-private-border-color`,
+`--os-private-text-color` and `--os-other-opacity` (checked end to end in `privacy.spec.ts`).
 
 **Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
 each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved

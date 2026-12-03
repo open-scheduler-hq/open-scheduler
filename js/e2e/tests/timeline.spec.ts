@@ -10,7 +10,6 @@ import {
   DAY,
   drag,
   HOUR,
-  NEXT_WEEK,
   nextWrite,
   open,
   row,
@@ -137,33 +136,6 @@ test('a drop on a resource the booking already has snaps back without asking the
   await expect(toast(page)).toHaveText('This booking already includes that resource.');
   await expect.poll(async () => Math.round((await center(laptops)).y - before.y)).toBe(0);
   expect(writes).toEqual([]);
-});
-
-test("Dana, who doesn't look at Vacation, sees Alice's vacation in Projects as a busy block", async ({ page }) => {
-  await open(page, NEXT_WEEK, 'Dana');
-  await showWorkspace(page, 'Projects', ['Alice', 'Bob', 'Chris']);
-  const alice = await rowId(page, 'Alice');
-  const busy = page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${alice}"][data-assignment-id^="busy:"]`);
-  await expect(busy).toHaveText('Busy');
-  await busy.hover();
-  await expect(page.locator('os-timeline .b-sch-event-tooltip')).toHaveText('Booked in other workspaces: 100');
-});
-
-test('Alice sees her vacation in Projects as a read-only bar that names its workspace', async ({ page }) => {
-  await open(page, NEXT_WEEK);
-  await showWorkspace(page, 'Projects', ['Alice', 'Bob', 'Chris']);
-  const alice = await rowId(page, 'Alice');
-  const other = page
-    .locator(`os-timeline .b-sch-event-wrap[data-resource-id="${alice}"]`)
-    .filter({ has: page.locator('.os-other') });
-  await expect(other).toHaveText('Vacation');
-  await other.hover();
-  await expect(page.locator('os-timeline .b-sch-event-tooltip')).toContainText('Workspace: Vacation');
-  await other.click({ button: 'right' });
-  await other.dblclick();
-  await page.waitForTimeout(500); // what would open has had time to
-  await expect(page.locator('os-timeline .b-menu')).toBeHidden();
-  await expect(page.locator('os-timeline .b-event-editor')).toBeHidden();
 });
 
 test('a booking over capacity of a warn type is saved, with a warning', async ({ page }) => {

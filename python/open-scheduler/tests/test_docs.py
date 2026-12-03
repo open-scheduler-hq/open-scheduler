@@ -17,9 +17,9 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 12, (
+    assert len(blocks) == 13, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
-        "calendars, booking rules, approvals, quotas, series, and the two on permissions"
+        "calendars, booking rules, approvals, quotas, series, the two on permissions, and privacy"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -37,3 +37,4 @@ def test_the_guide_tells_hosts_what_the_spec_asks_it_to() -> None:
     assert "link people's rows to their users" in guide  # M3 spec §2.3, before giving them `member`
     assert "roles bootstrap --url" in guide  # M3 spec §3.4: how the first owner comes in
     assert "allow the new ones as later milestones add them" in guide  # M3 spec §3.1
+    assert "Plugins receive everything" in guide  # M3 spec §4.4: privacy doesn't reach into the host's own code

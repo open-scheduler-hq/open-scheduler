@@ -14,11 +14,13 @@ spec §4):
   10 weeks, a series (M2 spec §7): the weeks when the lab is closed then are skipped.
 - Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %.
   Allocations are whole days.
-- Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows her busy); Chris's,
-  which ends at noon. Vacations are half days, one person's never overlap, and the year-end closing warns about them.
-  They need approval, which only Alice may give; the sample's own are confirmed. Bob asks for a week off three weeks
-  on, a request that waits for her. "Annual leave" allows 25 days a year per person: Chris, part-time, gets
-  15, and Alice carries 3 days over into the next year, to take by the end of March (M2 spec §11).
+- Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows it to those who may
+  view Vacation, and her load to others); Chris's, which ends at noon. Vacations are half days, one person's never
+  overlap, and the year-end closing warns about them. They need approval, which only Alice may give; the sample's own
+  are confirmed. Bob asks for a week off three weeks on, a request that waits for her. "Annual leave" allows 25 days a
+  year per person: Chris, part-time, gets 15, and Alice carries 3 days over into the next year, to take by the end of
+  March (M2 spec §11). "Sick leave" is private (M3 spec §4), labelled "Absent", with a private note: Bob is off sick
+  on Thursday, which Chris sees only as an "Absent" block, and Projects as Bob's load.
 - On-call: Bob's weekend, and Alice's, which starts while she's still on vacation (a warning).
 - Permissions (M3 spec §9): the preset roles. Alice is `owner`, tenant-wide. The group `staff` (Bob and Chris) is
   `member` in Vacation; Bob is `member` in Lab equipment and On-call; Chris and Dana are `viewer` in Lab equipment and
@@ -37,7 +39,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import TypeAlias
+from typing import Any, TypeAlias
 from zoneinfo import ZoneInfo
 
 from open_scheduler.engine.fields import FieldDef, FieldOption, FieldType
@@ -62,6 +64,7 @@ from open_scheduler.schemas import (
     OverlapRuleIn,
     Principal,
     PrincipalKind,
+    Privacy,
     QuotaAllowanceIn,
     QuotaGrantIn,
     QuotaIn,
@@ -192,7 +195,17 @@ class _Seed:
                     granularity="half_day",
                     rules=(OverlapRuleIn(kind="overlap"),),  # with no types named: another vacation
                     approval="required",
-                )
+                ),
+                BookingTypeDef(
+                    "Sick leave",
+                    "#64748b",
+                    Blocks.EVERYWHERE,
+                    OnConflict.WARN,
+                    granularity="day",
+                    privacy="private",
+                    private_label="Absent",
+                    field_defs=(FieldDef(key="note", label="Note", type=FieldType.TEXT, private=True),),
+                ),
             ],
         )
         self.workspace(
@@ -430,6 +443,7 @@ class _Seed:
         start: datetime,
         end: datetime,
         description: str | None = None,
+        fields: dict[str, Any] | None = None,
     ) -> None:
         resources = [
             AllocationIn(resource_id=self.resources[share])
@@ -444,6 +458,7 @@ class _Seed:
                 end=end,
                 resources=resources,
                 description=description,
+                fields=fields or {},
                 status="confirmed",  # the sample's own: vacations need approval, which the seed gives itself
             )
         )
@@ -474,6 +489,7 @@ class _Seed:
         # Vacation: Chris's fits, and ends at noon; Alice's lies over her Project Apollo allocation.
         book("chris_vacation", "Vacation", ["Chris"], at(7), at(9, 12), "Moving house")
         book("alice_vacation", "Vacation", ["Alice"], at(7), at(12), "Family visit")
+        book("bob_sick", "Sick leave", ["Bob"], at(3), at(4), "Flu", {"note": "Doctor's note on file"})  # private
         # On-call counts only in its own workspace, but vacations count everywhere.
         book("bob_on_call", "On-call", ["Bob"], at(4, 17), at(7, 9))
         book("alice_on_call", "On-call", ["Alice"], at(11, 17), at(14, 9))
@@ -506,6 +522,9 @@ class BookingTypeDef:
     minute_step: int = 1
     rules: tuple[RuleIn, ...] = ()
     approval: Approval = "none"
+    privacy: Privacy = "public"
+    private_label: str = ""
+    field_defs: tuple[FieldDef, ...] = ()
 
     def input(self, workspace_id: uuid.UUID) -> BookingTypeIn:
         return BookingTypeIn(
@@ -519,6 +538,9 @@ class BookingTypeDef:
             minute_step=self.minute_step,
             rules=list(self.rules),
             approval=self.approval,
+            privacy=self.privacy,
+            private_label=self.private_label,
+            field_defs=list(self.field_defs),
         )
 
 
