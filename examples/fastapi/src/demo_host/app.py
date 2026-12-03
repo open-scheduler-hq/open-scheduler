@@ -1,15 +1,17 @@
 """The demo host (spec §7): Open Scheduler's API under /scheduler, a demo login and one page with <os-timeline>.
 
-    demo-host --db demo.db --port 8000
+    demo-host --db demo.db --port 8000 [--stream-max-age SECONDS]
 
 NOT SECURE: anyone who can open the page can sign in as any demo user. So the server listens on 127.0.0.1 only, and
 the cookie's secret is new at every start, which signs everyone out.
 """
 
 import argparse
+import math
 import secrets
 import sys
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 
 import uvicorn
@@ -17,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from open_scheduler.api import create_app
 from open_scheduler.hooks import User
+from open_scheduler.service.stream import DEFAULT_MAX_AGE
 from open_scheduler.storage import Database, migrate
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
@@ -33,6 +36,8 @@ STATIC_DIR = PROJECT_DIR / "static"
 # The standalone <os-timeline> bundle, built by `just build` (Bryntum and @open-scheduler/core included).
 ELEMENTS_DIR = PROJECT_DIR.parents[1] / "js" / "elements" / "dist" / "standalone"
 BUNDLE = "os-elements.js"
+# Seconds uvicorn waits for open connections when it stops: a timeline's stream would keep it waiting 15 minutes.
+SHUTDOWN_SECONDS = 5
 
 
 class Login(BaseModel):
@@ -44,8 +49,9 @@ class SessionOut(BaseModel):
     users: list[User]
 
 
-def create_host(database_url: str, *, elements_dir: Path) -> FastAPI:
-    """The demo app. Run the migrations first (`main` does)."""
+def create_host(database_url: str, *, elements_dir: Path, stream_max_age: timedelta = DEFAULT_MAX_AGE) -> FastAPI:
+    """The demo app. Run the migrations first (`main` does). `stream_max_age`: how long a timeline's stream runs before
+    the page loads the timeline again."""
     hooks = DemoHooks()
     host = FastAPI(title="Open Scheduler demo host", openapi_url=None, docs_url=None, redoc_url=None)
     host.add_middleware(
@@ -77,7 +83,7 @@ def create_host(database_url: str, *, elements_dir: Path) -> FastAPI:
         request.session.clear()
         return Response(status_code=204)
 
-    host.mount("/scheduler", create_app(database_url, hooks))
+    host.mount("/scheduler", create_app(database_url, hooks, stream_max_age=stream_max_age))
     host.mount("/elements", StaticFiles(directory=elements_dir, check_dir=False), name="elements")
     return host
 
@@ -88,6 +94,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--db", default="demo.db", help="SQLite file, created if missing (default: demo.db)")
     parser.add_argument("--port", type=int, default=8000, help="port (default: 8000)")
+    parser.add_argument(
+        "--stream-max-age",
+        type=_seconds,
+        default=DEFAULT_MAX_AGE.total_seconds(),
+        metavar="SECONDS",
+        help="how long a timeline's stream runs before the page loads the timeline again (default: 900)",
+    )
     args = parser.parse_args(argv)
     if not (ELEMENTS_DIR / BUNDLE).is_file():
         print(
@@ -100,8 +113,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     migrate(database.engine)
     database.engine.dispose()
     print(f"Open Scheduler demo: http://{HOST}:{args.port}/ (demo login, not secure)", flush=True)
-    uvicorn.run(create_host(url, elements_dir=ELEMENTS_DIR), host=HOST, port=args.port)
+    host = create_host(url, elements_dir=ELEMENTS_DIR, stream_max_age=timedelta(seconds=args.stream_max_age))
+    uvicorn.run(host, host=HOST, port=args.port, timeout_graceful_shutdown=SHUTDOWN_SECONDS)
     return 0
+
+
+def _seconds(value: str) -> float:
+    seconds = float(value)
+    if not (seconds > 0 and math.isfinite(seconds)):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a positive number of seconds")
+    return seconds
 
 
 if __name__ == "__main__":

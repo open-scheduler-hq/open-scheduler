@@ -4,12 +4,13 @@
  * The web server loads the sample data into a fresh SQLite file, around a fixed day, and serves it on a free port.
  * The sample's workspaces keep Berlin time, which the timeline shows; server and browser run in UTC (one test runs the
  * browser in New York), so positions and messages don't depend on the machine. The element's bundle must be built
- * first: `just e2e` does both.
+ * first: `just e2e` does both. A second server, with data of its own, runs streams that restart every two seconds
+ * for the project `restart` (tests/restart.spec.ts).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
@@ -30,8 +31,9 @@ function freePort(): Promise<number> {
   });
 }
 
-// Playwright loads this file again in each worker process; the environment carries the port and database over.
+// Playwright loads this file again in each worker process; the environment carries the ports and database over.
 process.env.OS_E2E_PORT ??= String(await freePort());
+process.env.OS_E2E_RESTART_PORT ??= String(await freePort());
 if (!process.env.OS_E2E_DB) {
   const folder = mkdtempSync(join(tmpdir(), 'os-e2e-'));
   process.env.OS_E2E_DB = join(folder, 'e2e.db');
@@ -45,10 +47,26 @@ if (!process.env.OS_E2E_DB) {
 }
 const port = process.env.OS_E2E_PORT;
 const db = process.env.OS_E2E_DB;
+const restartPort = process.env.OS_E2E_RESTART_PORT;
+const restartDb = join(dirname(db), 'restart.db');
+/** Seconds the `restart` project's streams run (tests/restart.spec.ts). */
+const RESTART_MAX_AGE = 2;
+const browser = { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 800 } };
+
+function demoHost(database: string, onPort: string, options = '') {
+  return {
+    command: `uv run demo-seed --fresh --db "${database}" --today ${TODAY} && uv run demo-host --db "${database}" --port ${onPort}${options}`,
+    cwd: HOST_DIR,
+    env: { TZ: 'UTC' },
+    url: `http://127.0.0.1:${onPort}/`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+  };
+}
 
 export default defineConfig({
   testDir: 'tests',
-  // One server and one database, and the tests change bookings: one at a time, in file order.
+  // One server and one database for each project, and the tests change bookings: one at a time, in file order.
   workers: 1,
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
@@ -59,13 +77,13 @@ export default defineConfig({
     timezoneId: 'UTC',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 800 } } }],
-  webServer: {
-    command: `uv run demo-seed --fresh --db "${db}" --today ${TODAY} && uv run demo-host --db "${db}" --port ${port}`,
-    cwd: HOST_DIR,
-    env: { TZ: 'UTC' },
-    url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  projects: [
+    { name: 'chromium', testIgnore: /restart\.spec\.ts$/, use: browser },
+    {
+      name: 'restart',
+      testMatch: /restart\.spec\.ts$/,
+      use: { ...browser, baseURL: `http://127.0.0.1:${restartPort}` },
+    },
+  ],
+  webServer: [demoHost(db, port), demoHost(restartDb, restartPort, ` --stream-max-age ${RESTART_MAX_AGE}`)],
 });

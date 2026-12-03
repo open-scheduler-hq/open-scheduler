@@ -212,7 +212,7 @@ export class OsTimeline extends HTMLElement {
   /** The "offline" mark, shown while the stream is down. */
   readonly #offline: HTMLDivElement;
   readonly #reloadSoon = new Throttle(() => void this.#requestLoad('reload'), RELOAD_EVERY_MS);
-  /** Holds on the bars the user drags, resizes, edits or changes: live changes to them, and loads, wait. */
+  /** Holds on the bars the user drags, resizes, edits or changes, and the open editor: their changes and loads wait. */
   #holding = 0;
   #dragHold: (() => void) | undefined;
   #resizeHold: (() => void) | undefined;
@@ -248,10 +248,12 @@ export class OsTimeline extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#schedule();
   }
 
   disconnectedCallback(): void {
+    this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
     this.#loadToken++;
     this.#stopLive();
     this.#reloadSoon.cancel();
@@ -705,9 +707,15 @@ export class OsTimeline extends HTMLElement {
 
   #onEditorShow = ({ editor, eventRecord }: { editor: EditorPopup; eventRecord: EventModel }) => {
     this.#editing = eventRecord;
-    // The editor saves against the version it opened with: live changes to the booking wait until it closes.
+    // The editor saves against the version it opened with: live changes to the booking wait until it closes. So do
+    // loads, which would close it and lose what the user typed, also on a new booking, which holds no bar.
     this.#releaseEditor();
-    this.#editorHold = this.#holdAll([eventRecord]);
+    const held = this.#holdAll([eventRecord]);
+    const busy = this.#busyUntil();
+    this.#editorHold = () => {
+      held();
+      busy();
+    };
     const fields = editor.widgetMap;
     const { typeField, descriptionField, amountField } = fields;
     if (!this.#watchedEditors.has(editor)) {
@@ -1042,11 +1050,15 @@ export class OsTimeline extends HTMLElement {
 
   // --- Live updates (M3 spec §6.6) -----------------------------------------------------------------------------
 
-  /** Follows the workspace's stream while the element is on a page and `live` is on, once a load said where from. */
+  /**
+   * Follows the workspace's stream while the element is on a page, its tab shows and `live` is on, once a load said
+   * where from. A hidden tab lets its stream go: browsers allow six connections per host over HTTP/1.1.
+   */
   #startLive(): void {
     const controller = this.#controller;
     const after = controller?.lastSeq;
     if (!controller || after === undefined || !this.#options?.live || !this.isConnected) return;
+    if (this.ownerDocument.visibilityState === 'hidden') return;
     if (this.#live?.controller === controller) return;
     this.#stopLive();
     const live = { controller, stop: new AbortController() };
@@ -1079,6 +1091,12 @@ export class OsTimeline extends HTMLElement {
     this.#live = undefined;
     this.#showOffline(false);
   }
+
+  /** The tab was hidden, or shows again: the stream goes, or comes back and catches up after the last change. */
+  #onVisibility = (): void => {
+    if (this.ownerDocument.visibilityState === 'hidden') this.#stopLive();
+    else this.#startLive();
+  };
 
   /**
    * The stream restarted (M3 spec §6.5): once the user is done with the bars they hold and edits are answered, loads
@@ -1115,6 +1133,18 @@ export class OsTimeline extends HTMLElement {
       held = false;
       this.#holding--;
       this.#applyChange(controller, controller.release(id));
+      this.#loadIfIdle();
+    };
+  }
+
+  /** Keeps loads waiting until the returned function is called (once is enough; more do nothing). */
+  #busyUntil(): () => void {
+    this.#holding++;
+    let busy = true;
+    return () => {
+      if (!busy) return;
+      busy = false;
+      this.#holding--;
       this.#loadIfIdle();
     };
   }

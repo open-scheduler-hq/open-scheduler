@@ -4,7 +4,9 @@
  *
  * It connects after the seq it's given, the timeline's `last_seq`, and hands each message's ops to `handlers.ops`.
  * When the connection drops, it says it's offline, waits (longer after each failure in a row), and connects again
- * with `Last-Event-ID`, as a browser's `EventSource` would. The server ends a stream with a last message: `restart`,
+ * with `Last-Event-ID`, as a browser's `EventSource` would. The server pings every 15 seconds, so a connection that
+ * stays quiet for longer than `idle` counts as dropped too: a proxy or a network can stall it without closing it.
+ * The server ends a stream with a last message: `restart`,
  * when the stream reached its age or the log no longer reaches back to where it was (`handlers.resync` loads the
  * timeline again, so changes to the host's own rules show too, and says where to go on from), or `forbidden` or `gone`
  * (it stops).
@@ -39,7 +41,12 @@ export interface SubscribeOptions {
   signal?: AbortSignal;
   /** Milliseconds to wait before connecting again after the `attempt`th failure in a row (1, 2, …). */
   backoff?: (attempt: number) => number;
+  /** Milliseconds without a message, or without an answer to connecting, after which a connection counts as dropped. */
+  idle?: number;
 }
+
+/** Three of the server's pings, 15 seconds apart. */
+const IDLE = 45_000;
 
 /** 1, 2, 4, … up to 30 seconds after each failure in a row, each between half and all of that, so clients spread. */
 export function retryDelay(attempt: number): number {
@@ -61,6 +68,7 @@ export async function subscribe(
 ): Promise<void> {
   const { signal } = options;
   const backoff = options.backoff ?? retryDelay;
+  const idle = options.idle ?? IDLE;
   const where = { after: options.after, resume: false, heard: false };
   let failures = 0;
   let online: boolean | undefined;
@@ -71,11 +79,19 @@ export async function subscribe(
   };
   while (!signal?.aborted) {
     where.heard = false;
+    const connection = new AbortController(); // ends this connection: when `signal` aborts, it's quiet, or it's over
+    const close = () => connection.abort();
+    signal?.addEventListener('abort', close, { once: true });
+    const quiet = watchdog(idle, close);
     let outcome: Outcome;
     try {
-      outcome = await follow(client, workspaceId, handlers, where, signal, () => say(true));
+      outcome = await follow(client, workspaceId, handlers, where, connection.signal, () => say(true), quiet.reset);
     } catch {
       outcome = { kind: 'dropped' };
+    } finally {
+      quiet.stop();
+      signal?.removeEventListener('abort', close);
+      close();
     }
     if (signal?.aborted) return;
     if (outcome.kind === 'ended') {
@@ -99,14 +115,15 @@ export async function subscribe(
   }
 }
 
-/** One connection: its messages, up to how it ends. */
+/** One connection: its messages, up to how it ends. `alive` is told of the answer and of each message. */
 async function follow(
   client: ApiClient,
   workspaceId: string,
   handlers: StreamHandlers,
   where: { after: number | undefined; resume: boolean; heard: boolean },
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
   connected: () => void,
+  alive: () => void,
 ): Promise<Outcome> {
   const { after, resume } = where;
   const answer = await client.GET('/v1/workspaces/{workspace_id}/stream', {
@@ -115,7 +132,7 @@ async function follow(
       ...(after === undefined ? {} : resume ? { header: { 'Last-Event-ID': after } } : { query: { after } }),
     },
     parseAs: 'stream',
-    ...(signal ? { signal } : {}),
+    signal,
   });
   const { response } = answer;
   if (!response.ok || !answer.data) {
@@ -123,8 +140,10 @@ async function follow(
     if (status >= 500 || status === 408 || status === 429) return { kind: 'dropped' };
     return { kind: 'ended', ending: ENDINGS[status] ?? 'failed', problem: problemFromResponse(response, answer.error) };
   }
+  alive();
   connected();
   for await (const message of readEvents(answer.data)) {
+    alive();
     where.heard = true;
     if (message.id !== undefined && /^\d+$/.test(message.id)) where.after = Number(message.id);
     if (message.event === 'message' && where.after !== undefined) {
@@ -138,6 +157,18 @@ async function follow(
     }
   }
   return { kind: 'dropped' };
+}
+
+/** Calls `expire` once `ms` pass without a `reset`, until `stop`. */
+function watchdog(ms: number, expire: () => void): { reset: () => void; stop: () => void } {
+  let timer = setTimeout(expire, ms);
+  return {
+    reset: () => {
+      clearTimeout(timer);
+      timer = setTimeout(expire, ms);
+    },
+    stop: () => clearTimeout(timer),
+  };
 }
 
 /** A handler that throws is the host's bug: it's logged, and the stream goes on. */

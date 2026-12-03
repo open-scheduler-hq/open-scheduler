@@ -5,6 +5,10 @@ output before and after the change, as they build it anyway. `Context.write()` c
 last step: the counter statement takes the tenant's counter row, the write's last lock, held until the commit, so the
 tenant's next writer waits and `seq` follows commit order with no gaps (§5.1). Dry runs and failed writes roll back,
 taking their events with them. `prune` deletes a tenant's old events and raises its `pruned_through` (§5.4).
+
+The outputs in `data` are read back with the current models, by the log's reader and the streams, for as long as the
+log keeps them: a property added to an output model later needs a default. An event that can't be read is logged,
+left out of the log's pages and ends streams with `restart`; it never stops them.
 """
 
 import uuid
@@ -138,13 +142,14 @@ def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> i
     """Number the write's recorded events and add them to the log, right before the commit; returns how many.
 
     Everything else the write does is flushed first. Then one statement raises the tenant's `last_seq` by the number
-    of events (`INSERT … ON CONFLICT DO UPDATE … RETURNING`, on both databases), taking the counter's row until the
-    commit."""
+    of events (`INSERT … ON CONFLICT DO UPDATE`), taking the counter's row until the commit. PostgreSQL answers the new
+    value with `RETURNING`; SQLite reads it back, since RETURNING needs SQLite 3.35 and BEGIN IMMEDIATE keeps the
+    transaction to itself anyway."""
     recorded: list[PendingEvent] = s.info.pop(_PENDING, [])
     if not recorded:
         return 0
     s.flush()
-    last = s.execute(_raise_counter(s, tenant_id, len(recorded))).scalar_one()
+    last = _raise_counter(s, tenant_id, len(recorded))
     first = last - len(recorded) + 1
     s.add_all(
         Event(
@@ -203,12 +208,18 @@ def prune(s: OSSession, tenant_id: str, before: datetime) -> int:
     return gone
 
 
-def _raise_counter(s: OSSession, tenant_id: str, count: int) -> Any:
-    insert = postgresql.insert if s.get_bind().dialect.name == "postgresql" else sqlite.insert
+def _raise_counter(s: OSSession, tenant_id: str, count: int) -> int:
+    """Raise the tenant's `last_seq` by `count` and return it."""
+    on_postgresql = s.get_bind().dialect.name == "postgresql"
+    insert = postgresql.insert if on_postgresql else sqlite.insert
     statement = insert(EventCounter).values(tenant_id=tenant_id, last_seq=count, pruned_through=0)
-    return statement.on_conflict_do_update(
+    upsert = statement.on_conflict_do_update(
         index_elements=[EventCounter.tenant_id], set_={"last_seq": EventCounter.last_seq + count}
-    ).returning(EventCounter.last_seq)
+    )
+    if on_postgresql:
+        return s.execute(upsert.returning(EventCounter.last_seq)).scalar_one()
+    s.execute(upsert)
+    return s.execute(select(EventCounter.last_seq).where(EventCounter.tenant_id == tenant_id)).scalar_one()
 
 
 def _record(

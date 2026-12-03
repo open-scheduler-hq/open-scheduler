@@ -515,7 +515,7 @@ The stream ends with one of these messages:
 
 | Message | Meaning |
 |---|---|
-| `restart` | load the timeline again and reconnect after its `last_seq`: the stream reached `stream_max_age`, or `after` had expired (§6.5) |
+| `restart` | load the timeline again and reconnect after its `last_seq`: the stream reached `stream_max_age`, `after` had expired (§6.5), or the stream couldn't look at an event (the host's hook raised, or an older release wrote data the models can't read any more; it's logged) |
 | `forbidden` | the user lost `workspace.view` |
 | `gone` | the workspace was deleted |
 

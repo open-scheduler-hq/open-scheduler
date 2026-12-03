@@ -911,15 +911,17 @@ show them: that a block moved, not that a sick leave was approved.
 
 A client starts after the timeline's `last_seq`, which the timeline reads before anything else, and reconnects with
 `Last-Event-ID`. A `ping` comes every 15 seconds. The stream ends with `restart` after 15 minutes
-(`stream_max_age`), and when the log no longer reaches back to where the client was: the client loads the timeline
-again and reconnects after its `last_seq`, so changes to your hooks' rules reach open pages too. `forbidden` (the user
+(`stream_max_age`), when the log no longer reaches back to where the client was, and at an event it can't read (your
+hook raised on it, or an older release wrote it; the server logs which): the client loads the timeline again and
+reconnects after its `last_seq`, so changes to your hooks' rules reach open pages too. `forbidden` (the user
 may no longer view the workspace) and `gone` (it was deleted) end it for good.
 
 `<os-timeline>` follows its workspace's stream while it's on a page: what others change shows at once, and a small
 "Offline" mark shows while the connection is down. A bar the user drags, resizes, edits or approves keeps what they
 see until they're done. `live="false"` turns it off. For a UI of your own, `@open-scheduler/core` has the same parts:
 `subscribe()` reads the stream over `fetch`, so the headers from `getHeaders` go along, and reconnects with a growing
-wait; `TimelineController.apply()` turns a message into what to put in your view and what to take out:
+wait, also when the connection stays quiet for 45 seconds (`idle`), as one a proxy stalled does;
+`TimelineController.apply()` turns a message into what to put in your view and what to take out:
 
 ```ts
 import { createApiClient, subscribe, TimelineController } from '@open-scheduler/core';
@@ -946,9 +948,12 @@ void subscribe(
 **Several instances, and proxies.** A stream holds no database connection while it waits. On PostgreSQL with
 psycopg 3 (the `postgres` extra), each instance listens on the channel `open_scheduler_events` with one connection of
 its own, outside your pool, and every commit with events notifies them all. With another driver, or several processes
-on one SQLite file, a stream finds other instances' changes within 5 seconds. Behind a proxy, don't buffer the stream
+on one SQLite file, a stream finds other instances' changes within 10 seconds. Behind a proxy, don't buffer the stream
 (it sends `X-Accel-Buffering: no` for nginx) and let an answer last 15 minutes. Each open timeline holds a connection,
-and browsers allow six per host over HTTP/1.1, so serve pages that show several timelines over HTTP/2.
+and browsers allow six per host over HTTP/1.1: `<os-timeline>` lets its stream go while its tab is hidden and catches
+up when it shows again, but serve pages that show several timelines over HTTP/2. A server waits for open connections
+when it stops, and a stream lasts up to 15 minutes, so give it a limit: uvicorn's `--timeout-graceful-shutdown 5`
+(`timeout_graceful_shutdown=5` in `uvicorn.run`), as the demo host does.
 
 ## The REST API
 

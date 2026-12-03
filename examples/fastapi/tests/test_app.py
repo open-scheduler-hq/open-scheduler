@@ -1,15 +1,19 @@
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import AuthCheck, BookingFacts, User
 from open_scheduler.service import Scheduler
 from starlette.requests import Request
+from starlette.routing import Mount
 
 from demo_host import app as demo_app
 from demo_host.app import SESSION_COOKIE, create_host, main
@@ -185,6 +189,47 @@ def test_main_listens_on_127_0_0_1_only(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert main(["--db", str(db), "--port", "8123"]) == 0
     assert [(c["host"], c["port"]) for c in calls] == [("127.0.0.1", 8123)]
     assert db.exists()  # created and migrated
+
+
+def test_main_stops_in_seconds_with_streams_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, elements_dir: Path
+) -> None:
+    """An open timeline's stream lasts up to 15 minutes; uvicorn waits for open connections when it stops, so without
+    a limit Ctrl+C would wait that long (review I2). The demo gives them a few seconds."""
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(demo_app, "ELEMENTS_DIR", elements_dir)
+
+    def run(app: object, **options: Any) -> None:
+        calls.append(options)
+
+    monkeypatch.setattr(demo_app.uvicorn, "run", run)
+    assert main(["--db", str(tmp_path / "new.db")]) == 0
+    assert [c.get("timeout_graceful_shutdown") for c in calls] == [5]
+
+
+def test_main_takes_a_shorter_stream_age(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, elements_dir: Path) -> None:
+    """`--stream-max-age` (seconds) shortens how long a stream runs before the page loads the timeline again: to see a
+    restart, and for the end-to-end tests."""
+    apps: list[FastAPI] = []
+    monkeypatch.setattr(demo_app, "ELEMENTS_DIR", elements_dir)
+
+    def run(app: FastAPI, **options: Any) -> None:
+        apps.append(app)
+
+    monkeypatch.setattr(demo_app.uvicorn, "run", run)
+    assert main(["--db", str(tmp_path / "new.db"), "--stream-max-age", "2.5"]) == 0
+    assert main(["--db", str(tmp_path / "new.db")]) == 0
+    assert [scheduler_of(app).stream_max_age for app in apps] == [timedelta(seconds=2.5), timedelta(minutes=15)]
+    with pytest.raises(SystemExit):
+        main(["--db", str(tmp_path / "new.db"), "--stream-max-age", "0"])
+
+
+def scheduler_of(host: FastAPI) -> Scheduler:
+    """The scheduler of the API the host mounts under /scheduler."""
+    mounted = next(route for route in host.routes if isinstance(route, Mount) and route.path == "/scheduler")
+    api = mounted.app
+    assert isinstance(api, FastAPI)
+    return getattr(api.state, STATE_KEY)
 
 
 def test_main_needs_the_element_bundle(

@@ -4,12 +4,15 @@ For each event, the stream works out how its subject looked to the user before t
 event's data, changes and facts and the host's hook, never from a booking query, and sends the ops that turn the first
 into the second. Nothing when they look the same: a viewer learns that a block moved, not that a sick leave was
 approved or its note edited. What the ops don't carry, the client loads again (`reload`); `forbidden` and `gone` end
-the stream.
+the stream. An event it can't look at (the host's hook raised, or an older release wrote data the models can't read
+any more) is logged and ends the stream with `restart`: the client loads the timeline again and goes on after it,
+past that event.
 
 The stream's idea of the workspace's tree is read when it opens, and again after each change of the tree's nodes or
 of the resources on it, when the client loads the timeline again too.
 """
 
+import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -17,6 +20,7 @@ from functools import partial
 from typing import Any, Literal
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from ..errors import EventsExpired
 from ..hooks import BookingFacts
@@ -36,7 +40,7 @@ from ..schemas import (
 )
 from ..storage.models import Event, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
-from . import events
+from . import access, events
 from .context import Context, get_or_404
 from .convert import workspace_out
 from .event_facts import asked
@@ -45,8 +49,10 @@ from .visibility import Visibility, private_block, private_block_id
 
 __all__ = ["Change", "Ending", "Live", "LiveBatch", "ViewerState"]
 
-Ending = Literal["restart", "forbidden", "gone"]
+Ending = Literal["restart", "forbidden", "gone"]  # `restart`: an event the stream couldn't look at
 Change = list[LiveOp] | Ending
+
+_log = logging.getLogger(__name__)
 
 _RELOAD_ANYWHERE = frozenset({"booking_type", "calendar", "resource_type"})  # another workspace's types name `others`
 _ROLES = frozenset({"role", "role_assignment"})
@@ -54,11 +60,13 @@ _ROLES = frozenset({"role", "role_assignment"})
 
 @dataclass
 class ViewerState:
-    """What one user's stream of one workspace knows besides the log: the workspace as last seen, and the resources
-    of its tree, read when the stream opens and again when the tree changes."""
+    """What one user's stream of one workspace knows besides the log: the workspace as last seen; the resources of its
+    tree, read when the stream opens and again when the tree changes; and the user's role assignments, read when it
+    opens and again after an event that changes roles or assignments."""
 
     workspace: WorkspaceOut
     tree: frozenset[uuid.UUID]
+    assignments: access.Assignments | None = None
 
 
 @dataclass(frozen=True)
@@ -83,7 +91,7 @@ class Live:
         with self._ctx.read() as s:
             workspace = workspace_out(get_or_404(s, Workspace, workspace_id))
             self._ctx.authorize("workspace.view", workspace)
-            return ViewerState(workspace, _tree(s, workspace_id))
+            return ViewerState(workspace, _tree(s, workspace_id), self._ctx.known_assignments(s))
 
     def changes(self, viewer: ViewerState, after: int, *, limit: int = 100) -> LiveBatch:
         """Looks at up to `limit` events after `after`, in order, and returns what each changes for the user, up to the
@@ -112,16 +120,30 @@ class Live:
 
 def _look(ctx: Context, s: OSSession, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
     """What each event changes for the user, up to the first ending; `last_seq`: the last seq looked at."""
+    if viewer.assignments is not None:
+        ctx.use_assignments(s, viewer.assignments)  # role events among the rows make it read them again
     looking = _Looking(ctx, s, viewer)
     items: list[tuple[int, Change]] = []
     looked = after
     for row in rows:
         looked = row.seq
-        found = looking.change(row)
+        try:
+            found = looking.change(row)
+        except SQLAlchemyError:
+            raise  # the database, not the event: the stream breaks, and the client comes back to the same place
+        except Exception:
+            _log.exception(
+                "a stream can't look at event %d (%s) of tenant %r: its client loads the timeline again",
+                row.seq,
+                row.type,
+                ctx.tenant_id,
+            )
+            found = "restart"
         if found:
             items.append((row.seq, found))
             if isinstance(found, str):
                 break
+    viewer.assignments = ctx.known_assignments(s)
     return LiveBatch(items, looked)
 
 

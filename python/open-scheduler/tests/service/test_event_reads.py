@@ -18,12 +18,12 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from open_scheduler.engine import Blocks
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import EventsExpired, Forbidden
-from open_scheduler.hooks import BookingFacts, User
+from open_scheduler.hooks import AuthCheck, BookingFacts, User
 from open_scheduler.schemas import (
     BookingPatch,
     BookingTypeOut,
@@ -38,7 +38,7 @@ from open_scheduler.schemas import (
 )
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import EventCounter
+from open_scheduler.storage.models import Event, EventCounter
 
 from .build import at, book, booking_type, place, resource, resource_type, workspace
 from .rules import Rules, always, private_unless_involved
@@ -161,6 +161,40 @@ def test_a_booking_event_shows_only_if_its_subject_may_be_viewed(
     asked = [(getattr(c.target, "id", None), c.booking) for c in rules.checks if c.action == "booking.view"]
     hidden = BookingFacts(own=False, involved=False, private=True)
     assert asked == [(sick.id, hidden), (meeting.id, BookingFacts(own=False, involved=False)), (sick.id, hidden)]
+
+
+def test_an_event_the_log_cannot_show_is_left_out_and_logged(
+    db: Database,
+    setup: SchedulerSession,
+    reader: SchedulerSession,
+    rules: Rules,
+    team: Team,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hook that raises on an event, or an event an older release wrote that the models can't read any more (review
+    I1), would fail every page that holds it for as long as the log keeps it. The reader leaves it out, as it does an
+    event the user may not see, logs why, and goes on."""
+    start = now(reader)
+    broken = book(setup, team.meeting, at(9), at(10), team.room)
+    old = book(setup, team.meeting, at(11), at(12), team.room)
+    fine = book(setup, team.meeting, at(13), at(14), team.room)
+
+    def raising(check: AuthCheck) -> bool:
+        if getattr(check.target, "id", None) == broken.id:
+            raise RuntimeError("the host's hook broke")
+        return False
+
+    rules.refuse["booking.view"] = raising
+    with db.session("acme") as s:  # as an older release wrote it: without a property BookingOut needs now
+        row = s.scalars(select(Event).where(Event.subject_id == old.id)).one()
+        written = {key: value for key, value in row.data.items() if key != "created_by"}
+        s.execute(update(Event).where(Event.id == row.id).values(data=written))
+        s.commit()
+    page = reader.events.list(after=start)
+    assert [e.subject_id for e in page.items] == [fine.id]
+    assert page.last_seq == start + 3
+    assert "the host's hook broke" in caplog.text
+    assert "created_by" in caplog.text
 
 
 def test_the_facts_are_the_events_not_the_rows_as_they_are_now(

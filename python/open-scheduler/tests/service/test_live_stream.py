@@ -15,13 +15,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import ORMExecuteState, Session
 from sqlalchemy.pool import QueuePool
 
 from open_scheduler.engine import Blocks
 from open_scheduler.errors import Forbidden, NotFound
-from open_scheduler.hooks import User
+from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.schemas import (
     BookingTypeOut,
     LiveBookingOp,
@@ -34,7 +34,7 @@ from open_scheduler.schemas import (
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.service.stream import StreamMessage
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Event
+from open_scheduler.storage.models import Event, RoleAssignment
 from open_scheduler.storage.tenant import OSSession
 
 from .build import at, book, booking_type, place, resource, workspace
@@ -209,6 +209,48 @@ async def test_an_after_outside_the_log_restarts(
     assert await watch(0).next() == StreamMessage("restart", reason="expired")  # pruned
 
 
+async def test_an_event_the_stream_cannot_look_at_ends_it_with_restart(
+    db: Database,
+    scheduler: Scheduler,
+    setup: SchedulerSession,
+    world: World,
+    watch: Opener,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hook that raises on an event, or an event an older release wrote that the models can't read any more (review
+    I1), would break the stream at that event each time the client came back. The stream sends what came before it,
+    logs why, and ends with `restart`: the client loads the timeline again and goes on after it."""
+    start = now(setup)
+    first = book(setup, world.meeting, at(9), at(10), world.room)
+    broken = book(setup, world.meeting, at(11), at(12), world.room)
+    old = book(setup, world.meeting, at(13), at(14), world.room)
+    hooks = scheduler.hooks
+    assert hooks is not None
+    authorize = hooks.authorize
+
+    def raising(check: AuthCheck) -> bool:
+        if check.user.id == "vera" and getattr(check.target, "id", None) == broken.id:
+            raise RuntimeError("the host's hook broke")
+        return authorize(check)
+
+    monkeypatch.setattr(hooks, "authorize", raising)
+    stream = watch(start)
+    assert booked(await stream.next()) == [first.id]
+    assert await stream.next() == StreamMessage("restart", reason="error")
+    with pytest.raises(StopAsyncIteration):
+        await stream.next()
+    assert "the host's hook broke" in caplog.text
+
+    monkeypatch.setattr(hooks, "authorize", authorize)
+    with db.session("acme") as s:  # as an older release wrote it: without a property BookingOut needs now
+        row = s.scalars(select(Event).where(Event.subject_id == old.id)).one()
+        written = {key: value for key, value in row.data.items() if key != "created_by"}
+        s.execute(update(Event).where(Event.id == row.id).values(data=written))
+        s.commit()
+    assert await watch(start + 2).next() == StreamMessage("restart", reason="error")
+
+
 async def test_a_user_who_loses_workspace_view_is_told_forbidden(
     scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
 ) -> None:
@@ -293,6 +335,35 @@ async def test_each_new_event_is_read_once_for_all_streams(
         event.remove(OSSession, "do_orm_execute", read)
         event.remove(OSSession, "loaded_as_persistent", load)
     assert (len(reads), loaded) == (1, [now(setup)])  # one read for the three streams
+
+
+async def test_a_stream_reads_the_users_role_assignments_once(
+    scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    """A stream keeps the user's role assignments from when it opened, and reads them again only after an event that
+    changes roles or assignments, which it sees in order (review I5): no read per stream for every booking."""
+    streams = [watch(), watch(), watch()]
+    for stream in streams:
+        stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 3)
+    reads: list[ORMExecuteState] = []
+
+    def read(state: ORMExecuteState) -> None:
+        if state.is_select and RoleAssignment in {mapper.class_ for mapper in state.all_mappers}:
+            reads.append(state)
+
+    event.listen(OSSession, "do_orm_execute", read)
+    try:
+        made = book(setup, world.meeting, at(9), at(10), world.room)
+        assert [booked(await stream.next()) for stream in streams] == [[made.id]] * 3
+        assert len(reads) == 1  # the writer's own
+        for stream in streams:
+            stream.ahead()
+        await until(lambda: scheduler.hub.waiting("acme") == 3)
+        setup.role_assignments.delete(world.veras_role.id)
+        assert [await stream.next() for stream in streams] == [StreamMessage("forbidden")] * 3
+    finally:
+        event.remove(OSSession, "do_orm_execute", read)
 
 
 async def test_the_check_finds_events_no_commit_announced(

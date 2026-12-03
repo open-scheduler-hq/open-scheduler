@@ -197,6 +197,15 @@ class Context:
         """Read the user's role assignments again at the next check (a stream that saw them change)."""
         s.info.pop(_ASSIGNMENTS, None)
 
+    def known_assignments(self, s: OSSession) -> access.Assignments | None:
+        """The user's role assignments as this operation read them; None if it didn't."""
+        return s.info.get(_ASSIGNMENTS)
+
+    def use_assignments(self, s: OSSession, assignments: access.Assignments) -> None:
+        """Take `assignments` as the user's role assignments in this operation instead of reading them: a stream that
+        read them before, and sees every change of them in its events."""
+        s.info[_ASSIGNMENTS] = assignments
+
     def _assignments(self, s: OSSession) -> access.Assignments:
         """The user's role assignments, read once per operation."""
         found: access.Assignments | None = s.info.get(_ASSIGNMENTS)

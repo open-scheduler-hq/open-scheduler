@@ -27,6 +27,9 @@ uv run demo-seed --fresh --db demo.db [--today 2026-12-16]   # sample data, arou
 uv run demo-host --db demo.db --port 8000                     # serve it (needs `just build` first)
 ```
 
+`demo-host --stream-max-age 10` lets each timeline's stream run 10 seconds instead of 15 minutes before the page loads
+the timeline again, to see that happen. Ctrl+C stops the server within 5 seconds, even with timelines open.
+
 ## What's where
 
 | File | Shows how to |
@@ -128,7 +131,8 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 - **Live updates:** open the Vacation workspace in two browsers, or in a normal and a private window, signed in as
   Alice in one and Chris in the other. As Alice, move Bob's sick leave: Chris's "Absent" block follows. Approve Bob's
   request: in Chris's window it turns solid. While a window's connection is down, an "Offline" mark shows in its
-  corner, and what changed meanwhile shows once it's back.
+  corner, and what changed meanwhile shows once it's back. A window in a hidden tab lets its connection go, and
+  catches up when it shows again.
 - **The event log, over HTTP:** signed in as Alice with `curl` (see above), `GET /scheduler/v1/events` gives the log's
   `last_seq`. Change something, then `GET /scheduler/v1/events?after=<that seq>` lists what changed, who changed it
   and what each changed property was before.

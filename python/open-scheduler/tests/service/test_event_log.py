@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 from pydantic import BaseModel
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 
 from open_scheduler.hooks import User
@@ -212,3 +213,24 @@ def test_a_failing_listener_neither_undoes_the_write_nor_silences_the_others(db:
     assert later == ["a"]
     record(db, "Lab")
     assert later == ["a"]  # removed
+
+
+def test_numbering_needs_no_returning_on_sqlite(db: Database) -> None:
+    """SQLite gained RETURNING in 3.35, and system Pythons on some long-term distributions ship 3.34 (review I6): on
+    SQLite the counter is raised, then read in the same transaction, which BEGIN IMMEDIATE keeps to itself."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only")
+    statements: list[str] = []
+
+    def seen(conn: object, cursor: object, statement: str, *rest: object) -> None:
+        statements.append(statement)
+
+    sqlalchemy_event.listen(db.engine, "before_cursor_execute", seen)
+    try:
+        record(db, "first", "second")
+        record(db, "third")
+    finally:
+        sqlalchemy_event.remove(db.engine, "before_cursor_execute", seen)
+    assert [e.seq for e in log(db)] == [1, 2, 3]
+    assert last_seq(db) == 3
+    assert not [s for s in statements if "RETURNING" in s.upper()]

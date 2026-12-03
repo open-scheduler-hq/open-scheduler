@@ -2,11 +2,30 @@
  * Live updates in the demo host (M3 spec §6): Alice and Chris have Vacation open, each in a browser of their own. What
  * Alice changes shows in Chris's window by itself, within two seconds: a sick leave she moves (to Chris, an "Absent"
  * block) and a request she approves. While Chris's stream is down he sees "Offline", and once it's back the changes
- * made meanwhile show. The tests make their own bookings, in the week of 2027-02-01, since later files use the
- * sample's.
+ * made meanwhile show; while his tab is hidden it lets the stream go, and catches up when it shows again. A load that
+ * a change elsewhere asks for waits while Alice types a new booking. The tests make their own bookings, in the week of
+ * 2027-02-01, since later files use the sample's.
  */
 import { type Browser, type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
-import { bar, box, center, create, DAY, drag, nextWrite, open, rowId, showWorkspace, VACATION_ROWS } from './helpers';
+import {
+  bar,
+  box,
+  center,
+  closeWindows,
+  create,
+  DAY,
+  drag,
+  HOUR,
+  newWindow,
+  nextWrite,
+  open,
+  type Requests,
+  requestsTo,
+  row,
+  rowId,
+  showWorkspace,
+  VACATION_ROWS,
+} from './helpers';
 
 /** Monday 2027-02-01 to Sunday: after the other files' weeks. */
 const WEEK = 'locale=en&view=week&date=2027-02-01';
@@ -14,11 +33,7 @@ const WEEK = 'locale=en&view=week&date=2027-02-01';
 const SOON = 2_000;
 const STREAM = '**/stream*';
 
-const contexts: BrowserContext[] = [];
-
-test.afterEach(async () => {
-  for (const context of contexts.splice(0)) await context.close();
-});
+test.afterEach(closeWindows);
 
 /** `user` in a browser of their own, with Vacation open on the week; `prepare` runs before the page opens. */
 async function window(
@@ -26,12 +41,7 @@ async function window(
   user: string,
   prepare?: (context: BrowserContext) => Promise<unknown>,
 ): Promise<Page> {
-  const { baseURL, locale, timezoneId, viewport } = test.info().project.use;
-  const context = await browser.newContext({ baseURL, locale, timezoneId, viewport });
-  contexts.push(context);
-  await prepare?.(context);
-  const page = await context.newPage();
-  await open(page, WEEK, user);
+  const page = await newWindow(browser, user, WEEK, prepare);
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   return page;
 }
@@ -122,3 +132,80 @@ test('while his stream is down Chris sees "Offline", and once it is back, what c
   await expect(offline).toBeHidden({ timeout: 10_000 }); // the next try, after a wait of a few seconds at most
   await expect(blocks).toHaveCount(shown + 1, { timeout: SOON });
 });
+
+test("while Chris's tab is hidden it lets the stream go, and once it shows, what changed meanwhile", async ({
+  page,
+  browser,
+}) => {
+  await open(page, WEEK);
+  let streams: Requests | undefined;
+  const chris = await window(browser, 'Chris', async (context) => {
+    streams = requestsTo(context, '/stream');
+  });
+  await expect.poll(() => streams?.open, { timeout: SOON }).toBe(1);
+  await hide(chris, true);
+  await expect.poll(() => streams?.open, { timeout: SOON }).toBe(0); // six per host over HTTP/1.1: a hidden tab lets go
+  const away = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2027-01-31T23:00:00Z', // Monday and Tuesday in Berlin
+    end: '2027-02-02T23:00:00Z',
+    description: 'Ski trip',
+    status: 'confirmed',
+  });
+  const shown = await bar(chris, away, 'Alice');
+  await chris.waitForTimeout(SOON); // it would show by now
+  await expect(shown).toHaveCount(0);
+  await expect(chris.locator('os-timeline .os-offline')).toBeHidden(); // hidden on purpose, not offline
+
+  await hide(chris, false);
+  await expect(shown).toBeVisible({ timeout: SOON });
+});
+
+test('a change elsewhere leaves a new booking Alice is typing alone, and loads once she is done', async ({ page }) => {
+  await open(page, WEEK);
+  const thursday = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2027-02-03T23:00:00Z', // Thursday in Berlin
+    end: '2027-02-04T23:00:00Z',
+    description: 'Day off',
+    status: 'confirmed',
+  });
+  await showWorkspace(page, 'Vacation', VACATION_ROWS);
+  const tuesdayNoon = (await box(await bar(page, thursday, 'Alice'))).x - 2 * DAY + 12 * HOUR;
+  const editor = page.locator('os-timeline .b-event-editor');
+  await page.mouse.dblclick(tuesdayNoon, (await center(await row(page, 'Chris'))).y);
+  await expect(editor).toBeVisible();
+  const description = editor.locator('[data-ref="descriptionField"] textarea');
+  await description.fill('Typed before the change');
+
+  const loads = requestsTo(page.context(), '/timeline');
+  // A calendar made elsewhere asks every open timeline to load again: its working time may be any row's.
+  const made = await page.request.post('/scheduler/v1/calendars', {
+    data: { name: 'Made elsewhere', time_zone: 'Europe/Berlin' },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  await page.waitForTimeout(SOON); // the load would have closed the editor by now
+  await expect(editor).toBeVisible();
+  await expect(description).toHaveValue('Typed before the change');
+  expect(loads.sent).toBe(0);
+
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toBeHidden();
+  await expect.poll(() => loads.sent, { timeout: SOON }).toBe(1); // the load that waited
+});
+
+/** Hides the page's tab, or shows it again, as switching tabs does: the browser in a test never hides it itself. */
+async function hide(page: Page, hidden: boolean): Promise<void> {
+  await page.evaluate((hide) => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hide ? 'hidden' : 'visible'),
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hide });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}

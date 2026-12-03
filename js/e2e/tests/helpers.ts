@@ -5,7 +5,15 @@
  * the timeline shows it. The week view draws a day as 100 px. Bookings are found through the API by their description,
  * and their bars by booking and resource.
  */
-import { expect, type Locator, type Page } from '@playwright/test';
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  test,
+} from '@playwright/test';
 
 export const DAY = 100;
 export const HOUR = DAY / 24;
@@ -174,4 +182,56 @@ export function toast(page: Page): Locator {
 
 export function warning(page: Page): Locator {
   return page.locator('os-timeline .os-toast-warning .os-toast-text');
+}
+
+/** The browsers that tests open for other users: `test.afterEach(closeWindows)` closes them. */
+const windows: BrowserContext[] = [];
+
+export async function closeWindows(): Promise<void> {
+  for (const context of windows.splice(0)) await context.close();
+}
+
+/**
+ * `user` in a browser of their own, with the test project's options, signed in on `query`; `prepare` runs before the
+ * page opens.
+ */
+export async function newWindow(
+  browser: Browser,
+  user: string,
+  query: string,
+  prepare?: (context: BrowserContext) => Promise<unknown>,
+): Promise<Page> {
+  const { baseURL, locale, timezoneId, viewport } = test.info().project.use;
+  const context = await browser.newContext({ baseURL, locale, timezoneId, viewport });
+  windows.push(context);
+  await prepare?.(context);
+  const page = await context.newPage();
+  await open(page, query, user);
+  return page;
+}
+
+export interface Requests {
+  /** How many were sent, and how many of them are still open. */
+  sent: number;
+  open: number;
+  /** Their addresses, in the order they were sent. */
+  urls: URL[];
+}
+
+/** Counts the requests whose path ends with `suffix` from now on. */
+export function requestsTo(context: BrowserContext, suffix: string): Requests {
+  const seen: Requests = { sent: 0, open: 0, urls: [] };
+  const ours = (request: Request) => new URL(request.url()).pathname.endsWith(suffix);
+  context.on('request', (request) => {
+    if (!ours(request)) return;
+    seen.sent++;
+    seen.open++;
+    seen.urls.push(new URL(request.url()));
+  });
+  const done = (request: Request) => {
+    if (ours(request)) seen.open--;
+  };
+  context.on('requestfinished', done);
+  context.on('requestfailed', done);
+  return seen;
 }

@@ -32,9 +32,12 @@ class Wire {
   }
 }
 
-type Answer = 'wire' | 'unreachable' | Response;
+type Answer = 'wire' | 'unreachable' | 'hang' | Response;
 
-/** A server that gives each request the next answer: a stream to write to, a network failure, or a response. */
+/**
+ * A server that gives each request the next answer: a stream to write to, a network failure, no answer at all until the
+ * request is aborted, or a response.
+ */
 function server(answers: Answer[], getHeaders?: () => Record<string, string>) {
   const requests: Request[] = [];
   const wires: Wire[] = [];
@@ -44,6 +47,11 @@ function server(answers: Answer[], getHeaders?: () => Record<string, string>) {
     const answer = answers.shift();
     if (answer === undefined) throw new Error(`no answer left for request ${requests.length}`);
     if (answer === 'unreachable') throw new TypeError('fetch failed');
+    if (answer === 'hang') {
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    }
     if (answer !== 'wire') return answer;
     const wire = new Wire(request.signal);
     wires.push(wire);
@@ -143,6 +151,36 @@ describe('subscribe', () => {
       ['status', false],
       ['status', true],
     ]);
+  });
+
+  it('drops a connection that stays quiet longer than `idle`, and goes on with Last-Event-ID', async () => {
+    // A proxy or a network that stalls without closing the connection: the server pings every 15 seconds, so a
+    // silence longer than `idle` means the connection is gone (review I3).
+    const { client, requests, wires } = server(['wire', 'wire']);
+    const { seen, handlers } = recorder();
+    const backoff = (attempt: number) => (attempt === 1 ? 0 : 60_000);
+    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff, idle: 50 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send('event: ping\nid: 8\ndata: {}\n\n');
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(requests[0]?.signal.aborted).toBe(true);
+    expect(sent(requests[1])).toEqual({ after: null, lastEventId: '8' });
+    await vi.waitFor(() => expect(requests[1]?.signal.aborted).toBe(true)); // quiet from the start: dropped too
+    expect(seen).toEqual([
+      ['status', true],
+      ['status', false],
+      ['status', true],
+      ['status', false],
+    ]);
+  });
+
+  it('counts a connection that never answers as dropped after `idle`', async () => {
+    const { client, requests } = server(['hang', 'wire']);
+    const { seen, handlers } = recorder();
+    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 60_000, idle: 50 });
+    await vi.waitFor(() => expect(seen).toEqual([['status', false]]));
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.signal.aborted).toBe(true);
   });
 
   it('waits longer after each failure in a row, and starts over once a message comes', async () => {

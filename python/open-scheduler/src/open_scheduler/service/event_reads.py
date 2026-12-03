@@ -3,13 +3,16 @@
 Booking and series events are filtered by what the user was to the subject when the event happened, from the event's
 facts, never from the rows as they are now; their private fields leave `data` and `changes` as a read of the record
 would leave them out. Each event is decided on its own: what the reader may not see is skipped once, and `last_seq`
-says how far the call looked.
+says how far the call looked. An event the reader can't show (the host's hook raised, or an older release wrote data
+the models can't read any more) is logged and left out the same way.
 """
 
+import logging
 from collections.abc import Collection, Mapping
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from ..errors import EventsExpired
 from ..schemas import BookingOut, EventOut, EventPage, QuotaOut, ResourceOut, SeriesOut
@@ -25,6 +28,8 @@ _BOOKINGS: dict[str, type[BookingOut] | type[SeriesOut]] = {"booking": BookingOu
 _SUBJECTS = frozenset({"quota_allowance", "quota_grant"})
 
 Shown = tuple[dict[str, Any], dict[str, Any] | None, str | None]  # data, changes, comment
+
+_log = logging.getLogger(__name__)
 
 
 class Events:
@@ -50,7 +55,22 @@ class Events:
                     params={"after": after},
                 )
             reader = _Reader(self._ctx, Visibility(self._ctx, s))
-            items = [shown for row in rows if (shown := reader.shown(row)) is not None]
+            items: list[EventOut] = []
+            for row in rows:
+                try:
+                    shown = reader.shown(row)
+                except SQLAlchemyError:
+                    raise  # the database, not the event: the reader asks again
+                except Exception:
+                    _log.exception(
+                        "the log can't show event %d (%s) of tenant %r: left out",
+                        row.seq,
+                        row.type,
+                        self._ctx.tenant_id,
+                    )
+                    continue
+                if shown is not None:
+                    items.append(shown)
             return EventPage(items=items, last_seq=rows[-1].seq if rows else after)
 
 

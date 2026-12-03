@@ -58,8 +58,8 @@ _log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class StreamMessage:
     """One message of a stream (M3 spec §6.2): `ops` with its event's seq; `ping` with the last seq the stream looked
-    at; or how the stream ends, its last message: `restart` (`reason`: `max_age` or `expired`), `forbidden` or
-    `gone`."""
+    at; or how the stream ends, its last message: `restart` (`reason`: `max_age`, `expired`, or `error` for an event it
+    couldn't look at), `forbidden` or `gone`."""
 
     kind: Literal["ops", "ping", "restart", "forbidden", "gone"]
     seq: int | None = None
@@ -352,6 +352,9 @@ class LiveStream:
                     look = partial(self._live.look_at, self._viewer, rows, seq)
                     batch = await hub.run(look) if rows else LiveBatch([], seq)
                 for at, change in batch.items:
+                    if change == "restart":
+                        yield StreamMessage("restart", reason="error")
+                        return
                     if isinstance(change, str):
                         yield StreamMessage(change)
                         return

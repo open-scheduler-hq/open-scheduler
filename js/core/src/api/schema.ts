@@ -9086,7 +9086,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last message ends the stream: `restart` (`data` `{"reason": "max_age"}` or `{"reason": "expired"}`: load the timeline again and reconnect after its `last_seq`), `forbidden` or `gone` (`data` `{}`). */
+            /** @description Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last message ends the stream: `restart` (`data` `{"reason": "max_age"}`, `{"reason": "expired"}` or `{"reason": "error"}`, for an event it couldn't look at: load the timeline again and reconnect after its `last_seq`), `forbidden` or `gone` (`data` `{}`). */
             200: {
                 headers: {
                     [name: string]: unknown;
