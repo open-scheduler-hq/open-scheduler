@@ -192,6 +192,27 @@ def test_a_booking_the_user_may_not_view_is_403_and_left_out_of_lists(client: Te
     assert call(client, "GET", f"/bookings/{booking['id']}", status=200)["id"] == booking["id"]
 
 
+def test_writes_need_booking_view_and_keep_private_fields_the_user_may_not_see(
+    client: TestClient, hooks: HeaderHooks
+) -> None:
+    """M3 spec §4.2, §4.3: a write needs `booking.view`; without `booking.view_private`, private keys keep their
+    stored values, sending one is 422 `field.private` at `fields/<key>`, and the answer leaves them out."""
+    agenda = {"key": "agenda", "label": "Agenda", "type": "text", "private": True}
+    room = lab(client, field_defs=[agenda, {"key": "room", "label": "Room", "type": "text"}])
+    booking = book(client, room, at(9), at(10), fields={"agenda": "Raise", "room": "4"})
+    path = f"/bookings/{booking['id']}"
+    hooks.deny = {"booking.view_private"}
+    sent = client.patch(f"/v1{path}", json={"fields": {"agenda": "Raise", "room": "4"}})
+    assert error_items(sent) == [("field.private", ["fields", "agenda"])]
+    assert call(client, "PATCH", path, {"fields": {"room": "5"}}, status=200)["fields"] == {"room": "5"}
+    hooks.deny = {"booking.view"}
+    problem(client.patch(f"/v1{path}", json={"description": "Raise"}), 403, "forbidden")
+    problem(client.post(f"/v1{path}/cancel", json={}), 403, "forbidden")
+    problem(client.delete(f"/v1{path}"), 403, "forbidden")
+    hooks.deny = set()
+    assert call(client, "GET", path, status=200)["fields"] == {"agenda": "Raise", "room": "5"}
+
+
 def test_list_by_window_by_external_id_and_by_page(client: TestClient) -> None:
     room = lab(client)
     ids = [book(client, room, at(h), at(h + 1), external_id=f"b{h}")["id"] for h in (8, 10, 12)]

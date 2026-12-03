@@ -2,77 +2,35 @@
 or left out of lists, private fields are left out of `fields`, and history comments show to the involved and to
 approvers."""
 
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack
-from dataclasses import dataclass
+from collections.abc import Iterator
 
 import pytest
 
-from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import Forbidden
-from open_scheduler.hooks import User
-from open_scheduler.schemas import BookingOut, BookingTypeOut, ResourceOut, RoleOut, WorkspaceOut
-from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.schemas import BookingOut
+from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
 
-from .build import at, book, booking_type, place, resource, resource_type, workspace
+from .build import at, book
+from .privacy_build import Clinic, Users, decided, hookless, open_clinic
 from .series_build import repeat, week
-from .test_decide_flows import DecideHooks, give
-
-NOTE = FieldDef(key="note", label="Note", type=FieldType.TEXT, private=True)
-AGENDA = FieldDef(key="agenda", label="Agenda", type=FieldType.TEXT, private=True)
-ROOM = FieldDef(key="room", label="Room", type=FieldType.TEXT)
-SALARY = FieldDef(key="salary", label="Salary", type=FieldType.NUMBER, private=True)
-TEAM = FieldDef(key="team", label="Team", type=FieldType.TEXT)
-Users = Callable[[str], SchedulerSession]
 
 
 @pytest.fixture
 def setup(db: Database) -> Iterator[SchedulerSession]:
-    """A session without hooks, where everything is allowed: how a host's setup code works."""
-    with Scheduler(db, load_entry_points=False).session("acme", User(id="setup")) as session:
+    with hookless(db) as session:
         yield session
 
 
 @pytest.fixture
 def as_(db: Database) -> Iterator[Users]:
-    """A session of the named user, whose checks `decide()` answers."""
-    scheduler = Scheduler(db, DecideHooks(), load_entry_points=False)
-    with ExitStack() as stack:
-        yield lambda name: stack.enter_context(scheduler.session("acme", User(id=name)))
-
-
-@dataclass
-class Clinic:
-    ws: WorkspaceOut
-    alice: ResourceOut
-    bob: ResourceOut
-    chris: ResourceOut
-    sick: BookingTypeOut  # private, labelled "Absent", with a private note
-    meeting: BookingTypeOut  # public, with a private agenda
-    leave: BookingTypeOut  # public, needs approval
-    presets: dict[str, RoleOut]
+    with decided(db) as users:
+        yield users
 
 
 @pytest.fixture
 def clinic(setup: SchedulerSession) -> Clinic:
-    """Alice owns the tenant; Bob and Chris are members of the workspace, Dana a viewer. Salaries are private."""
-    presets = {str(r.preset): r for r in setup.roles.presets()}
-    ws = workspace(setup, "Team")
-    person = resource_type(setup, "Person", field_defs=[SALARY, TEAM])
-    rows = {
-        name: resource(setup, name.title(), type_=person, user_id=name, fields={"salary": 100, "team": "A"})
-        for name in ("alice", "bob", "chris")
-    }
-    for row in rows.values():
-        place(setup, ws, row)
-    sick = booking_type(setup, ws, "Sick leave", privacy="private", private_label="Absent", field_defs=[NOTE])
-    meeting = booking_type(setup, ws, "Meeting", field_defs=[AGENDA, ROOM])
-    leave = booking_type(setup, ws, "Leave", approval="required")
-    give(setup, presets["owner"], "alice")
-    for user, preset in (("bob", "member"), ("chris", "member"), ("dana", "viewer")):
-        give(setup, presets[preset], user, ws)
-    return Clinic(ws, rows["alice"], rows["bob"], rows["chris"], sick, meeting, leave, presets)
+    return open_clinic(setup)
 
 
 def test_a_private_booking_is_403_for_others_and_shown_to_the_involved_and_to_view_private(
@@ -87,7 +45,7 @@ def test_a_private_booking_is_403_for_others_and_shown_to_the_involved_and_to_vi
     for user in ("bob", "alice"):  # Bob is involved; Alice's owner role has booking.view_private
         shown = as_(user).bookings.get(sick.id)
         assert (shown.fields, shown.description) == ({"note": "flu"}, "Doctor")
-        assert [entry.status for entry in as_(user).bookings.history(sick.id).items] == ["confirmed"]
+        assert [entry.status for entry in as_(user).bookings.history(sick.id).items] == ["requested"]
 
 
 def test_lists_leave_out_what_the_user_may_not_view_and_still_fill_a_page(
@@ -160,4 +118,9 @@ def test_a_resources_private_fields_show_to_tenant_admins_and_to_the_user_it_is(
         shown = as_(user).resources.get(clinic.bob.id)
         assert shown.fields == (expected or {"salary": 100, "team": "A"})
     listed = {r.name: r.fields for r in as_("chris").resources.list().items}
-    assert listed == {"Alice": {"team": "A"}, "Bob": {"team": "A"}, "Chris": {"salary": 100, "team": "A"}}
+    assert listed == {
+        "Alice": {"team": "A"},
+        "Bob": {"team": "A"},
+        "Chris": {"salary": 100, "team": "A"},
+        "Paula": {"team": "A"},
+    }

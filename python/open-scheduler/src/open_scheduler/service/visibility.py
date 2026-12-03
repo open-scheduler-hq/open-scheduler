@@ -16,7 +16,7 @@ from typing import TypeVar
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from ..engine.fields import FieldDef
+from ..engine.fields import FieldDef, Issue
 from ..errors import Forbidden
 from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, ResourceOut, SeriesOut
 from ..storage import OSSession
@@ -73,6 +73,34 @@ class Visibility:
         """Whether the user may see the booking's private fields (`booking.view_private`), asked only when its type
         has some."""
         return not any(d.private for d in defs) or self._ask("booking.view_private", target)
+
+    def written_fields(
+        self,
+        stored: BookingOut | SeriesOut,
+        values: Mapping[str, object],
+        stored_defs: Sequence[FieldDef],
+        defs: Sequence[FieldDef],
+        sent: Mapping[str, object] | None,
+    ) -> tuple[dict[str, object] | None, list[Issue]]:
+        """The `fields` a write saves, and its `field.private` issues (M3 spec §4.3). A user not allowed
+        `booking.view_private` on the stored booking (asked only when its type or the new one has private fields)
+        can't touch its private fields: they keep their stored `values`; sending one (`sent`, the request's fields)
+        is 422 `field.private` at `fields/<key>`, whatever its value; and so is changing to a type (`defs`, the new
+        type's) where one of them isn't private, which would show or drop what the user can't see. The fields are
+        None when `sent` is."""
+        hidden = [d.key for d in stored_defs if d.private]
+        still = {d.key for d in defs if d.private}
+        lost = [key for key in hidden if key not in still]
+        if (sent is None and not lost) or self.booking_fields(stored, [*stored_defs, *defs]):
+            return (None if sent is None else dict(sent)), []
+        private = {*hidden, *still}
+        keys = [key for key in sent or {} if key in private]
+        keys += [key for key in lost if key not in keys]
+        issues = [Issue("field.private", ("fields", key)) for key in keys]
+        if sent is None:
+            return None, issues
+        kept = {key: value for key, value in values.items() if key in hidden}
+        return {**{key: value for key, value in sent.items() if key not in private}, **kept}, issues
 
     def redacted(self, target: Shown, defs: Sequence[FieldDef]) -> Shown:
         """The booking or series as the user may see it: without private fields' values unless they may see them

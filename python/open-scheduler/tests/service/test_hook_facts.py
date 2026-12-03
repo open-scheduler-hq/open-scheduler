@@ -210,6 +210,7 @@ def test_workspace_id_comes_from_the_target(s: SchedulerSession, hooks: Recorder
         ("booking.create", "BookingDraft", team.ws.id),
         ("workspace.view", "WorkspaceOut", team.ws.id),
         ("booking.view", "BookingOut", team.ws.id),  # reading it (M3 part B)
+        ("booking.view", "BookingDraft", team.ws.id),  # creating it (M3 part B)
         ("tenant.admin", "NoneType", None),
     }
 

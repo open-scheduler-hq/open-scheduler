@@ -109,6 +109,8 @@ class Bookings:
                 self._ctx.authorize("booking.approve", draft)
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
+            visibility = Visibility(self._ctx, s)
+            visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(steps.business_issues(s, booking_type.workspace_id, plan, resources))
@@ -116,17 +118,23 @@ class Bookings:
             booking_id = uuid7()
             warnings, usage = steps.check(self._ctx, s, booking_id, booking_type.workspace_id, plan, resources, quotas)
             booking = steps.insert(s, booking_id, plan, usage)
-            return steps.answer(
+            answer = steps.answer(
                 booking, plan.defs, warnings, usage_out(steps.quota_specs(quotas), usage) if dry_run else None
             )
+            return visibility.redacted(answer, plan.defs)
 
     def update(
         self, id: uuid.UUID, patch: BookingPatch, *, expected_version: int | None = None, dry_run: bool = False
     ) -> BookingWrite:
-        """`dry_run`: run every check and save nothing; the answer adds `usage` (M2 spec §8.5)."""
+        """`dry_run`: run every check and save nothing; the answer adds `usage` (M2 spec §8.5). The user must be
+        allowed to view the booking, and to view it as it would be saved (M3 spec §4.2); private fields they may not
+        see keep their values (§4.3)."""
         with self._ctx.write(dry_run=dry_run) as s:
             booking = get_or_404(s, Booking, id)
-            self._ctx.authorize("booking.update", booking_out(booking))
+            visibility = Visibility(self._ctx, s)
+            stored = booking_out(booking)
+            visibility.require(stored)
+            self._ctx.authorize("booking.update", stored)
             changes = patch.changes()
             issues: list[Issue] = []
             new_type: BookingType | None = None
@@ -147,14 +155,18 @@ class Bookings:
             booking_type = new_type or booking.booking_type
             type_changed = booking_type.id != booking.booking_type_id
             defs = field_defs(booking_type.field_defs)
+            stored_defs = field_defs(booking.booking_type.field_defs)
+            written, private_issues = visibility.written_fields(
+                booking_out(booking, stored_defs), booking.fields, stored_defs, defs, changes.get("fields")
+            )
             stored = [(a.resource_id, a.amount) for a in booking.allocations]
             if patch.resources is not None:
                 allocations = steps.resolve(patch.resources, booking_type)
             else:
                 allocations = [(a.resource_id, a.amount) for a in booking.allocations]
                 resources = steps.load_resources(s, [r for r, _ in allocations])
-            if "fields" in changes:
-                fields, check_fields = changes["fields"], True
+            if written is not None:
+                fields, check_fields = written, True
             elif type_changed:
                 fields, check_fields = visible_values(defs, booking.fields), True
             else:
@@ -193,9 +205,13 @@ class Bookings:
                 self._ctx.authorize("booking.approve", draft)
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
+            visibility.require(draft)
             # Amounts the update keeps aren't compared with the capacity again: lowering a capacity doesn't reject
             # existing bookings (spec §3.6), so it mustn't block editing them either.
-            issues = steps.business_issues(s, booking.workspace_id, plan, resources, kept=set(stored))
+            issues = [
+                *private_issues,
+                *steps.business_issues(s, booking.workspace_id, plan, resources, kept=set(stored)),
+            ]
             if booking_type.workspace_id != booking.workspace_id:
                 issues.insert(0, Issue("booking.type_other_workspace", ("booking_type_id",)))
             raise_issues(issues)
@@ -213,20 +229,23 @@ class Bookings:
             if usage is not None:
                 write_usage(s, booking.id, usage)
             if not dry_run:
-                return steps.answer(booking, defs, warnings, None)
-            return steps.answer(
+                return visibility.redacted(steps.answer(booking, defs, warnings, None), defs)
+            answer = steps.answer(
                 booking,
                 defs,
                 warnings,
                 usage_out(steps.quota_specs(quotas), stored_usage(s, booking.id) if usage is None else usage),
             )
+            return visibility.redacted(answer, defs)
 
     def delete(self, id: uuid.UUID, *, expected_version: int | None = None) -> None:
         """Deleting takes the booking's history and quota usage with it (M2 spec §5.3); an occurrence joins its
         series' `excluded` (§7.4)."""
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
-            self._ctx.authorize("booking.delete", booking_out(booking))
+            stored = booking_out(booking)
+            Visibility(self._ctx, s).require(stored)
+            self._ctx.authorize("booking.delete", stored)
             self._lock_series(s, booking)
             booking, _ = self._lock_and_reread(s, booking)
             if expected_version is not None and booking.version != expected_version:
@@ -256,7 +275,10 @@ class Bookings:
     ) -> BookingOut:
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
-            self._ctx.authorize(PERMISSIONS[action], booking_out(booking))
+            visibility = Visibility(self._ctx, s)
+            stored = booking_out(booking)
+            visibility.require(stored)
+            self._ctx.authorize(PERMISSIONS[action], stored)
             if action is StatusAction.CANCEL:
                 self._lock_series(s, booking)
             # Approving keeps what the booking uses; declining and cancelling drop it, under its quotas' locks.
@@ -267,6 +289,9 @@ class Bookings:
             target = transition(action, BookingStatus(booking.status))
             if target is None:
                 raise invalid_transition(booking, action)
+            defs = field_defs(booking.booking_type.field_defs)
+            result = {"status": target.value, "version": booking.version + 1}
+            visibility.require(booking_out(booking, defs).model_copy(update=result))  # before saving (M3 spec §4.2)
             booking.status = target.value
             booking.version += 1
             record_status(s, booking.id, target, self._ctx.user.id, comment)
@@ -275,7 +300,7 @@ class Bookings:
             if target is BookingStatus.CANCELLED:
                 exclude_occurrence(s, booking)
             s.flush()
-            return booking_out(booking)
+            return visibility.redacted(booking_out(booking, defs), defs)
 
     def history(self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None) -> Page[StatusChangeOut]:
         """Every status the booking has had, oldest first (`workspace.view`, then `booking.view`). Comments show only

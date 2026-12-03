@@ -136,6 +136,7 @@ class Series:
                 override_rules=data.override_rules,
             )
             plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
+            visibility = Visibility(self._ctx, s)
             for plan in plans:
                 draft = plan.draft()
                 self._ctx.authorize("booking.create", draft)
@@ -143,6 +144,7 @@ class Series:
                     self._ctx.authorize("booking.approve", draft)
                 if plan.override_rules:
                     self._ctx.authorize("booking.override", draft)
+                visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(steps.business_issues(s, workspace.id, template, resources))
@@ -178,8 +180,13 @@ class Series:
             now = self._ctx.now()
             occurrences = self._occurrences(s, series, now, upcoming=False)
             upcoming = [b for b in occurrences if b.start_at > now]
+            visibility = Visibility(self._ctx, s)
+            befores = {b.id: booking_out(b) for b in occurrences}
+            visibility.prime(befores.values())
+            for before in befores.values():  # a started one is changed too: it leaves the series (M3 spec §4.2)
+                visibility.require(before)
             for booking in upcoming:
-                self._ctx.authorize("booking.delete", booking_out(booking))
+                self._ctx.authorize("booking.delete", befores[booking.id])
             ids = [b.id for b in upcoming]
             lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
             self._ctx.db.lock_resources(s, [a.resource_id for b in upcoming for a in b.allocations])
@@ -218,8 +225,16 @@ class Series:
             series = self._lock(s, self._find(s, id, permission), expected_version)
             statuses = [status for status in BookingStatus if transition(action, status) is not None]
             targets = self._occurrences(s, series, self._ctx.now(), statuses)
-            for booking in targets:
-                self._ctx.authorize(permission, booking_out(booking))
+            visibility = Visibility(self._ctx, s)
+            befores = [booking_out(b) for b in targets]
+            visibility.prime(befores)
+            for before in befores:
+                visibility.require(before)
+                self._ctx.authorize(permission, before)
+            for before in befores:  # each as it would be saved (M3 spec §4.2)
+                after = transition(action, BookingStatus(before.status))
+                assert after is not None  # `_occurrences` kept only the statuses it applies to
+                visibility.require(before.model_copy(update={"status": after.value, "version": before.version + 1}))
             # Approving keeps what the occurrences use; declining and cancelling drop it, under its quotas' locks.
             closing = TARGETS[action] not in ACTIVE_STATUSES
             if closing:
@@ -239,14 +254,20 @@ class Series:
                 series.version += 1
             s.flush()
             defs = field_defs(series.booking_type.field_defs)
-            bookings = [steps.answer(b, defs, [], None) for b in targets]
-            return SeriesWrite(**series_out(series, defs).model_dump(), bookings=bookings, skipped=[])
+            bookings: list[BookingWrite] = []
+            for booking in targets:  # an occurrence changed alone may have a type of its own
+                own = field_defs(booking.booking_type.field_defs)
+                bookings.append(visibility.redacted(steps.answer(booking, own, [], None), own))
+            write = SeriesWrite(**series_out(series, defs).model_dump(), bookings=bookings, skipped=[])
+            return visibility.redacted(write, defs)
 
     # --- steps --------------------------------------------------------------------------------------------------
 
     def _find(self, s: OSSession, id: uuid.UUID, action: str) -> BookingSeries:
-        """The series, once `action` is allowed on its template as a booking, its first occurrence."""
+        """The series, once the user may view it (M3 spec §4.2) and `action` is allowed on its template as a booking,
+        its first occurrence."""
         series = get_or_404(s, BookingSeries, id)
+        Visibility(self._ctx, s).require(series_out(series))
         self._ctx.authorize(action, _template(series).draft())
         return series
 
@@ -308,15 +329,42 @@ class Series:
         checked on its own."""
         stored = _template(series)
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
+        visibility = Visibility(self._ctx, s)
+        befores = [booking_out(b) for b in affected]
+        visibility.prime(befores)
+        for before in befores:
+            visibility.require(before)
+            self._ctx.authorize("booking.update", before)
         users = _users(s, stored, patch, affected)
         template = _patched(stored, patch, changes, users)
         template = replace(template, override_rules=patch.override_rules)
-        planned = [(booking, _occurrence_plan(booking, template, patch, changes, users)) for booking in affected]
-        for booking, plan in planned:
-            self._ctx.authorize("booking.update", booking_out(booking))
-            self._ctx.authorize("booking.update", plan.draft())
+        # Private fields the user may not see keep their values, the template's and each occurrence's (M3 spec §4.3).
+        sent = changes.get("fields")
+        fields, issues = visibility.written_fields(
+            series_out(series, stored.defs), series.fields, stored.defs, stored.defs, sent
+        )
+        if fields is not None:
+            template = replace(template, fields=fields)
+        planned: list[tuple[Booking, steps.Plan]] = []
+        for booking in affected:
+            plan = _occurrence_plan(booking, template, patch, changes, users)
+            fields, found = visibility.written_fields(
+                booking_out(booking, plan.defs), booking.fields, plan.defs, plan.defs, sent
+            )
+            if fields is not None:
+                plan = replace(plan, fields=fields)
+            issues += [issue for issue in found if issue not in issues]
+            planned.append((booking, plan))
+        # The template as it would be saved, though no occurrence may be left to change (M3 spec §4.2).
+        draft = template.draft()
+        self._ctx.authorize("booking.update", draft)
+        visibility.require(draft)
+        for _, plan in planned:
+            draft = plan.draft()
+            self._ctx.authorize("booking.update", draft)
             if plan.override_rules:
-                self._ctx.authorize("booking.override", plan.draft())
+                self._ctx.authorize("booking.override", draft)
+            visibility.require(draft)
         ids = [b.id for b in affected]
         types = [series.booking_type_id, *(b.booking_type_id for b in affected)]
         quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, types, ids)
@@ -326,7 +374,8 @@ class Series:
         self._ctx.db.lock_resources(s, [*resources, *held])
         resources = {**steps.load_resources(s, sorted(held - resources.keys())), **resources}
         # Amounts the template keeps aren't compared with the capacity again, as on a booking's update (spec §3.6).
-        raise_issues(steps.business_issues(s, series.workspace_id, template, resources, kept=set(stored.allocations)))
+        kept = set(stored.allocations)
+        raise_issues([*issues, *steps.business_issues(s, series.workspace_id, template, resources, kept=kept)])
         external_id = changes.get("external_id", series.external_id)
         if external_id != series.external_id:
             ensure_external_id_free(s, BookingSeries, external_id, series.id)
@@ -354,13 +403,14 @@ class Series:
             if usage is not None:
                 write_usage(s, booking.id, usage)
             changed = changed or booking.version != version
-            saved.append(steps.answer(booking, plan.defs, warnings, None))
+            saved.append(visibility.redacted(steps.answer(booking, plan.defs, warnings, None), plan.defs))
         if rejected and (patch.on_conflict == "fail" or not saved):
             raise SeriesRejected(f"{len(rejected)} of the series' {len(planned)} occurrences were rejected", rejected)
         if _write_template(s, series, template, external_id) or changed:
             series.version += 1
         s.flush()
-        return SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=rejected)
+        write = SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=rejected)
+        return visibility.redacted(write, template.defs)
 
     def _reschedule(
         self,
@@ -394,12 +444,19 @@ class Series:
         )
         occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
-        for booking in affected:
-            self._ctx.authorize("booking.delete", booking_out(booking))
-        for plan in plans:
-            self._ctx.authorize("booking.create", plan.draft())
+        visibility = Visibility(self._ctx, s)
+        befores = [booking_out(b) for b in affected]
+        visibility.prime(befores)
+        for before in befores:
+            visibility.require(before)
+            self._ctx.authorize("booking.delete", before)
+        # The new series' template as it would be saved, though every date of it may be taken (M3 spec §4.2).
+        for plan in [template, *plans]:
+            draft = plan.draft()
+            self._ctx.authorize("booking.create", draft)
             if plan.override_rules:
-                self._ctx.authorize("booking.override", plan.draft())
+                self._ctx.authorize("booking.override", draft)
+            visibility.require(draft)
         ids = [b.id for b in affected]
         quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
         if patch.resources is None:
@@ -467,7 +524,8 @@ class Series:
             raise SeriesRejected(f"{len(skipped)} of the series' {len(planned)} occurrences were rejected", skipped)
         add_excluded(series, [*excluded, *(o.recurrence_id for o in skipped)])
         s.flush()
-        return SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=skipped)
+        write = SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=skipped)
+        return Visibility(self._ctx, s).redacted(write, template.defs)
 
     def _save(
         self,
@@ -478,6 +536,7 @@ class Series:
         quotas: list[Quota],
     ) -> tuple[list[BookingWrite], list[RejectedOccurrence]]:
         """Check each occurrence in date order and save it if it passes, before the next one is checked."""
+        visibility = Visibility(self._ctx, s)
         saved: list[BookingWrite] = []
         rejected: list[RejectedOccurrence] = []
         for occurrence, plan in planned:
@@ -490,7 +549,7 @@ class Series:
             booking = steps.insert(
                 s, booking_id, plan, usage, series_id=series.id, recurrence_id=occurrence.recurrence_id
             )
-            saved.append(steps.answer(booking, plan.defs, warnings, None))
+            saved.append(visibility.redacted(steps.answer(booking, plan.defs, warnings, None), plan.defs))
         return saved, rejected
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.

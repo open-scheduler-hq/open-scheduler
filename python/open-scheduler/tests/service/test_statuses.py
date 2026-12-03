@@ -116,10 +116,14 @@ def test_the_draft_carries_the_creator_and_the_status(s: SchedulerSession, hooks
 
     hooks.checks.clear()
     vacation(s, team)
-    assert drafts() == [("booking.create", "alice", "requested")]
+    assert drafts() == [("booking.create", "alice", "requested"), ("booking.view", "alice", "requested")]
     hooks.checks.clear()
     vacation(s, team, day=1, status="confirmed")
-    assert drafts() == [("booking.create", "alice", "confirmed"), ("booking.approve", "alice", "confirmed")]
+    assert drafts() == [
+        ("booking.create", "alice", "confirmed"),
+        ("booking.approve", "alice", "confirmed"),
+        ("booking.view", "alice", "confirmed"),  # nobody makes a booking they couldn't view (M3 spec §4.2)
+    ]
 
 
 # --- update -----------------------------------------------------------------------------------------------------------

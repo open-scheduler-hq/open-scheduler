@@ -190,7 +190,7 @@ def test_override_is_asked_with_the_draft_and_refusing_it_saves_nothing(
     with Scheduler(db, hooks, load_entry_points=False, clock=lambda: NOW).session("acme", ALICE) as hooked:
         saved = book(hooked, lab.strict, local(14, 8), local(14, 16, 30), lab.scope, override_rules=True)
         asked = [c for c in hooks.checks if c.action.startswith("booking.")]
-        assert [c.action for c in asked] == ["booking.create", "booking.override"]
+        assert [c.action for c in asked] == ["booking.create", "booking.override", "booking.view"]
         draft = asked[1].target
         assert isinstance(draft, BookingDraft) and (draft.start, draft.end) == (saved.start, saved.end)
         assert asked[1].booking is not None and asked[1].booking.own
