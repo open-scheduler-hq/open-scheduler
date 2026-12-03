@@ -52,10 +52,16 @@ def changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, An
 
 
 def created(
-    s: OSSession, kind: str, out: BaseModel, *, workspace_id: uuid.UUID | None, facts: Mapping[str, Any] | None = None
+    s: OSSession,
+    kind: str,
+    out: BaseModel,
+    *,
+    workspace_id: uuid.UUID | None,
+    facts: Mapping[str, Any] | None = None,
+    overridden: Iterable[str] = (),
 ) -> None:
     """Record `<kind>.created` with the record's API output."""
-    _record(s, f"{kind}.created", kind, out, workspace_id, data=_dump(out), facts=facts)
+    _record(s, f"{kind}.created", kind, out, workspace_id, data=_dump(out), overridden=overridden, facts=facts)
 
 
 def updated(

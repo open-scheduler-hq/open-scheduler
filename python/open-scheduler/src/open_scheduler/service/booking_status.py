@@ -13,8 +13,12 @@ from ..errors import InvalidState
 from ..schemas import to_json_value
 from ..storage.models import Booking, BookingSeries, BookingStatusChange
 from ..storage.tenant import OSSession
+from . import events
+from .convert import series_out
+from .event_facts import of_series, pair
 
 __all__ = [
+    "DONE",
     "PERMISSIONS",
     "TARGETS",
     "add_excluded",
@@ -30,6 +34,9 @@ PERMISSIONS = {
     StatusAction.DECLINE: "booking.approve",
     StatusAction.CANCEL: "booking.cancel",
 }
+DONE = {StatusAction.APPROVE: "approved", StatusAction.DECLINE: "declined", StatusAction.CANCEL: "cancelled"}
+"""Each action's event: `booking.<done>` and `series.<done>` (M3 spec §5.2)."""
+
 TARGETS = {
     StatusAction.APPROVE: BookingStatus.CONFIRMED,
     StatusAction.DECLINE: BookingStatus.DECLINED,
@@ -83,9 +90,18 @@ def add_excluded(series: BookingSeries, recurrence_ids: Iterable[datetime]) -> b
 
 def exclude_occurrence(s: OSSession, booking: Booking) -> None:
     """Take a cancelled or deleted occurrence out of its series: its `recurrence_id` joins `excluded`, and the series'
-    version goes up if that changed it (M2 spec §7.4). The caller locked the series row before the booking's."""
+    version goes up if that changed it (M2 spec §7.4), and that's the series' own `series.updated`, after the booking's
+    event (M3 spec §5.2). The caller locked the series row before the booking's."""
     if booking.series_id is None or booking.recurrence_id is None:
         return
     series = s.get(BookingSeries, booking.series_id, populate_existing=True)
-    if series is not None and add_excluded(series, [booking.recurrence_id]):
+    if series is None:
+        return
+    before = series_out(series)
+    if add_excluded(series, [booking.recurrence_id]):
         series.version += 1
+        s.flush()
+        known = of_series(s, series)
+        events.updated(
+            s, "series", before, series_out(series), workspace_id=series.workspace_id, facts=pair(known, known)
+        )

@@ -488,6 +488,11 @@ def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
     s.flush()
 
 
+def overridden(warnings: Sequence[WarningOut]) -> list[str]:
+    """The codes of the findings `override_rules` let through: an event's `overridden` (M3 spec §3.7, §5.1)."""
+    return [w.code for w in warnings if w.overridden]
+
+
 def answer(
     booking: Booking, defs: Sequence[FieldDef], warnings: list[WarningOut], usage: list[UsageOut] | None
 ) -> BookingWrite:

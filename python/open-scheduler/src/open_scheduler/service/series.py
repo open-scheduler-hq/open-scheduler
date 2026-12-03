@@ -41,6 +41,7 @@ from ..engine.statuses import Approval, StatusAction, approve_needed, initial_st
 from ..errors import Conflict, NotFound, SeriesRejected, Stale, ValidationFailed
 from ..ids import uuid7
 from ..schemas import (
+    BookingOut,
     BookingWrite,
     OccurrenceIssue,
     OccurrenceProblem,
@@ -55,9 +56,9 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingSeries, BookingSeriesResource, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
-from . import access
+from . import access, events
 from . import booking_steps as steps
-from .booking_status import PERMISSIONS, TARGETS, add_excluded, drop_history, record_status
+from .booking_status import DONE, PERMISSIONS, TARGETS, add_excluded, drop_history, record_status
 from .context import (
     Context,
     calendar_range_issues,
@@ -70,6 +71,7 @@ from .context import (
     raise_issues,
 )
 from .convert import booking_out, series_out, workspace_out
+from .event_facts import Facts, facts, of_booking, of_series, pair
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
 from .visibility import Visibility
 
@@ -190,6 +192,9 @@ class Series:
             ids = [b.id for b in upcoming]
             lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
             self._ctx.db.lock_resources(s, [a.resource_id for b in upcoming for a in b.allocations])
+            before = series_out(series)
+            known = of_series(s, series)
+            knowns = {b.id: of_booking(s, b) for b in occurrences}
             _delete_bookings(s, upcoming)
             for booking in occurrences:
                 if booking.start_at <= now:
@@ -197,6 +202,15 @@ class Series:
                     booking.recurrence_id = None
                     booking.version += 1
             s.flush()
+            # The series' event, then each occurrence's: deleted, or changed (it leaves the series) (M3 spec §5.2).
+            events.deleted(s, "series", before, workspace_id=series.workspace_id, facts=pair(known, None))
+            for booking in occurrences:
+                stored, had = befores[booking.id], knowns[booking.id]
+                if booking.start_at > now:
+                    events.deleted(s, "booking", stored, workspace_id=series.workspace_id, facts=pair(had, None))
+                else:
+                    after = booking_out(booking)
+                    events.updated(s, "booking", stored, after, workspace_id=series.workspace_id, facts=pair(had, had))
             s.delete(series)
 
     # --- statuses (M2 spec §7.4) --------------------------------------------------------------------------------
@@ -226,6 +240,7 @@ class Series:
             statuses = [status for status in BookingStatus if transition(action, status) is not None]
             targets = self._occurrences(s, series, self._ctx.now(), statuses)
             visibility = Visibility(self._ctx, s)
+            series_before = series_out(series)
             befores = [booking_out(b) for b in targets]
             visibility.prime(befores)
             for before in befores:
@@ -254,9 +269,22 @@ class Series:
                 series.version += 1
             s.flush()
             defs = field_defs(series.booking_type.field_defs)
+            if targets:  # with nothing to act on, nothing changed: no event (M3 spec §5.2)
+                known = of_series(s, series)
+                done, after = DONE[action], series_out(series, defs)
+                workspace_id = series.workspace_id
+                events.acted(
+                    s, "series", done, series_before, after, workspace_id=workspace_id, facts=pair(known, known),
+                    comment=comment,
+                )  # fmt: skip
             bookings: list[BookingWrite] = []
-            for booking in targets:  # an occurrence changed alone may have a type of its own
+            for booking, before in zip(targets, befores, strict=True):  # one changed alone may have a type of its own
                 own = field_defs(booking.booking_type.field_defs)
+                had = of_booking(s, booking)
+                events.acted(
+                    s, "booking", DONE[action], before, booking_out(booking, own), workspace_id=series.workspace_id,
+                    facts=pair(had, had), comment=comment,
+                )  # fmt: skip
                 bookings.append(visibility.redacted(steps.answer(booking, own, [], None), own))
             write = SeriesWrite(**series_out(series, defs).model_dump(), bookings=bookings, skipped=[])
             return visibility.redacted(write, defs)
@@ -330,6 +358,7 @@ class Series:
         stored = _template(series)
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
         visibility = Visibility(self._ctx, s)
+        series_before, series_known = series_out(series, stored.defs), of_series(s, series)
         befores = [booking_out(b) for b in affected]
         visibility.prime(befores)
         for before in befores:
@@ -385,7 +414,8 @@ class Series:
         rejected: list[RejectedOccurrence] = []
         changed = False
         retyped = changes.keys() & {"fields", "resources"}
-        for booking, plan in planned:
+        recorded: list[tuple[BookingOut, BookingOut, Facts, Facts, list[str]]] = []
+        for (booking, plan), before in zip(planned, befores, strict=True):
             warnings: list[Any] = []
             usage = None
             held_now = [(a.resource_id, a.amount) for a in booking.allocations]
@@ -400,18 +430,30 @@ class Series:
             except (ValidationFailed, Conflict) as error:
                 rejected.append(_rejected(_as_occurrence(booking), error))
                 continue
-            version = booking.version
+            version, had = booking.version, of_booking(s, booking)
             steps.apply(s, booking, plan, self._ctx.user.id)
             if usage is not None:
                 write_usage(s, booking.id, usage)
             changed = changed or booking.version != version
+            after = booking_out(booking, plan.defs)
+            known = facts(s, plan.booking_type, [r for r, _ in plan.allocations])
+            recorded.append((before, after, had, known, steps.overridden(warnings)))
             saved.append(visibility.redacted(steps.answer(booking, plan.defs, warnings, None), plan.defs))
         if rejected and (patch.on_conflict == "fail" or not saved):
             raise SeriesRejected(f"{len(rejected)} of the series' {len(planned)} occurrences were rejected", rejected)
         if _write_template(s, series, template, external_id) or changed:
             series.version += 1
         s.flush()
-        write = SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=rejected)
+        out = series_out(series, template.defs)
+        # The series' event, then each changed occurrence's; one that changed nothing appends nothing (M3 spec §5.2).
+        known = facts(s, template.booking_type, [r for r, _ in template.allocations])
+        workspace_id = series.workspace_id
+        events.updated(s, "series", series_before, out, workspace_id=workspace_id, facts=pair(series_known, known))
+        for before, after, had, now, codes in recorded:
+            events.updated(
+                s, "booking", before, after, workspace_id=workspace_id, facts=pair(had, now), overridden=codes
+            )
+        write = SeriesWrite(**out.model_dump(), bookings=saved, skipped=rejected)
         return visibility.redacted(write, template.defs)
 
     def _reschedule(
@@ -430,6 +472,7 @@ class Series:
         day before the cut, and if the old series has no booking left, it goes.
         """
         now = self._ctx.now()
+        old, old_known = series_out(series), of_series(s, series)
         upcoming = self._occurrences(s, series, now, ACTIVE_STATUSES)
         cut = _cut(s, series, now)
         affected = [] if cut is None else [b for b in upcoming if _recurrence_id(b) >= cut]
@@ -477,15 +520,25 @@ class Series:
         series.external_id = None  # it moves to the new series
         s.flush()
         ensure_external_id_free(s, BookingSeries, external_id)
+        knowns = [of_booking(s, b) for b in affected]
         _delete_bookings(s, affected)
         if cut is not None:
             until = local_date(cut, old_zone) - timedelta(days=1)
             series.rule = replace(parse_rule(series.rule), until=until, count=None).text
             changed = True
+        # The old series' event and its deleted occurrences', then the new series' and its own (M3 spec §5.2).
+        workspace_id = series.workspace_id
         if s.scalar(select(Booking.id).where(Booking.series_id == series.id).limit(1)) is None:
+            events.deleted(s, "series", old, workspace_id=workspace_id, facts=pair(old_known, None))
             s.delete(series)
-        elif changed:
-            series.version += 1
+        else:
+            if changed:
+                series.version += 1
+            s.flush()
+            after = series_out(series)
+            events.updated(s, "series", old, after, workspace_id=workspace_id, facts=pair(old_known, old_known))
+        for before, had in zip(befores, knowns, strict=True):
+            events.deleted(s, "booking", before, workspace_id=workspace_id, facts=pair(had, None))
         s.flush()
         planned = list(zip(occurrences, plans, strict=True))
         return self._insert(
@@ -528,12 +581,18 @@ class Series:
         )
         s.add(series)
         s.flush()
-        saved, skipped = self._save(s, series, planned, resources, quotas)
+        saved, skipped, made = self._save(s, series, planned, resources, quotas)
         if skipped and (on_conflict == "fail" or not saved):
             raise SeriesRejected(f"{len(skipped)} of the series' {len(planned)} occurrences were rejected", skipped)
         add_excluded(series, [*excluded, *(o.recurrence_id for o in skipped)])
         s.flush()
-        write = SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=skipped)
+        out = series_out(series, template.defs)
+        # The series' event, then each saved occurrence's (M3 spec §5.2); they share the template's facts.
+        known = pair(None, facts(s, template.booking_type, [r for r, _ in template.allocations]))
+        events.created(s, "series", out, workspace_id=series.workspace_id, facts=known)
+        for booking, codes in made:
+            events.created(s, "booking", booking, workspace_id=series.workspace_id, facts=known, overridden=codes)
+        write = SeriesWrite(**out.model_dump(), bookings=saved, skipped=skipped)
         return Visibility(self._ctx, s).redacted(write, template.defs)
 
     def _save(
@@ -543,11 +602,13 @@ class Series:
         planned: list[tuple[Occurrence, steps.Plan]],
         resources: dict[uuid.UUID, Resource],
         quotas: list[Quota],
-    ) -> tuple[list[BookingWrite], list[RejectedOccurrence]]:
-        """Check each occurrence in date order and save it if it passes, before the next one is checked."""
+    ) -> tuple[list[BookingWrite], list[RejectedOccurrence], list[tuple[BookingOut, list[str]]]]:
+        """Check each occurrence in date order and save it if it passes, before the next one is checked. Returns the
+        answers, the rejected occurrences, and each saved one's output and overridden findings, for its event."""
         visibility = Visibility(self._ctx, s)
         saved: list[BookingWrite] = []
         rejected: list[RejectedOccurrence] = []
+        made: list[tuple[BookingOut, list[str]]] = []
         for occurrence, plan in planned:
             booking_id = uuid7()
             try:
@@ -558,8 +619,9 @@ class Series:
             booking = steps.insert(
                 s, booking_id, plan, usage, series_id=series.id, recurrence_id=occurrence.recurrence_id
             )
+            made.append((booking_out(booking, plan.defs), steps.overridden(warnings)))
             saved.append(visibility.redacted(steps.answer(booking, plan.defs, warnings, None), plan.defs))
-        return saved, rejected
+        return saved, rejected, made
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
     def list(

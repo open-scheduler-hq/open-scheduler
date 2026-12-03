@@ -23,9 +23,10 @@ from ..ids import uuid7
 from ..schemas import BookingIn, BookingOut, BookingPatch, BookingWrite, Page, StatusChangeOut, WarningOut
 from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
-from . import access
+from . import access, events
 from . import booking_steps as steps
 from .booking_status import (
+    DONE,
     PERMISSIONS,
     TARGETS,
     drop_history,
@@ -46,6 +47,7 @@ from .context import (
     raise_issues,
 )
 from .convert import booking_out, status_change_out, workspace_out
+from .event_facts import facts, of_booking, pair
 from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, write_usage
 from .visibility import Visibility
 
@@ -118,6 +120,14 @@ class Bookings:
             booking_id = uuid7()
             warnings, usage = steps.check(self._ctx, s, booking_id, booking_type.workspace_id, plan, resources, quotas)
             booking = steps.insert(s, booking_id, plan, usage)
+            events.created(
+                s,
+                "booking",
+                booking_out(booking, plan.defs),
+                workspace_id=booking.workspace_id,
+                facts=pair(None, facts(s, booking_type, [r for r, _ in plan.allocations])),
+                overridden=steps.overridden(warnings),
+            )
             answer = steps.answer(
                 booking, plan.defs, warnings, steps.shown_usage(visibility, quotas, usage) if dry_run else None
             )
@@ -157,6 +167,7 @@ class Bookings:
             defs = field_defs(booking_type.field_defs)
             stored_defs = field_defs(booking.booking_type.field_defs)
             as_stored = booking_out(booking, stored_defs)
+            known = of_booking(s, booking)
             written, private_issues = visibility.written_fields(
                 as_stored, booking.fields, stored_defs, defs, changes.get("fields")
             )
@@ -230,6 +241,15 @@ class Bookings:
             steps.apply(s, booking, plan, self._ctx.user.id)
             if usage is not None:
                 write_usage(s, booking.id, usage)
+            events.updated(
+                s,
+                "booking",
+                as_stored,
+                booking_out(booking, defs),
+                workspace_id=booking.workspace_id,
+                facts=pair(known, facts(s, booking_type, [r for r, _ in allocations])),
+                overridden=steps.overridden(warnings),
+            )
             if not dry_run:
                 return visibility.redacted(steps.answer(booking, defs, warnings, None), defs)
             answer = steps.answer(
@@ -252,6 +272,8 @@ class Bookings:
             booking, _ = self._lock_and_reread(s, booking)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
+            known = pair(of_booking(s, booking), None)
+            events.deleted(s, "booking", booking_out(booking), workspace_id=booking.workspace_id, facts=known)
             exclude_occurrence(s, booking)
             drop_usage(s, booking.id)
             drop_history(s, [booking.id])
@@ -292,17 +314,31 @@ class Bookings:
             if target is None:
                 raise invalid_transition(booking, action)
             defs = field_defs(booking.booking_type.field_defs)
+            before = booking_out(booking, defs)
             result = {"status": target.value, "version": booking.version + 1}
-            visibility.require(booking_out(booking, defs).model_copy(update=result))  # before saving (M3 spec §4.2)
+            visibility.require(before.model_copy(update=result))  # before saving (M3 spec §4.2)
             booking.status = target.value
             booking.version += 1
             record_status(s, booking.id, target, self._ctx.user.id, comment)
             if target not in ACTIVE_STATUSES:
                 drop_usage(s, booking.id)
-            if target is BookingStatus.CANCELLED:
-                exclude_occurrence(s, booking)
             s.flush()
-            return visibility.redacted(booking_out(booking, defs), defs)
+            after = booking_out(booking, defs)
+            known = of_booking(s, booking)
+            events.acted(
+                s,
+                "booking",
+                DONE[action],
+                before,
+                after,
+                workspace_id=booking.workspace_id,
+                facts=pair(known, known),
+                comment=comment,
+            )
+            if target is BookingStatus.CANCELLED:
+                exclude_occurrence(s, booking)  # the series' event follows the booking's
+                s.flush()
+            return visibility.redacted(after, defs)
 
     def history(self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None) -> Page[StatusChangeOut]:
         """Every status the booking has had, oldest first (`workspace.view`, then `booking.view`). Comments show only
