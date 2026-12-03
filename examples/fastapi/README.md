@@ -125,6 +125,13 @@ its sample days, they move on a week; the seed says which Monday they start on. 
     -d '{"booking_type_id": "…", "resources": [{"resource_id": "…"}],
          "start": "2027-02-01T00:00:00+01:00", "end": "2027-02-06T00:00:00+01:00"}'
   ```
+- **Live updates:** open the Vacation workspace in two browsers, or in a normal and a private window, signed in as
+  Alice in one and Chris in the other. As Alice, move Bob's sick leave: Chris's "Absent" block follows. Approve Bob's
+  request: in Chris's window it turns solid. While a window's connection is down, an "Offline" mark shows in its
+  corner, and what changed meanwhile shows once it's back.
+- **The event log, over HTTP:** signed in as Alice with `curl` (see above), `GET /scheduler/v1/events` gives the log's
+  `last_seq`. Change something, then `GET /scheduler/v1/events?after=<that seq>` lists what changed, who changed it
+  and what each changed property was before.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

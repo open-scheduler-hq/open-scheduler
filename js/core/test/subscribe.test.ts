@@ -162,32 +162,21 @@ describe('subscribe', () => {
     expect(waits).toEqual([1, 2, 1, 2]);
   });
 
-  it('goes on at once after a restart for its age, from the last id, without going offline', async () => {
-    const { client, requests, wires } = server(['wire', 'wire']);
-    const { seen, handlers } = recorder();
-    const backoff = vi.fn(() => 0);
-    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
-    await vi.waitFor(() => expect(wires).toHaveLength(1));
-    wires[0]?.send(ops(6, BUSY), 'event: restart\ndata: {"reason":"max_age"}\n\n');
-    await vi.waitFor(() => expect(wires).toHaveLength(2));
-    expect(sent(requests[1])).toEqual({ after: null, lastEventId: '6' });
-    expect(backoff).not.toHaveBeenCalled();
-    expect(seen).toEqual([
-      ['status', true],
-      ['ops', 6, [BUSY]],
-    ]);
-  });
-
-  it('after a restart because the log no longer reaches back, resyncs and goes on after the seq it gets', async () => {
-    const { client, requests, wires } = server(['wire', 'wire']);
-    const { seen, handlers } = recorder(async () => 40);
-    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 0 });
-    await vi.waitFor(() => expect(wires).toHaveLength(1));
-    wires[0]?.send('event: restart\ndata: {"reason":"expired"}\n\n');
-    await vi.waitFor(() => expect(wires).toHaveLength(2));
-    expect(sent(requests[1])).toEqual({ after: '40', lastEventId: null });
-    expect(seen).toEqual([['status', true], ['resync']]);
-  });
+  it.each(['max_age', 'expired'])(
+    'after a restart (%s), resyncs without going offline, and goes on after the seq the resync gives',
+    async (reason) => {
+      const { client, requests, wires } = server(['wire', 'wire']);
+      const { seen, handlers } = recorder(async () => 40);
+      const backoff = vi.fn(() => 0);
+      void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+      await vi.waitFor(() => expect(wires).toHaveLength(1));
+      wires[0]?.send(ops(6, BUSY), `event: restart\ndata: {"reason":"${reason}"}\n\n`);
+      await vi.waitFor(() => expect(wires).toHaveLength(2));
+      expect(sent(requests[1])).toEqual({ after: '40', lastEventId: null });
+      expect(backoff).not.toHaveBeenCalled();
+      expect(seen).toEqual([['status', true], ['ops', 6, [BUSY]], ['resync']]);
+    },
+  );
 
   it('tries again when the resync fails', async () => {
     const { client, requests, wires } = server(['wire', 'wire', 'wire']);

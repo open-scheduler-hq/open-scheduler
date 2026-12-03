@@ -29,7 +29,7 @@ web component. It tests the riskiest parts early:
 | Not in M1 | Comes in |
 |---|---|
 | Booking status and approvals, quotas, recurrence, availability (working hours, holiday calendars, blocked periods), time zones beyond storing UTC, half days, booking-type rules (min/max length, minimum notice, maximum advance) | M2 (part A: availability, time zones, half days, booking-type rules; part B: statuses, approvals and quotas, [M2 spec §5–§6](2026-12-02-m2-rules-engine.md#5-approval-part-b); part C: recurrence, as series expanded on the server, [M2 spec §7](2026-12-02-m2-rules-engine.md#7-recurrence-part-c)) |
-| A ready-made per-workspace permission model, permission-based access to other workspaces' booking details, domain events, SSE, webhooks | M3 |
+| A ready-made per-workspace permission model, permission-based access to other workspaces' booking details, domain events, SSE, webhooks | M3 (part A: the permission model, [M3 spec §2–§3](2026-12-03-m3-permissions-events.md#2-who-a-booking-is-for-part-a); part B: access to the details, [M3 spec §4](2026-12-03-m3-permissions-events.md#4-privacy-part-b); part C: domain events and SSE, [M3 spec §5–§6](2026-12-03-m3-permissions-events.md#5-events-part-c); part D: webhooks, [M3 spec §7](2026-12-03-m3-permissions-events.md#7-jobs-and-webhooks-part-d)) |
 | More plugin hooks, the TS UI registry, the template format, ICS, CSV | M4 |
 | Filtering, calendar and list views, `<os-booking-form>` (custom fields, several resources), the React wrapper, mobile layout, the utilization row | M5 |
 | Headless engine image, JWT/JWKS adapter, examples for other frameworks | M6 |
@@ -311,7 +311,8 @@ Each layer uses only the layers below it: `api` uses `service`, `service` uses `
 
 The service and storage layers use synchronous SQLAlchemy, with psycopg 3 for PostgreSQL. FastAPI runs those endpoints
 in its thread pool. Django, Flask and scripts can call the service directly with no async setup, and synchronous code
-is simpler to test. The live updates in M3 (SSE) get their own async path.
+is simpler to test. The live updates in M3 (SSE) get their own async path: the stream is the library's first `async`
+endpoint, and its reads and hook calls run on a small thread pool of its own ([M3 spec §6.4](2026-12-03-m3-permissions-events.md#64-several-instances)).
 
 ### 4.6 Versions and dependencies
 

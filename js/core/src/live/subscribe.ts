@@ -4,10 +4,10 @@
  *
  * It connects after the seq it's given, the timeline's `last_seq`, and hands each message's ops to `handlers.ops`.
  * When the connection drops, it says it's offline, waits (longer after each failure in a row), and connects again
- * with `Last-Event-ID`, as a browser's `EventSource` would. The server ends a stream with a last message:
- * `restart` because of its age (it connects again at once, from where it was), `restart` because the log no longer
- * reaches back to where it was (`handlers.resync` loads the timeline again and says where to go on from), `forbidden`
- * or `gone` (it stops).
+ * with `Last-Event-ID`, as a browser's `EventSource` would. The server ends a stream with a last message: `restart`,
+ * when the stream reached its age or the log no longer reaches back to where it was (`handlers.resync` loads the
+ * timeline again, so changes to the host's own rules show too, and says where to go on from), or `forbidden` or `gone`
+ * (it stops).
  */
 import type { ApiClient } from '../api/client';
 import { problemFromResponse } from '../api/problem';
@@ -23,8 +23,9 @@ export interface StreamHandlers {
   /** Whether the stream is connected: false while it's down and tries again (show "offline"). */
   status?(online: boolean): void;
   /**
-   * The log no longer reaches back to where the stream was: load the timeline again and return its `last_seq`, which
-   * the stream goes on after. A rejection counts as a failure to connect: it tries again later.
+   * The stream restarted (M3 spec §6.5): load the timeline again and return its `last_seq`, which the stream goes on
+   * after. It may wait, e.g. until the user is done with a bar; the stream is closed meanwhile. A rejection counts as
+   * a failure to connect: it tries again later, from where it was.
    */
   resync(): Promise<number>;
   /** The stream stopped for good; for `failed`, the problem connecting gave. */
@@ -47,11 +48,7 @@ export function retryDelay(attempt: number): number {
 }
 
 /** What one connection came to. */
-type Outcome =
-  | { kind: 'dropped' }
-  | { kind: 'again' }
-  | { kind: 'resync' }
-  | { kind: 'ended'; ending: StreamEnding; problem?: Problem };
+type Outcome = { kind: 'dropped' } | { kind: 'resync' } | { kind: 'ended'; ending: StreamEnding; problem?: Problem };
 
 const ENDINGS: Record<number, StreamEnding> = { 403: 'forbidden', 404: 'gone' };
 
@@ -86,10 +83,6 @@ export async function subscribe(
       return;
     }
     if (where.heard) failures = 0;
-    if (outcome.kind === 'again') {
-      where.resume = true;
-      continue;
-    }
     if (outcome.kind === 'resync') {
       try {
         where.after = await handlers.resync();
@@ -139,8 +132,7 @@ async function follow(
       const { ops } = JSON.parse(message.data) as LiveOps;
       guard(() => handlers.ops(seq, ops));
     } else if (message.event === 'restart') {
-      const { reason } = JSON.parse(message.data) as { reason?: string };
-      return { kind: reason === 'expired' ? 'resync' : 'again' };
+      return { kind: 'resync' }; // its age, or a position the log no longer holds: either way, load again
     } else if (message.event === 'forbidden' || message.event === 'gone') {
       return { kind: 'ended', ending: message.event };
     }

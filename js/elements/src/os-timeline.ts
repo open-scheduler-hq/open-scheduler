@@ -217,6 +217,8 @@ export class OsTimeline extends HTMLElement {
   #dragHold: (() => void) | undefined;
   #resizeHold: (() => void) | undefined;
   #editorHold: (() => void) | undefined;
+  /** What waits until nothing keeps loads waiting: a resync of the stream. */
+  readonly #idleWaiters: Array<() => void> = [];
 
   constructor() {
     super();
@@ -266,6 +268,7 @@ export class OsTimeline extends HTMLElement {
     this.#releaseDrag();
     this.#releaseResize();
     this.#releaseEditor();
+    for (const wake of this.#idleWaiters.splice(0)) wake(); // a waiting resync gives up: the timeline is gone
     this.#rebuildClient = true;
   }
 
@@ -976,9 +979,11 @@ export class OsTimeline extends HTMLElement {
     return this.#pendingEdits > 0 || this.#holding > 0;
   }
 
-  /** The load that waited, once nothing keeps it waiting. */
+  /** Once nothing keeps loads waiting: what waited for that, and the load that did. */
   #loadIfIdle(): void {
-    if (this.#busy() || !this.#deferredLoad) return;
+    if (this.#busy()) return;
+    for (const wake of this.#idleWaiters.splice(0)) wake();
+    if (!this.#deferredLoad) return;
     const kind = this.#deferredLoad;
     this.#deferredLoad = undefined;
     void this.#requestLoad(kind);
@@ -1076,14 +1081,14 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * The log no longer reaches back to where the stream was: loads the timeline again, and the stream goes on after
-   * it. While the user is busy with a bar it refuses, and the stream tries again later.
+   * The stream restarted (M3 spec §6.5): once the user is done with the bars they hold and edits are answered, loads
+   * the timeline again, which also brings changes to the host's own rules, and the stream goes on after it.
    */
   async #resync(controller: TimelineController): Promise<number> {
+    if (this.#busy()) await new Promise<void>((resolve) => this.#idleWaiters.push(resolve));
     const options = this.#options;
     const visible = this.#visible;
     if (controller !== this.#controller || !options || !visible) throw new Error('the timeline changed');
-    if (this.#busy()) throw new Error('an edit is open');
     if (!(await this.#load(loadWindow(options.view, visible)))) throw new Error('the timeline did not load');
     const seq = controller.lastSeq;
     if (seq === undefined) throw new Error('the timeline did not load');

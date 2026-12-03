@@ -5,9 +5,9 @@ next to your own routes, and a timeline web component, `<os-timeline>`, for your
 ways to use the library, how to say when resources work and what bookings may do, and how to put the timeline on a
 page.
 
-> **Status:** M2 under way: M1's walking skeleton, plus calendars, time zones, booking rules and blocked periods.
-> Nothing is on PyPI or npm yet, so install from a checkout of this repository. Names and APIs may still change before
-> 0.1.0.
+> **Status:** M3 under way: the walking skeleton, the rules engine (calendars, time zones, booking rules, approvals,
+> quotas, series), permissions, privacy, and events with live updates. Nothing is on PyPI or npm yet, so install from
+> a checkout of this repository. Names and APIs may still change before 0.1.0.
 
 ## Try the demo first
 
@@ -557,6 +557,7 @@ defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@
 | `date` | the first day to show, `YYYY-MM-DD` | today |
 | `time-zone` | the zone to show times in: an IANA name such as `America/New_York`, or `local` for the browser's | the workspace's |
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
+| `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -573,7 +574,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-booking-saved` | `{ booking, warnings, created }`: the server saved it; `warnings` holds e.g. `booking.over_capacity` |
 | `os-booking-deleted` | `{ id }` |
 | `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
-| `os-error` | `{ problem, message }`: something else failed, such as loading the timeline |
+| `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
 
 ```js
 document.querySelector('os-timeline').addEventListener('os-booking-saved', (event) => {
@@ -845,6 +846,109 @@ Plugins receive everything, since they run inside your app.
 `<os-timeline>` draws a private block as a read-only grey bar with its label, and another workspace's booking as a
 read-only, faded bar whose tooltip names its workspace. Neither opens the editor or the menu. Their colours come from
 `--os-private-color`, `--os-private-border-color`, `--os-private-text-color` and `--os-other-opacity`.
+
+## 11. Events and live updates
+
+Every change appends an event to the tenant's log, in the transaction that makes it: bookings and series created,
+changed, approved, declined, cancelled or deleted; workspaces, their trees and types, resources, calendars, quotas,
+roles and the rest created, changed or deleted. An event holds a `seq` that counts up by one in each tenant, who did
+it, the record as the API showed it after the change (before it, for a deletion), and for a change, each changed
+property's previous value. A write that fails appends nothing, and neither do a dry run and an update that changes
+nothing.
+
+**Reading the log.** `GET /v1/events?after=<seq>`, for `tenant.admin`, returns the events after a seq, in order, each
+as the reader may see it (section 10). Keep the answer's `last_seq` and send it as the next `after`; you've caught up
+when it comes back unchanged. Without `after` there are no events, only the log's `last_seq`: where a new reader
+starts. Continuing the example:
+
+```python
+from datetime import timedelta
+
+from open_scheduler.errors import EventsExpired
+
+with model.session(tenant_id="default", user=alice) as s:  # the log is for `tenant.admin`
+    cursor = s.events.list().last_seq  # a new reader starts at the end
+    s.bookings.approve(days_off.id, "Enjoy!")
+    page = s.events.list(after=cursor)
+    [approved] = page.items
+    print(approved.type, approved.actor, approved.comment)  # booking.approved alice Enjoy!
+    print(approved.changes["status"], approved.data["status"])  # requested confirmed
+    cursor = page.last_seq
+    print(s.events.list(after=cursor).items)  # []
+```
+
+**Keeping events.** Events stay until something prunes them. `Scheduler.prune_events()` deletes those older than its
+`event_retention` (30 days unless you pass another, at least an hour) in every tenant; `open-scheduler events prune
+--retention 30d` runs it once on the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL`, e.g. from cron, until the
+background worker that comes with webhooks runs it daily. A
+reader whose position was pruned gets 410 `events.expired` and starts again from now; one that had caught up goes
+on. A scheduler whose clock runs a month ahead stands in for the month here:
+
+```python
+month_later = Scheduler(
+    "sqlite:///scheduler.db",
+    ModelHooks(),
+    clock=lambda: datetime.now(UTC) + timedelta(days=31),
+    event_retention=timedelta(days=30),
+)
+print(month_later.prune_events().tenants)  # 1
+
+with month_later.session(tenant_id="default", user=alice) as s:
+    print(s.events.list(after=cursor).items, s.events.list().last_seq == cursor)  # [] True
+    try:
+        s.events.list(after=cursor - 1)  # a reader that hadn't seen the last event
+    except EventsExpired as error:  # 410 over HTTP
+        print(error.code)  # events.expired
+```
+
+**Live updates.** `GET /v1/workspaces/{workspace_id}/stream`, for anyone who may view the workspace, keeps an open
+timeline current. It's a stream of Server-Sent Events: each message holds the ops one event brings for that viewer,
+and its `id` is the event's seq. The ops put a booking on the timeline (`booking`, with what the user may do with it;
+a later `version` wins), a private block (`private`) or another workspace's booking (`other`); they take one off
+(`booking_removed`, `private_removed`, `other_removed`); or they ask to load the timeline again (`reload`, with a
+reason such as `busy`, when the load of other workspaces' bookings changed). A viewer sees what the timeline would
+show them: that a block moved, not that a sick leave was approved.
+
+A client starts after the timeline's `last_seq`, which the timeline reads before anything else, and reconnects with
+`Last-Event-ID`. A `ping` comes every 15 seconds. The stream ends with `restart` after 15 minutes
+(`stream_max_age`), and when the log no longer reaches back to where the client was: the client loads the timeline
+again and reconnects after its `last_seq`, so changes to your hooks' rules reach open pages too. `forbidden` (the user
+may no longer view the workspace) and `gone` (it was deleted) end it for good.
+
+`<os-timeline>` follows its workspace's stream while it's on a page: what others change shows at once, and a small
+"Offline" mark shows while the connection is down. A bar the user drags, resizes, edits or approves keeps what they
+see until they're done. `live="false"` turns it off. For a UI of your own, `@open-scheduler/core` has the same parts:
+`subscribe()` reads the stream over `fetch`, so the headers from `getHeaders` go along, and reconnects with a growing
+wait; `TimelineController.apply()` turns a message into what to put in your view and what to take out:
+
+```ts
+import { createApiClient, subscribe, TimelineController } from '@open-scheduler/core';
+
+const client = createApiClient({ baseUrl: '/scheduler' });
+const timeline = new TimelineController({ client, workspaceId });
+draw(await timeline.load(from, to));
+const stop = new AbortController(); // stop.abort() ends it
+void subscribe(
+  client,
+  workspaceId,
+  {
+    ops: (seq, ops) => update(timeline.apply(seq, ops)), // { put, remove, reload }
+    status: (online) => showOffline(!online),
+    resync: async () => {
+      draw(await timeline.load(from, to));
+      return timeline.lastSeq ?? 0;
+    },
+  },
+  { after: timeline.lastSeq, signal: stop.signal },
+);
+```
+
+**Several instances, and proxies.** A stream holds no database connection while it waits. On PostgreSQL with
+psycopg 3 (the `postgres` extra), each instance listens on the channel `open_scheduler_events` with one connection of
+its own, outside your pool, and every commit with events notifies them all. With another driver, or several processes
+on one SQLite file, a stream finds other instances' changes within 5 seconds. Behind a proxy, don't buffer the stream
+(it sends `X-Accel-Buffering: no` for nginx) and let an answer last 15 minutes. Each open timeline holds a connection,
+and browsers allow six per host over HTTP/1.1, so serve pages that show several timelines over HTTP/2.
 
 ## The REST API
 
