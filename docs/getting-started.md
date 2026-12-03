@@ -509,9 +509,10 @@ Each refused occurrence comes with the problem a single booking at its times wou
 
 A change to a series reaches only the occurrences that haven't started; the others stay as they are. A template change
 (`resources`, `fields`, `description`, `metadata`) sets what it changes on each requested or confirmed occurrence, as
-an update of that booking would, over what the occurrence had of its own; their times and their other properties stay.
-A schedule change (`rule`, `start`, `end` or `time_zone`) ends the series before its next occurrence and starts a new
-series there, which the answer returns. One occurrence can still be moved, changed, approved or cancelled on its own,
+an update of that booking would, over what the occurrence had of its own; their times, their type and their other
+properties stay. A schedule change (`rule`, `start`, `end` or `time_zone`) ends the series before its next occurrence
+and starts a new series there, which the answer returns; the dates taken out of the old series stay out of the new
+one. One occurrence can still be moved, changed, approved or cancelled on its own,
 as a booking: it stays in the series, and when it's cancelled or deleted, the series excludes it. `s.series.approve`,
 `decline` and `cancel` act on every occurrence that hasn't started, and `s.series.delete` deletes those and the series,
 keeping the ones that have started as plain bookings.

@@ -5,7 +5,8 @@ bookings; the actions act on the occurrences that haven't started. Cancelling or
 
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -15,7 +16,9 @@ from open_scheduler.schemas import (
     BookingOut,
     BookingPatch,
     BookingTypeOut,
+    QuotaIn,
     ResourceOut,
+    SeriesConflictMode,
     SeriesOut,
     SeriesPatch,
     SeriesWrite,
@@ -140,6 +143,36 @@ def test_a_confirmed_occurrence_becomes_a_request_when_its_resources_change(
     assert [h.status for h in s.bookings.history(moved.bookings[0].id).items] == ["confirmed", "requested"]
 
 
+def test_a_template_change_keeps_an_occurrences_own_type(s: SchedulerSession, lab: Lab, stage: ResourceOut) -> None:
+    other = booking_type(s, lab.ws, "Other")
+    hours = s.quotas.create(
+        QuotaIn(
+            workspace_id=lab.ws.id,
+            name="Other hours",
+            booking_type_ids=[other.id],
+            unit="hours",
+            per="resource",
+            period="year",
+            allowance=Decimal(100),
+        )
+    )
+
+    def used(item: ResourceOut) -> Decimal:
+        [balance] = s.quotas.balances(hours.id, day=date(2027, 1, 11), subjects=[str(item.id)]).items
+        return balance.used
+
+    made = sessions(s, lab, rule="FREQ=WEEKLY;COUNT=3")
+    s.bookings.update(made.bookings[1].id, BookingPatch(booking_type_id=other.id))  # week 2, of a type of its own
+    s.series.update(made.id, SeriesPatch(description="Course 7"))
+    mine = occurrences(s, lab, made.id)[week(2)]
+    assert (mine.booking_type_id, mine.description, used(lab.microscope)) == (other.id, "Course 7", Decimal(2))
+    # New resources: the occurrence is checked as a booking of its own type, and its usage moves with it.
+    s.series.update(made.id, SeriesPatch(resources=[alloc(stage)]))
+    mine = occurrences(s, lab, made.id)[week(2)]
+    assert (mine.booking_type_id, [a.resource_id for a in mine.resources]) == (other.id, [stage.id])
+    assert (used(lab.microscope), used(stage)) == (Decimal(0), Decimal(2))
+
+
 def test_a_template_change_checks_the_template_once(s: SchedulerSession, lab: Lab) -> None:
     made = sessions(s, lab, rule="FREQ=WEEKLY;COUNT=2")
     elsewhere = resource(s, "Spectrometer")  # not in the lab's tree
@@ -251,6 +284,64 @@ def test_a_patch_that_repeats_the_stored_schedule_changes_only_the_template(
     changed = s.series.update(made.id, whole)
     assert (changed.id, changed.rule, changed.version) == (made.id, "FREQ=WEEKLY;COUNT=4", 2)
     assert [(b.id, b.description) for b in changed.bookings] == [(b.id, "New") for b in made.bookings[2:]]
+
+
+@pytest.mark.parametrize("mode", ["fail", "skip"])
+def test_an_occurrence_postponed_past_now_keeps_its_place_in_the_pattern(
+    s: SchedulerSession, clock: Clock, lab: Lab, mode: SeriesConflictMode
+) -> None:
+    made = sessions(s, lab, rule="FREQ=WEEKLY;COUNT=6")
+    tuesday = timedelta(days=1)
+    postponed = s.bookings.update(  # week 1's session, moved to week 5's Tuesday
+        made.bookings[0].id, BookingPatch(start=week(5) + tuesday, end=week(5, 11) + tuesday)
+    )
+    clock.now = STARTED_TWO
+    renewed = s.series.update(made.id, SeriesPatch(end=week(1, 10), on_conflict=mode))  # an hour shorter
+    assert [(b.start, b.end) for b in renewed.bookings] == [(week(n), week(n, 10)) for n in (3, 4, 5, 6)]
+    assert (renewed.rule, s.series.get(made.id).rule) == ("FREQ=WEEKLY;COUNT=4", "FREQ=WEEKLY;UNTIL=20270117")
+    kept = occurrences(s, lab, made.id)
+    assert sorted(kept) == [week(1), week(2)]
+    assert (kept[week(1)].id, kept[week(1)].start, kept[week(1)].version) == (
+        postponed.id,
+        postponed.start,
+        postponed.version,
+    )
+
+
+def test_a_new_schedule_keeps_out_the_dates_taken_out_of_the_old_one(
+    s: SchedulerSession, clock: Clock, lab: Lab
+) -> None:
+    made = sessions(s, lab, rule="FREQ=WEEKLY;COUNT=6")
+    s.bookings.cancel(made.bookings[3].id)  # week 4
+    s.bookings.delete(made.bookings[4].id)  # week 5
+    clock.now = STARTED_TWO
+    renewed = s.series.update(made.id, SeriesPatch(start=week(3, 14), end=week(3, 16)))
+    assert [b.start for b in renewed.bookings] == [week(3, 14), week(6, 14)]
+    assert (renewed.excluded, renewed.rule) == ([week(4, 14), week(5, 14)], "FREQ=WEEKLY;COUNT=4")
+
+
+def test_the_series_a_schedule_change_ended_cannot_start_again_from_its_old_occurrences(
+    s: SchedulerSession, clock: Clock, lab: Lab
+) -> None:
+    made = sessions(s, lab, rule="FREQ=WEEKLY;COUNT=6")
+    s.bookings.cancel(made.bookings[4].id)  # week 5: it stays with the old series, after its end
+    clock.now = STARTED_TWO
+    s.series.update(made.id, SeriesPatch(end=week(1, 10)))
+    for stale in (SeriesPatch(end=week(1, 12)), SeriesPatch(rule="FREQ=WEEKLY;COUNT=2", on_conflict="skip")):
+        with pytest.raises(ValidationFailed) as refused:
+            s.series.update(made.id, stale)  # the old id again, from a stale view
+        assert problems(refused.value) == [("series.all_started", ("start",), {})]
+    assert len(s.series.list(lab.ws.id).items) == 2
+
+
+def test_a_new_zone_whose_wall_time_has_passed_needs_a_start(s: SchedulerSession, clock: Clock, lab: Lab) -> None:
+    made = sessions(s, lab, rule="FREQ=WEEKLY;COUNT=4")
+    clock.now = STARTED_TWO  # 08:00 in Berlin on week 3's Monday, before its 09:00 session
+    before = occurrences(s, lab, made.id)
+    with pytest.raises(ValidationFailed) as refused:
+        s.series.update(made.id, SeriesPatch(time_zone="Asia/Tokyo"))  # 09:00 in Tokyo was 01:00 in Berlin
+    assert problems(refused.value) == [("series.start_in_past", ("start",), {})]
+    assert occurrences(s, lab, made.id) == before
 
 
 def test_a_new_end_alone_is_read_against_the_templates_start(s: SchedulerSession, clock: Clock, lab: Lab) -> None:

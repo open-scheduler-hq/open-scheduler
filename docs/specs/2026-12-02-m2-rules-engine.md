@@ -520,12 +520,19 @@ An occurrence **has started** when its stored start isn't after now.
   occurrence adds it to `excluded`.
 - **The template** (`PATCH /v1/series/{id}` with fields, description, metadata, resources or amounts; with
   `on_conflict` and `If-Match`): every requested or confirmed occurrence that hasn't started is updated in place, as
-  an update of that booking: its id and history stay, and changes made to it alone are overwritten. With `fail`, one
-  rejection leaves everything as it was; with `skip`, a rejected occurrence stays as it was and is listed in `skipped`.
+  an update of that booking: its id and history stay, what the patch sets overwrites what was changed on it alone,
+  and its times and its type stay. An occurrence given a type of its own is checked against that type's rules. With
+  `fail`, one rejection leaves everything as it was; with `skip`, a rejected occurrence stays as it was and is listed
+  in `skipped`.
 - **The schedule** (the rule, the start, the end or the zone): the series ends before its next occurrence that hasn't
-  started, and a new series with the new schedule starts there. The old series' requested and confirmed occurrences
-  that haven't started are deleted; declined and cancelled ones stay with it. The new series' occurrences are created
-  as in §7.3, and the response is the new series.
+  started (the cut: the first place in its pattern after now whose occurrence hasn't started, or that is excluded),
+  and a new series with the new schedule starts there. The old series' requested and confirmed occurrences from the
+  cut on that haven't started are deleted; declined and cancelled ones stay with it, and so does one moved past now
+  from an earlier place. The dates excluded from the old series from the cut on stay out of the new one: they join
+  its `excluded`. The new series' occurrences are created as in §7.3, and the response is the new series. Its first
+  occurrence must be after now (`series.start_in_past`, at `start`): what has started stays as it is. With no place
+  left to cut at (every one has passed, or a schedule change ended the series), the patch must give a `start`
+  (`series.all_started`).
 - **Ending it:** `DELETE /v1/series/{id}` deletes the occurrences that haven't started, and the series; earlier ones
   stay as plain bookings (`series_id` empty).
 - `POST /v1/series/{id}/approve`, `/decline` and `/cancel` act on every occurrence that hasn't started and is in a

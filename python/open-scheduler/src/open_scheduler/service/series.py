@@ -16,7 +16,7 @@ whose stored start is after now.
 import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -284,20 +284,25 @@ class Series:
         resources: dict[uuid.UUID, Resource],
     ) -> SeriesWrite:
         """Change the template: the series' row, and each requested or confirmed occurrence that hasn't started, as
-        an update of that booking with the same properties (M2 spec §7.4). The template's business rules are checked
-        once; each occurrence whose resources or amounts change is checked on its own."""
+        an update of that booking with the same properties (M2 spec §7.4). Each occurrence keeps its type. The
+        template's business rules are checked once, and again on each occurrence of another type (one changed alone)
+        whose fields or resources change, with that type's; each occurrence whose resources or amounts change is
+        checked on its own."""
         stored = _template(series)
         template = _patched(stored, patch, changes)
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
-        planned = [(booking, _occurrence_plan(booking, template, changes)) for booking in affected]
+        planned = [(booking, _occurrence_plan(booking, template, patch, changes)) for booking in affected]
         for booking, plan in planned:
             self._ctx.authorize("booking.update", booking_out(booking))
             self._ctx.authorize("booking.update", plan.draft())
         ids = [b.id for b in affected]
-        quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
+        types = [series.booking_type_id, *(b.booking_type_id for b in affected)]
+        quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, types, ids)
         if patch.resources is None:
             resources = steps.load_resources(s, [r for r, _ in template.allocations])
-        self._ctx.db.lock_resources(s, [*resources, *(a.resource_id for b in affected for a in b.allocations)])
+        held = {a.resource_id for b in affected for a in b.allocations}
+        self._ctx.db.lock_resources(s, [*resources, *held])
+        resources = {**steps.load_resources(s, sorted(held - resources.keys())), **resources}
         # Amounts the template keeps aren't compared with the capacity again, as on a booking's update (spec §3.6).
         raise_issues(steps.business_issues(s, series.workspace_id, template, resources, kept=set(stored.allocations)))
         external_id = changes.get("external_id", series.external_id)
@@ -306,17 +311,22 @@ class Series:
         saved: list[BookingWrite] = []
         rejected: list[RejectedOccurrence] = []
         changed = False
+        retyped = changes.keys() & {"fields", "resources"}
         for booking, plan in planned:
             warnings: list[Any] = []
             usage = None
-            if plan.allocations != [(a.resource_id, a.amount) for a in booking.allocations]:
-                try:
+            held_now = [(a.resource_id, a.amount) for a in booking.allocations]
+            try:
+                if retyped and plan.booking_type.id != series.booking_type_id:
+                    kept = set(held_now)
+                    raise_issues(steps.business_issues(s, series.workspace_id, plan, resources, kept=kept))
+                if plan.allocations != held_now:
                     warnings, usage = steps.check(
                         self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking
                     )
-                except (ValidationFailed, Conflict) as error:
-                    rejected.append(_rejected(_as_occurrence(booking), error))
-                    continue
+            except (ValidationFailed, Conflict) as error:
+                rejected.append(_rejected(_as_occurrence(booking), error))
+                continue
             version = booking.version
             steps.apply(s, booking, plan, self._ctx.user.id)
             if usage is not None:
@@ -340,17 +350,24 @@ class Series:
     ) -> SeriesWrite:
         """Change the schedule (M2 spec §7.4): the series ends before its next occurrence that hasn't started (the
         cut), and a new series starts there with the old template, the patch, the old creator and the external id.
-        The old series' requested and confirmed occurrences that haven't started are deleted; declined and cancelled
-        ones stay with it. Its rule gets `UNTIL` the local day before the cut, and if it has no booking left, it goes.
+        The old series' requested and confirmed occurrences from the cut on that haven't started are deleted; declined
+        and cancelled ones stay with it, and so does one moved past now from an earlier place. The dates taken out of
+        it from the cut on stay out of the new series: they join its `excluded`. The old rule gets `UNTIL` the local
+        day before the cut, and if the old series has no booking left, it goes.
         """
         now = self._ctx.now()
-        affected = self._occurrences(s, series, now, ACTIVE_STATUSES)
+        upcoming = self._occurrences(s, series, now, ACTIVE_STATUSES)
+        cut = _cut(s, series, now)
+        affected = [] if cut is None else [b for b in upcoming if _recurrence_id(b) >= cut]
         old_zone = zone(series.time_zone)
         time_zone: str = changes.get("time_zone", series.time_zone)
-        cut = _cut(s, series, now)
-        rule, occurrences = _restart(series, changes, cut, now, old_zone, zone(time_zone))
+        new_zone = zone(time_zone)
+        rule, occurrences = _restart(series, changes, cut, now, old_zone, new_zone)
+        taken = _taken_dates(series, cut, old_zone)
+        excluded = [o.recurrence_id for o in occurrences if local_date(o.recurrence_id, new_zone) in taken]
         template = _patched(_template(series), patch, changes)
         template = replace(template, start=occurrences[0].start, end=occurrences[0].end)
+        occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
         for booking in affected:
             self._ctx.authorize("booking.delete", booking_out(booking))
@@ -378,7 +395,9 @@ class Series:
             series.version += 1
         s.flush()
         planned = list(zip(occurrences, plans, strict=True))
-        return self._insert(s, template, rule, time_zone, external_id, planned, resources, quotas, patch.on_conflict)
+        return self._insert(
+            s, template, rule, time_zone, external_id, planned, resources, quotas, patch.on_conflict, excluded
+        )
 
     def _insert(
         self,
@@ -391,9 +410,11 @@ class Series:
         resources: dict[uuid.UUID, Resource],
         quotas: list[Quota],
         on_conflict: SeriesConflictMode,
+        excluded: Collection[datetime] = (),
     ) -> SeriesWrite:
-        """Add the series' row, then each occurrence that passes its check (M2 spec §7.3). Raises `SeriesRejected`
-        when an occurrence is rejected with `fail`, or every one with `skip`: the transaction then saves nothing."""
+        """Add the series' row, then each occurrence that passes its check (M2 spec §7.3). `excluded`: occurrences
+        taken out from the start, with no booking planned. Raises `SeriesRejected` when an occurrence is rejected with
+        `fail`, or every one with `skip`: the transaction then saves nothing."""
         series = BookingSeries(
             id=uuid7(),
             workspace_id=template.booking_type.workspace_id,
@@ -416,7 +437,7 @@ class Series:
         saved, skipped = self._save(s, series, planned, resources, quotas)
         if skipped and (on_conflict == "fail" or not saved):
             raise SeriesRejected(f"{len(skipped)} of the series' {len(planned)} occurrences were rejected", skipped)
-        add_excluded(series, [o.recurrence_id for o in skipped])
+        add_excluded(series, [*excluded, *(o.recurrence_id for o in skipped)])
         s.flush()
         return SeriesWrite(**series_out(series, template.defs).model_dump(), bookings=saved, skipped=skipped)
 
@@ -506,23 +527,29 @@ def _patched(template: steps.Plan, patch: SeriesPatch, changes: Mapping[str, Any
     )
 
 
-def _occurrence_plan(booking: Booking, template: steps.Plan, changes: Mapping[str, Any]) -> steps.Plan:
+def _occurrence_plan(
+    booking: Booking, template: steps.Plan, patch: SeriesPatch, changes: Mapping[str, Any]
+) -> steps.Plan:
     """An occurrence after a template change: the changed properties from the template, the rest its own, and the
-    status an update of the booking would give it (M2 spec §4.3)."""
+    status an update of the booking would give it (M2 spec §4.3). It keeps its type, which may be one of its own:
+    new resources then take that type's default amount, and new fields its field definitions."""
+    booking_type = booking.booking_type
     stored = [(a.resource_id, a.amount) for a in booking.allocations]
-    allocations = template.allocations if "resources" in changes else stored
+    allocations = steps.resolve(patch.resources, booking_type) if patch.resources is not None else stored
     status = updated_status(
         BookingStatus(booking.status),
-        Approval(template.booking_type.approval),
+        Approval(booking_type.approval),
         changed=allocations != stored,
         type_changed=False,
     )
-    return replace(
-        template,
+    return steps.Plan(
+        booking_type=booking_type,
+        defs=template.defs if booking_type.id == template.booking_type.id else field_defs(booking_type.field_defs),
         start=booking.start_at,
         end=booking.end_at,
         allocations=allocations,
         fields=template.fields if "fields" in changes else booking.fields,
+        check_fields="fields" in changes,
         description=template.description if "description" in changes else booking.description,
         metadata=template.metadata if "metadata" in changes else booking.meta,
         external_id=booking.external_id,
@@ -554,12 +581,26 @@ def _write_template(s: OSSession, series: BookingSeries, template: steps.Plan, e
 
 
 def _cut(s: OSSession, series: BookingSeries, now: datetime) -> datetime | None:
-    """The `recurrence_id` of the series' next occurrence that hasn't started (M2 spec §7.4): its first booking that
-    starts after now, whatever its status, or an excluded occurrence after now, whichever comes first."""
-    statement = select(Booking.recurrence_id).where(Booking.series_id == series.id, Booking.start_at > now)
+    """The `recurrence_id` of the series' next occurrence that hasn't started (M2 spec §7.4): the first place in its
+    pattern after now whose booking, whatever its status, starts after now, or that is excluded. An occurrence moved
+    past now from an earlier place doesn't count, and neither does a place past the rule's `UNTIL` (what stayed with
+    a series a schedule change ended); None when no place is left."""
+    statement = select(Booking.recurrence_id).where(
+        Booking.series_id == series.id, Booking.recurrence_id > now, Booking.start_at > now
+    )
     upcoming = [t for t in s.scalars(statement) if t is not None]
     excluded = [t for t in map(datetime.fromisoformat, series.excluded) if t > now]
-    return min(upcoming + excluded, default=None)
+    until = parse_rule(series.rule).until
+    tz = zone(series.time_zone)
+    return min((t for t in upcoming + excluded if until is None or local_date(t, tz) <= until), default=None)
+
+
+def _taken_dates(series: BookingSeries, cut: datetime | None, tz: ZoneInfo) -> set[date]:
+    """The local dates of the occurrences taken out of the series from the cut on: they stay out of the series that
+    goes on from there (M2 spec §7.4)."""
+    if cut is None:
+        return set()
+    return {local_date(t, tz) for t in map(datetime.fromisoformat, series.excluded) if t >= cut}
 
 
 def _restart(
@@ -573,7 +614,8 @@ def _restart(
     """The new series' rule and occurrences after a schedule change (M2 spec §7.4).
 
     It starts at the patch's `start`, which must be after now (`series.start_in_past`: what has started stays as it
-    is), else on the cut's local date at the template's wall-clock time, read in the new zone. The patch's `end` is
+    is), else on the cut's local date at the template's wall-clock time, read in the new zone: a zone further east
+    can put that before now, which is `series.start_in_past` too, so the patch must give a start. The patch's `end` is
     read against the template's start it comes with, the patch's or the stored one, so a lone `end` changes the
     length; without one, the template's local length stays. Without a new rule, a `COUNT` rule keeps the count that
     remained from the cut on. Without a cut (every occurrence has started), the patch must give a start:
@@ -613,7 +655,10 @@ def _restart(
     raise_issues(issues)
     assert rule is not None
     checked = rule
-    return checked, _expanded(lambda: expand_local(checked, local_start, local_length, elapsed, new_zone))
+    occurrences = _expanded(lambda: expand_local(checked, local_start, local_length, elapsed, new_zone))
+    if occurrences[0].start <= now:
+        raise ValidationFailed([Issue("series.start_in_past", ("start",))])
+    return checked, occurrences
 
 
 def _changed(series: BookingSeries, changes: Mapping[str, Any]) -> dict[str, Any]:

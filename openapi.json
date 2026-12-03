@@ -10313,7 +10313,7 @@
           "series"
         ],
         "summary": "Update Series",
-        "description": "Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,\n`metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking. A\nschedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones) ends the series\nbefore its next occurrence and starts a new series there: the answer, and its `ETag`, are the new series'. A new\n`start` must be in the future; a lone `end` is read against the template's start. `on_conflict` as on create.",
+        "description": "Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,\n`metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking; each\nkeeps its type. A schedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones)\nends the series before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new\nseries'. The dates excluded from there on stay excluded. A new `start` must be in the future, and so must the new\nseries' first occurrence (`series.start_in_past`); a lone `end` is read against the template's start.\n`on_conflict` as on create.",
         "operationId": "update_series",
         "parameters": [
           {

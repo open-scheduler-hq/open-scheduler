@@ -527,10 +527,12 @@ export interface paths {
         /**
          * Update Series
          * @description Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,
-         *     `metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking. A
-         *     schedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones) ends the series
-         *     before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new series'. A new
-         *     `start` must be in the future; a lone `end` is read against the template's start. `on_conflict` as on create.
+         *     `metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking; each
+         *     keeps its type. A schedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones)
+         *     ends the series before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new
+         *     series'. The dates excluded from there on stay excluded. A new `start` must be in the future, and so must the new
+         *     series' first occurrence (`series.start_in_past`); a lone `end` is read against the template's start.
+         *     `on_conflict` as on create.
          */
         patch: operations["update_series"];
         trace?: never;
