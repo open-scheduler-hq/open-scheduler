@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from ..engine.durations import Duration, not_longer, parse_duration
 from ..engine.fields import Issue, validate_field_defs
@@ -38,6 +38,7 @@ from .context import (
     check_filters,
     dump_field_defs,
     ensure_external_id_free,
+    field_defs,
     get_or_404,
     lookup,
     paginate,
@@ -118,6 +119,8 @@ class BookingTypes:
             booking_type = get_or_404(s, BookingType, id)
             workspace = get_or_404(s, Workspace, booking_type.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            if _publishes(s, booking_type, patch):
+                self._ctx.authorize("workspace.view_private", workspace_out(workspace))
             changes = patch.changes()
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
@@ -148,6 +151,32 @@ class BookingTypes:
             if s.scalar(select(BookingSeries.id).where(BookingSeries.booking_type_id == id).limit(1)) is not None:
                 raise InUse("a series still uses this booking type", code="booking_type.in_use")
             s.delete(booking_type)
+
+
+def _publishes(s: OSSession, booking_type: BookingType, patch: BookingTypePatch) -> bool:
+    """Whether the change shows private data to more users (M3 spec §4.8): making the type public; making a field
+    public or removing a private one, since adding it back as public would show the stored values; or adding a public
+    field under a key that the type's bookings or series still hold values for, from a field removed before."""
+    if patch.privacy == "public" and booking_type.privacy == "private":
+        return True
+    if patch.field_defs is None:
+        return False
+    stored = field_defs(booking_type.field_defs)
+    new = {d.key: d for d in patch.field_defs}
+    if any(d.private and (d.key not in new or not new[d.key].private) for d in stored):
+        return True
+    defined = {d.key for d in stored}
+    added = [d.key for d in patch.field_defs if not d.private and d.key not in defined]
+    return bool(added) and _holds_values(s, booking_type.id, added)
+
+
+def _holds_values(s: OSSession, type_id: uuid.UUID, keys: Sequence[str]) -> bool:
+    """Whether a booking or a series of the type holds a value under one of `keys`."""
+    for model in (Booking, BookingSeries):
+        held = or_(*(model.fields[key].as_string().is_not(None) for key in keys))
+        if s.scalar(select(model.id).where(model.booking_type_id == type_id, held).limit(1)) is not None:
+            return True
+    return False
 
 
 # --- rules ----------------------------------------------------------------------------------------------------------
