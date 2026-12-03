@@ -14,6 +14,11 @@
  *
  * A booking that waits for approval shows hatched; its menu approves, declines or cancels it after a dialog that asks
  * for an optional comment (§5.2). A declined or cancelled booking leaves the timeline.
+ *
+ * While it's on a page it follows the workspace's changes (M3 spec §6.6; attribute `live`, on unless `false` or
+ * `off`): bookings others make, move or remove show as they happen, and a small "offline" mark shows while the stream
+ * is down. A bar the user drags, resizes, edits or changes keeps what the user sees until they're done, and loads
+ * wait for them too.
  */
 import { LocaleManager, type MenuItemEntry, type Model, Store, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
@@ -31,7 +36,9 @@ import { Scheduler } from '@bryntum/scheduler-community';
 // Bryntum's German texts; English is built in.
 import '@bryntum/scheduler-community/lib/Scheduler/localization/De.js';
 import {
+  type AssignmentRow,
   type Booking,
+  type BookingRows,
   type BookingType,
   createApiClient,
   createTranslator,
@@ -40,6 +47,7 @@ import {
   finestGrid,
   gridOf,
   isZone,
+  type LiveChange,
   type Locale,
   localProblem,
   type Problem,
@@ -48,6 +56,7 @@ import {
   type ResourceRow,
   type SchedulerData,
   type StatusAction,
+  subscribe,
   TimelineController,
   type Translator,
   type Warning,
@@ -59,10 +68,12 @@ import { askComment } from './comment';
 import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
 import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
 import { emit, type OsTimelineEventMap } from './events';
+import { endingProblem, Throttle } from './live';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { covers, loadWindow, type Range, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, BRYNTUM_ITEMS, dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
+import { storeEvent } from './store';
 import { putTimes } from './times';
 import { Toasts } from './toast';
 
@@ -78,6 +89,8 @@ const WEEK_STARTS: Record<Locale, number> = { en: 0, de: 1 };
 const RANGE_DEBOUNCE_MS = 200;
 /** The current-time line moves every minute. */
 const CLOCK_MS = 60_000;
+/** Live changes that ask for it load the timeline again, at most once a second (M3 spec §6.6). */
+const RELOAD_EVERY_MS = 1000;
 
 /** What Bryntum's async finalize hooks hand us (the typings call some of these `object`). */
 interface FinalizeContext {
@@ -108,6 +121,12 @@ interface TypeChange {
   userAction?: boolean;
 }
 
+/** The event editor, a Bryntum popup: whether it saves, deletes, cancels or is closed by code, it hides. */
+interface EditorPopup {
+  widgetMap: EditorFields;
+  on: (event: 'hide', handler: () => void) => void;
+}
+
 interface EditorFields {
   typeField?: { label: string; on: (event: 'change', handler: (change: TypeChange) => void) => void };
   descriptionField?: { label: string };
@@ -119,10 +138,14 @@ interface EditorFields {
   endTimeField?: { hidden: boolean; step: unknown };
 }
 
-/** How an accepted edit settles: `provisional` is the bar a new booking was drawn as; `fromEditor`, saved there. */
+/**
+ * How an accepted edit settles: `provisional` is the bar a new booking was drawn as; `fromEditor`, saved there; `held`,
+ * the booking whose live changes wait until the answer is in.
+ */
 interface Settling {
   provisional?: EventModel;
   fromEditor?: boolean;
+  held?: string;
 }
 
 /** The schedule tooltip's hook for a message under its time (missing from Bryntum's config typings). */
@@ -184,6 +207,16 @@ export class OsTimeline extends HTMLElement {
   #canBook = false;
   #clock: ReturnType<typeof setInterval> | undefined;
   #warnedZone: string | undefined;
+  /** The stream the element follows, with the controller it feeds (M3 spec §6.6). */
+  #live: { controller: TimelineController; stop: AbortController } | undefined;
+  /** The "offline" mark, shown while the stream is down. */
+  readonly #offline: HTMLDivElement;
+  readonly #reloadSoon = new Throttle(() => void this.#requestLoad('reload'), RELOAD_EVERY_MS);
+  /** Holds on the bars the user drags, resizes, edits or changes: live changes to them, and loads, wait. */
+  #holding = 0;
+  #dragHold: (() => void) | undefined;
+  #resizeHold: (() => void) | undefined;
+  #editorHold: (() => void) | undefined;
 
   constructor() {
     super();
@@ -192,6 +225,11 @@ export class OsTimeline extends HTMLElement {
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';
     this.#root.append(this.#container);
+    this.#offline = this.ownerDocument.createElement('div');
+    this.#offline.className = 'os-offline';
+    this.#offline.setAttribute('role', 'status');
+    this.#offline.hidden = true;
+    this.#root.append(this.#offline);
     this.#toasts = new Toasts(this.#root);
   }
 
@@ -213,6 +251,8 @@ export class OsTimeline extends HTMLElement {
 
   disconnectedCallback(): void {
     this.#loadToken++;
+    this.#stopLive();
+    this.#reloadSoon.cancel();
     clearTimeout(this.#rangeTimer);
     clearInterval(this.#clock);
     this.#clock = undefined;
@@ -222,6 +262,11 @@ export class OsTimeline extends HTMLElement {
     this.#loaded = undefined;
     this.#visible = undefined;
     this.#options = undefined;
+    // The bars the user was busy with went with the scheduler; back on a page, a new controller starts afresh.
+    this.#releaseDrag();
+    this.#releaseResize();
+    this.#releaseEditor();
+    this.#rebuildClient = true;
   }
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
@@ -262,6 +307,7 @@ export class OsTimeline extends HTMLElement {
     }
     if (this.#rebuildClient || !this.#controller) {
       this.#rebuildClient = false;
+      this.#stopLive();
       const client = createApiClient({
         baseUrl: options.apiBase,
         credentials: options.credentials,
@@ -274,6 +320,8 @@ export class OsTimeline extends HTMLElement {
       });
       this.#loaded = undefined;
     }
+    if (options.live) this.#startLive();
+    else this.#stopLive();
     const visible = visibleRange(options.view, options.date, WEEK_STARTS[options.locale]);
     const moved =
       before === undefined ||
@@ -313,6 +361,7 @@ export class OsTimeline extends HTMLElement {
 
   #applyLocale(locale: Locale): void {
     this.#syncTranslator(locale);
+    if (!this.#offline.hidden) this.#showOffline(true);
     void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
     const scheduler = this.#scheduler;
     if (!scheduler) return;
@@ -418,6 +467,16 @@ export class OsTimeline extends HTMLElement {
       presetChange: this.#snapToFinest,
     });
     scheduler.on('afterEventDrop', this.#snapToFinest);
+    // Live changes to a bar wait while the user drags or resizes it (M3 spec §6.6). A drag that started ends in a drop
+    // (valid or not, after its finalize), an abort or a reset; every resize ends in `eventResizeEnd` (docs/bryntum.md).
+    scheduler.on({
+      eventDragStart: this.#holdDrag,
+      afterEventDrop: this.#releaseDrag,
+      eventDragAbort: this.#releaseDrag,
+      eventDragReset: this.#releaseDrag,
+      eventResizeStart: this.#holdResize,
+      eventResizeEnd: this.#releaseResize,
+    });
     // Hovering the empty schedule names the holiday, exception or blocked period under the pointer.
     const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as { getText: TipText };
     scheduleTooltip.getText = (date, event, resourceRecord) => this.#rangeText(date, event, resourceRecord);
@@ -496,9 +555,12 @@ export class OsTimeline extends HTMLElement {
     this.#rangeTimer = setTimeout(() => void this.#requestLoad('range'), RANGE_DEBOUNCE_MS);
   };
 
-  /** `range` loads only when the visible range left the loaded window; `reload` always. Waits for open edits. */
+  /**
+   * `range` loads only when the visible range left the loaded window; `reload` always. Waits for open edits and for
+   * the bars the user is busy with.
+   */
   async #requestLoad(kind: 'range' | 'reload'): Promise<void> {
-    if (this.#pendingEdits > 0) {
+    if (this.#busy()) {
       this.#deferredLoad = kind === 'reload' || this.#deferredLoad === 'reload' ? 'reload' : 'range';
       return;
     }
@@ -509,14 +571,15 @@ export class OsTimeline extends HTMLElement {
     await this.#load(loadWindow(options.view, visible));
   }
 
-  async #load(window: Range): Promise<void> {
+  /** Whether the stores hold the window now: false when the load failed, or a newer load or a teardown won. */
+  async #load(window: Range): Promise<boolean> {
     const controller = this.#controller;
     const scheduler = this.#scheduler;
-    if (!controller || !scheduler) return;
+    if (!controller || !scheduler) return false;
     const token = ++this.#loadToken;
     try {
       const data = await controller.load(window.start, window.end, { locale: this.#options?.locale ?? 'en' });
-      if (token !== this.#loadToken || this.#scheduler !== scheduler) return; // a newer load or a teardown won
+      if (token !== this.#loadToken || this.#scheduler !== scheduler) return false;
       this.#types.data = controller.bookingTypes.map((type) => ({ id: type.id, name: type.name, color: type.color }));
       this.#ranges = data.ranges;
       this.#applyActions(scheduler, data.actions);
@@ -525,11 +588,14 @@ export class OsTimeline extends HTMLElement {
       this.#syncTranslator(this.#translator.locale);
       this.#snapToFinest();
       this.#repaintRanges();
+      this.#startLive();
+      return true;
     } catch (error) {
-      if (token !== this.#loadToken) return;
+      if (token !== this.#loadToken) return false;
       if (!(error instanceof ProblemError)) console.error(error);
       const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
       this.#fail('os-error', problem);
+      return false;
     }
   }
 
@@ -545,19 +611,13 @@ export class OsTimeline extends HTMLElement {
         expanded: !collapsed.has(row.id),
         ...(row.children ? { children: keep(row.children) } : {}),
       }));
-    const perEvent = new Map<string, number[]>();
+    const perEvent = new Map<string, AssignmentRow[]>();
     for (const assignment of data.assignments) {
-      const amounts = perEvent.get(assignment.eventId) ?? [];
-      amounts.push(assignment.amount ?? Number.NaN);
-      perEvent.set(assignment.eventId, amounts);
+      const own = perEvent.get(assignment.eventId);
+      if (own) own.push(assignment);
+      else perEvent.set(assignment.eventId, [assignment]);
     }
-    const events = data.events.map((event) => {
-      if (event.busy) return { ...event, name: this.#t('ui.busy') };
-      if (event.kind === 'private') return { ...event, name: privateName(event.label, this.#words) };
-      if (event.kind === 'other') return event;
-      const amounts = perEvent.get(event.id) ?? [];
-      return { ...event, amount: amounts.length === 1 && Number.isFinite(amounts[0]) ? amounts[0] : null };
-    });
+    const events = data.events.map((event) => storeEvent(event, perEvent.get(event.id) ?? [], this.#words));
     return { resources: keep(data.resources), events, assignments: data.assignments };
   }
 
@@ -582,6 +642,7 @@ export class OsTimeline extends HTMLElement {
           ...(swap ? { fromResourceId: String(from), toResourceId: String(to) } : {}),
         }),
       (ok) => context.finalize(ok),
+      { held: String(record.id) },
     );
   };
 
@@ -613,6 +674,7 @@ export class OsTimeline extends HTMLElement {
     void this.#edit(
       (controller) => controller.move(id, { start: context.startDate, end: context.endDate }),
       (ok) => context.finalize(ok),
+      { held: id },
     );
   };
 
@@ -638,13 +700,17 @@ export class OsTimeline extends HTMLElement {
     }
   };
 
-  #onEditorShow = ({ editor, eventRecord }: { editor: { widgetMap: EditorFields }; eventRecord: EventModel }) => {
+  #onEditorShow = ({ editor, eventRecord }: { editor: EditorPopup; eventRecord: EventModel }) => {
     this.#editing = eventRecord;
+    // The editor saves against the version it opened with: live changes to the booking wait until it closes.
+    this.#releaseEditor();
+    this.#editorHold = this.#holdAll([eventRecord]);
     const fields = editor.widgetMap;
     const { typeField, descriptionField, amountField } = fields;
-    if (typeField && !this.#watchedEditors.has(editor)) {
+    if (!this.#watchedEditors.has(editor)) {
       this.#watchedEditors.add(editor);
-      typeField.on('change', ({ value, oldValue, userAction }) => {
+      editor.on('hide', this.#releaseEditor);
+      typeField?.on('change', ({ value, oldValue, userAction }) => {
         if (!userAction) return;
         // On a new booking the amount follows the chosen type's default until the user picks an amount.
         if (amountField && this.#editing?.isCreating) {
@@ -782,7 +848,7 @@ export class OsTimeline extends HTMLElement {
         .finally(() => this.#editDone());
       return;
     }
-    void this.#edit((controller) => controller.update(id, patch), finalize, { fromEditor: true });
+    void this.#edit((controller) => controller.update(id, patch), finalize, { fromEditor: true, held: id });
   };
 
   #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
@@ -793,6 +859,7 @@ export class OsTimeline extends HTMLElement {
     const controller = this.#controller;
     if (!controller) return false;
     this.#pendingEdits++;
+    const release = this.#hold(id);
     void controller
       .remove(id)
       .then((result) => {
@@ -800,7 +867,10 @@ export class OsTimeline extends HTMLElement {
         if (result.ok) emit(this, 'os-booking-deleted', { id });
         else this.#reject(result);
       })
-      .finally(() => this.#editDone());
+      .finally(() => {
+        release();
+        this.#editDone();
+      });
     return false;
   };
 
@@ -812,27 +882,33 @@ export class OsTimeline extends HTMLElement {
   async #changeStatus(action: StatusAction, record: EventModel): Promise<void> {
     if (isInertRecord(record) || record.isCreating) return;
     const id = String(record.id);
-    const answer = await askComment(
-      this.#root,
-      dialogTexts(action, (code) => this.#t(code)),
-    );
-    const controller = this.#controller;
-    if (!answer || !controller) return;
-    this.#pendingEdits++;
+    // The user decides on the booking as it shows: its live changes wait for the dialog and the answer.
+    const release = this.#hold(id);
     try {
-      const result = await controller[action](id, answer.comment);
-      if (!result.ok) {
-        this.#reject(result);
-        return;
+      const answer = await askComment(
+        this.#root,
+        dialogTexts(action, (code) => this.#t(code)),
+      );
+      const controller = this.#controller;
+      if (!answer || !controller) return;
+      this.#pendingEdits++;
+      try {
+        const result = await controller[action](id, answer.comment);
+        if (!result.ok) {
+          this.#reject(result);
+          return;
+        }
+        if (result.shown) await this.#applyBooking(result.booking);
+        else this.#removeBooking(id);
+        emit(this, 'os-booking-saved', { booking: result.booking, warnings: [], created: false });
+      } catch (error) {
+        this.#reject({ ok: false, problem: localProblem('unknown', 0), reload: true });
+        console.error(error);
+      } finally {
+        this.#editDone();
       }
-      if (result.shown) await this.#applyBooking(result.booking);
-      else this.#removeBooking(id);
-      emit(this, 'os-booking-saved', { booking: result.booking, warnings: [], created: false });
-    } catch (error) {
-      this.#reject({ ok: false, problem: localProblem('unknown', 0), reload: true });
-      console.error(error);
     } finally {
-      this.#editDone();
+      release();
     }
   }
 
@@ -864,6 +940,7 @@ export class OsTimeline extends HTMLElement {
       return;
     }
     this.#pendingEdits++;
+    const release = options.held === undefined ? undefined : this.#hold(options.held);
     try {
       const result = await send(controller);
       if (!result.ok) {
@@ -884,13 +961,24 @@ export class OsTimeline extends HTMLElement {
       this.#reject({ ok: false, problem: localProblem('unknown', 0), reload: true });
       console.error(error);
     } finally {
+      release?.();
       this.#editDone();
     }
   }
 
   #editDone(): void {
     this.#pendingEdits--;
-    if (this.#pendingEdits > 0 || !this.#deferredLoad) return;
+    this.#loadIfIdle();
+  }
+
+  /** Whether an edit is open, or the user is busy with a bar: loads wait. */
+  #busy(): boolean {
+    return this.#pendingEdits > 0 || this.#holding > 0;
+  }
+
+  /** The load that waited, once nothing keeps it waiting. */
+  #loadIfIdle(): void {
+    if (this.#busy() || !this.#deferredLoad) return;
     const kind = this.#deferredLoad;
     this.#deferredLoad = undefined;
     void this.#requestLoad(kind);
@@ -914,28 +1002,161 @@ export class OsTimeline extends HTMLElement {
 
   /** The server's version of a booking replaces whatever Bryntum shows for it. */
   async #applyBooking(booking: Booking, provisional?: EventModel): Promise<void> {
-    const scheduler = this.#scheduler;
     const controller = this.#controller;
-    if (!scheduler || !controller) return;
+    if (controller) await this.#putRows(controller.rowsFor(booking), provisional);
+  }
+
+  /**
+   * A bar's rows from the server replace whatever Bryntum shows for it. `provisional` is the bar a new booking was
+   * drawn as; it gives way. A bar that changes kind (a booking that turns private) starts afresh, so no field of the
+   * old kind stays.
+   */
+  async #putRows(rows: BookingRows, provisional?: EventModel): Promise<void> {
+    const scheduler = this.#scheduler;
+    if (!scheduler) return;
     const { eventStore, assignmentStore } = scheduler;
-    if (provisional && provisional.id !== booking.id) eventStore.remove(provisional);
-    const rows = controller.rowsFor(booking);
-    const [only, ...others] = rows.assignments;
-    const { startDate, endDate, ...fields } = rows.event;
-    const event = { ...fields, amount: only && others.length === 0 ? only.amount : null };
-    const existing = eventStore.getById(booking.id) as EventModel | undefined;
+    const id = rows.event.id;
+    if (provisional && provisional.id !== id) eventStore.remove(provisional);
+    const { startDate, endDate, ...event } = storeEvent(rows.event, rows.assignments, this.#words);
+    let existing = eventStore.getById(id) as EventModel | undefined;
+    if (existing && existing.get('kind') !== event.kind) {
+      this.#removeBooking(id);
+      existing = undefined;
+    }
     if (existing) existing.set(event);
     else eventStore.add({ ...event, startDate, endDate });
     const wanted = new Map(rows.assignments.map((row) => [row.id, row.resourceId]));
     const stale = (
-      assignmentStore.query(
-        (record: Model) => String((record as AssignmentModel).eventId) === booking.id,
-      ) as AssignmentModel[]
+      assignmentStore.query((record: Model) => String((record as AssignmentModel).eventId) === id) as AssignmentModel[]
     ).filter((assignment) => wanted.get(String(assignment.id)) !== String(assignment.resourceId));
     if (stale.length > 0) assignmentStore.remove(stale);
     assignmentStore.add(rows.assignments.filter((row) => !assignmentStore.getById(row.id)));
     // Past the engine, which may still hold Bryntum's own version of the edit (docs/bryntum.md).
     if (existing) await putTimes(scheduler.project as ProjectModelCommunity, existing, startDate, endDate);
+  }
+
+  // --- Live updates (M3 spec §6.6) -----------------------------------------------------------------------------
+
+  /** Follows the workspace's stream while the element is on a page and `live` is on, once a load said where from. */
+  #startLive(): void {
+    const controller = this.#controller;
+    const after = controller?.lastSeq;
+    if (!controller || after === undefined || !this.#options?.live || !this.isConnected) return;
+    if (this.#live?.controller === controller) return;
+    this.#stopLive();
+    const live = { controller, stop: new AbortController() };
+    this.#live = live;
+    const current = () => this.#live === live;
+    subscribe(
+      controller.client,
+      controller.workspaceId,
+      {
+        ops: (seq, ops) => {
+          if (current()) this.#applyChange(controller, controller.apply(seq, ops));
+        },
+        status: (online) => {
+          if (current()) this.#showOffline(!online);
+        },
+        resync: () => this.#resync(controller),
+        end: (ending, problem) => {
+          if (!current()) return;
+          this.#live = undefined; // a later load tries again
+          this.#showOffline(false);
+          this.#fail('os-error', problem ?? endingProblem(ending));
+        },
+      },
+      { after, signal: live.stop.signal },
+    ).catch((error: unknown) => console.error(error));
+  }
+
+  #stopLive(): void {
+    this.#live?.stop.abort();
+    this.#live = undefined;
+    this.#showOffline(false);
+  }
+
+  /**
+   * The log no longer reaches back to where the stream was: loads the timeline again, and the stream goes on after
+   * it. While the user is busy with a bar it refuses, and the stream tries again later.
+   */
+  async #resync(controller: TimelineController): Promise<number> {
+    const options = this.#options;
+    const visible = this.#visible;
+    if (controller !== this.#controller || !options || !visible) throw new Error('the timeline changed');
+    if (this.#busy()) throw new Error('an edit is open');
+    if (!(await this.#load(loadWindow(options.view, visible)))) throw new Error('the timeline did not load');
+    const seq = controller.lastSeq;
+    if (seq === undefined) throw new Error('the timeline did not load');
+    return seq;
+  }
+
+  /** Brings the stores in line with a live change from `controller`, if it's still the element's. */
+  #applyChange(controller: TimelineController, change: LiveChange): void {
+    if (controller !== this.#controller || !this.#scheduler) return;
+    for (const id of change.remove) this.#removeBooking(id);
+    for (const rows of change.put) void this.#putRows(rows).catch((error: unknown) => console.error(error));
+    if (change.reload.length > 0) this.#reloadSoon.call();
+  }
+
+  /** Keeps a booking as the view shows it until the returned function is called (once is enough; more do nothing). */
+  #hold(id: string): () => void {
+    const controller = this.#controller;
+    if (!controller) return () => undefined;
+    controller.hold(id);
+    this.#holding++;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.#holding--;
+      this.#applyChange(controller, controller.release(id));
+      this.#loadIfIdle();
+    };
+  }
+
+  /** Holds the bars of `records` that are bookings on the server; returns the release of them all. */
+  #holdAll(records: readonly EventModel[]): () => void {
+    const releases = records
+      .filter((record) => !record.isCreating && !isInertRecord(record))
+      .map((record) => this.#hold(String(record.id)));
+    return () => {
+      for (const release of releases) release();
+    };
+  }
+
+  #holdDrag = ({ eventRecords }: { eventRecords?: EventModel[] }): void => {
+    this.#releaseDrag();
+    this.#dragHold = this.#holdAll(eventRecords ?? []);
+  };
+
+  #releaseDrag = (): void => {
+    const release = this.#dragHold;
+    this.#dragHold = undefined;
+    release?.();
+  };
+
+  #holdResize = ({ eventRecord }: { eventRecord?: EventModel }): void => {
+    this.#releaseResize();
+    this.#resizeHold = this.#holdAll(eventRecord ? [eventRecord] : []);
+  };
+
+  #releaseResize = (): void => {
+    const release = this.#resizeHold;
+    this.#resizeHold = undefined;
+    release?.();
+  };
+
+  #releaseEditor = (): void => {
+    const release = this.#editorHold;
+    this.#editorHold = undefined;
+    release?.();
+  };
+
+  /** The "offline" mark, in the element's language; its title says what it means. */
+  #showOffline(on: boolean): void {
+    this.#offline.textContent = this.#t('ui.offline');
+    this.#offline.title = this.#t('ui.offline_detail');
+    this.#offline.hidden = !on;
   }
 
   // --- Ranges, the current time and snapping -------------------------------------------------------------------

@@ -18,6 +18,7 @@ describe('readOptions', () => {
         date: new Date(2026, 11, 2),
         credentials: 'same-origin',
         timeZone: null,
+        live: true,
       },
     });
   });
@@ -36,6 +37,7 @@ describe('readOptions', () => {
       date: '2027-02-28',
       credentials: 'include',
       'time-zone': ' Asia/Kolkata ',
+      live: 'false',
     };
     expect(readOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -46,8 +48,19 @@ describe('readOptions', () => {
         date: new Date(2027, 1, 28),
         credentials: 'include',
         timeZone: 'Asia/Kolkata',
+        live: false,
       },
     });
+  });
+
+  it('follows the workspace’s changes unless `live` is false or off', () => {
+    const base = { 'api-base': '/scheduler', workspace: 'w1' };
+    for (const value of ['', 'true', 'live', 'on']) {
+      expect(readOptions(reader({ ...base, live: value }), TODAY), value).toMatchObject({ options: { live: true } });
+    }
+    for (const value of ['false', ' OFF ', 'False']) {
+      expect(readOptions(reader({ ...base, live: value }), TODAY), value).toMatchObject({ options: { live: false } });
+    }
   });
 
   it('shows the workspace’s zone without a time-zone attribute, and keeps `local` for the browser’s', () => {

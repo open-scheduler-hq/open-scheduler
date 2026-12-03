@@ -280,6 +280,26 @@ So a `set` right after `finalize(true)` of the editor, a drop or a resize joins 
   `finalize(true)` and `putTimes` makes the bar redraw once, with the server's times, instead of first showing the
   editor's.
 
+**Data that changes while the user works (live updates, M3 spec §6.6).** `<os-timeline>` puts other people's changes
+into the stores as they come, the way it puts the server's answer to an edit: `eventStore.add` and `remove`,
+`record.set(fields)`, `putTimes` for the times, and assignments added and removed by id. A bar whose changes would
+fight the user's is held until the user is done. These are the events that tell when (8.0.2 sources):
+
+- **Drags:** `eventDragStart` fires once a drag has started (past the drag threshold), with `eventRecords`; a press
+  that never moves fires nothing. A started drag ends in `afterEventDrop` (valid or not; after an async finalize, once
+  `finalize` was called), `eventDragAbort` (Escape, a lost focus) or `eventDragReset` (the drag helper resets after a
+  started drag). We hold on the first and let go on whichever end comes first.
+- **Resizes:** `eventResizeStart` (with `eventRecord`) and `eventResizeEnd` (with `changed`). Its `cleanup` is
+  "always called on drop or abort", so every resize that started ends in `eventResizeEnd`, after an async finalize.
+- **The editor:** its popup fires `hide` however it closes: save, delete, cancel, `editor.close()`, Escape or a click
+  outside (EventEdit itself listens to it, `onEditorHide`). `afterEventEdit` fires only for the save, delete and cancel
+  buttons, so we listen to `hide`.
+- Bryntum expects data to change during a drag: after an invalid drop it redraws by itself "if underlying data was
+  changed while drag was ongoing (e.g. web socket push)" (`DragBase.triggerAfterDrop`). We hold the dragged bar anyway,
+  so its record doesn't change under the drag or its finalize.
+- `record.set(fields)` keeps the fields the new values leave out. A bar that changes kind (a booking that turns
+  private) is therefore removed and added again, so no `kind`, `label` or class of the old kind stays.
+
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
 

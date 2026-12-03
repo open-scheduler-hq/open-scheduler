@@ -566,6 +566,18 @@ describe('TimelineController: live changes (M3 spec §6.6)', () => {
     expect(controller.release(B1)).toEqual({ ...NOTHING, remove: [B1] });
   });
 
+  it('keeps a booking held until each hold is released', async () => {
+    const controller = await live();
+    controller.hold(B1); // the user drags it
+    controller.hold(B1); // and the drop is being saved
+    controller.apply(11, [shown(booking({ version: 4 }))]);
+    expect(controller.release(B1)).toEqual(NOTHING);
+    expect(controller.known(B1)?.version).toBe(3);
+    expect(controller.release(B1).put.map(({ event }) => event.version)).toEqual([4]);
+    expect(controller.release(B1)).toEqual(NOTHING); // one release too many changes nothing
+    expect(controller.apply(12, [shown(booking({ version: 5 }))]).put).toHaveLength(1);
+  });
+
   it('keeps the changes that came while a load ran on top of what it loaded', async () => {
     let answer: (response: Response) => void = () => undefined;
     const controller = await live(() => new Promise((resolve) => (answer = resolve)));

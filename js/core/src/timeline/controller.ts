@@ -165,8 +165,8 @@ export class TimelineController {
   #lastSeq: number | undefined;
   /** Bookings the view let go of, with the version they had: a change from before never brings them back. */
   readonly #gone = new Map<string, number>();
-  /** Changes to the bookings the view holds (`hold`), waiting for `release`. */
-  readonly #held = new Map<string, LiveOp[]>();
+  /** The bookings the view holds (`hold`): how many holds each has, and the changes waiting for the last release. */
+  readonly #held = new Map<string, { holds: number; ops: LiveOp[] }>();
   /** The changes that come while loads run, one list per load. */
   readonly #during = new Set<Array<[number, readonly LiveOp[]]>>();
   #loads = 0;
@@ -313,17 +313,25 @@ export class TimelineController {
     return changes.change;
   }
 
-  /** Keeps a booking as the view shows it, e.g. while the user drags it: its changes wait for `release`. */
+  /**
+   * Keeps a booking as the view shows it, e.g. while the user drags it and while the drop is saved: its changes wait
+   * until each `hold` has its `release`.
+   */
   hold(id: string): void {
-    if (!this.#held.has(id)) this.#held.set(id, []);
+    const held = this.#held.get(id);
+    if (held) held.holds += 1;
+    else this.#held.set(id, { holds: 1, ops: [] });
   }
 
-  /** Lets go of a booking `hold` kept, and returns what changed meanwhile. */
+  /** Releases one hold of a booking; the last returns what changed meanwhile. */
   release(id: string): LiveChange {
-    const waiting = this.#held.get(id) ?? [];
-    this.#held.delete(id);
     const changes = new Changes();
-    for (const op of waiting) this.#applyOp(op, changes);
+    const held = this.#held.get(id);
+    if (!held) return changes.change;
+    held.holds -= 1;
+    if (held.holds > 0) return changes.change;
+    this.#held.delete(id);
+    for (const op of held.ops) this.#applyOp(op, changes);
     return changes.change;
   }
 
@@ -335,7 +343,7 @@ export class TimelineController {
         const id = op.op === 'booking' ? op.booking.id : op.id;
         const held = this.#held.get(id);
         if (held) {
-          if (!again) held.push(op);
+          if (!again) held.ops.push(op);
         } else if (op.op === 'booking') {
           this.#putBooking(op.booking, op.allowed, changes);
         } else {

@@ -14,9 +14,20 @@ export interface TimelineOptions {
   credentials: RequestCredentials;
   /** The zone to show: an IANA name, or `local` for the browser's; null shows the workspace's zone. */
   timeZone: string | null;
+  /** Whether to follow the workspace's changes as they happen (M3 spec §6.6): on unless `false` or `off`. */
+  live: boolean;
 }
 
-export const ATTRIBUTES = ['api-base', 'workspace', 'locale', 'view', 'date', 'credentials', 'time-zone'] as const;
+export const ATTRIBUTES = [
+  'api-base',
+  'workspace',
+  'locale',
+  'view',
+  'date',
+  'credentials',
+  'time-zone',
+  'live',
+] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -52,6 +63,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       date: parseDate(read('date'), today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
+      live: !['false', 'off'].includes(text('live').toLowerCase()),
     },
   };
 }
