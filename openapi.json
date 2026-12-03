@@ -604,6 +604,11 @@
               }
             ],
             "title": "Booked For"
+          },
+          "override_rules": {
+            "type": "boolean",
+            "title": "Override Rules",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -904,6 +909,11 @@
               }
             ],
             "title": "Booked For"
+          },
+          "override_rules": {
+            "type": "boolean",
+            "title": "Override Rules",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -5064,6 +5074,11 @@
             ],
             "title": "On Conflict",
             "default": "fail"
+          },
+          "override_rules": {
+            "type": "boolean",
+            "title": "Override Rules",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -5363,6 +5378,11 @@
             ],
             "title": "On Conflict",
             "default": "fail"
+          },
+          "override_rules": {
+            "type": "boolean",
+            "title": "Override Rules",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -5755,14 +5775,20 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Params"
+          },
+          "overridden": {
+            "type": "boolean",
+            "title": "Overridden"
           }
         },
         "type": "object",
         "required": [
           "code",
-          "params"
+          "params",
+          "overridden"
         ],
-        "title": "WarningOut"
+        "title": "WarningOut",
+        "description": "`overridden`: the finding would have rejected the booking, which `override_rules` saved anyway (M3 spec\n§3.7)."
       },
       "WeekPatternIn": {
         "properties": {

@@ -52,9 +52,9 @@ def test_booking_type_rules_are_rule_findings_with_paths() -> None:
     rules = TypeRules(Granularity.MINUTE, 30, (DurationRule(None, d("PT1H"), OnViolation.WARN),))
     candidate = spec("b", local(*MONDAY, 9, 10), local(*MONDAY, 11), "r1")
     findings = PLUGINS.validate_booking(booking_check(candidate, booking_type=rules))
-    assert [(f.code, f.kind, f.path, f.reject) for f in findings] == [
-        ("booking.misaligned", "rule", ("start",), True),
-        ("booking.too_long", "rule", ("end",), False),
+    assert [(f.code, f.kind, f.path, f.reject, f.overridable) for f in findings] == [
+        ("booking.misaligned", "rule", ("start",), True, False),  # the grid can't be overridden (M3 spec §3.7)
+        ("booking.too_long", "rule", ("end",), False, True),
     ]
 
 
@@ -64,6 +64,7 @@ def test_working_time_reads_the_calendars_and_the_zone() -> None:
     check = booking_check(candidate, booking_type=rules, calendars={"r1": OFFICE_CALENDAR, "r2": None})
     [finding] = PLUGINS.validate_booking(check)
     assert (finding.code, finding.kind, finding.path) == ("booking.outside_working_time", "rule", ("resources", 0))
+    assert finding.overridable
 
 
 def test_blocked_periods_are_rule_findings() -> None:
@@ -84,6 +85,7 @@ def test_blocked_periods_are_rule_findings() -> None:
         },
         kind="rule",
         path=("resources", 1),
+        overridable=True,  # M3 spec §3.7
     )
 
 
@@ -137,12 +139,12 @@ def test_capacity_findings_come_first_then_rules_then_blocked_periods_then_quota
         blocked_periods=[period],
         quotas=[over_quota("r1")],
     )
-    assert [(f.code, f.kind) for f in PLUGINS.validate_booking(check)] == [
-        ("booking.conflict", "conflict"),
-        ("booking.misaligned", "rule"),
-        ("booking.misaligned", "rule"),
-        ("booking.blocked", "rule"),
-        ("quota.exceeded", "rule"),
+    assert [(f.code, f.kind, f.overridable) for f in PLUGINS.validate_booking(check)] == [
+        ("booking.conflict", "conflict", False),
+        ("booking.misaligned", "rule", False),
+        ("booking.misaligned", "rule", False),
+        ("booking.blocked", "rule", True),
+        ("quota.exceeded", "rule", False),
     ]
 
 

@@ -157,7 +157,7 @@ def test_a_rule_that_warns_saves_the_booking_and_says_why(client: TestClient) ->
     lab = make_lab(client)
     loose = booking_type(client, lab, "Loose", rules=[{"kind": "duration", "max": "PT1H", "on_violation": "warn"}])
     saved = create(client, "/bookings", booking(loose, lab.scope, "2026-12-14T09:00:00Z", "2026-12-14T11:00:00Z"))
-    assert saved["warnings"] == [{"code": "booking.too_long", "params": {"max": "PT1H"}}]
+    assert saved["warnings"] == [{"code": "booking.too_long", "params": {"max": "PT1H"}, "overridden": False}]
     assert "warnings" not in call(client, "GET", f"/bookings/{saved['id']}", status=200)
 
 
@@ -218,7 +218,8 @@ def test_blocked_periods_over_http(client: TestClient) -> None:
     assert problem(client.post("/v1/bookings", json=monday), 422, "validation_failed")["errors"] == [blocked]
     warn = call(client, "PATCH", f"/blocked-periods/{closing['id']}", {"on_violation": "warn"}, status=200)
     assert (warn["on_violation"], warn["name"]) == ("warn", "Year-end closing")
-    assert create(client, "/bookings", monday)["warnings"] == [{"code": blocked["code"], "params": blocked["params"]}]
+    warned = create(client, "/bookings", monday)["warnings"]
+    assert warned == [{"code": blocked["code"], "params": blocked["params"], "overridden": False}]
     call(client, "DELETE", f"/blocked-periods/{closing['id']}", status=204)
     problem(client.get(f"/v1/blocked-periods/{closing['id']}"), 404, "not_found")
 
@@ -252,3 +253,17 @@ def test_the_timeline_shades_non_working_time_and_blocked_periods(client: TestCl
     assert [part["name"] for part in german["non_working"]] == ["Erster Weihnachtstag"]
     bad = client.get(f"/v1{path}", params={**christmas, "locale": "de DE"})
     assert error_items(bad) == [("value.invalid", ["locale"])]
+
+
+def test_override_rules_saves_through_a_rule_and_says_so(client: TestClient) -> None:
+    lab = make_lab(client)
+    device = booking_type(client, lab, "Instrument time", rules=[{"kind": "duration", "max": "PT8H"}])
+    long_day = booking(device, lab.scope, "2026-12-14T07:00:00Z", "2026-12-14T16:00:00Z")  # 08:00-17:00 in Berlin
+    assert error_items(client.post("/v1/bookings", json=long_day)) == [("booking.too_long", ["end"])]
+    saved = create(client, "/bookings", {**long_day, "override_rules": True})
+    assert saved["warnings"] == [{"code": "booking.too_long", "params": {"max": "PT8H"}, "overridden": True}]
+    assert "override_rules" not in saved  # how to save, not a property of the booking
+    moved = call(client, "PATCH", f"/bookings/{saved['id']}", {"end": "2026-12-14T16:30:00Z"}, status=422)
+    assert moved["errors"][0]["code"] == "booking.too_long"
+    patch = {"end": "2026-12-14T16:30:00Z", "override_rules": True}
+    assert call(client, "PATCH", f"/bookings/{saved['id']}", patch, status=200)["warnings"][0]["overridden"] is True

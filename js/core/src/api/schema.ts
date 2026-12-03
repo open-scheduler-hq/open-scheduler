@@ -1116,6 +1116,11 @@ export interface components {
             status?: ("requested" | "confirmed") | null;
             /** Booked For */
             booked_for?: string | null;
+            /**
+             * Override Rules
+             * @default false
+             */
+            override_rules?: boolean;
         };
         /** BookingOut */
         BookingOut: {
@@ -1210,6 +1215,11 @@ export interface components {
             status?: ("requested" | "confirmed") | null;
             /** Booked For */
             booked_for?: string | null;
+            /**
+             * Override Rules
+             * @default false
+             */
+            override_rules?: boolean;
         };
         /** BookingTypeIn */
         BookingTypeIn: {
@@ -2623,6 +2633,11 @@ export interface components {
              * @enum {string}
              */
             on_conflict?: "fail" | "skip";
+            /**
+             * Override Rules
+             * @default false
+             */
+            override_rules?: boolean;
         };
         /**
          * SeriesOut
@@ -2729,6 +2744,11 @@ export interface components {
              * @enum {string}
              */
             on_conflict?: "fail" | "skip";
+            /**
+             * Override Rules
+             * @default false
+             */
+            override_rules?: boolean;
         };
         /**
          * SeriesWrite
@@ -2881,7 +2901,11 @@ export interface components {
             /** Amount */
             amount: number;
         };
-        /** WarningOut */
+        /**
+         * WarningOut
+         * @description `overridden`: the finding would have rejected the booking, which `override_rules` saved anyway (M3 spec
+         *     §3.7).
+         */
         WarningOut: {
             /** Code */
             code: string;
@@ -2889,6 +2913,8 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /** Overridden */
+            overridden: boolean;
         };
         /**
          * WeekPatternIn

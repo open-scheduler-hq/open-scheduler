@@ -126,6 +126,7 @@ class Series:
                 status=BookingStatus(data.status) if data.status is not None else default,
                 created_by=self._ctx.user.id,
                 booked_for=booked_for,
+                override_rules=data.override_rules,
             )
             plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
             for plan in plans:
@@ -133,6 +134,8 @@ class Series:
                 self._ctx.authorize("booking.create", draft)
                 if approve_needed(default, plan.status):
                     self._ctx.authorize("booking.approve", draft)
+                if plan.override_rules:
+                    self._ctx.authorize("booking.override", draft)
             quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(steps.business_issues(s, workspace.id, template, resources))
@@ -300,10 +303,13 @@ class Series:
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
         users = _users(s, stored, patch, affected)
         template = _patched(stored, patch, changes, users)
+        template = replace(template, override_rules=patch.override_rules)
         planned = [(booking, _occurrence_plan(booking, template, patch, changes, users)) for booking in affected]
         for booking, plan in planned:
             self._ctx.authorize("booking.update", booking_out(booking))
             self._ctx.authorize("booking.update", plan.draft())
+            if plan.override_rules:
+                self._ctx.authorize("booking.override", plan.draft())
         ids = [b.id for b in affected]
         types = [series.booking_type_id, *(b.booking_type_id for b in affected)]
         quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, types, ids)
@@ -376,13 +382,17 @@ class Series:
         excluded = [o.recurrence_id for o in occurrences if local_date(o.recurrence_id, new_zone) in taken]
         stored = _template(series)
         template = _patched(stored, patch, changes, _users(s, stored, patch, []))
-        template = replace(template, start=occurrences[0].start, end=occurrences[0].end)
+        template = replace(
+            template, start=occurrences[0].start, end=occurrences[0].end, override_rules=patch.override_rules
+        )
         occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
         for booking in affected:
             self._ctx.authorize("booking.delete", booking_out(booking))
         for plan in plans:
             self._ctx.authorize("booking.create", plan.draft())
+            if plan.override_rules:
+                self._ctx.authorize("booking.override", plan.draft())
         ids = [b.id for b in affected]
         quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
         if patch.resources is None:
@@ -601,6 +611,7 @@ def _occurrence_plan(
         status=status,
         created_by=booking.created_by,
         booked_for=booked_for,
+        override_rules=template.override_rules,
     )
 
 

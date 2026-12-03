@@ -27,7 +27,9 @@ class Finding:
 
     A rejecting `conflict` finding stops the save with 409 (the capacity check's kind); a rejecting `rule` finding with
     422, its `path` pointing at the part of the request that breaks the rule. Findings that don't reject become
-    warnings.
+    warnings. `overridable`: a request with `override_rules`, from a user allowed `booking.override`, saves despite
+    it, and gets it as a warning marked `overridden` (M3 spec §3.7). The built-in booking-type rules and blocked
+    periods set it; the grid, quotas and the capacity check don't.
     """
 
     code: str
@@ -35,6 +37,7 @@ class Finding:
     params: Mapping[str, object] = field(default_factory=dict[str, object])
     kind: Literal["conflict", "rule"] = "conflict"
     path: tuple[str | int, ...] = ()
+    overridable: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

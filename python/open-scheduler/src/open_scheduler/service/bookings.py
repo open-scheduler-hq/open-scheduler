@@ -95,11 +95,14 @@ class Bookings:
                 status=BookingStatus(data.status) if data.status is not None else default,
                 created_by=self._ctx.user.id,
                 booked_for=booked_for,
+                override_rules=data.override_rules,
             )
             draft = plan.draft()
             self._ctx.authorize("booking.create", draft)
             if approve_needed(default, plan.status):
                 self._ctx.authorize("booking.approve", draft)
+            if plan.override_rules:
+                self._ctx.authorize("booking.override", draft)
             quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(steps.business_issues(s, booking_type.workspace_id, plan, resources))
@@ -176,11 +179,14 @@ class Bookings:
                 status=BookingStatus(patch.status) if patch.status is not None else default,
                 created_by=booking.created_by,
                 booked_for=booked_for,
+                override_rules=patch.override_rules,
             )
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
             self._ctx.authorize("booking.update", draft)
             if approve_needed(default, plan.status):
                 self._ctx.authorize("booking.approve", draft)
+            if plan.override_rules:
+                self._ctx.authorize("booking.override", draft)
             # Amounts the update keeps aren't compared with the capacity again: lowering a capacity doesn't reject
             # existing bookings (spec §3.6), so it mustn't block editing them either.
             issues = steps.business_issues(s, booking.workspace_id, plan, resources, kept=set(stored))

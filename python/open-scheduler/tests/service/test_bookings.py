@@ -248,6 +248,7 @@ def test_staffing_over_allocation_is_saved_with_a_warning(s: SchedulerSession) -
                 "load": 120,
                 "capacity": 100,
             },
+            "overridden": False,
         }
     ]
 

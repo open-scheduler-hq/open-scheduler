@@ -7,6 +7,18 @@ from .spec import BookingCheck, Finding, hookimpl
 
 OPEN_SCHEDULER_REQUIRES = f"=={__version__}"
 
+# The type's rules can be overridden (M3 spec §3.7); its grid (`booking.misaligned`) can't.
+OVERRIDABLE = frozenset(
+    {
+        "booking.too_short",
+        "booking.too_long",
+        "booking.too_soon",
+        "booking.too_far_ahead",
+        "booking.outside_working_time",
+        "booking.overlap",
+    }
+)
+
 
 @hookimpl(tryfirst=True)
 def validate_booking(check: BookingCheck) -> list[Finding]:
@@ -19,4 +31,7 @@ def validate_booking(check: BookingCheck) -> list[Finding]:
         calendars=check.calendars,
         existing=check.existing,
     )
-    return [Finding(v.code, v.reject, v.params, kind="rule", path=v.path) for v in violations]
+    return [
+        Finding(v.code, v.reject, v.params, kind="rule", path=v.path, overridable=v.code in OVERRIDABLE)
+        for v in violations
+    ]

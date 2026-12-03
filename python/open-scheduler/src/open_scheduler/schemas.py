@@ -1011,6 +1011,9 @@ class BookingIn(_In):
     # The user it's for; null: nobody. Left out: the user of its only resource that is a user, else its creator (M3
     # spec §2.2).
     booked_for: UserId | None = None
+    # Save despite the rules a user allowed `booking.override` may book around: the type's rules and blocked periods.
+    # They come back as warnings marked `overridden` (M3 spec §3.7).
+    override_rules: bool = False
 
 
 class BookingPatch(_Patch):
@@ -1025,10 +1028,15 @@ class BookingPatch(_Patch):
     status: ChosenStatus | None = None
     # Left out while the resources change: it follows the row (M3 spec §2.2).
     booked_for: UserId | None = None
+    override_rules: bool = False  # as on a create (M3 spec §3.7)
 
     _check = field_validator("booking_type_id", "start", "end", "resources", "fields", "metadata", "status")(
         _refuse_null
     )
+
+    def changes(self) -> dict[str, Any]:
+        """The properties to change: `override_rules` isn't one."""
+        return {name: value for name, value in super().changes().items() if name != "override_rules"}
 
 
 class BookingDraft(_Out):
@@ -1072,8 +1080,12 @@ class BookingOut(_Out):
 
 
 class WarningOut(_Out):
+    """`overridden`: the finding would have rejected the booking, which `override_rules` saved anyway (M3 spec
+    §3.7)."""
+
     code: str
     params: dict[str, Any]
+    overridden: bool
 
 
 class UsageOut(_Out):
@@ -1139,6 +1151,7 @@ class SeriesIn(_In):
     rule: RuleText
     time_zone: TimeZoneName | None = None
     on_conflict: SeriesConflictMode = "fail"
+    override_rules: bool = False  # for every occurrence, as on a booking (M3 spec §3.7)
 
 
 class SeriesPatch(_Patch):
@@ -1158,12 +1171,15 @@ class SeriesPatch(_Patch):
     end: UtcDateTime | None = None
     time_zone: TimeZoneName | None = None
     on_conflict: SeriesConflictMode = "fail"
+    override_rules: bool = False  # for every occurrence this request writes (M3 spec §3.7)
 
     _check = field_validator("resources", "fields", "metadata", "rule", "start", "end", "time_zone")(_refuse_null)
 
     def changes(self) -> dict[str, Any]:
-        """The properties to change: `on_conflict` isn't one."""
-        return {name: value for name, value in super().changes().items() if name != "on_conflict"}
+        """The properties to change: `on_conflict` and `override_rules` aren't."""
+        return {
+            name: value for name, value in super().changes().items() if name not in ("on_conflict", "override_rules")
+        }
 
 
 class SeriesOut(_Out):

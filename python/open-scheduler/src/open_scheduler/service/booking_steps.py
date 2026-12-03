@@ -75,6 +75,7 @@ class Plan:
     status: BookingStatus
     created_by: str | None
     booked_for: str | None  # M3 spec §2.2
+    override_rules: bool = False  # overridable findings don't reject (M3 spec §3.7)
 
     def draft(self) -> BookingDraft:
         return BookingDraft(
@@ -214,7 +215,8 @@ def check(
 ) -> tuple[list[WarningOut], Usage]:
     """Run every `validate_booking` plugin (M2 spec §8.1): rejecting rule findings raise `ValidationFailed` (422),
     else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning, and the usage
-    the booking would have of `quotas` (the locked quotas of its old and new type, M2 spec §6.4).
+    the booking would have of `quotas` (the locked quotas of its old and new type, M2 spec §6.4). With the plan's
+    `override_rules`, overridable findings don't reject: their warnings are marked `overridden` (M3 spec §3.7).
 
     `stored`: on an update, the booking as stored, still unchanged.
     """
@@ -299,13 +301,16 @@ def check(
         quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
     )
     findings = ctx.plugins.validate_booking(booking_check)
-    broken = [f for f in findings if f.reject and f.kind == "rule"]
+    rejecting = [f for f in findings if f.reject and not (plan.override_rules and f.overridable)]
+    broken = [f for f in rejecting if f.kind == "rule"]
     if broken:
         raise ValidationFailed([Issue(f.code, f.path, _with_name(f.params, resources)) for f in broken])
-    rejecting = [f for f in findings if f.reject]
     if rejecting:
         raise _conflict(rejecting[0], findings, owners, workspace_id, resources)
-    return [WarningOut(code=f.code, params=_warning_params(f, resources)) for f in findings], usage
+    warnings = [
+        WarningOut(code=f.code, params=_warning_params(f, resources), overridden=f.reject) for f in findings
+    ]  # each finding that still rejects here was overridden
+    return warnings, usage
 
 
 def _warning_params(finding: Finding, resources: Mapping[uuid.UUID, Resource]) -> dict[str, Any]:

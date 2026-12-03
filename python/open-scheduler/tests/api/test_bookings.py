@@ -141,6 +141,7 @@ def test_over_capacity_on_a_warn_type_is_saved_with_a_warning(client: TestClient
         {
             "code": "booking.over_capacity",
             "params": {"resource_id": room.resource, "start": at(12), "end": at(13), "load": 120, "capacity": 100},
+            "overridden": False,
         }
     ]
 
