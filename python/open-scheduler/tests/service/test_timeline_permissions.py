@@ -3,8 +3,10 @@ booking it lists."""
 
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
+from sqlalchemy import event
 
 from open_scheduler.errors import Forbidden
 from open_scheduler.hooks import BookingFacts, User
@@ -109,3 +111,33 @@ def test_viewers_members_and_owners_get_what_the_presets_give(db: Database) -> N
     )
     with pytest.raises(Forbidden):
         timeline("gina")
+
+
+def _reads_of_resource_users(db: Database) -> list[str]:
+    """The statements that look up which user a resource is (`access.users_of`)."""
+    statements: list[str] = []
+
+    def record(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if statement.lstrip().startswith("SELECT os_resource.id, os_resource.user_id"):
+            statements.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", record)
+    return statements
+
+
+@pytest.mark.parametrize("hooked", [True, False], ids=["hooks", "no hooks"])
+def test_the_timeline_reads_the_users_of_its_rows_once_and_only_for_hooks(db: Database, hooked: bool) -> None:
+    """However many bookings it lists, the timeline reads which users their rows are in one query, and not at all
+    without hooks, which need no facts (final review, finding 2)."""
+    with Scheduler(db, Recorder() if hooked else None, load_entry_points=False).session("acme", ALICE) as s:
+        ws = workspace(s)
+        leave = booking_type(s, ws, "Leave")
+        person = resource_type(s, "Person")
+        for n in range(6):
+            row = resource(s, f"Person {n}", type_=person, user_id=f"user-{n}")
+            place(s, ws, row)
+            book(s, leave, at(9), at(10), row)
+        reads = _reads_of_resource_users(db)
+        view = s.timeline(ws.id, start=at(0), end=at(0, day=1))
+    assert len(view.allowed) == 6
+    assert len(reads) == (1 if hooked else 0)

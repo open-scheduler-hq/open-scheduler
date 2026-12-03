@@ -24,6 +24,7 @@ from open_scheduler.storage import Database
 
 from .build import issue_codes, problems, workspace
 from .test_authorization import ALICE, Recorder, deny
+from .test_decide_flows import DecideHooks
 
 ADMIN_PERMISSIONS = [p for p in PERMISSIONS if p not in ("tenant.admin", "booking.view_private")]
 
@@ -361,7 +362,7 @@ def test_bootstrap_makes_the_first_owner_without_asking_the_hook(
     hooks.allow = lambda check: False
     scheduler = Scheduler(db, hooks, load_entry_points=False)
     first = scheduler.bootstrap_owner("acme", "alice")
-    assert (first.presets_created, first.assigned, first.restored_tenant_admin) == (tuple(PRESETS), True, False)
+    assert (first.presets_created, first.assigned, first.restored, first.missing) == (tuple(PRESETS), True, (), ())
     made = first.assignment
     assert (made.principal.kind, made.principal.id, made.workspace_id, made.role.preset) == (
         "user",
@@ -371,7 +372,7 @@ def test_bootstrap_makes_the_first_owner_without_asking_the_hook(
     )
     assert hooks.checks == []
     again = scheduler.bootstrap_owner("acme", "alice")
-    assert (again.presets_created, again.assigned, again.restored_tenant_admin) == ((), False, False)
+    assert (again.presets_created, again.assigned, again.restored) == ((), False, ())
     assert again.assignment == made
     hooks.allow = lambda check: True
     assert owners(s) == ["alice"]
@@ -397,11 +398,32 @@ def test_bootstrap_gives_the_owner_role_back_tenant_admin_and_nothing_else(db: D
     trimmed = [p for p in PERMISSIONS if p not in ("tenant.admin", "booking.view_private")]
     s.roles.update(owner.id, RolePatch(permissions=trimmed))
     done = Scheduler(db, load_entry_points=False).bootstrap_owner("acme", "alice")
-    assert (done.presets_created, done.assigned, done.restored_tenant_admin) == ((), True, True)
+    assert (done.presets_created, done.assigned, done.restored) == ((), True, ("tenant.admin",))
+    assert done.missing == ("booking.view_private",)  # what the tenant chose, kept
     assert sorted(done.assignment.role.permissions) == sorted([*trimmed, "tenant.admin"])
     assert s.roles.get(owner.id).permissions == done.assignment.role.permissions
     again = Scheduler(db, load_entry_points=False).bootstrap_owner("acme", "alice")
-    assert (again.assigned, again.restored_tenant_admin) == (False, False)
+    assert (again.assigned, again.restored) == (False, ())
+
+
+def test_bootstrap_can_give_the_owner_role_back_every_permission(db: Database) -> None:
+    """An owner who takes a permission off the owner role can't put it back: `role.write` needs every permission of
+    the role as it would be saved. Bootstrap says what the role lacks, and with `reset_role` gives it all back (final
+    review, finding 1)."""
+    scheduler = Scheduler(db, DecideHooks(), load_entry_points=False)
+    scheduler.bootstrap_owner("acme", "alice")
+    with scheduler.session("acme", ALICE) as s:
+        owner = s.roles.list(preset="owner").items[0]
+        s.roles.update(owner.id, RolePatch(permissions=[p for p in PERMISSIONS if p != "workspace.admin"]))
+        with pytest.raises(Forbidden):
+            s.roles.update(owner.id, RolePatch(permissions=list(PERMISSIONS)))
+    kept = scheduler.bootstrap_owner("acme", "alice")
+    assert (kept.assigned, kept.restored, kept.missing) == (False, (), ("workspace.admin",))
+    reset = scheduler.bootstrap_owner("acme", "alice", reset_role=True)
+    assert (reset.assigned, reset.restored, reset.missing) == (False, ("workspace.admin",), ())
+    with scheduler.session("acme", ALICE) as s:
+        assert sorted(s.roles.get(owner.id).permissions) == sorted(PERMISSIONS)
+        s.roles.update(owner.id, RolePatch(description="Everything"))  # she may write it again
 
 
 def test_bootstrap_changes_nothing_when_a_missing_presets_name_is_taken(db: Database, s: SchedulerSession) -> None:

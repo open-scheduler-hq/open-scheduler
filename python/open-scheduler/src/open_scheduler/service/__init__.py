@@ -92,10 +92,11 @@ class Scheduler:
         self.db.session(tenant_id).close()  # validates the tenant id
         yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock))
 
-    def bootstrap_owner(self, tenant_id: str, user_id: str) -> OwnerBootstrap:
+    def bootstrap_owner(self, tenant_id: str, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
         """Make `user_id` owner of the tenant without asking any hook (M3 spec §3.4); running it again changes nothing.
-        It acts as that user. `open-scheduler roles bootstrap` runs it. Raises `ValueError` for a tenant id that isn't
-        1 to 64 characters or a user id that isn't 1 to 255."""
+        `reset_role` also gives the `owner` role back every permission someone took off it. It acts as that user.
+        `open-scheduler roles bootstrap` runs it. Raises `ValueError` for a tenant id that isn't 1 to 64 characters or
+        a user id that isn't 1 to 255."""
         self.db.session(tenant_id).close()  # validates the tenant id
         ctx = Context(self.db, tenant_id, User(id=user_id), None, self.plugins, self.clock)
-        return bootstrap_owner(ctx, user_id)
+        return bootstrap_owner(ctx, user_id, reset_role=reset_role)

@@ -2,6 +2,7 @@
 
     open-scheduler db upgrade --url postgresql+psycopg://user:pass@host/db   # apply all migrations
     open-scheduler roles bootstrap --tenant acme --user alice                # make alice owner of tenant acme
+    open-scheduler roles bootstrap --tenant acme --user alice --reset-owner-role   # and reset the owner role
     open-scheduler openapi > openapi.json                                     # print the OpenAPI document
 
 `--url` falls back to the OPEN_SCHEDULER_DATABASE_URL environment variable, so the URL (and its password) need not
@@ -57,6 +58,11 @@ def _parser() -> argparse.ArgumentParser:
     bootstrap.add_argument(
         "--user", required=True, type=_sized("a user id", 255), help="the user's id, as the host's hook gives it"
     )
+    bootstrap.add_argument(
+        "--reset-owner-role",
+        action="store_true",
+        help="also give the owner role back every permission someone took off it",
+    )
 
     commands.add_parser("openapi", help="print the OpenAPI document as JSON")
     return parser
@@ -85,7 +91,7 @@ def _listed(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _bootstrap(url: str, tenant: str, user: str) -> int:
+def _bootstrap(url: str, tenant: str, user: str, reset_role: bool) -> int:
     from alembic.script import ScriptDirectory
 
     from .errors import SchedulerError
@@ -98,7 +104,7 @@ def _bootstrap(url: str, tenant: str, user: str) -> int:
             print("error: the database isn't up to date: run `open-scheduler db upgrade` first", file=sys.stderr)
             return 1
         try:
-            done = Scheduler(engine, load_entry_points=False).bootstrap_owner(tenant, user)
+            done = Scheduler(engine, load_entry_points=False).bootstrap_owner(tenant, user, reset_role=reset_role)
         except SchedulerError as error:
             taken = error.params.get("name") if error.code == "role.name_taken" else None
             reason = f"another role is already named “{taken}”: rename it first" if taken else str(error)
@@ -108,11 +114,16 @@ def _bootstrap(url: str, tenant: str, user: str) -> int:
         engine.dispose()
     if done.presets_created:
         print(f"created the preset roles {_listed(done.presets_created)} in tenant {tenant}")
-    if done.restored_tenant_admin:
-        print(f"gave the owner role back tenant.admin in tenant {tenant}")
+    if done.restored:
+        print(f"gave the owner role back {_listed(done.restored)} in tenant {tenant}")
     print(
         f"{user} is now owner of tenant {tenant}" if done.assigned else f"{user} already was owner of tenant {tenant}"
     )
+    if done.missing:
+        print(
+            f"note: the owner role lacks {_listed(done.missing)} in tenant {tenant}; "
+            "run again with --reset-owner-role to give it every permission"
+        )
     return 0
 
 
@@ -129,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not url:
         parser.error(f"{command} needs --url or the {ENV_URL} environment variable")
     if args.command == "roles":
-        return _bootstrap(url, args.tenant, args.user)
+        return _bootstrap(url, args.tenant, args.user, args.reset_owner_role)
     print(f"database is up to date (revision {_upgrade(url)})")
     return 0
 

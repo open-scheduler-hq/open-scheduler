@@ -261,7 +261,10 @@ Under `decide()`, a tenant without assignments allows nobody anything. Two ways 
 
 - `open-scheduler roles bootstrap --url <database-url> --tenant acme --user alice` creates the presets the tenant
   lacks and assigns `owner` to the user, tenant-wide. Running it again changes nothing. It's also the way back in
-  when no owner is left. `--url` falls back to the `OPEN_SCHEDULER_DATABASE_URL` environment variable.
+  when no owner is left. `--url` falls back to the `OPEN_SCHEDULER_DATABASE_URL` environment variable. It gives
+  the `owner` role back `tenant.admin` if it lost it and leaves its other permissions as the tenant set them; it
+  says which ones the role lacks, and `--reset-owner-role` gives it every permission back (nobody can put back a
+  permission they don't hold, so an owner who took one off the role by mistake couldn't otherwise undo it).
 - A `Scheduler` without hooks allows everything (M1), so a host's setup code can do the same through the service.
 
 Once a tenant has a tenant-wide assignment of a role with `tenant.admin`, it keeps one: deleting the last such

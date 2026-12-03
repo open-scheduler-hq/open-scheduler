@@ -611,7 +611,9 @@ the booking's only resource that is a user, or else its creator: Alice entering 
 Bob. A booking is someone's *own* when it's for them and none of its resources is another user; they're *involved*
 when they created it, it's for them, or one of its resources is them. Approving needs the user not to be involved,
 unless their role has `booking.self_approve`. So link people's rows to their users (`user_id` on the resource) before
-giving them `member`: a row that isn't linked counts as nobody, and a member's booking on it is their own.
+giving them `member`: a row that isn't linked counts as nobody, and a member's booking on it is their own. Bookings made
+before you link a row keep the user they're for (from M2, their creator); an admin re-points one by sending
+`booked_for` in a `PATCH`.
 
 **The first owner.** Under `decide()`, a tenant without assignments allows nobody anything. The command line lets the
 first owner in, without asking your hook: it creates the presets the tenant lacks and makes the user `owner`,
@@ -622,7 +624,9 @@ open-scheduler roles bootstrap --url sqlite:///scheduler.db --tenant default --u
 ```
 
 `--url` falls back to the `OPEN_SCHEDULER_DATABASE_URL` environment variable. Running it again changes nothing, and it's
-also the way back in when no owner is left. Once there is one, the tenant keeps one: deleting the last tenant-wide
+also the way back in when no owner is left. Nobody can give a role a permission they don't hold, so an owner who takes
+one off the `owner` role can't put it back: the command says what the role lacks, and `--reset-owner-role` gives it
+every permission again. Once there is one, the tenant keeps one: deleting the last tenant-wide
 assignment of a role with `tenant.admin`, or taking `tenant.admin` from the last such role, is 409
 `role_assignment.last_admin`. Continuing the example, with `Scheduler.bootstrap_owner`, which does what the command
 does, and a rule of your own on top of the model:

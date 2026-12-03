@@ -3,7 +3,7 @@
 import base64
 import binascii
 import uuid
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -143,14 +143,25 @@ class Context:
 
     def facts(self, s: OSSession, target: BookingOut | BookingDraft) -> BookingFacts:
         """What the user is to a booking or draft (M3 spec §2.3). The users of resources are read once per session."""
-        known: dict[uuid.UUID, str | None] = s.info.setdefault(_RESOURCE_USERS, {})
         ids = [a.resource_id for a in target.resources]
+        known = self._resource_users(s, ids)
+        users = {id: user for id in ids if (user := known[id]) is not None}
+        return access.booking_facts(self.user.id, target.booked_for, target.created_by, access.users_in(ids, users))
+
+    def prime_facts(self, s: OSSession, targets: Iterable[BookingOut | BookingDraft]) -> None:
+        """Read which users the resources of all these bookings are, in one query, before asking about each of them
+        (the timeline asks about every booking it lists). Without hooks no check needs facts, so nothing is read."""
+        if self.hooks is not None:
+            self._resource_users(s, [a.resource_id for target in targets for a in target.resources])
+
+    def _resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
+        """The user each resource is, or None, for at least `ids`: each resource is read once per session."""
+        known: dict[uuid.UUID, str | None] = s.info.setdefault(_RESOURCE_USERS, {})
         missing = [id for id in dict.fromkeys(ids) if id not in known]
         if missing:
             found = access.users_of(s, missing)
             known.update({id: found.get(id) for id in missing})
-        users = {id: user for id in ids if (user := known[id]) is not None}
-        return access.booking_facts(self.user.id, target.booked_for, target.created_by, access.users_in(ids, users))
+        return known
 
     def _assignments(self, s: OSSession) -> access.Assignments:
         """The user's role assignments, read once per operation."""

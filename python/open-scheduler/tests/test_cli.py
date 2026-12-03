@@ -11,7 +11,8 @@ from open_scheduler import __version__
 from open_scheduler.api import openapi_document
 from open_scheduler.cli import ENV_URL, main
 from open_scheduler.hooks import User
-from open_scheduler.schemas import RoleIn
+from open_scheduler.permissions import PERMISSIONS
+from open_scheduler.schemas import RoleIn, RolePatch
 from open_scheduler.service import Scheduler
 from open_scheduler.storage.migrate import alembic_config
 
@@ -85,6 +86,34 @@ def test_roles_bootstrap_makes_the_first_owner_says_so_and_can_run_again(
     finally:
         scheduler.db.engine.dispose()
     assert [(a.principal.id, a.role.preset, a.workspace_id) for a in listed] == [("alice", "owner", None)]
+
+
+def test_roles_bootstrap_says_what_the_owner_role_lacks_and_can_give_it_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    command = ["roles", "bootstrap", "--url", url, "--tenant", "acme", "--user", "alice"]
+    assert main(command) == 0
+    capsys.readouterr()
+    scheduler = Scheduler(url, load_entry_points=False)
+    try:
+        with scheduler.session("acme", User(id="setup")) as s:
+            owner = s.roles.list(preset="owner").items[0]
+            kept = [p for p in PERMISSIONS if p not in ("workspace.admin", "booking.approve")]
+            s.roles.update(owner.id, RolePatch(permissions=kept))
+    finally:
+        scheduler.db.engine.dispose()
+    assert main(command) == 0
+    assert capsys.readouterr().out == (
+        "alice already was owner of tenant acme\n"
+        "note: the owner role lacks workspace.admin and booking.approve in tenant acme; "
+        "run again with --reset-owner-role to give it every permission\n"
+    )
+    assert main([*command, "--reset-owner-role"]) == 0
+    assert capsys.readouterr().out == (
+        "gave the owner role back workspace.admin and booking.approve in tenant acme\n"
+        "alice already was owner of tenant acme\n"
+    )
 
 
 def test_roles_bootstrap_says_what_stops_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

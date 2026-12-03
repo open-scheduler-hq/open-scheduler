@@ -368,25 +368,30 @@ class OwnerBootstrap:
     presets_created: tuple[str, ...]  # in `PRESETS` order
     assignment: RoleAssignmentOut  # the user's tenant-wide `owner` assignment, made now or found
     assigned: bool  # False when the user already had it
-    restored_tenant_admin: bool  # the `owner` role had lost `tenant.admin`, and got it back
+    restored: tuple[str, ...]  # the permissions the `owner` role got back, in `PERMISSIONS` order
+    missing: tuple[str, ...]  # the permissions the `owner` role still lacks, in `PERMISSIONS` order
 
 
-def bootstrap_owner(ctx: Context, user_id: str) -> OwnerBootstrap:
+def bootstrap_owner(ctx: Context, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
     """Make `user_id` owner of the tenant, in one transaction (M3 spec §3.4): create the preset roles it lacks (all or
-    nothing, as `Roles.presets`), give the `owner` role back `tenant.admin` if it lost it (its other permissions stay
-    as the tenant left them), and assign it to the user tenant-wide unless they have it. Running it again changes
-    nothing. Meant for a `ctx` without hooks: it's how the first owner comes in, and the way back in when none is
-    left. A user id that isn't 1 to 255 characters raises pydantic's `ValidationError`."""
+    nothing, as `Roles.presets`), give the `owner` role back `tenant.admin` if it lost it, and assign it to the user
+    tenant-wide unless they have it. The role's other permissions stay as the tenant left them, unless `reset_role`
+    gives it back every permission: nobody can put back one they don't hold (`role.write`), so an owner who took one
+    off the role by mistake can't undo it through the hook. Running it again changes nothing. Meant for a `ctx` without
+    hooks: it's how the first owner comes in, and the way back in. A user id that isn't 1 to 255 characters raises
+    pydantic's `ValidationError`."""
     principal = Principal(kind="user", id=user_id)
     assert principal.id is not None
     with ctx.write() as s:
         found, created = _ensure_presets(ctx, s, _lock_roles(s))
         owner = found["owner"]
         now = utcnow()
-        restored = TENANT_ADMIN not in owner.permissions
+        wanted = PERMISSIONS if reset_role else (TENANT_ADMIN,)
+        restored = tuple(p for p in PERMISSIONS if p in wanted and p not in owner.permissions)
         if restored:
-            owner.permissions = [*owner.permissions, TENANT_ADMIN]
+            owner.permissions = [*owner.permissions, *restored]
             owner.updated_at = now
+        missing = tuple(p for p in PERMISSIONS if p not in owner.permissions)
         existing = s.scalars(
             select(RoleAssignment).where(
                 RoleAssignment.role_id == owner.id,
@@ -407,4 +412,6 @@ def bootstrap_owner(ctx: Context, user_id: str) -> OwnerBootstrap:
         if existing is None:
             s.add(assignment)
         s.flush()
-        return OwnerBootstrap(tuple(created), role_assignment_out(assignment, owner), existing is None, restored)
+        return OwnerBootstrap(
+            tuple(created), role_assignment_out(assignment, owner), existing is None, restored, missing
+        )

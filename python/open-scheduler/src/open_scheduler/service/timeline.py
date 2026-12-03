@@ -24,7 +24,6 @@ from sqlalchemy import select
 from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import localized, non_working
 from ..schemas import BookingAction, BookingOut, BusyBlock, NonWorkingOut, TimelineOut, WorkspaceAction
-from ..storage import OSSession
 from ..storage.models import (
     BlockedPeriod,
     Booking,
@@ -163,6 +162,7 @@ def build_timeline(
         )
 
         listed = [booking_out(b, booking_defs[b.booking_type_id]) for b in bookings]
+        ctx.prime_facts(s, listed)  # one query for the users of every row, not one per booking
         return TimelineOut(
             workspace=workspace_view,
             nodes=[node_out(n) for n in nodes],
@@ -174,11 +174,11 @@ def build_timeline(
             non_working=off,
             blocked_periods=[blocked_period_out(p) for p in blocked],
             actions=[name for name, action in _WORKSPACE_ACTIONS if ctx.allowed(action, workspace_view)],
-            allowed={b.id: _booking_actions(ctx, s, b) for b in listed},
+            allowed={b.id: _booking_actions(ctx, b) for b in listed},
         )
 
 
-def _booking_actions(ctx: Context, s: OSSession, booking: BookingOut) -> list[BookingAction]:
-    """What the user may do with a booking the timeline lists."""
-    facts = ctx.facts(s, booking)
-    return [name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)]
+def _booking_actions(ctx: Context, booking: BookingOut) -> list[BookingAction]:
+    """What the user may do with a booking the timeline lists. Each check derives the booking's facts from the users
+    `prime_facts` read; without hooks, everything is allowed and nothing is derived."""
+    return [name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking)]
