@@ -1,6 +1,8 @@
 """The plugin system: pluggy hooks, entry-point discovery and core-version checks (spec §4.8)."""
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -9,9 +11,11 @@ from pluggy import PluginValidationError
 
 import open_scheduler.plugins.manager as manager
 from open_scheduler.engine import BookingSpec, OnConflict
+from open_scheduler.engine.quotas import Bucket, QuotaCheck, SubjectUsage
 from open_scheduler.plugins import BookingCheck, Finding, IncompatiblePluginError, Plugins, hookimpl
 
 from ..engine.helpers import booking, caps, t
+from ..engine.quota_helpers import quota
 
 
 class CustomRule:
@@ -59,7 +63,12 @@ def booking_check(
 
 
 OVERLAP = booking_check(booking("b", 30, 90, ("scope", 1)), [booking("a", 0, 60, ("scope", 1))], caps(scope=1))
-BUILT_IN = {"open_scheduler.capacity", "open_scheduler.rules", "open_scheduler.blocked_periods"}
+BUILT_IN = {
+    "open_scheduler.capacity",
+    "open_scheduler.rules",
+    "open_scheduler.blocked_periods",
+    "open_scheduler.quotas",
+}
 
 
 def test_builtin_capacity_check_is_registered() -> None:
@@ -97,6 +106,16 @@ def test_no_findings_without_overflow() -> None:
 def test_extra_plugin_findings_are_merged_after_the_builtin_ones() -> None:
     findings = Plugins([CustomRule()], load_entry_points=False).validate_booking(OVERLAP)
     assert [f.code for f in findings] == ["booking.conflict", "booking.custom"]
+
+
+def test_extra_plugins_run_after_the_quota_check() -> None:
+    over = QuotaCheck(
+        quota(allowance=Decimal(1)),
+        (SubjectUsage("scope", {}, {}, {date(2027, 1, 4): Decimal(2)}, (Bucket(Decimal(1), None, None, "grant"),)),),
+    )
+    check = replace(OVERLAP, quotas=[over])
+    findings = Plugins([CustomRule()], load_entry_points=False).validate_booking(check)
+    assert [f.code for f in findings] == ["booking.conflict", "quota.exceeded", "booking.custom"]
 
 
 def test_incompatible_plugin_raises_with_its_name() -> None:

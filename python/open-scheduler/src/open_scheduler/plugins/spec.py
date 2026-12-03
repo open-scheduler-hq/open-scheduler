@@ -10,6 +10,7 @@ import pluggy
 
 from ..engine import BookingSpec
 from ..engine.calendars import Calendar
+from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
 from ..hooks import User
 
@@ -47,6 +48,9 @@ class BookingCheck:
     - `calendars`: every resource of the candidate, with its resolved calendar, or None if it works all the time.
     - `time_zone`: the workspace's zone; `now`: the current time; `user`: who makes the change.
     - `blocked_periods`: the workspace's blocked periods that overlap the candidate, with the resources they cover.
+    - `quotas`: the workspace's quotas that count the candidate's type or the stored one, each with every subject the
+      booking uses before or after the change: that subject's other usage, the booking's stored and new usage, and
+      the allowance and grants it may use (spec §6.4).
     """
 
     candidate: BookingSpec
@@ -59,6 +63,7 @@ class BookingCheck:
     time_zone: str = "UTC"
     user: User | None = None
     blocked_periods: Sequence[BlockedPeriodSpec] = ()
+    quotas: Sequence[QuotaCheck] = ()
 
 
 class HookSpec:
