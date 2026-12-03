@@ -1,5 +1,5 @@
-"""The tables (M1 spec §2.2, M2 spec §2–§6, M3 spec §2–§3). Every table has a unique (tenant_id, id); every foreign
-key includes tenant_id."""
+"""The tables (M1 spec §2.2, M2 spec §2–§6, M3 spec §2–§5). Every table but the event counter has a unique
+(tenant_id, id); every foreign key includes tenant_id."""
 
 import datetime as dt
 import uuid
@@ -8,19 +8,22 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     ForeignKeyConstraint,
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .base import Base, MainEntity, Record
+from ..ids import uuid7
+from .base import Base, MainEntity, Record, TenantScoped
 from .types import DecimalType, JSONType, UTCDateTime
 
 __all__ = [
@@ -32,6 +35,8 @@ __all__ = [
     "BookingStatusChange",
     "BookingType",
     "Calendar",
+    "Event",
+    "EventCounter",
     "Quota",
     "QuotaAllowance",
     "QuotaGrant",
@@ -483,3 +488,41 @@ class RoleAssignment(Record, Base):
     role: Mapped[Role] = relationship(
         primaryjoin="Role.id == foreign(RoleAssignment.role_id)", lazy="selectin", viewonly=True
     )
+
+
+class Event(TenantScoped, Base):
+    """One changed record in the tenant's event log (M3 spec §5.1). `seq` is its position in the tenant's log, gapless
+    and in commit order. `data` is the record's API output after the change (before it, for `deleted`); `changes` each
+    changed property's previous value; `facts` what filtering needs without another query, never shown."""
+
+    __tablename__ = "os_event"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "seq"),
+        Index("ix_os_event_occurred_at", "tenant_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7, sort_order=-10)
+    seq: Mapped[int] = mapped_column(BigInteger)
+    type: Mapped[str] = mapped_column(String(64))
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    actor: Mapped[str] = mapped_column(String(255))
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # no foreign key: it may be gone
+    subject_kind: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    changes: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    overridden: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class EventCounter(Base):
+    """Each tenant's last seq and how far its log is pruned (M3 spec §5.1, §5.4). A system table: the tenant filter
+    doesn't touch it, and only the counter statement and pruning do."""
+
+    __tablename__ = "os_event_counter"
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    last_seq: Mapped[int] = mapped_column(BigInteger, default=0)
+    pruned_through: Mapped[int] = mapped_column(BigInteger, default=0)

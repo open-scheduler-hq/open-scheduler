@@ -43,9 +43,14 @@ def test_host_tables_and_host_alembic_history_are_left_alone(empty_engine: Engin
 
 
 def test_every_table_has_the_tenant_keys() -> None:
+    """Every table but the event counter, a system table with one row per tenant (M3 spec §5.1), has a unique
+    (tenant_id, id)."""
     for table in Base.metadata.sorted_tables:
         assert table.name.startswith("os_")
         assert "tenant_id" in table.c
+        if table.name == "os_event_counter":
+            assert [c.name for c in table.primary_key.columns] == ["tenant_id"]
+            continue
         uniques = [{c.name for c in con.columns} for con in table.constraints if isinstance(con, UniqueConstraint)]
         assert {"tenant_id", "id"} in uniques, table.name
         for fk in table.foreign_key_constraints:

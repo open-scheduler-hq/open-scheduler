@@ -17,6 +17,8 @@ from open_scheduler.storage.models import (
     Booking,
     BookingResource,
     BookingType,
+    Event,
+    EventCounter,
     Resource,
     ResourceType,
     Workspace,
@@ -161,6 +163,29 @@ def test_every_statement_on_our_tables_carries_the_tenant(two: Two) -> None:
         assert "tenant_id" in sql, sql
         values = list(params.values()) if isinstance(params, dict) else list(params)  # type: ignore[arg-type]
         assert "a" in values, (sql, params)
+
+
+def test_the_event_log_is_filtered_and_its_counter_is_not(db: Database) -> None:
+    """`os_event` belongs to tenants like every table. `os_event_counter` is a system table (M3 spec §5.1): a session
+    reads every tenant's counter, so only the counter statement and pruning touch it."""
+    for tenant in ("a", "b"):
+        with db.session(tenant) as s:
+            s.add(
+                Event(
+                    seq=1,
+                    type="workspace.created",
+                    occurred_at=datetime(2026, 12, 3, 8, tzinfo=UTC),
+                    actor="alice",
+                    subject_kind="workspace",
+                    subject_id=uuid7(),
+                    data={},
+                )
+            )
+            s.add(EventCounter(tenant_id=tenant, last_seq=1))
+            s.commit()
+    with db.session("a") as s:
+        assert [e.tenant_id for e in s.scalars(select(Event))] == ["a"]
+        assert sorted(c.tenant_id for c in s.scalars(select(EventCounter))) == ["a", "b"]
 
 
 def test_flush_with_another_tenants_object_fails(db: Database) -> None:
