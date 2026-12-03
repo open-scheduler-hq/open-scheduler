@@ -1,5 +1,5 @@
-"""The tables (M1 spec §2.2, M2 spec §2–§6). Every table has a unique (tenant_id, id); every foreign key includes
-tenant_id."""
+"""The tables (M1 spec §2.2, M2 spec §2–§6, M3 spec §2–§3). Every table has a unique (tenant_id, id); every foreign
+key includes tenant_id."""
 
 import datetime as dt
 import uuid
@@ -38,6 +38,8 @@ __all__ = [
     "QuotaUsage",
     "Resource",
     "ResourceType",
+    "Role",
+    "RoleAssignment",
     "Workspace",
     "WorkspaceNode",
 ]
@@ -103,6 +105,7 @@ class Resource(MainEntity, Base):
         _tenant_fk("calendar_id", "os_calendar"),
         Index("ix_os_resource_type", "tenant_id", "resource_type_id"),
         Index("ix_os_resource_calendar", "tenant_id", "calendar_id"),
+        UniqueConstraint("tenant_id", "user_id"),
     )
 
     resource_type_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -110,6 +113,8 @@ class Resource(MainEntity, Base):
     capacity: Mapped[Decimal] = mapped_column(DecimalType)
     fields: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     calendar_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    # The user this resource is, for rows that are people (M3 spec §2.1); at most one resource per user.
+    user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     resource_type: Mapped[ResourceType] = relationship(
         primaryjoin="ResourceType.id == foreign(Resource.resource_type_id)", lazy="joined", viewonly=True
@@ -214,6 +219,7 @@ class BookingSeries(MainEntity, Base):
     end_at: Mapped[datetime] = mapped_column(UTCDateTime)
     fields: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    booked_for: Mapped[str | None] = mapped_column(String(255), nullable=True)  # M3 spec §2.2
     version: Mapped[int] = mapped_column(Integer, default=1)
     excluded: Mapped[list[str]] = mapped_column(JSONType, default=list)
 
@@ -268,6 +274,7 @@ class Booking(MainEntity, Base):
         Index("ix_os_booking_end", "tenant_id", "end_at"),
         Index("ix_os_booking_type", "tenant_id", "booking_type_id"),
         Index("ix_os_booking_status", "tenant_id", "workspace_id", "status"),
+        Index("ix_os_booking_booked_for", "tenant_id", "booked_for"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -276,6 +283,8 @@ class Booking(MainEntity, Base):
     end_at: Mapped[datetime] = mapped_column(UTCDateTime)
     fields: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The user the booking is for, or None for nobody (M3 spec §2.2).
+    booked_for: Mapped[str | None] = mapped_column(String(255), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16), default="confirmed", server_default="confirmed")
     series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
@@ -418,3 +427,56 @@ class QuotaUsage(Record, Base):
     booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     date: Mapped[dt.date] = mapped_column(Date)
     amount: Mapped[Decimal] = mapped_column(DecimalType)
+
+
+class Role(MainEntity, Base):
+    """A named set of permissions (M3 spec §3.2). `preset` names the built-in role it was created as, if any."""
+
+    __tablename__ = "os_role"
+    __table_args__ = (
+        *_keys(main=True),
+        UniqueConstraint("tenant_id", "name"),
+        UniqueConstraint("tenant_id", "preset"),
+    )
+
+    name: Mapped[str] = mapped_column(String(200))
+    permissions: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    preset: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class RoleAssignment(Record, Base):
+    """A role given to a user, a group or everyone, in one workspace or tenant-wide (`workspace_id` None) (M3 spec
+    §3.2). `principal_id` is empty for everyone, so a role is given to everyone once per scope."""
+
+    __tablename__ = "os_role_assignment"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("role_id", "os_role"),
+        _tenant_fk("workspace_id", "os_workspace"),
+        CheckConstraint("principal_kind IN ('user', 'group', 'everyone')", name="principal_kind"),
+        CheckConstraint("(principal_kind = 'everyone') = (principal_id = '')", name="principal_id"),
+        # In a workspace; tenant-wide ones need the partial index, since NULLs never clash in a unique constraint.
+        UniqueConstraint("tenant_id", "role_id", "principal_kind", "principal_id", "workspace_id"),
+        Index(
+            "uq_os_role_assignment_tenant_wide",
+            "tenant_id",
+            "role_id",
+            "principal_kind",
+            "principal_id",
+            unique=True,
+            sqlite_where=text("workspace_id IS NULL"),
+            postgresql_where=text("workspace_id IS NULL"),
+        ),
+        Index("ix_os_role_assignment_principal", "tenant_id", "principal_kind", "principal_id"),
+        Index("ix_os_role_assignment_workspace", "tenant_id", "workspace_id"),
+        Index("ix_os_role_assignment_role", "tenant_id", "role_id"),
+    )
+
+    role_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    principal_kind: Mapped[str] = mapped_column(String(16))
+    principal_id: Mapped[str] = mapped_column(String(255), default="")
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+
+    role: Mapped[Role] = relationship(
+        primaryjoin="Role.id == foreign(RoleAssignment.role_id)", lazy="selectin", viewonly=True
+    )
