@@ -13,12 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from open_scheduler.hooks import User
+from open_scheduler.ids import uuid7
 from open_scheduler.plugins import Plugins
-from open_scheduler.schemas import WorkspaceIn
+from open_scheduler.schemas import WebhookIn, WorkspaceIn
 from open_scheduler.service import Scheduler, jobs
 from open_scheduler.service.context import Context
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Event, Job
+from open_scheduler.storage.models import Event, Job, WebhookAttempt
 
 KIND = "test.worker"
 ALICE = User(id="alice")
@@ -146,15 +147,34 @@ def test_stop_returns_once_the_running_jobs_finish(scheduler: Scheduler, kind: K
     assert statuses(scheduler.db) == ["done"]
 
 
-def test_the_worker_prunes_events_and_jobs_when_it_starts(db: Database, kind: Kind) -> None:
+def test_the_worker_prunes_events_jobs_and_attempts_when_it_starts(db: Database, kind: Kind) -> None:
     now = datetime(2026, 12, 3, 9, tzinfo=UTC)
     earlier = Scheduler(db, load_entry_points=False, clock=lambda: now - timedelta(days=40))
     with earlier.session("acme", ALICE) as s:
         s.workspaces.create(WorkspaceIn(name="Old"))  # an event 40 days old
+        hook = s.webhooks.create(WebhookIn(url="https://hooks.example.com/in", events=["booking.*"]))
     with db.session("any") as s:
         s.add(
             Job(tenant_id="acme", kind=KIND, payload={}, run_at=now, status="done", finished_at=now - timedelta(days=8))
         )
+        s.commit()
+    with db.session("acme") as s:
+        for age in (timedelta(days=31), timedelta(days=1)):
+            s.add(
+                WebhookAttempt(
+                    id=uuid7(),
+                    webhook_id=hook.id,
+                    message_id=uuid7(),
+                    type="booking.created",
+                    attempt=1,
+                    attempted_at=now - age,
+                    duration_ms=5,
+                    status_code=200,
+                    response="ok",
+                    succeeded=True,
+                    private=False,
+                )
+            )
         s.commit()
     scheduler = Scheduler(db, load_entry_points=False, clock=lambda: now)
     try:
@@ -162,7 +182,12 @@ def test_the_worker_prunes_events_and_jobs_when_it_starts(db: Database, kind: Ki
 
         def pruned() -> bool:
             with db.session("acme") as s:
-                return s.scalars(select(Event)).first() is None and statuses(db) == []
+                attempts = [a.attempted_at for a in s.scalars(select(WebhookAttempt))]
+                return (
+                    s.scalars(select(Event)).first() is None
+                    and statuses(db) == []
+                    and attempts == [now - timedelta(days=1)]
+                )
 
         eventually(pruned)
     finally:

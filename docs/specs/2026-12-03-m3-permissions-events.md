@@ -619,8 +619,12 @@ Each event that matches an active webhook queues one delivery job in the event's
 ### 7.4 Payloads and signatures
 
 - The body is the event as `GET /v1/events` shows it (§5.3) to a reader who may see everything, except without
-  `include_private`: then the events of a booking that is private before or after the change aren't delivered at
-  all, and private fields (of bookings and of resources) and comments are left out of the rest.
+  `include_private`: then the events of a booking that is private before or after the change, and those of the
+  allowances and grants of a quota that counts a private type (§4.5), aren't delivered at all, and private fields (of
+  bookings and of resources) and comments are left out of the rest. The message is built when the attempt runs, from
+  the webhook as it is then. Webhooks' own events never hold their `url`, which often holds the receiver's token; an
+  update that changed only the URL isn't delivered. An attempt records `private` when its message held anything a
+  webhook without `include_private` wouldn't get.
 - Signatures follow [Standard Webhooks](https://www.standardwebhooks.com/): `webhook-id` (the event's id, the same
   on every attempt; a ping has its own), `webhook-timestamp` (the attempt's time, in Unix seconds), and
   `webhook-signature: v1,<signature>`, where the signature is the base64 HMAC-SHA256 of `<id>.<timestamp>.<body>`
@@ -641,8 +645,9 @@ Each event that matches an active webhook queues one delivery job in the event's
 - Deliveries aren't ordered; receivers order by the event's `seq`.
 - Each attempt is logged in `os_webhook_attempt`: time, duration, status code or error, and the first 1 KiB of the
   answer (no more is read). `GET /v1/webhooks/{id}/attempts` lists them, newest first; they're kept 30 days.
-- `POST /v1/webhooks/{id}/ping` queues a delivery of a `webhook.ping` message to that webhook alone. It isn't a
-  change, so it isn't in the log.
+- `POST /v1/webhooks/{id}/ping` queues a delivery of a `webhook.ping` message to that webhook alone:
+  `{"id", "type": "webhook.ping", "occurred_at", "webhook_id"}`, signed with its own id. It isn't a change, so it
+  isn't in the log, and it's tried once, also while the webhook is off.
 
 ### 7.6 Network safety
 
@@ -651,7 +656,9 @@ Each event that matches an active webhook queues one delivery job in the event's
   refuses the delivery unless every address it would use is global, and connects to the address it checked (with the
   host name for TLS and the `Host` header), so a DNS answer can't change between the check and the request. An
   address is global when Python's `ipaddress` says so, after unwrapping IPv4 addresses carried inside IPv6 ones
-  (IPv4-mapped, NAT64, 6to4, Teredo).
+  (IPv4-mapped, NAT64, 6to4, Teredo); multicast never is, and other IPv6 addresses must also be global unicast
+  (`2000::/3`), since some Python versions call deprecated and newer special ranges global. Attempt errors never name
+  the address.
 - `webhooks_allow_private_networks=True` turns the address check off; the demo and the tests set it.
 
 ### 7.7 Settings

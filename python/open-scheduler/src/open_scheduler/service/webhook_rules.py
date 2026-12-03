@@ -24,6 +24,7 @@ __all__ = [
     "is_pattern",
     "matches",
     "pattern_issues",
+    "private_subject",
     "queue_deliveries",
     "url_issues",
 ]
@@ -97,18 +98,22 @@ def matches(webhook: Webhook, event_type: str, workspace_id: uuid.UUID | None) -
     return any(pattern in ("*", event_type, f"{kind}.*") for pattern in webhook.events)
 
 
-def delivered(webhook: Webhook, subject_kind: str, facts: Mapping[str, Any]) -> bool:
-    """Whether the event's subject may go to the webhook at all (M3 spec §7.4): without `include_private`, not a
-    booking's or a series' event if it's private before or after the change, and not an allowance's or a grant's of a
-    quota that counts a private type (the log shows those only with `quota.view_private`, §4.5)."""
-    if webhook.include_private:
-        return True
+def private_subject(subject_kind: str, facts: Mapping[str, Any]) -> bool:
+    """Whether an event is about something private, from its facts (M3 spec §7.4): a booking or a series that is
+    private before or after the change, or an allowance or a grant of a quota that counts a private type (the log
+    shows those only with `quota.view_private`, §4.5). Only webhooks with `include_private` get such events."""
     if subject_kind in ("booking", "series"):
         states: list[Mapping[str, Any] | None] = [facts.get("before"), facts.get("after")]
-        return not any(state is not None and state.get("privacy") == "private" for state in states)
+        return any(state is not None and state.get("privacy") == "private" for state in states)
     if subject_kind in ("quota_allowance", "quota_grant"):
-        return not facts.get("counts_private")
-    return True
+        return bool(facts.get("counts_private"))
+    return False
+
+
+def delivered(webhook: Webhook, subject_kind: str, facts: Mapping[str, Any]) -> bool:
+    """Whether an event of the subject may go to the webhook at all: always with `include_private`, otherwise unless
+    it's about something private."""
+    return webhook.include_private or not private_subject(subject_kind, facts)
 
 
 def queue_deliveries(s: OSSession, rows: Sequence[Event], now: datetime) -> int:

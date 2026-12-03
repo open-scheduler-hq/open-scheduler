@@ -16,7 +16,7 @@ import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
-from . import jobs
+from . import delivery, jobs
 
 if TYPE_CHECKING:
     from . import Scheduler
@@ -111,19 +111,21 @@ class Worker:
             self._todo.put(job)
 
     def _maintain(self) -> None:
-        """Prune events (M3 spec §5.4) and jobs (§7.1) when it's time: at start, then daily."""
+        """Prune events (M3 spec §5.4), jobs (§7.1) and webhook attempts (§7.5) when it's time: at start, then
+        daily."""
         if time.monotonic() < self._maintain_at:
             return
         scheduler = self._scheduler
         try:
             events = scheduler.prune_events()
             pruned_jobs = jobs.prune(scheduler.db, scheduler.clock())
+            attempts = delivery.prune_attempts(scheduler.db, scheduler.clock())
         except Exception:
             self._trouble("could not prune")
             return
         self._fine("could not prune")
         self._maintain_at = time.monotonic() + MAINTAIN_EVERY.total_seconds()
-        _log.info("the worker pruned %d events and %d jobs", events.deleted, pruned_jobs)
+        _log.info("the worker pruned %d events, %d jobs and %d webhook attempts", events.deleted, pruned_jobs, attempts)
 
     def _work(self) -> None:
         while (job := self._todo.get()) is not None:

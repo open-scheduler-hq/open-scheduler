@@ -22,7 +22,7 @@ from .context import Context
 from .event_facts import asked
 from .visibility import Visibility
 
-__all__ = ["Events"]
+__all__ = ["Events", "changed_fields", "event_out", "without_fields"]
 
 _BOOKINGS: dict[str, type[BookingOut] | type[SeriesOut]] = {"booking": BookingOut, "series": SeriesOut}
 _SUBJECTS = frozenset({"quota_allowance", "quota_grant"})
@@ -94,20 +94,7 @@ class _Reader:
         data, changes, comment = found
         if row.type.endswith(".updated") and changes == {}:
             return None  # all that changed is hidden from the reader
-        return EventOut(
-            id=row.id,
-            seq=row.seq,
-            type=row.type,
-            occurred_at=row.occurred_at,
-            actor=row.actor,
-            workspace_id=row.workspace_id,
-            subject_kind=kind,
-            subject_id=row.subject_id,
-            data=data,
-            changes=changes,
-            comment=comment,
-            overridden=list(row.overridden),
-        )
+        return event_out(row, data, changes, comment)
 
     def _booking(self, row: Event, model: type[BookingOut] | type[SeriesOut]) -> Shown | None:
         """Shown only if the user may view the subject after the change (before it, for `deleted`); its `changes`
@@ -124,7 +111,7 @@ class _Reader:
             return None
         keys_now: list[str] = known["private_keys"]
         hidden: set[str] = set() if visibility.private_fields(target, keys_now, facts=facts) else set(keys_now)
-        data = _without_fields(row.data, hidden)
+        data = without_fields(row.data, hidden)
         changes = row.changes
         if changes and before_facts is not None and after_facts is not None:
             before = model.model_validate({**row.data, **changes})
@@ -135,7 +122,7 @@ class _Reader:
                 keys_then: list[str] = before_facts["private_keys"]
                 if not visibility.private_fields(before, keys_then, facts=then):
                     hidden = hidden | set(keys_then)
-                changes = _changed_fields(changes, data, hidden)
+                changes = changed_fields(changes, data, hidden)
         comment = row.comment if row.comment is None or visibility.comments(target, facts=facts) else None
         return data, changes, comment
 
@@ -145,8 +132,8 @@ class _Reader:
         keys: list[str] = row.facts.get("private_keys", [])
         if self._visibility.resource_fields(ResourceOut.model_validate(row.data), keys):
             return row.data, row.changes, row.comment
-        data = _without_fields(row.data, set(keys))
-        changes = None if row.changes is None else _changed_fields(row.changes, data, set(keys))
+        data = without_fields(row.data, set(keys))
+        changes = None if row.changes is None else changed_fields(row.changes, data, set(keys))
         return data, changes, row.comment
 
     def _quota_subject(self, row: Event) -> bool:
@@ -160,14 +147,32 @@ class _Reader:
         return self._visibility.quota_subject_then(quota, subject, known.get("user_id"), counted_private=True)
 
 
-def _without_fields(data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
+def event_out(row: Event, data: dict[str, Any], changes: dict[str, Any] | None, comment: str | None) -> EventOut:
+    """The event as shown, with what of its `data`, `changes` and `comment` is shown."""
+    return EventOut(
+        id=row.id,
+        seq=row.seq,
+        type=row.type,
+        occurred_at=row.occurred_at,
+        actor=row.actor,
+        workspace_id=row.workspace_id,
+        subject_kind=row.subject_kind,
+        subject_id=row.subject_id,
+        data=data,
+        changes=changes,
+        comment=comment,
+        overridden=list(row.overridden),
+    )
+
+
+def without_fields(data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
     """`data` without the values of the `hidden` fields."""
     if not hidden or "fields" not in data:
         return dict(data)
     return {**data, "fields": {key: value for key, value in data["fields"].items() if key not in hidden}}
 
 
-def _changed_fields(changes: Mapping[str, Any], data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
+def changed_fields(changes: Mapping[str, Any], data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
     """`changes` without the `hidden` fields' previous values; `fields` goes when the fields the reader may see didn't
     change."""
     if "fields" not in changes:

@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from sqlalchemy import delete, select
 
 from ..engine.fields import Issue
+from ..errors import NotFound
 from ..ids import uuid7
 from ..schemas import (
     Page,
@@ -121,7 +122,10 @@ class Webhooks:
         """Its attempts go with it. Deliveries queued for it end without an attempt."""
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
-            webhook = get_or_404(s, Webhook, id)
+            # Locked first, so an attempt being logged (`delivery.lock_webhook`) is written before its attempts go.
+            webhook = s.scalars(select(Webhook).where(Webhook.id == id).with_for_update()).first()
+            if webhook is None:
+                raise NotFound(f"Webhook {id} not found")
             events.deleted(s, "webhook", webhook_out(webhook), workspace_id=None)
             s.execute(delete(WebhookAttempt).where(WebhookAttempt.webhook_id == webhook.id))
             s.delete(webhook)

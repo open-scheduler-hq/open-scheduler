@@ -23,6 +23,9 @@ dev = [
     "httpx2>=2.17",
     # The recurrence tests check the engine's walk against dateutil.rrule (the library itself doesn't use it).
     "python-dateutil>=2.9",
+    # The webhook tests check signatures with the Standard Webhooks reference library, and TLS with trustme's CA.
+    "standardwebhooks>=1.0",
+    "trustme>=1.2",
 ]
 
 [tool.ruff]
