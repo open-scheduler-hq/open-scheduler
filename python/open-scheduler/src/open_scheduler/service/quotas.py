@@ -226,6 +226,12 @@ class Quotas(_QuotaAccess):
         with self._ctx.write() as s:
             quota = self._writable(s, id)
             changes = patch.changes()
+            if "booking_type_ids" in changes:
+                counted = [uuid.UUID(t) for t in quota.booking_type_ids]
+                if Visibility(self._ctx, s).publishes_quota(counted, changes["booking_type_ids"]):
+                    # Taking the last private type out shows every subject's numbers (M3 spec §4.5, §4.8).
+                    workspace = get_or_404(s, Workspace, quota.workspace_id)
+                    self._ctx.authorize("workspace.view_private", workspace_out(workspace))
             issues = [
                 Issue("value.invalid", (name,), {"reason": "fixed"})
                 for name in _FIXED

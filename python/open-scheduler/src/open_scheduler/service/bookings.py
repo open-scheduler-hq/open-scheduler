@@ -156,8 +156,9 @@ class Bookings:
             type_changed = booking_type.id != booking.booking_type_id
             defs = field_defs(booking_type.field_defs)
             stored_defs = field_defs(booking.booking_type.field_defs)
+            as_stored = booking_out(booking, stored_defs)
             written, private_issues = visibility.written_fields(
-                booking_out(booking, stored_defs), booking.fields, stored_defs, defs, changes.get("fields")
+                as_stored, booking.fields, stored_defs, defs, changes.get("fields")
             )
             stored = [(a.resource_id, a.amount) for a in booking.allocations]
             if patch.resources is not None:
@@ -206,6 +207,7 @@ class Bookings:
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
             visibility.require(draft)
+            visibility.require_still_hidden(as_stored, stored_defs, draft)
             # Amounts the update keeps aren't compared with the capacity again: lowering a capacity doesn't reject
             # existing bookings (spec §3.6), so it mustn't block editing them either.
             issues = [

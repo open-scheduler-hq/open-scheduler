@@ -359,12 +359,14 @@ class Series:
         draft = template.draft()
         self._ctx.authorize("booking.update", draft)
         visibility.require(draft)
-        for _, plan in planned:
+        visibility.require_still_hidden(series_out(series, stored.defs), stored.defs, draft)
+        for booking, plan in planned:
             draft = plan.draft()
             self._ctx.authorize("booking.update", draft)
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
             visibility.require(draft)
+            visibility.require_still_hidden(booking_out(booking, plan.defs), plan.defs, draft)
         ids = [b.id for b in affected]
         types = [series.booking_type_id, *(b.booking_type_id for b in affected)]
         quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, types, ids)
@@ -442,9 +444,15 @@ class Series:
         template = replace(
             template, start=occurrences[0].start, end=occurrences[0].end, override_rules=patch.override_rules
         )
+        visibility = Visibility(self._ctx, s)
+        # Private fields the user may not see keep their values, as on a template change (M3 spec §4.3).
+        fields, private_issues = visibility.written_fields(
+            series_out(series, stored.defs), series.fields, stored.defs, stored.defs, changes.get("fields")
+        )
+        if fields is not None:
+            template = replace(template, fields=fields)
         occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
-        visibility = Visibility(self._ctx, s)
         befores = [booking_out(b) for b in affected]
         visibility.prime(befores)
         for before in befores:
@@ -457,12 +465,13 @@ class Series:
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
             visibility.require(draft)
+        visibility.require_still_hidden(series_out(series, stored.defs), stored.defs, template.draft())
         ids = [b.id for b in affected]
         quotas = lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
         if patch.resources is None:
             resources = steps.load_resources(s, [r for r, _ in template.allocations])
         self._ctx.db.lock_resources(s, [*resources, *(a.resource_id for b in affected for a in b.allocations)])
-        raise_issues(steps.business_issues(s, series.workspace_id, template, resources))
+        raise_issues([*private_issues, *steps.business_issues(s, series.workspace_id, template, resources)])
         external_id: str | None = changes.get("external_id", series.external_id)
         changed = series.external_id is not None
         series.external_id = None  # it moves to the new series

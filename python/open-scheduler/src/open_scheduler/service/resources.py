@@ -155,6 +155,12 @@ class Resources:
             resource = get_or_404(s, Resource, id)
             self._ctx.authorize("tenant.admin", None)
             changes: dict[str, Any] = patch.changes()
+            if changes.get("user_id") is not None and changes["user_id"] != resource.user_id:
+                # A row's user is involved in the bookings on it, private ones too (M3 spec §2.3, §4.1): linking it
+                # shows them that user, which publishes private data (§4.8). Asked tenant-wide, with the resource as
+                # it would be linked.
+                linked = resource_out(resource, field_defs(resource.resource_type.field_defs))
+                self._ctx.authorize("workspace.view_private", linked.model_copy(update={"user_id": changes["user_id"]}))
             issues: list[Issue] = []
             if changes.get("calendar_id") is not None:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)

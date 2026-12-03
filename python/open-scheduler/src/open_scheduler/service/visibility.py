@@ -75,6 +75,16 @@ class Visibility:
         has some."""
         return not any(d.private for d in defs) or self._ask("booking.view_private", target)
 
+    def require_still_hidden(self, stored: BookingTarget, defs: Sequence[FieldDef], result: BookingTarget) -> None:
+        """403 when a write would show the user private fields of the booking (or series template) that they may not
+        see as stored: `booking.view_private` refused on `stored`, allowed on `result`. Making a booking theirs, by
+        `booked_for` or a row of their own, mustn't reveal what privacy hides, not even in a dry run's answer (M3 spec
+        §3.2, §4.2). `defs`: the stored booking's field definitions; without private ones nothing is hidden. Asked
+        whatever is stored, so the refusal doesn't tell whether a value is."""
+        if self.booking_fields(stored, defs) or not self.booking_fields(result, defs):
+            return
+        raise Forbidden("booking.view_private is not allowed")
+
     def written_fields(
         self,
         stored: BookingOut | SeriesOut,
@@ -128,6 +138,15 @@ class Visibility:
         if self._ctx.hooks is None or not self.quota_counts_private(quota):
             return True
         return self._ask("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+
+    def publishes_quota(self, before: Sequence[uuid.UUID], after: Sequence[uuid.UUID]) -> bool:
+        """Whether a quota that counts the booking types `before`, at least one of them private, would count none once
+        it counts `after`: every subject's numbers would then show (M3 spec §4.5), which publishes them, as making the
+        type public does (§4.8). Decided from the types alone, whatever the quota holds."""
+        if self._ctx.hooks is None:
+            return False
+        private = self._ctx.private_types(self._s, [*before, *after])
+        return any(private.get(id, False) for id in before) and not any(private.get(id, False) for id in after)
 
     def hides_quota_subjects(self, quota: QuotaOut) -> bool:
         """Whether some subject's numbers of the quota may be hidden from the user: it counts a private type, and a

@@ -31,7 +31,7 @@ from ..schemas import (
     Page,
     RuleIn,
 )
-from ..storage.models import Booking, BookingSeries, BookingType, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Quota, Workspace
 from ..storage.tenant import OSSession
 from .context import (
     Context,
@@ -45,6 +45,7 @@ from .context import (
     raise_issues,
 )
 from .convert import booking_type_out, workspace_out
+from .visibility import Visibility
 
 __all__ = ["BookingTypes", "type_rules"]
 
@@ -146,6 +147,8 @@ class BookingTypes:
             booking_type = get_or_404(s, BookingType, id)
             workspace = get_or_404(s, Workspace, booking_type.workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            if _publishes_quotas(Visibility(self._ctx, s), s, booking_type):
+                self._ctx.authorize("workspace.view_private", workspace_out(workspace))
             if s.scalar(select(Booking.id).where(Booking.booking_type_id == id).limit(1)) is not None:
                 raise InUse("bookings still use this booking type", code="booking_type.in_use")
             if s.scalar(select(BookingSeries.id).where(BookingSeries.booking_type_id == id).limit(1)) is not None:
@@ -168,6 +171,16 @@ def _publishes(s: OSSession, booking_type: BookingType, patch: BookingTypePatch)
     defined = {d.key for d in stored}
     added = [d.key for d in patch.field_defs if not d.private and d.key not in defined]
     return bool(added) and _holds_values(s, booking_type.id, added)
+
+
+def _publishes_quotas(visibility: Visibility, s: OSSession, booking_type: BookingType) -> bool:
+    """Whether deleting the type leaves a quota that counted it, its only private type, counting none: every subject's
+    numbers would show (M3 spec §4.5), as if the type were made public (§4.8)."""
+    if booking_type.privacy != "private":
+        return False
+    quotas = s.scalars(select(Quota).where(Quota.workspace_id == booking_type.workspace_id))
+    counted = [[uuid.UUID(t) for t in q.booking_type_ids] for q in quotas if str(booking_type.id) in q.booking_type_ids]
+    return any(visibility.publishes_quota(ids, [t for t in ids if t != booking_type.id]) for ids in counted)
 
 
 def _holds_values(s: OSSession, type_id: uuid.UUID, keys: Sequence[str]) -> bool:

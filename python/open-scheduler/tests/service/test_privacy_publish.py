@@ -1,7 +1,8 @@
 """Making private data public (M3 spec §4.8): an admin who can't see private data can't publish it. Making a booking
 type public, making a field public or removing a private one asks `workspace.view_private` as well as
 `workspace.admin`. So does adding a public field under a key that the type's bookings or series still hold values for
-(a field removed before), since those values would show again."""
+(a field removed before), since those values would show again, and linking a row to a user, who would then be involved
+in the private bookings on it."""
 
 from collections.abc import Iterator
 
@@ -9,13 +10,14 @@ import pytest
 
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import Forbidden
-from open_scheduler.schemas import BookingTypePatch, ResourceTypePatch
+from open_scheduler.schemas import BookingTypePatch, ResourcePatch, ResourceTypePatch, RoleIn
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
 
-from .build import at, book
+from .build import at, book, resource
 from .privacy_build import AGENDA, PUBLIC_AGENDA, ROOM, SALARY, TEAM, Clinic, Users, decided, hookless, open_clinic
 from .series_build import repeat, week
+from .test_decide_flows import give
 
 PUBLISH_REFUSED = r"^workspace\.view_private is not allowed"
 TOPIC = FieldDef(key="topic", label="Topic", type=FieldType.TEXT)
@@ -102,3 +104,24 @@ def test_a_resource_types_fields_still_need_only_tenant_admin(
         as_("frank").resource_types.update(person.id, ResourceTypePatch(field_defs=[public_salary, TEAM]))
     updated = as_("alice").resource_types.update(person.id, ResourceTypePatch(field_defs=[public_salary, TEAM]))
     assert [(d.key, d.private) for d in updated.field_defs] == [("salary", False), ("team", False)]
+
+
+def test_linking_a_row_to_a_user_needs_view_private(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:
+    """The review's finding: a row's user is involved in the bookings on it (§2.3), so linking Bob's row to Ivan would
+    show Ivan Bob's sick leave and its note. Ivan administers the tenant but may not see private data, and managing
+    roles can't raise their rights (§3.3): linking a row to a user, or to another one, asks `workspace.view_private`
+    too, tenant-wide. Unlinking shows nothing, and a new row has no bookings."""
+    it = setup.roles.create(RoleIn(name="IT", permissions=["tenant.admin", "workspace.view"]))
+    give(setup, it, "ivan")
+    sick = book(setup, clinic.sick, at(9), at(17), clinic.bob, fields={"note": "flu"})
+    spare = resource(setup, "Spare")
+    ivan = as_("ivan")
+    for row, user in ((clinic.bob, "ivan"), (clinic.bob, "dana"), (spare, "ivan")):
+        with pytest.raises(Forbidden, match=PUBLISH_REFUSED):
+            ivan.resources.update(row.id, ResourcePatch(user_id=user))
+    with pytest.raises(Forbidden, match=r"^booking\.view is not allowed"):
+        ivan.bookings.get(sick.id)
+    assert ivan.resources.update(clinic.bob.id, ResourcePatch(user_id="bob", name="Robert")).name == "Robert"
+    assert ivan.resources.update(clinic.bob.id, ResourcePatch(user_id=None)).user_id is None
+    assert resource(ivan, "Ivan's laptop", user_id="ivan").user_id == "ivan"
+    assert as_("alice").resources.update(clinic.bob.id, ResourcePatch(user_id="bob")).user_id == "bob"

@@ -20,17 +20,19 @@ from open_scheduler.schemas import (
     QuotaGrantPatch,
     QuotaIn,
     QuotaOut,
+    QuotaPatch,
     QuotaPerName,
     QuotaRecomputeIn,
 )
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
 
-from .build import alloc, at, book
+from .build import alloc, at, book, booking_type
 from .privacy_build import Clinic, Users, decided, hookless, open_clinic
 
 DAY = date(2026, 12, 14)  # the day of `at()`
 QUOTA_REFUSED = r"^quota\.view_private is not allowed"
+PUBLISH_REFUSED = r"^workspace\.view_private is not allowed"
 
 
 @pytest.fixture
@@ -182,3 +184,47 @@ def test_recomputing_a_subject_the_user_may_not_see_is_403(setup: SchedulerSessi
         frank.quotas.recompute(sick_days.id, QuotaRecomputeIn(subject="bob"))
     assert frank.quotas.recompute(sick_days.id, QuotaRecomputeIn()).bookings == 1
     assert as_("alice").quotas.recompute(sick_days.id, QuotaRecomputeIn(subject="bob")).bookings == 1
+
+
+def test_only_who_may_see_private_data_makes_a_quota_count_no_private_type(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """The review's finding: a quota that counts a private type hides its subjects' numbers (§4.5). Taking the last
+    such type out of it, or deleting that type, would show them, as making the type public would: both ask
+    `workspace.view_private` too (§4.8). Frank administers the workspace but may not see private data; Alice may."""
+
+    def absences(name: str, *kinds: BookingTypeOut) -> QuotaOut:
+        data = QuotaIn(
+            workspace_id=clinic.ws.id,
+            name=name,
+            booking_type_ids=[kind.id for kind in kinds],
+            unit="days",
+            per="user",
+            period="year",
+            allowance=Decimal(10),
+        )
+        made = setup.quotas.create(data)
+        setup.quota_grants.create(made.id, QuotaGrantIn(subject="bob", amount=Decimal(5), valid_from=DAY))
+        return made
+
+    both = absences("Absences", clinic.sick, clinic.leave)
+    therapy = booking_type(setup, clinic.ws, "Therapy", privacy="private")
+    rehab = absences("Rehab", therapy, clinic.leave)
+    frank = as_("frank")
+    refused = [
+        lambda: frank.quotas.update(both.id, QuotaPatch(booking_type_ids=[clinic.leave.id])),
+        lambda: frank.booking_types.delete(therapy.id),
+    ]
+    for attempt in refused:
+        with pytest.raises(Forbidden, match=PUBLISH_REFUSED):
+            attempt()
+    assert (frank.quota_grants.list(both.id).items, frank.quota_grants.list(rehab.id).items) == ([], [])
+    assert frank.quotas.update(both.id, QuotaPatch(booking_type_ids=[clinic.sick.id])).name == "Absences"
+    unused = booking_type(setup, clinic.ws, "Unused", privacy="private")
+    frank.booking_types.delete(unused.id)  # no quota counts it
+    alice = as_("alice")
+    assert alice.quotas.update(both.id, QuotaPatch(booking_type_ids=[clinic.leave.id])).booking_type_ids == [
+        clinic.leave.id
+    ]
+    alice.booking_types.delete(therapy.id)
+    assert [grant.subject for grant in frank.quota_grants.list(rehab.id).items] == ["bob"]

@@ -406,7 +406,8 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("DELETE", "/booking-types/{booking_type_id}")
 def _(frank: TestClient, s: Seed) -> None:
-    ask(frank, "DELETE", f"/booking-types/{s.sick}", status=409)
+    ask(frank, "DELETE", f"/booking-types/{s.sick}", status=403)  # the quotas would count no private type
+    ask(frank, "DELETE", f"/booking-types/{s.meeting}", status=409)  # bookings still use it
 
 
 @probe("GET", "/blocked-periods")
@@ -484,6 +485,8 @@ def _(frank: TestClient, s: Seed) -> None:
     path = f"/bookings/{s.meeting_booking}"
     ask(frank, "PATCH", path, {"fields": {"agenda": "Rota", "room": "R1"}}, status=422)
     ask(frank, "PATCH", path, {"start": at(9), "end": at(10)}, status=409)
+    for dry_run in (DRY_RUN, None):
+        ask(frank, "PATCH", path, {"booked_for": "frank"}, status=403, params=dry_run)  # would show Frank the agenda
     ask(frank, "PATCH", path, {"description": "Moved"}, status=200, params=DRY_RUN)
     assert ask(frank, "PATCH", path, {"description": "Moved"}, status=200)["fields"] == {"room": "R1"}
 
@@ -557,6 +560,9 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "PATCH", f"/series/{s.private_series}", {"description": "Flu"}, status=403)
     path = f"/series/{s.public_series}"
     ask(frank, "PATCH", path, {"fields": {"agenda": "Rota", "room": "R1"}}, status=422)
+    rescheduled = {"rule": "FREQ=DAILY;COUNT=1", "fields": {"agenda": "Rota", "room": "R1"}}
+    ask(frank, "PATCH", path, rescheduled, status=422)
+    ask(frank, "PATCH", path, {"booked_for": "frank"}, status=403)
     assert ask(frank, "PATCH", path, {"description": "Moved"}, status=200)["fields"] == {"room": "R1"}
 
 
@@ -611,6 +617,7 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("PATCH", "/quotas/{quota_id}")
 def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"/quotas/{s.sick_days}", {"booking_type_ids": [s.meeting]}, status=403)  # shows every subject
     ask(frank, "PATCH", f"/quotas/{s.sick_days}", {"allowance": 12}, status=200)
 
 

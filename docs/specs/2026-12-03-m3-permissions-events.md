@@ -346,12 +346,16 @@ its own migration: B the privacy columns (0006), C the event log (0007), D jobs 
   they can't see, and nobody makes a booking they couldn't see afterwards.
 - Creating asks it on the draft. Creators are involved, so the ready-made model always allows it.
 - Dry runs ask the same as the writes they rehearse.
+- A write may not show its writer private fields they can't see as stored: when `booking.view_private` is refused on
+  the stored booking (or series template, or occurrence) and would be allowed on the result, as after booking it for
+  themselves or putting their own row on it, it's 403. Decided from the type's field definitions, whatever is
+  stored (part B's review).
 
 ### 4.3 Writing fields you can't see
 
 `fields` is replaced as a whole (M1 §5.1). For a user not allowed `booking.view_private` on the stored booking, its
-private keys keep their stored values, and sending one is 422 `field.private` at `fields/<key>`. Answers to writes
-are redacted like reads (§4.6).
+private keys keep their stored values, and sending one is 422 `field.private` at `fields/<key>`, on a series'
+template change and schedule change alike. Answers to writes are redacted like reads (§4.6).
 
 ### 4.4 Every read
 
@@ -405,8 +409,12 @@ read-only bars with the workspace's name in the tooltip.
 ### 4.8 Making private data public
 
 Changing a booking type's `privacy` from `private` to `public`, or a booking type's field from private to not, asks
-`workspace.view_private` as well as `workspace.admin`: an admin who can't see private data can't publish it. A
-resource type's fields need `tenant.admin`, whose holders may see resources' private fields anyway.
+`workspace.view_private` as well as `workspace.admin`: an admin who can't see private data can't publish it. So
+does removing a private field (adding it back as public would show the stored values), making a quota that counts a
+private type count none, by changing its types or deleting that type (every subject's numbers would show, §4.5), and
+linking a resource to a user (`user_id`), who becomes involved in the private bookings on it: that one is asked
+tenant-wide, with the resource as it would be linked, as well as `tenant.admin` (part B's review). A resource type's
+fields need `tenant.admin`, whose holders may see resources' private fields anyway.
 
 ## 5. Events (part C)
 

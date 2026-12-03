@@ -812,7 +812,9 @@ as load in `busy` when not.
 **Writing what you can't see.** An update replaces `fields` as a whole. For a user who may not see the booking's
 private fields, those keep their stored values, and sending one is 422 `field.private`. Every write asks
 `booking.view` on the booking as stored and as it would be saved, so nobody changes a booking they can't see, or
-makes one they couldn't see afterwards. Answers to writes are redacted like reads.
+makes one they couldn't see afterwards. Nor can a write show its writer private fields they can't see as stored:
+booking it for themselves, or putting their own row on it, would make them involved, so it's 403 (in a dry run too)
+for a planner or an admin, who may book for anyone. Answers to writes are redacted like reads.
 
 **Quotas** that count a private type tell about private bookings through their numbers. So each subject's balance,
 grants, allowances, dry-run usage and quota findings show only to the subject and to users allowed
@@ -821,8 +823,11 @@ numbers.
 
 **Publishing** asks for more. Making a private type public, making a private field public, or removing a private
 field (whose stored values would show if a public field took its key) asks `workspace.view_private` as well as
-`workspace.admin`: an admin who can't see private data can't publish it. A resource type's fields need
-`tenant.admin`, whose holders see resources' private fields anyway.
+`workspace.admin`: an admin who can't see private data can't publish it. So does making a quota count no private
+type, by changing its types or deleting the last private type it counts, since every subject's numbers would show.
+Linking a row to a user (`user_id`) makes that user involved in the private bookings on it, so it asks
+`workspace.view_private` tenant-wide, with the resource as it would be linked, as well as `tenant.admin`. A resource
+type's fields need `tenant.admin`, whose holders see resources' private fields anyway.
 
 The actions your hook is asked for privacy, and what `decide()` needs for each:
 
@@ -832,7 +837,7 @@ The actions your hook is asked for privacy, and what `decide()` needs for each:
 | `booking.view_private` | for a booking's private fields | `workspace.view`, and they're involved or `booking.view_private` |
 | `resource.view_private` | for a resource's private fields | `tenant.admin`, tenant-wide, or the resource is the user |
 | `quota.view_private` | for one subject's numbers, in a quota that counts a private type | the subject is the user, or `workspace.view` and `booking.view_private` |
-| `workspace.view_private` | to make private data public | `workspace.view` and `booking.view_private` |
+| `workspace.view_private` | to make private data public: a type or a field, a quota's types, a row's user (tenant-wide) | `workspace.view` and `booking.view_private` |
 
 No preset short of `owner` has `booking.view_private`; give it with a role of your own, such as "HR".
 Plugins receive everything, since they run inside your app.

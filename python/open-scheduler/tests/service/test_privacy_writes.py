@@ -19,6 +19,7 @@ from .test_authorization import ALICE, Recorder
 
 WEEKLY_3 = "FREQ=WEEKLY;COUNT=3"
 VIEW_REFUSED = r"^booking\.view is not allowed"
+PRIVATE_REFUSED = r"^booking\.view_private is not allowed"
 Write = Callable[[], object]
 
 
@@ -107,6 +108,31 @@ def test_a_write_may_not_leave_a_booking_its_writer_could_not_view(
     assert setup.bookings.get(own.id).resources == own.resources
     shared = paula.bookings.update(own.id, BookingPatch(resources=[alloc(clinic.paula), alloc(clinic.bob)]))
     assert len(shared.resources) == 2  # still on her row: she still may view it
+
+
+def test_nobody_sees_private_fields_by_making_a_booking_theirs(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """The review's finding: Paula plans and Frank administers, so each may book for anyone, but neither may see the
+    meeting's agenda. Booking it for themselves, or putting their own row on it, would show it to them: 403, in a dry
+    run too, and nothing changes (spec §3.2: no preset short of `owner` sees private data; §4.2). Alice may see private
+    data anyway, and a booking without private fields hides nothing."""
+    meeting = book(setup, clinic.meeting, at(9), at(10), clinic.chris, fields={"agenda": "Raise", "room": "4"})
+    attempts = [
+        ("paula", BookingPatch(booked_for="paula")),
+        ("paula", BookingPatch(resources=[alloc(clinic.chris), alloc(clinic.paula)])),
+        ("frank", BookingPatch(booked_for="frank")),
+    ]
+    for user, patch in attempts:
+        for dry_run in (True, False):
+            with pytest.raises(Forbidden, match=PRIVATE_REFUSED):
+                as_(user).bookings.update(meeting.id, patch, dry_run=dry_run)
+    stored = setup.bookings.get(meeting.id)
+    assert (stored.version, stored.booked_for, len(stored.resources)) == (meeting.version, "chris", 1)
+    taken = as_("alice").bookings.update(meeting.id, BookingPatch(booked_for="alice"))
+    assert taken.fields == {"agenda": "Raise", "room": "4"}
+    leave = book(setup, clinic.leave, at(11), at(12), clinic.chris)
+    assert as_("paula").bookings.update(leave.id, BookingPatch(booked_for="paula")).booked_for == "paula"
 
 
 def test_writes_ask_booking_view_first_and_on_the_result_before_saving(s: SchedulerSession, hooks: Recorder) -> None:
@@ -292,6 +318,41 @@ def test_a_series_keeps_private_values_for_a_writer_who_may_not_see_them(
     assert stored == [{"agenda": "Special", "room": "7"}, *[{"agenda": "Plan", "room": "7"}] * 2]
     cancelled = paula.series.cancel(weekly.id)
     assert (cancelled.fields, [b.fields for b in cancelled.bookings]) == ({"room": "7"}, [{"room": "7"}] * 3)
+
+
+def test_nobody_sees_a_series_private_fields_by_making_it_theirs(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """The same on a series: as a template change or with a new schedule, the template and every occurrence would show
+    the agenda to Paula."""
+    weekly = repeat(
+        setup, clinic.meeting, week(1), week(1, 10), clinic.chris, rule=WEEKLY_3, fields={"agenda": "Plan", "room": "4"}
+    )
+    paula = as_("paula")
+    for patch in (SeriesPatch(booked_for="paula"), SeriesPatch(booked_for="paula", rule="FREQ=WEEKLY;COUNT=2")):
+        with pytest.raises(Forbidden, match=PRIVATE_REFUSED):
+            paula.series.update(weekly.id, patch)
+    stored = setup.series.get(weekly.id)
+    assert (stored.version, stored.booked_for) == (weekly.version, "chris")
+    assert [setup.bookings.get(b.id).booked_for for b in weekly.bookings] == ["chris"] * 3
+
+
+def test_a_new_schedule_keeps_private_values_for_a_writer_who_may_not_see_them(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """The review's finding: a schedule change starts a new series from the template, and its fields follow the rule
+    of a template change (spec §4.3): the agenda Paula may not see stays; sending it is 422."""
+    weekly = repeat(
+        setup, clinic.meeting, week(1), week(1, 10), clinic.chris, rule=WEEKLY_3, fields={"agenda": "Plan", "room": "4"}
+    )
+    paula = as_("paula")
+    sent = {"agenda": "Hacked", "room": "7"}
+    write = lambda: paula.series.update(weekly.id, SeriesPatch(rule="FREQ=WEEKLY;COUNT=2", fields=sent))  # noqa: E731
+    assert refused_fields(write) == [("field.private", ("fields", "agenda"))]
+    answer = paula.series.update(weekly.id, SeriesPatch(rule="FREQ=WEEKLY;COUNT=2", fields={"room": "7"}))
+    assert (answer.fields, [b.fields for b in answer.bookings]) == ({"room": "7"}, [{"room": "7"}] * 2)
+    assert setup.series.get(answer.id).fields == {"agenda": "Plan", "room": "7"}
+    assert [setup.bookings.get(b.id).fields for b in answer.bookings] == [{"agenda": "Plan", "room": "7"}] * 2
 
 
 def test_creating_a_series_asks_booking_view_on_each_occurrence(s: SchedulerSession, hooks: Recorder) -> None:
