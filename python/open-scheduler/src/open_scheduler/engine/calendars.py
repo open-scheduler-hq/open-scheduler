@@ -31,6 +31,7 @@ __all__ = [
     "localized",
     "non_working",
     "resolve",
+    "valued_working_time",
     "working_time",
 ]
 
@@ -211,6 +212,24 @@ def working_time(
                 pieces.append(interval)
         day += _DAY
     return clip(pieces, start, end)
+
+
+def valued_working_time(
+    calendar: Calendar, start: datetime, end: datetime, holidays: HolidayLookup = holiday_names
+) -> list[tuple[datetime, datetime, Decimal]]:
+    """`working_time` with each piece's day value (spec §3.1, §6.2): the exception's `day_value` on its days, 1 on
+    others. Pieces of one local date that touch are merged; pieces of different dates aren't."""
+    if start >= end:
+        return []
+    tz = zone(calendar.time_zone)
+    result: list[tuple[datetime, datetime, Decimal]] = []
+    day, last = local_date(start, tz) - _DAY, local_date(end, tz) + _DAY
+    while day <= last:
+        plan = day_plan(calendar, day, holidays)
+        pieces = [found for hours in plan.hours if (found := local_interval(day, hours.start, hours.end, tz))]
+        result.extend((first, until, plan.day_value) for first, until in clip(pieces, start, end))
+        day += _DAY
+    return result
 
 
 def non_working(

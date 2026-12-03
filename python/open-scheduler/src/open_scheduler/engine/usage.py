@@ -1,0 +1,123 @@
+"""What a booking uses of a quota (spec §6.2): per subject and per local date in the workspace's zone.
+
+The service stores the result as usage rows when it writes a booking, so a later change of a calendar doesn't change
+the past.
+"""
+
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
+
+from .calendars import Calendar, HolidayLookup, valued_working_time
+from .holidays import holiday_names
+from .intervals import Interval, intersect, normalize, subtract
+from .localtime import MINUTES_PER_DAY, at, local_date
+from .quotas import QUANTUM, QuotaPer, QuotaSpec, QuotaUnit
+from .types import BookingSpec
+
+__all__ = ["booking_usage"]
+
+_DAY = timedelta(days=1)
+_INSTANT = timedelta(microseconds=1)
+_HOUR = Decimal(3_600_000_000)  # microseconds
+_NOON = MINUTES_PER_DAY // 2
+ValuedPiece = tuple[datetime, datetime, Decimal]
+
+
+def booking_usage(
+    quota: QuotaSpec,
+    booking: BookingSpec,
+    calendars: Mapping[str, Calendar | None],
+    tz: ZoneInfo,
+    holidays: HolidayLookup = holiday_names,
+) -> dict[str, dict[date, Decimal]]:
+    """What `booking` uses of `quota`, per subject and local date in `tz`; dates that use nothing are left out.
+
+    Only active bookings of the quota's types use it. Subjects: each resource, on its own calendar (`per: resource`);
+    the creator (`per: user`) or `""` (`per: workspace`), working when any of the booking's resources works. A
+    resource without a calendar, or missing from `calendars`, works all the time.
+    """
+    if not booking.active or booking.booking_type_id not in quota.booking_type_ids:
+        return {}
+    resources = list(dict.fromkeys(allocation.resource_id for allocation in booking.allocations))
+    groups: dict[str, list[Calendar | None]]
+    match quota.per:
+        case QuotaPer.RESOURCE:
+            groups = {resource: [calendars.get(resource)] for resource in resources}
+        case QuotaPer.USER:
+            if booking.created_by is None:
+                return {}
+            groups = {booking.created_by: [calendars.get(resource) for resource in resources]}
+        case QuotaPer.WORKSPACE:
+            groups = {"": [calendars.get(resource) for resource in resources]}
+    result: dict[str, dict[date, Decimal]] = {}
+    for subject, group in groups.items():
+        if amounts := _measure(quota.unit, booking.start, booking.end, group, tz, holidays):
+            result[subject] = amounts
+    return result
+
+
+def _measure(
+    unit: QuotaUnit,
+    start: datetime,
+    end: datetime,
+    calendars: Sequence[Calendar | None],
+    tz: ZoneInfo,
+    holidays: HolidayLookup,
+) -> dict[date, Decimal]:
+    first, last = local_date(start, tz), local_date(end - _INSTANT, tz)
+    if unit is QuotaUnit.BOOKINGS:
+        return {first: Decimal(1)}
+    result: dict[date, Decimal] = {}
+    day = first
+    while day <= last:
+        span = (at(day, 0, tz), at(day + _DAY, 0, tz))
+        mine = intersect([(start, end)], [span])
+        if mine:
+            if unit is QuotaUnit.HOURS:
+                amount = _hours(mine)
+            else:
+                pieces = _pieces(calendars, span, holidays)
+                works = normalize((first_, until) for first_, until, _ in pieces)
+                if unit is QuotaUnit.WORKING_HOURS:
+                    amount = _hours(intersect(works, mine))
+                else:
+                    amount = _days(day, mine, works, pieces, tz)
+            amount = amount.quantize(QUANTUM, rounding=ROUND_HALF_UP)
+            if amount:
+                result[day] = amount
+        day += _DAY
+    return result
+
+
+def _pieces(calendars: Sequence[Calendar | None], span: Interval, holidays: HolidayLookup) -> list[ValuedPiece]:
+    pieces: list[ValuedPiece] = []
+    for calendar in calendars:
+        if calendar is None:
+            pieces.append((span[0], span[1], Decimal(1)))
+        else:
+            pieces.extend(valued_working_time(calendar, span[0], span[1], holidays))
+    return pieces
+
+
+def _days(day: date, mine: list[Interval], works: list[Interval], pieces: list[ValuedPiece], tz: ZoneInfo) -> Decimal:
+    """One date's days (spec §6.2): none without working time; its value when the booking covers all of it; half
+    its value for exactly a morning or an afternoon that has working time; otherwise its value times the share."""
+    if not works:
+        return Decimal(0)
+    value = max(piece_value for _, _, piece_value in pieces)
+    if not subtract(works, mine):
+        return value
+    halves = ((at(day, 0, tz), at(day, _NOON, tz)), (at(day, _NOON, tz), at(day + _DAY, 0, tz)))
+    if any(mine == [half] and intersect(works, [half]) for half in halves):
+        return value / 2
+    return value * _length(intersect(works, mine)) / _length(works)
+
+
+def _length(intervals: list[Interval]) -> Decimal:
+    return Decimal(sum((end - start) // _INSTANT for start, end in intervals))
+
+
+def _hours(intervals: list[Interval]) -> Decimal:
+    return _length(intervals) / _HOUR
