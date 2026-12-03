@@ -353,6 +353,7 @@ def _overlap(
             other
             for other in existing
             if other.id != candidate.id
+            and other.active
             and other.booking_type_id in types
             and any(a.resource_id == resource_id for a in other.allocations)
             and intersect(pieces, [(other.start, other.end)])

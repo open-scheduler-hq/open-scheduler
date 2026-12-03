@@ -7,7 +7,16 @@ from decimal import Decimal
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from open_scheduler.engine import Allocation, Blocks, BookingSpec, OnConflict, Overflow, check_capacity
+from open_scheduler.engine import (
+    ACTIVE_STATUSES,
+    Allocation,
+    Blocks,
+    BookingSpec,
+    BookingStatus,
+    OnConflict,
+    Overflow,
+    check_capacity,
+)
 
 from .helpers import t
 
@@ -185,3 +194,16 @@ def test_shrinking_update_is_never_rejected(data: st.DataObject) -> None:
         allocations=allocations,
     )
     assert not any(o.reject for o in check_capacity(shrunk, existing, CAPACITIES))
+
+
+@settings(max_examples=300, deadline=None)
+@given(data=st.data())
+def test_declined_and_cancelled_bookings_never_count(data: st.DataObject) -> None:
+    """Part B (spec §5.1, §12): only requested and confirmed bookings hold capacity."""
+    existing = [
+        replace(data.draw(bookings(f"e{i}")), status=data.draw(st.sampled_from(list(BookingStatus))))
+        for i in range(data.draw(st.integers(1, 6)))
+    ]
+    candidate = data.draw(bookings("new"))
+    active = [b for b in existing if b.status in ACTIVE_STATUSES]
+    assert check_capacity(candidate, existing, CAPACITIES) == check_capacity(candidate, active, CAPACITIES)

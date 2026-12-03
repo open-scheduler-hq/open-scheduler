@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from open_scheduler.engine import BookingStatus
 from open_scheduler.engine.calendars import resolve
 from open_scheduler.engine.localtime import at, to_utc, zone
 from open_scheduler.engine.rules import (
@@ -271,6 +272,14 @@ def test_no_overlap_with_bookings_of_the_same_type() -> None:
         )
         == []
     )
+
+
+def test_a_declined_or_cancelled_vacation_leaves_its_place_free() -> None:
+    no_overlap = rules(OverlapRule(frozenset(), REJECT))
+    second = spec("v2", local(2027, 1, 5), local(2027, 1, 7), "r1", type_id=VACATION)
+    for status in (BookingStatus.DECLINED, BookingStatus.CANCELLED):
+        first = replace(spec("v1", local(2027, 1, 4), local(2027, 1, 6), "r1", type_id=VACATION), status=status)
+        assert check(second, type_rules=no_overlap, existing=[first]) == []
 
 
 def test_overlap_only_counts_the_listed_types() -> None:

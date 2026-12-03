@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-__all__ = ["Allocation", "Blocks", "BookingSpec", "OnConflict"]
+__all__ = ["ACTIVE_STATUSES", "Allocation", "Blocks", "BookingSpec", "BookingStatus", "OnConflict"]
 
 
 class Blocks(StrEnum):
@@ -23,6 +23,18 @@ class OnConflict(StrEnum):
     WARN = "warn"
 
 
+class BookingStatus(StrEnum):
+    """Where a booking stands (spec §5.1). Only requested and confirmed bookings hold their place."""
+
+    REQUESTED = "requested"
+    CONFIRMED = "confirmed"
+    DECLINED = "declined"
+    CANCELLED = "cancelled"
+
+
+ACTIVE_STATUSES = frozenset({BookingStatus.REQUESTED, BookingStatus.CONFIRMED})
+
+
 @dataclass(frozen=True, slots=True)
 class Allocation:
     """One resource of a booking. `amount` None means the resource's full capacity."""
@@ -33,7 +45,8 @@ class Allocation:
 
 @dataclass(frozen=True, slots=True)
 class BookingSpec:
-    """A booking as the engine sees it: `[start, end)` in UTC, with its type's rules resolved, its type and creator."""
+    """A booking as the engine sees it: `[start, end)` in UTC, with its type's rules resolved, its type, creator and
+    status."""
 
     id: str
     workspace_id: str
@@ -44,6 +57,12 @@ class BookingSpec:
     allocations: tuple[Allocation, ...]
     booking_type_id: str = ""
     created_by: str | None = None
+    status: BookingStatus = BookingStatus.CONFIRMED
+
+    @property
+    def active(self) -> bool:
+        """Requested or confirmed: it counts for capacity, overlap and quotas (spec §5.1)."""
+        return self.status in ACTIVE_STATUSES
 
     def amount_on(self, resource_id: str, capacity: Decimal) -> Decimal:
         """The amount this booking uses of `resource_id` (0 if it doesn't use it)."""

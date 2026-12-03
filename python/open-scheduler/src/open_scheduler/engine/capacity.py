@@ -153,7 +153,9 @@ def check_capacity(
 
     `existing` may contain the candidate's stored version (same id): it is replaced by the candidate, and its old
     amounts decide whether an update adds load to an overflowing moment (only then can the update be rejected).
+    Entries that aren't active are ignored.
     """
+    existing = [b for b in existing if b.active]  # declined and cancelled bookings hold nothing (spec §5.1)
     old = next((b for b in existing if b.id == candidate.id), None)
     others = [b for b in existing if b.id != candidate.id]
     overflows: list[Overflow] = []
