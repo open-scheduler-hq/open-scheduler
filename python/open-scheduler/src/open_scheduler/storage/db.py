@@ -9,7 +9,7 @@ from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
-from .models import Booking, Calendar, Resource, Workspace
+from .models import Booking, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
 __all__ = ["Database"]
@@ -79,11 +79,20 @@ class Database:
     def lock_booking(self, s: OSSession, booking_id: uuid.UUID) -> None:
         s.execute(select(Booking.id).where(Booking.id == booking_id).with_for_update()).all()
 
+    def lock_quotas(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
+        """Lock the quotas' rows in id order, so writes that count for the same quota take turns between reading its
+        usage and writing theirs (M2 spec §6.4). Lock order: workspaces, then a booking, then quotas, then resources.
+        """
+        if not ids:
+            return
+        statement = select(Quota.id).where(Quota.id.in_(sorted(set(ids)))).order_by(Quota.id)
+        s.execute(statement.with_for_update()).all()
+
     def lock_workspaces(self, s: OSSession, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
         """Lock the workspaces' rows in id order, so writes to one tree take turns; return the ids still there.
 
         `FOR NO KEY UPDATE`, not `FOR UPDATE`: it doesn't wait for the foreign-key checks of booking writes in the
-        same workspace, and they don't wait for it. Lock order: workspaces, then a booking, then resources.
+        same workspace, and they don't wait for it. Lock order: workspaces, then a booking, then quotas, then resources.
         """
         if not ids:
             return set()

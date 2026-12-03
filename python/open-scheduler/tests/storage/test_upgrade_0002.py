@@ -8,19 +8,19 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
 
 import pytest
-from alembic import command
-from sqlalchemy import Column, Integer, MetaData, String, Table, Uuid, event, inspect, text
+from sqlalchemy import Column, Integer, String, Table, Uuid, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from open_scheduler.storage import Database, migrate
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys
-from open_scheduler.storage.migrate import alembic_config, migration_connection, schema_diff
+from open_scheduler.storage.migrate import schema_diff
 from open_scheduler.storage.models import Booking, BookingType, Resource, ResourceType, Workspace, WorkspaceNode
 from open_scheduler.storage.types import DecimalType, JSONType, UTCDateTime
+
+from .migration_helpers import old_table, to_revision
 
 TENANT = "t1"
 NOW = datetime(2026, 12, 1, 8, tzinfo=UTC)
@@ -32,24 +32,10 @@ IDS = {
 }
 
 
-def m1_table(name: str, *columns: Column[Any], main: bool = True) -> Table:
-    """An M1 table with the columns this test fills in (every other column is nullable)."""
-    return Table(
-        name,
-        MetaData(),
-        Column("id", Uuid, primary_key=True),
-        Column("tenant_id", String(64)),
-        *columns,
-        *([Column("metadata", JSONType)] if main else []),
-        Column("created_at", UTCDateTime),
-        Column("updated_at", UTCDateTime),
-    )
-
-
 M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
-    (m1_table("os_workspace", Column("name", String(200))), {"id": IDS["workspace"], "name": "Lab"}),
+    (old_table("os_workspace", Column("name", String(200))), {"id": IDS["workspace"], "name": "Lab"}),
     (
-        m1_table(
+        old_table(
             "os_resource_type",
             Column("name", String(200)),
             Column("capacity_unit", String(20)),
@@ -60,7 +46,7 @@ M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
         | {"field_defs": []},
     ),
     (
-        m1_table(
+        old_table(
             "os_resource",
             Column("resource_type_id", Uuid),
             Column("name", String(200)),
@@ -71,7 +57,7 @@ M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
         | {"fields": {}},
     ),
     (
-        m1_table(
+        old_table(
             "os_workspace_node",
             Column("workspace_id", Uuid),
             Column("resource_id", Uuid),
@@ -81,7 +67,7 @@ M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
         {"id": IDS["node"], "workspace_id": IDS["workspace"], "resource_id": IDS["resource"], "position": 0},
     ),
     (
-        m1_table(
+        old_table(
             "os_booking_type",
             Column("workspace_id", Uuid),
             Column("name", String(200)),
@@ -94,7 +80,7 @@ M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
         | {"field_defs": [], "blocks": "everywhere", "on_conflict": "reject"},
     ),
     (
-        m1_table(
+        old_table(
             "os_booking",
             Column("workspace_id", Uuid),
             Column("booking_type_id", Uuid),
@@ -107,7 +93,7 @@ M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
         | {"start_at": NOW, "end_at": NOW + timedelta(hours=2), "fields": {}, "version": 1},
     ),
     (
-        m1_table(
+        old_table(
             "os_booking_resource",
             Column("booking_id", Uuid),
             Column("resource_id", Uuid),
@@ -117,11 +103,6 @@ M1_ROWS: list[tuple[Table, Mapping[str, object]]] = [
         {"id": IDS["allocation"], "booking_id": IDS["booking"], "resource_id": IDS["resource"], "amount": None},
     ),
 ]
-
-
-def to_revision(engine: Engine, revision: str, *, down: bool = False) -> None:
-    with migration_connection(engine) as connection:
-        (command.downgrade if down else command.upgrade)(alembic_config(connection), revision)
 
 
 @pytest.fixture

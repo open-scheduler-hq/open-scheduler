@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, event, select, text
 
 from open_scheduler.storage import Database
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys
-from open_scheduler.storage.models import Calendar, Resource, ResourceType
+from open_scheduler.storage.models import Calendar, Quota, Resource, ResourceType, Workspace
 
 
 def make_resource(db: Database) -> Resource:
@@ -150,3 +150,53 @@ def test_calendar_lock_leaves_other_tenants_alone(db: Database) -> None:
             db.lock_calendars(other)  # would time out if tenant a's lock covered tenant b's calendars
             other.commit()
         holder.commit()
+
+
+def test_quota_writers_take_turns(db: Database) -> None:
+    """A booking write locks the quotas that count it before it reads their usage (M2 spec §6.4)."""
+    with db.session("a") as s:
+        workspace = Workspace(name="Team")
+        s.add(workspace)
+        s.flush()
+        quotas = [
+            Quota(
+                workspace_id=workspace.id,
+                name=name,
+                booking_type_ids=[],
+                unit="days",
+                per="resource",
+                period="year",
+                allowance=Decimal(25),
+                on_exceed="reject",
+            )
+            for name in ("Annual leave", "Training")
+        ]
+        s.add_all(quotas)
+        s.commit()
+    ids = [quota.id for quota in quotas]
+    order: list[str] = []
+    first_has_lock = threading.Event()
+
+    def first() -> None:
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_quotas(s, ids)
+            first_has_lock.set()
+            time.sleep(0.3)
+            order.append("first commits")
+            s.commit()
+
+    def second() -> None:
+        first_has_lock.wait()
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_quotas(s, list(reversed(ids)))  # any order: the lock takes them in id order
+            order.append("second has lock")
+            s.commit()
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert order == ["first commits", "second has lock"]

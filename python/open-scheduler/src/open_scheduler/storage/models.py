@@ -1,12 +1,23 @@
-"""The tables (M1 spec §2.2, M2 spec §2–§4). Every table has a unique (tenant_id, id); every foreign key includes
+"""The tables (M1 spec §2.2, M2 spec §2–§6). Every table has a unique (tenant_id, id); every foreign key includes
 tenant_id."""
 
+import datetime as dt
 import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, Uuid, text
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, MainEntity, Record
@@ -16,13 +27,20 @@ __all__ = [
     "BlockedPeriod",
     "Booking",
     "BookingResource",
+    "BookingStatusChange",
     "BookingType",
     "Calendar",
+    "Quota",
+    "QuotaAllowance",
+    "QuotaGrant",
+    "QuotaUsage",
     "Resource",
     "ResourceType",
     "Workspace",
     "WorkspaceNode",
 ]
+
+_STATUSES = "status IN ('requested', 'confirmed', 'declined', 'cancelled')"
 
 
 def _tenant_fk(column: str, target: str) -> ForeignKeyConstraint:
@@ -127,6 +145,7 @@ class BookingType(MainEntity, Base):
         CheckConstraint("on_conflict IN ('reject', 'warn')", name="on_conflict"),
         CheckConstraint("granularity IN ('any', 'minute', 'half_day', 'day')", name="granularity"),
         CheckConstraint("minute_step BETWEEN 1 AND 1440", name="minute_step"),
+        CheckConstraint("approval IN ('none', 'required')", name="approval"),
         Index("ix_os_booking_type_workspace", "tenant_id", "workspace_id"),
     )
 
@@ -140,6 +159,7 @@ class BookingType(MainEntity, Base):
     granularity: Mapped[str] = mapped_column(String(16), default="any", server_default="any")
     minute_step: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, server_default="[]")
+    approval: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
 
 
 class BlockedPeriod(MainEntity, Base):
@@ -174,9 +194,11 @@ class Booking(MainEntity, Base):
         _tenant_fk("workspace_id", "os_workspace"),
         _tenant_fk("booking_type_id", "os_booking_type"),
         CheckConstraint("end_at > start_at", name="time_range"),
+        CheckConstraint(_STATUSES, name="status"),
         Index("ix_os_booking_workspace_start", "tenant_id", "workspace_id", "start_at"),
         Index("ix_os_booking_end", "tenant_id", "end_at"),
         Index("ix_os_booking_type", "tenant_id", "booking_type_id"),
+        Index("ix_os_booking_status", "tenant_id", "workspace_id", "status"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -186,6 +208,7 @@ class Booking(MainEntity, Base):
     fields: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="confirmed", server_default="confirmed")
 
     allocations: Mapped[list["BookingResource"]] = relationship(
         primaryjoin="Booking.id == foreign(BookingResource.booking_id)",
@@ -218,3 +241,109 @@ class BookingResource(Record, Base):
     booking: Mapped[Booking] = relationship(
         primaryjoin="Booking.id == foreign(BookingResource.booking_id)", back_populates="allocations"
     )
+
+
+class BookingStatusChange(Record, Base):
+    """One entry of a booking's history: the status it got, who gave it and why (M2 spec §5.3)."""
+
+    __tablename__ = "os_booking_status_change"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("booking_id", "os_booking"),
+        CheckConstraint(_STATUSES, name="status"),
+        Index("ix_os_booking_status_change_booking", "tenant_id", "booking_id"),
+    )
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    status: Mapped[str] = mapped_column(String(16))
+    comment: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class Quota(MainEntity, Base):
+    """How much of some booking types a resource, a user or the workspace may use per period (M2 spec §6.1).
+
+    `booking_type_ids` is a JSON list of id strings.
+    """
+
+    __tablename__ = "os_quota"
+    __table_args__ = (
+        *_keys(main=True),
+        _tenant_fk("workspace_id", "os_workspace"),
+        CheckConstraint("unit IN ('days', 'hours', 'working_hours', 'bookings')", name="unit"),
+        CheckConstraint("per IN ('resource', 'user', 'workspace')", name="per"),
+        CheckConstraint("period IN ('year', 'quarter', 'month', 'week', 'day', 'none')", name="period"),
+        CheckConstraint("year_start_month BETWEEN 1 AND 12", name="year_start_month"),
+        CheckConstraint("on_exceed IN ('reject', 'warn')", name="on_exceed"),
+        Index("ix_os_quota_workspace", "tenant_id", "workspace_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    booking_type_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    unit: Mapped[str] = mapped_column(String(16))
+    per: Mapped[str] = mapped_column(String(16))
+    period: Mapped[str] = mapped_column(String(16))
+    year_start_month: Mapped[int] = mapped_column(Integer, default=1)
+    allowance: Mapped[Decimal | None] = mapped_column(DecimalType, nullable=True)
+    on_exceed: Mapped[str] = mapped_column(String(16))
+
+
+class QuotaAllowance(Record, Base):
+    """A subject's own allowance per period, from the period that contains `valid_from` on (M2 spec §6.3). `subject`
+    is a resource or user id, or `""` for the workspace."""
+
+    __tablename__ = "os_quota_allowance"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("quota_id", "os_quota"),
+        UniqueConstraint("tenant_id", "quota_id", "subject", "valid_from"),
+    )
+
+    quota_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    subject: Mapped[str] = mapped_column(String(255))
+    amount: Mapped[Decimal] = mapped_column(DecimalType)
+    valid_from: Mapped[dt.date] = mapped_column(Date)
+
+
+class QuotaGrant(Record, Base):
+    """Extra amount for a subject from `valid_from` to `valid_until` (both included); negative: a deduction (M2 spec
+    §6.3)."""
+
+    __tablename__ = "os_quota_grant"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("quota_id", "os_quota"),
+        UniqueConstraint("tenant_id", "external_id"),
+        CheckConstraint("valid_until IS NULL OR valid_until >= valid_from", name="valid_range"),
+        Index("ix_os_quota_grant_subject", "tenant_id", "quota_id", "subject"),
+    )
+
+    quota_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    subject: Mapped[str] = mapped_column(String(255))
+    amount: Mapped[Decimal] = mapped_column(DecimalType)
+    valid_from: Mapped[dt.date] = mapped_column(Date)
+    valid_until: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    note: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    meta: Mapped[dict[str, Any]] = mapped_column("metadata", JSONType, nullable=False, default=dict)
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class QuotaUsage(Record, Base):
+    """What a booking uses of a quota for one subject on one local date, as computed when it was written (M2 spec
+    §6.2)."""
+
+    __tablename__ = "os_quota_usage"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("quota_id", "os_quota"),
+        _tenant_fk("booking_id", "os_booking"),
+        Index("ix_os_quota_usage_subject_date", "tenant_id", "quota_id", "subject", "date"),
+        Index("ix_os_quota_usage_booking", "tenant_id", "booking_id"),
+    )
+
+    quota_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    subject: Mapped[str] = mapped_column(String(255))
+    booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    date: Mapped[dt.date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(DecimalType)
