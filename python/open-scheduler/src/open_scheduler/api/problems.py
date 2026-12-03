@@ -19,8 +19,8 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..engine.fields import Issue
-from ..errors import Conflict, SchedulerError, ValidationFailed
-from ..schemas import to_json_value
+from ..errors import Conflict, SchedulerError, SeriesRejected, ValidationFailed
+from ..schemas import RejectedOccurrence, to_json_value
 
 __all__ = ["PROBLEM_JSON", "Problem", "ProblemItem", "install_problem_handlers", "problem_response"]
 
@@ -52,7 +52,8 @@ class ProblemItem(BaseModel):
 
 
 class Problem(BaseModel):
-    """An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`."""
+    """An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`, `occurrences` with 409
+    `series.rejected`: each rejected occurrence with the problem a single booking at its times would have got."""
 
     status: int
     title: str
@@ -61,6 +62,7 @@ class Problem(BaseModel):
     params: dict[str, Any]
     errors: list[ProblemItem] | None = None
     conflicts: list[dict[str, Any]] | None = None
+    occurrences: list[RejectedOccurrence] | None = None
 
 
 def problem_response(
@@ -71,6 +73,7 @@ def problem_response(
     *,
     errors: Sequence[Mapping[str, Any]] | None = None,
     conflicts: Sequence[Mapping[str, Any]] | None = None,
+    occurrences: Sequence[RejectedOccurrence] | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     body: dict[str, Any] = {
@@ -84,6 +87,8 @@ def problem_response(
         body["errors"] = to_json_value([dict(e) for e in errors])
     if conflicts is not None:
         body["conflicts"] = to_json_value([dict(c) for c in conflicts])
+    if occurrences is not None:
+        body["occurrences"] = [o.model_dump(mode="json") for o in occurrences]
     return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON, headers=dict(headers or {}))
 
 
@@ -153,7 +158,10 @@ async def _scheduler_error(request: Request, error: Exception) -> JSONResponse:
     if isinstance(error, ValidationFailed):
         return validation_problem([_issue_item(i) for i in error.issues], error.detail)
     conflicts = error.conflicts if isinstance(error, Conflict) else None
-    return problem_response(error.status, error.code, error.detail, error.params, conflicts=conflicts)
+    occurrences = error.occurrences if isinstance(error, SeriesRejected) else None
+    return problem_response(
+        error.status, error.code, error.detail, error.params, conflicts=conflicts, occurrences=occurrences
+    )
 
 
 async def _request_validation_error(request: Request, error: Exception) -> JSONResponse:

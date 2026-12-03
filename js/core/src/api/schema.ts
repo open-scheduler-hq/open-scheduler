@@ -348,8 +348,9 @@ export interface paths {
         };
         /**
          * List Bookings
-         * @description A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, or those with
-         *     one of `status`: at least one of the three, and all of those given apply. Every status by default.
+         * @description A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one
+         *     of `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.
+         *     Every status by default.
          */
         get: operations["list_bookings"];
         put?: never;
@@ -469,6 +470,127 @@ export interface paths {
         get: operations["booking_history"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Series
+         * @description A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by
+         *     `GET /bookings?series_id=`.
+         */
+        get: operations["list_series"];
+        put?: never;
+        /**
+         * Create Series
+         * @description A booking's fields plus `rule` (a subset of an RFC 5545 `RRULE`), `time_zone` (default: the workspace's) and
+         *     `on_conflict`. Each occurrence is authorized and checked like a new booking, in date order, the earlier ones
+         *     counting for the later. With `fail` (default), one rejected occurrence saves nothing: 409 `series.rejected`, whose
+         *     `occurrences` lists each rejected one with its own problem. With `skip`, rejected ones go into `excluded` and are
+         *     listed in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's.
+         */
+        post: operations["create_series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Series */
+        get: operations["get_series"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Series
+         * @description Deletes the occurrences that haven't started, whatever their status, and the series; the started ones stay
+         *     as plain bookings.
+         */
+        delete: operations["delete_series"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Series
+         * @description Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,
+         *     `metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking. A
+         *     schedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones) ends the series
+         *     before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new series'. A new
+         *     `start` must be in the future; a lone `end` is read against the template's start. `on_conflict` as on create.
+         */
+        patch: operations["update_series"];
+        trace?: never;
+    };
+    "/v1/series/{series_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Series
+         * @description Approves every requested occurrence that hasn't started, with an optional comment; takes `booking.approve` on
+         *     each, and one refusal is 403 with nothing changed. `bookings` lists the ones that changed.
+         */
+        post: operations["approve_series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/series/{series_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Series
+         * @description Declines every requested occurrence that hasn't started (`booking.approve` on each).
+         */
+        post: operations["decline_series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/series/{series_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Series
+         * @description Cancels every requested or confirmed occurrence that hasn't started (`booking.cancel` on each); they join
+         *     `excluded`.
+         */
+        post: operations["cancel_series"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1522,6 +1644,46 @@ export interface components {
              */
             on_violation?: "reject" | "warn";
         };
+        /** OccurrenceIssue */
+        OccurrenceIssue: {
+            /** Code */
+            code: string;
+            /** Path */
+            path: (string | number)[];
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * OccurrenceProblem
+         * @description What a single booking at the occurrence's times would have got: a 422 with `errors`, or a 409 with
+         *     `conflicts`.
+         */
+        OccurrenceProblem: {
+            /** Status */
+            status: number;
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /**
+             * Errors
+             * @default null
+             */
+            errors?: components["schemas"]["OccurrenceIssue"][] | null;
+            /**
+             * Conflicts
+             * @default null
+             */
+            conflicts?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
         /**
          * OnConflict
          * @description What happens when a booking would push a resource over its capacity (spec §3.3).
@@ -1614,6 +1776,13 @@ export interface components {
         Page_ResourceTypeOut_: {
             /** Items */
             items: components["schemas"]["ResourceTypeOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** Page[SeriesOut] */
+        Page_SeriesOut_: {
+            /** Items */
+            items: components["schemas"]["SeriesOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -1934,6 +2103,25 @@ export interface components {
             /** Bookings */
             bookings: number;
         };
+        /** RejectedOccurrence */
+        RejectedOccurrence: {
+            /**
+             * Recurrence Id
+             * Format: date-time
+             */
+            recurrence_id: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            problem: components["schemas"]["OccurrenceProblem"];
+        };
         /** ResourceIn */
         ResourceIn: {
             /**
@@ -2107,6 +2295,230 @@ export interface components {
             } | null;
             /** External Id */
             external_id?: string | null;
+        };
+        /**
+         * SeriesIn
+         * @description A booking that repeats: a booking's template plus `rule` and `time_zone` (default: the workspace's). `start`
+         *     and `end` are the first occurrence's; their local times set the pattern. `on_conflict` is how the request treats
+         *     rejected occurrences: `fail` saves nothing, `skip` leaves them out (M2 spec §7.3).
+         */
+        SeriesIn: {
+            /**
+             * Booking Type Id
+             * Format: uuid
+             */
+            booking_type_id: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Resources */
+            resources: components["schemas"]["AllocationIn"][];
+            /** Fields */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /** Description */
+            description?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id?: string | null;
+            /** Status */
+            status?: ("requested" | "confirmed") | null;
+            /**
+             * Rule
+             * @example FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10
+             */
+            rule: string;
+            /** Time Zone */
+            time_zone?: string | null;
+            /**
+             * On Conflict
+             * @default fail
+             * @enum {string}
+             */
+            on_conflict?: "fail" | "skip";
+        };
+        /**
+         * SeriesOut
+         * @description `start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it.
+         */
+        SeriesOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Booking Type Id
+             * Format: uuid
+             */
+            booking_type_id: string;
+            /** Rule */
+            rule: string;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Resources */
+            resources: components["schemas"]["AllocationOut"][];
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            };
+            /** Description */
+            description: string | null;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id: string | null;
+            /** Created By */
+            created_by: string | null;
+            /** Excluded */
+            excluded: string[];
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SeriesPatch
+         * @description A template change (`resources`, `fields`, `description`, `metadata`, `external_id`) updates each requested or
+         *     confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`, `time_zone`) ends
+         *     the series before its next occurrence and starts a new series there (M2 spec §7.4). `on_conflict` is how this
+         *     request treats rejected occurrences.
+         */
+        SeriesPatch: {
+            /** Resources */
+            resources?: components["schemas"]["AllocationIn"][] | null;
+            /** Fields */
+            fields?: {
+                [key: string]: unknown;
+            } | null;
+            /** Description */
+            description?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+            /** External Id */
+            external_id?: string | null;
+            /** Rule */
+            rule?: string | null;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Time Zone */
+            time_zone?: string | null;
+            /**
+             * On Conflict
+             * @default fail
+             * @enum {string}
+             */
+            on_conflict?: "fail" | "skip";
+        };
+        /**
+         * SeriesWrite
+         * @description The response to a series write: the series, the occurrences it saved (each with its warnings) and, with
+         *     `skip`, the ones it left out.
+         */
+        SeriesWrite: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Booking Type Id
+             * Format: uuid
+             */
+            booking_type_id: string;
+            /** Rule */
+            rule: string;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Resources */
+            resources: components["schemas"]["AllocationOut"][];
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            };
+            /** Description */
+            description: string | null;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id: string | null;
+            /** Created By */
+            created_by: string | null;
+            /** Excluded */
+            excluded: string[];
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Bookings */
+            bookings: components["schemas"]["BookingWrite"][];
+            /** Skipped */
+            skipped: components["schemas"]["RejectedOccurrence"][];
         };
         /**
          * StatusChangeIn
@@ -2325,7 +2737,8 @@ export interface components {
         };
         /**
          * Problem
-         * @description An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`.
+         * @description An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`, `occurrences` with 409
+         *     `series.rejected`: each rejected occurrence with the problem a single booking at its times would have got.
          */
         Problem: {
             /** Status */
@@ -2352,6 +2765,11 @@ export interface components {
             conflicts?: {
                 [key: string]: unknown;
             }[] | null;
+            /**
+             * Occurrences
+             * @default null
+             */
+            occurrences?: components["schemas"]["RejectedOccurrence"][] | null;
         };
     };
     responses: never;
@@ -4751,6 +5169,8 @@ export interface operations {
                 external_id?: string | null;
                 /** @description Only bookings with one of these statuses. */
                 status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
+                /** @description Only the occurrences of this series. */
+                series_id?: string | null;
                 /** @description Page size (1–1000). */
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */
@@ -5441,6 +5861,614 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_series: {
+        parameters: {
+            query: {
+                workspace_id: string;
+                external_id?: string | null;
+                /** @description Page size (1–1000). */
+                limit?: number;
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SeriesOut_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesWrite"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_series: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_series: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesWrite"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approve_series: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StatusChangeIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesWrite"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decline_series: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StatusChangeIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesWrite"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancel_series: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StatusChangeIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesWrite"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

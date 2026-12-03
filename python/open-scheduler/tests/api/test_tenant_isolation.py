@@ -17,6 +17,8 @@ from fastapi.testclient import TestClient
 
 from .build import at, call, create, error_items, lab, problem
 
+SERIES = {"start": at(11), "end": at(12), "rule": "FREQ=DAILY;COUNT=2"}
+
 
 @dataclass(frozen=True)
 class Seed:
@@ -32,6 +34,7 @@ class Seed:
     quota: str
     grant: str
     allowance: str
+    series: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -104,6 +107,11 @@ def seed(client: TestClient) -> Seed:
     allowance = create(
         client, f"/quotas/{quota}/allowances", {"subject": resource, "amount": 30, "valid_from": "2026-01-01"}
     )["id"]
+    series = create(
+        client,
+        "/series",
+        {**SERIES, "booking_type_id": booking_type, "resources": [{"resource_id": resource}], "external_id": "s-1"},
+    )["id"]
     return Seed(
         workspace,
         resource_type,
@@ -117,6 +125,7 @@ def seed(client: TestClient) -> Seed:
         quota,
         grant,
         allowance,
+        series,
     )
 
 
@@ -150,6 +159,9 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "grant": get(f"/quota-grants/{a.grant}"),
         "allowances": get(f"/quotas/{a.quota}/allowances"),
         "allowance": get(f"/quota-allowances/{a.allowance}"),
+        "series_list": get("/series", workspace_id=a.workspace),
+        "series": get(f"/series/{a.series}"),
+        "occurrences": get("/bookings", workspace_id=a.workspace, series_id=a.series),
     }
 
 
@@ -340,6 +352,9 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "from": at(0), "to": at(23)}))
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "external_id": "b-1"}))
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "status": "confirmed"}))
+    not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "series_id": a.series}))
+    own = lab(b, "Globex")
+    assert ids(b.get("/v1/bookings", params={"workspace_id": own.workspace, "series_id": a.series})) == set()
 
 
 @check("POST", "/bookings")
@@ -504,6 +519,71 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/bookings/{booking_id}/history")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/bookings/{a.booking}/history"))
+
+
+@check("GET", "/series")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/series", params={"workspace_id": a.workspace}))
+    not_found(b.get("/v1/series", params={"workspace_id": a.workspace, "external_id": "s-1"}))
+    own = lab(b, "Globex")
+    assert ids(b.get("/v1/series", params={"workspace_id": own.workspace, "external_id": "s-1"})) == set()
+
+
+@check("POST", "/series")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.post(
+        "/v1/series", json={**SERIES, "booking_type_id": a.booking_type, "resources": [{"resource_id": a.resource}]}
+    )
+    assert error_items(response) == [
+        ("reference.not_found", ["booking_type_id"]),
+        ("reference.not_found", ["resources", 0, "resource_id"]),
+    ]
+    own = lab(b, "Globex")
+    response = b.post(
+        "/v1/series", json={**SERIES, "booking_type_id": own.booking_type, "resources": [{"resource_id": a.resource}]}
+    )
+    reference_not_found(response, "resources", 0, "resource_id")
+    mine = {**SERIES, "booking_type_id": own.booking_type, "resources": [{"resource_id": own.resource}]}
+    assert create(b, "/series", {**mine, "external_id": "s-1"})["id"] != a.series  # unique per tenant only
+
+
+@check("GET", "/series/{series_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/series/{a.series}"))
+
+
+@check("PATCH", "/series/{series_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/series/{a.series}", json={"description": "Taken over"}))
+    not_found(b.patch(f"/v1/series/{a.series}", json={"rule": "FREQ=DAILY;COUNT=3"}, headers={"If-Match": '"1"'}))
+    own = lab(b, "Globex")
+    mine = create(
+        b, "/series", {**SERIES, "booking_type_id": own.booking_type, "resources": [{"resource_id": own.resource}]}
+    )["id"]
+    response = b.patch(f"/v1/series/{mine}", json={"resources": [{"resource_id": a.resource}]})
+    reference_not_found(response, "resources", 0, "resource_id")
+
+
+@check("DELETE", "/series/{series_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/series/{a.series}"))
+    not_found(b.delete(f"/v1/series/{a.series}", headers={"If-Match": '"1"'}))
+
+
+@check("POST", "/series/{series_id}/approve")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/series/{a.series}/approve"))
+    not_found(b.post(f"/v1/series/{a.series}/approve", json={"comment": "Mine"}, headers={"If-Match": '"1"'}))
+
+
+@check("POST", "/series/{series_id}/decline")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/series/{a.series}/decline", json={"comment": "Mine"}))
+
+
+@check("POST", "/series/{series_id}/cancel")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/series/{a.series}/cancel"))
 
 
 QUOTA = {"name": "Mine", "unit": "days", "per": "resource", "period": "year"}

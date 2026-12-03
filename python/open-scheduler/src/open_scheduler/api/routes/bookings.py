@@ -45,6 +45,7 @@ DryRun = Annotated[
 StatusFilter = Annotated[
     list[BookingStatusName] | None, Query(alias="status", description="Only bookings with one of these statuses.")
 ]
+SeriesFilter = Annotated[uuid.UUID | None, Query(description="Only the occurrences of this series.")]
 _DRY_RUN: dict[int | str, dict[str, Any]] = {
     200: {"description": "A dry run: the booking as it would be saved, its warnings and usage.", "model": BookingWrite}
 }
@@ -58,13 +59,22 @@ def list_bookings(
     end: OptionalTimeTo = None,
     external_id: ExternalIdFilter = None,
     statuses: StatusFilter = None,
+    series_id: SeriesFilter = None,
     limit: Limit = 100,
     cursor: Cursor = None,
 ) -> Page[BookingOut]:
-    """A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, or those with
-    one of `status`: at least one of the three, and all of those given apply. Every status by default."""
+    """A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one
+    of `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.
+    Every status by default."""
     return s.bookings.list(
-        workspace_id, start=start, end=end, external_id=external_id, statuses=statuses, limit=limit, cursor=cursor
+        workspace_id,
+        start=start,
+        end=end,
+        external_id=external_id,
+        statuses=statuses,
+        series_id=series_id,
+        limit=limit,
+        cursor=cursor,
     )
 
 
