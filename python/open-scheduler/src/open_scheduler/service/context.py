@@ -105,9 +105,9 @@ class Context:
             if dry_run:
                 s.flush()
                 s.rollback()
-                appended = 0
+                last_seq = 0
             else:
-                appended = events.append_pending(s, self.tenant_id, self.user.id, self.now())
+                last_seq = events.append_pending(s, self.tenant_id, self.user.id, self.now())
                 queued = jobs.queued(s)
                 s.commit()
         except IntegrityError as error:
@@ -121,8 +121,8 @@ class Context:
         finally:
             _operation.reset(token)
             s.close()
-        if appended:
-            self.db.events_committed(self.tenant_id)
+        if last_seq:
+            self.db.events_committed(self.tenant_id, last_seq)
         if queued:
             self.db.jobs_queued()
 

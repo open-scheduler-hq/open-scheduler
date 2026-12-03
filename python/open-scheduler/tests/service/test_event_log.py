@@ -175,19 +175,21 @@ def test_a_status_action_holds_its_comment_and_what_it_let_through(db: Database)
 
 
 @pytest.fixture
-def heard(db: Database) -> Iterator[list[tuple[str, list[int]]]]:
-    """What a commit listener heard: each tenant, with the seqs a new session saw at that moment."""
-    calls: list[tuple[str, list[int]]] = []
+def heard(db: Database) -> Iterator[list[tuple[str, int, list[int]]]]:
+    """What a commit listener heard: each tenant and the log's last seq, with the seqs a new session saw then."""
+    calls: list[tuple[str, int, list[int]]] = []
 
-    def listener(tenant: str) -> None:
-        calls.append((tenant, [e.seq for e in log(db, tenant)]))
+    def listener(tenant: str, last_seq: int) -> None:
+        calls.append((tenant, last_seq, [e.seq for e in log(db, tenant)]))
 
     remove = db.add_commit_listener(listener)
     yield calls
     remove()
 
 
-def test_listeners_hear_the_tenant_after_the_commit(db: Database, heard: list[tuple[str, list[int]]]) -> None:
+def test_listeners_hear_the_tenant_and_its_last_seq_after_the_commit(
+    db: Database, heard: list[tuple[str, int, list[int]]]
+) -> None:
     record(db, "Team", "Lab")
     record(db)  # no events
     record(db, "Rooms", dry_run=True)
@@ -195,24 +197,29 @@ def test_listeners_hear_the_tenant_after_the_commit(db: Database, heard: list[tu
         events.created(s, "workspace", thing("Desks"), workspace_id=WORKSPACE)
         raise RuntimeError("refused")
     record(db, "Cars", tenant="b")
-    assert heard == [("a", [1, 2]), ("b", [1])]
+    record(db, "Desks")
+    assert heard == [("a", 2, [1, 2]), ("b", 1, [1]), ("a", 3, [1, 2, 3])]
 
 
 def test_a_failing_listener_neither_undoes_the_write_nor_silences_the_others(db: Database) -> None:
-    def broken(tenant: str) -> None:
+    def broken(tenant: str, last_seq: int) -> None:
         raise RuntimeError("listener broke")
 
-    later: list[str] = []
-    removals = [db.add_commit_listener(broken), db.add_commit_listener(later.append)]
+    later: list[tuple[str, int]] = []
+
+    def note(tenant: str, last_seq: int) -> None:
+        later.append((tenant, last_seq))
+
+    removals = [db.add_commit_listener(broken), db.add_commit_listener(note)]
     try:
         record(db, "Team")  # doesn't raise
     finally:
         for remove in removals:
             remove()
     assert [e.seq for e in log(db)] == [1]
-    assert later == ["a"]
+    assert later == [("a", 1)]
     record(db, "Lab")
-    assert later == ["a"]  # removed
+    assert later == [("a", 1)]  # removed
 
 
 def test_numbering_needs_no_returning_on_sqlite(db: Database) -> None:

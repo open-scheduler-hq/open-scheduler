@@ -550,9 +550,11 @@ An instance reads each new event once per tenant and shares it among its streams
 
 - **from its own writes:** in memory, right after the commit;
 - **from other instances' writes, on PostgreSQL:** after each commit with events, the writer sends
-  `NOTIFY open_scheduler_events, '<tenant>'`, outside the transaction, so commits don't wait for PostgreSQL's
-  notification lock. A listener per instance, on its own connection outside the host's pool and reconnecting when it
-  drops, wakes the tenant's streams;
+  `NOTIFY open_scheduler_events` with the tenant and the seq its log reached (`{"tenant": "<tenant>", "seq": <seq>}`),
+  outside the transaction, so commits don't wait for PostgreSQL's notification lock. A listener per instance, on its
+  own connection outside the host's pool and reconnecting when it drops, wakes the tenant's streams. It hears the
+  instance's own commits too, and skips payloads that aren't notices. An instance reads only for a seq past what it
+  has read, so hearing of a commit twice costs no read;
 - **always:** every 5 seconds, per instance and tenant with open streams, a check for new events. It covers SQLite
   with several processes, a lost notification, and connection poolers that drop `LISTEN`.
 
@@ -790,3 +792,8 @@ Settled after the independent review (2026-12-03). The owner can overturn any of
 - **Moved out of M3:** the `on_event` plugin hook (M4, where plugins get their hooks); `GET /v1/me` (M5, with the
   screens that need it, since the timeline's `actions` and `allowed` cover `<os-timeline>`); and signing with two
   secrets during a rotation (later).
+
+Settled after CI caught a feed reading twice for one commit (2026-12-03):
+
+- **Notices carry the seq the log reached** (§6.4), and the in-process commit listeners get it too. A feed reads only
+  for a seq past what it has read, so an instance hearing its own commit again from PostgreSQL reads nothing more.

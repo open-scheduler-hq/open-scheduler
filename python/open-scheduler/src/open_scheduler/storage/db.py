@@ -1,6 +1,7 @@
 """`Database`: our sessions, the write transaction, row locks (spec §3.5, §4.4), and who hears of new events (M3 spec
 §6.4) and of queued jobs (§7.2)."""
 
+import json
 import logging
 import sqlite3
 import threading
@@ -16,12 +17,29 @@ from sqlalchemy.orm import sessionmaker
 from .models import Booking, BookingSeries, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
-__all__ = ["EVENTS_CHANNEL", "Database"]
+__all__ = ["EVENTS_CHANNEL", "Database", "read_notice"]
 
-EVENTS_CHANNEL: Final = "open_scheduler_events"  # PostgreSQL's channel for new events; the payload is the tenant id
-_NOTIFY = text("SELECT pg_notify(:channel, :tenant)")
+# PostgreSQL's channel for new events. Each notice is JSON: {"tenant": <the tenant id>, "seq": <its log's last seq>}.
+EVENTS_CHANNEL: Final = "open_scheduler_events"
+_NOTIFY = text("SELECT pg_notify(:channel, :notice)")
 _SUPPORTED = ("sqlite", "postgresql")
 _log = logging.getLogger(__name__)
+
+
+def read_notice(payload: str) -> tuple[str, int] | None:
+    """The tenant and the log's last seq a notice on `EVENTS_CHANNEL` tells of; None for a payload that isn't one
+    (anyone who can reach the database can notify)."""
+    try:
+        found: object = json.loads(payload)
+    except ValueError:
+        return None
+    if not isinstance(found, dict):
+        return None
+    notice = cast("dict[str, object]", found)
+    tenant, seq = notice.get("tenant"), notice.get("seq")
+    if not isinstance(tenant, str) or not isinstance(seq, int) or isinstance(seq, bool):
+        return None
+    return tenant, seq
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:
@@ -45,14 +63,15 @@ class Database:
         if self.dialect_name not in _SUPPORTED:
             raise ValueError(f"unsupported database {self.dialect_name!r}; use SQLite or PostgreSQL")
         self._sessions = sessionmaker(bind=self.engine, class_=OSSession, expire_on_commit=False)
-        self._listeners: list[Callable[[str], None]] = []
+        self._listeners: list[Callable[[str, int], None]] = []
         self._job_listeners: list[Callable[[], None]] = []
         self._listeners_lock = threading.Lock()
 
-    def add_commit_listener(self, listener: Callable[[str], None]) -> Callable[[], None]:
-        """Call `listener(tenant_id)` after each commit through this `Database` that appended events to the tenant's
-        log (M3 spec §6.4), in the writer's thread. Returns a function that removes it. A listener that raises is
-        logged; the write has committed, and the other listeners still run."""
+    def add_commit_listener(self, listener: Callable[[str, int], None]) -> Callable[[], None]:
+        """Call `listener(tenant_id, last_seq)` after each commit through this `Database` that appended events to the
+        tenant's log (M3 spec §6.4), in the writer's thread: `last_seq` is the log's last seq after the commit. Returns
+        a function that removes it. A listener that raises is logged; the write has committed, and the other listeners
+        still run."""
         with self._listeners_lock:
             self._listeners.append(listener)
 
@@ -63,19 +82,19 @@ class Database:
 
         return remove
 
-    def events_committed(self, tenant_id: str) -> None:
-        """Tell the listeners that `tenant_id`'s log grew, then, on PostgreSQL, every instance (`NOTIFY
-        open_scheduler_events` with the tenant id, M3 spec §6.4); called after the commit. Neither ever fails the write,
-        which has committed: a listener that raises, or a notification that can't be sent, is logged."""
+    def events_committed(self, tenant_id: str, last_seq: int) -> None:
+        """Tell the listeners that `tenant_id`'s log grew to `last_seq`, then, on PostgreSQL, every instance (`NOTIFY
+        open_scheduler_events` with both, M3 spec §6.4); called after the commit. Neither ever fails the write, which
+        has committed: a listener that raises, or a notification that can't be sent, is logged."""
         with self._listeners_lock:
             listeners = list(self._listeners)
         for listener in listeners:
             try:
-                listener(tenant_id)
+                listener(tenant_id, last_seq)
             except Exception:
                 _log.exception("an event listener failed")
         if self.dialect_name == "postgresql":
-            self._announce(tenant_id)
+            self._announce(tenant_id, last_seq)
 
     def add_jobs_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Call `listener()` after each commit through this `Database` that queued jobs, in the writer's thread: a
@@ -116,11 +135,12 @@ class Database:
                         dbapi.execute("BEGIN IMMEDIATE")
                 yield connection
 
-    def _announce(self, tenant_id: str) -> None:
+    def _announce(self, tenant_id: str, last_seq: int) -> None:
         """`NOTIFY` in a transaction of its own, outside the write's, on a connection of the engine's pool."""
+        notice = json.dumps({"tenant": tenant_id, "seq": last_seq}, separators=(",", ":"))
         try:
             with self.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-                connection.execute(_NOTIFY, {"channel": EVENTS_CHANNEL, "tenant": tenant_id})
+                connection.execute(_NOTIFY, {"channel": EVENTS_CHANNEL, "notice": notice})
         except Exception:
             _log.warning(
                 "could not announce new events of tenant %r: other instances' streams find them at their next check",

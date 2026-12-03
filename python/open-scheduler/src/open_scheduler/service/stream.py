@@ -1,11 +1,12 @@
 """The stream (M3 spec §6.2, §6.4, §6.5): one user's messages for one workspace's timeline, while the log grows.
 
 A `Hub` per `Scheduler` keeps a feed per tenant with open streams. A feed reads each new event of its tenant once and
-keeps the latest ones for its streams. It reads when it hears of a commit that grew the log, and at least every
-`check_every` seconds, which covers lost notifications. It hears of commits in this process from the database, and on
-PostgreSQL of other instances' commits from the hub's listener: a thread that runs while the hub has streams and
-listens (`LISTEN open_scheduler_events`) on a connection of its own. Each stream catches up from the log by itself,
-then follows its feed, and goes back to the log whenever the feed no longer reaches back to it.
+keeps the latest ones for its streams. It reads when it hears of a commit that took the log past what it has read, and
+at least every `check_every` seconds, which covers lost notifications. It hears of commits in this process from the
+database, and on PostgreSQL of every instance's commits, its own included, from the hub's listener: a thread that runs
+while the hub has streams and listens (`LISTEN open_scheduler_events`) on a connection of its own. Each stream catches
+up from the log by itself, then follows its feed, and goes back to the log whenever the feed no longer reaches back to
+it.
 
 A stream holds no database connection while it waits. Its reads and the hook calls that decide what it sends run on
 the hub's own small thread pool, so streams don't take the threads that serve the API. Streams run on asyncio: a
@@ -31,7 +32,7 @@ from sqlalchemy import Engine, select
 from ..errors import EventsExpired
 from ..schemas import LiveOp
 from ..storage import Database
-from ..storage.db import EVENTS_CHANNEL
+from ..storage.db import EVENTS_CHANNEL, read_notice
 from ..storage.models import Event
 from . import events
 from .context import Context
@@ -93,7 +94,8 @@ class Hub:
 
     @property
     def listening(self) -> bool:
-        """Whether the hub hears of other instances' commits now (it listens only while it has streams)."""
+        """Whether the hub hears of other instances' commits now (it listens only while it has streams). By then its
+        feeds have been told to look for what was committed before it listened."""
         with self._lock:
             listener = self._listener
         return listener is not None and listener.listening
@@ -154,23 +156,26 @@ class Hub:
             _log.warning("streams find other instances' writes at their checks: hearing of them needs psycopg")
         return False
 
-    def _committed(self, tenant_id: str) -> None:
-        """A commit grew the tenant's log: from the database (in the writer's thread) or the listener (in its own)."""
+    def _committed(self, tenant_id: str, last_seq: int) -> None:
+        """A commit took the tenant's log to `last_seq`: from the database (in the writer's thread) or the listener (in
+        its own)."""
         with self._lock:
             feed = self._feeds.get(tenant_id)
-        self._wake([] if feed is None else [feed])
+        if feed is not None:
+            feed.hear(last_seq)
+            self._wake([feed])
 
     def _look_everywhere(self) -> None:
         """The listener listens (again): the notifications sent before it did are lost, so every feed reads."""
         with self._lock:
             feeds = list(self._feeds.values())
+        for feed in feeds:
+            feed.look()
         self._wake(feeds)
 
     def _wake(self, feeds: list["_Feed"]) -> None:
         with self._lock:
             wakes = [wake for feed in feeds for wake in feed.wakes]
-        for feed in feeds:
-            feed.dirty = True
         for wake in wakes:
             wake()
 
@@ -185,10 +190,10 @@ class Hub:
 class _Listener:
     """Hears of other instances' commits (M3 spec §6.4): a thread that listens on a connection of its own, made by a
     copy of the engine's pool (`Pool.recreate()`: connected the way the host's connections are, outside its pool). It
-    calls `heard(tenant_id)` for each notification, and `on_listening()` each time it starts listening: the first time,
-    and again after its connection dropped."""
+    calls `heard(tenant_id, last_seq)` for each notice, skipping payloads that aren't one, and `on_listening()` each
+    time it starts listening: the first time, and again after its connection dropped."""
 
-    def __init__(self, engine: Engine, heard: Callable[[str], None], on_listening: Callable[[], None]) -> None:
+    def __init__(self, engine: Engine, heard: Callable[[str, int], None], on_listening: Callable[[], None]) -> None:
         self.listening = False
         self._engine = engine
         self._heard = heard
@@ -212,11 +217,15 @@ class _Listener:
                     connection.execute(f"SET application_name TO '{LISTENER_NAME}'")
                     connection.execute(f"LISTEN {EVENTS_CHANNEL}")
                     failures = 0
+                    self._on_listening()  # before it says it listens: whoever waits for that finds the look asked for
                     self.listening = True
-                    self._on_listening()
                     while not self._stop.is_set():
                         for note in connection.notifies(timeout=LISTEN_POLL):
-                            self._heard(note.payload)
+                            notice = read_notice(note.payload)
+                            if notice is None:
+                                _log.debug("skipped a notice that tells of no new events: %.80r", note.payload)
+                            else:
+                                self._heard(*notice)
                 finally:
                     self.listening = False
                     record.invalidate()
@@ -239,12 +248,12 @@ class _Feed:
     def __init__(self, db: Database, tenant_id: str) -> None:
         self.tenant_id = tenant_id
         self.wakes: set[Callable[[], None]] = set()  # one per stream; under the hub's lock
-        self.dirty = False  # a commit in this process grew the log since the last read
         self.epoch = 0
         self._db = db
         self._lock = threading.Lock()  # the events kept and the counters
         self._reading = threading.Lock()  # one read at a time
-        self._checked = float("-inf")
+        self._checked = float("-inf")  # when the last read began
+        self._news = 0  # the highest seq heard of since the last read began; 0: none
         self._base: int | None = None
         self._seq = 0
         self._rows: deque[Event] = deque()
@@ -265,6 +274,16 @@ class _Feed:
             with self._lock:
                 self._waiting -= 1
 
+    def hear(self, last_seq: int) -> None:
+        """A commit took the log to `last_seq`: the next read looks, unless the feed has read that far by then."""
+        with self._lock:
+            self._news = max(self._news, last_seq)
+
+    def look(self) -> None:
+        """Notices may have been lost: the next read looks, whatever the feed heard."""
+        with self._lock:
+            self._checked = float("-inf")
+
     def follow(self, after: int) -> int:
         """A stream that read the log up to `after` follows the feed from there; returns the feed's epoch."""
         with self._lock:
@@ -273,17 +292,19 @@ class _Feed:
             return self.epoch
 
     def read(self, check_every: float) -> None:
-        """Reads the tenant's new events, once for all its streams: when the hub heard of a commit that grew the log, or
-        when `check_every` seconds have passed since the last read. Runs on the hub's pool."""
+        """Reads the tenant's new events, once for all its streams: when the feed heard of a seq past what it has read,
+        was told to look, or `check_every` seconds have passed since the last read. Runs on the hub's pool. A read
+        covers what the feed heard before it began; what it hears while the read runs makes the next read look, unless
+        the read found that far."""
         with self._reading:
             with self._lock:
                 if self._base is None:
                     return
                 seq = self._seq
-            if not self.dirty and time.monotonic() - self._checked < check_every:
-                return
-            self.dirty = False  # before the read: a commit while it runs makes the next read look again
-            self._checked = time.monotonic()
+                if self._news <= seq and time.monotonic() - self._checked < check_every:
+                    return
+                self._news = 0
+                self._checked = time.monotonic()
             with self._db.session(self.tenant_id) as s:
                 rows = list(s.scalars(select(Event).where(Event.seq > seq).order_by(Event.seq).limit(KEEP)))
                 last = events.position(s, self.tenant_id)[0]
@@ -292,14 +313,15 @@ class _Feed:
                     self.epoch += 1
                     self._base = self._seq = last
                     self._rows.clear()
-                    return
-                self._rows.extend(rows)
-                if rows:
-                    self._seq = rows[-1].seq
-                while len(self._rows) > KEEP:
-                    self._base = self._rows.popleft().seq
-            if len(rows) == KEEP:
-                self.dirty = True  # there's more
+                else:
+                    self._rows.extend(rows)
+                    if rows:
+                        self._seq = rows[-1].seq
+                    while len(self._rows) > KEEP:
+                        self._base = self._rows.popleft().seq
+                self._news = max(self._news, last)  # a log past the rows read (more than KEEP, a commit since) is news
+                if self._news <= self._seq:
+                    self._news = 0
 
     def after(self, seq: int, epoch: int) -> list[Event] | None:
         """The events after `seq`; None when the feed doesn't reach back to it, or started again since `epoch`."""

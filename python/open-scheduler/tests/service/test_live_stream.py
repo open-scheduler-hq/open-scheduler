@@ -8,14 +8,16 @@ them (the fixture sets both to a minute).
 """
 
 import asyncio
+import threading
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
-from contextlib import suppress
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-from sqlalchemy import event, select, update
+from sqlalchemy import Engine, event, select, update
 from sqlalchemy.orm import ORMExecuteState, Session
 from sqlalchemy.pool import QueuePool
 
@@ -32,6 +34,7 @@ from open_scheduler.schemas import (
     WorkspaceOut,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.service import stream as stream_module
 from open_scheduler.service.stream import StreamMessage
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, RoleAssignment
@@ -312,7 +315,8 @@ async def test_each_new_event_is_read_once_for_all_streams(
     streams = [watch(), watch(), watch()]
     for stream in streams:
         stream.ahead()
-    await until(lambda: scheduler.hub.waiting("acme") == 3)
+    listens = db.dialect_name == "postgresql"  # its listener has the feed look once as it starts: not while we count
+    await until(lambda: scheduler.hub.waiting("acme") == 3 and scheduler.hub.listening == listens)
     if isinstance(db.engine.pool, QueuePool):
         assert db.engine.pool.checkedout() == 0  # waiting streams hold no connection
     reads: list[ORMExecuteState] = []
@@ -335,6 +339,173 @@ async def test_each_new_event_is_read_once_for_all_streams(
         event.remove(OSSession, "do_orm_execute", read)
         event.remove(OSSession, "loaded_as_persistent", load)
     assert (len(reads), loaded) == (1, [now(setup)])  # one read for the three streams
+
+
+@contextmanager
+def reading_events(during: Callable[[int], None] | None = None) -> Generator[list[ORMExecuteState]]:
+    """The reads of the event log, on any thread; `during(n)` runs as the n-th starts (from 1), before it runs."""
+    reads: list[ORMExecuteState] = []
+
+    def read(state: ORMExecuteState) -> None:
+        if state.is_select and Event in {mapper.class_ for mapper in state.all_mappers}:
+            reads.append(state)
+            if during is not None:
+                during(len(reads))
+
+    event.listen(OSSession, "do_orm_execute", read)
+    try:
+        yield reads
+    finally:
+        event.remove(OSSession, "do_orm_execute", read)
+
+
+async def test_its_own_commit_heard_from_postgresql_as_the_feed_reads_it_reads_nothing_more(
+    db: Database,
+    scheduler: Scheduler,
+    setup: SchedulerSession,
+    world: World,
+    watch: Opener,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On PostgreSQL an instance hears of its own commits twice: in memory, then from its listener. Heard again while
+    the feed reads what the commit added, it makes the feed read nothing more (a CI runner saw that second read)."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("only PostgreSQL notifies")
+    release, heard = threading.Event(), threading.Event()
+    listener_init = stream_module._Listener.__init__
+
+    def holding(
+        listener: stream_module._Listener, engine: Engine, notice: Callable[[str, int], None], *rest: Any
+    ) -> None:
+        def held(tenant_id: str, last_seq: int) -> None:  # the listener's thread waits, as on a busy machine
+            release.wait(WAIT)
+            notice(tenant_id, last_seq)
+            heard.set()
+
+        listener_init(listener, engine, held, *rest)
+
+    monkeypatch.setattr(stream_module._Listener, "__init__", holding)
+    streams = [watch(), watch(), watch()]
+    for stream in streams:
+        stream.ahead()
+    await until(lambda: scheduler.hub.waiting("acme") == 3 and scheduler.hub.listening)
+
+    def during(n: int) -> None:
+        if n == 1:  # the listener hears of the commit now, as the feed reads it
+            release.set()
+            heard.wait(WAIT)
+
+    try:
+        with reading_events(during) as reads:
+            made = book(setup, world.meeting, at(9), at(10), world.room)
+            assert [booked(await stream.next()) for stream in streams] == [[made.id]] * 3
+    finally:
+        release.set()
+    assert heard.is_set()
+    assert len(reads) == 1
+
+
+CHECK = 60.0  # seconds: no feed's check comes due during a test
+
+
+def feed_from(db: Database, after: int) -> stream_module._Feed:
+    """Acme's feed, as the first stream to follow it from `after` starts it, after its first read."""
+    feed = stream_module._Feed(db, "acme")
+    feed.follow(after)
+    feed.read(CHECK)  # its first check is due at once
+    return feed
+
+
+def ids(rows: list[Event] | None) -> list[uuid.UUID]:
+    assert rows is not None, "the feed doesn't reach back there"
+    return [row.subject_id for row in rows]
+
+
+def test_a_feed_reads_when_it_hears_of_news_past_what_it_has_read(
+    db: Database, setup: SchedulerSession, world: World
+) -> None:
+    start = now(setup)
+    feed = feed_from(db, start)
+    made = book(setup, world.meeting, at(9), at(10), world.room)
+    with reading_events() as reads:
+        feed.read(CHECK)  # heard of nothing
+        assert reads == []
+        feed.hear(start + 1)
+        feed.read(CHECK)
+        feed.hear(start + 1)  # the same commit again: from PostgreSQL, after the writer's process told
+        feed.read(CHECK)
+    assert len(reads) == 1
+    assert ids(feed.after(start, feed.epoch)) == [made.id]
+
+
+def test_a_notice_of_more_than_the_log_holds_makes_the_feed_read_once(db: Database, setup: SchedulerSession) -> None:
+    feed = feed_from(db, now(setup))
+    with reading_events() as reads:
+        feed.hear(10**6)  # another schema's log in the same database, say: not this one's
+        feed.read(CHECK)
+        feed.read(CHECK)
+    assert len(reads) == 1
+
+
+def test_a_feed_told_to_look_reads_whatever_it_heard(db: Database, setup: SchedulerSession) -> None:
+    feed = feed_from(db, now(setup))
+    with reading_events() as reads:
+        feed.look()  # its listener listens again: notices sent meanwhile are lost
+        feed.read(CHECK)
+        feed.read(CHECK)
+    assert len(reads) == 1
+
+
+def test_a_feed_reads_on_while_the_log_holds_more_than_it_reads_at_once(
+    db: Database, setup: SchedulerSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stream_module, "KEEP", 2)
+    start = now(setup)
+    feed = feed_from(db, start)
+    made = [book(setup, world.meeting, at(9 + n), at(10 + n), world.room) for n in range(3)]
+    with reading_events() as reads:
+        feed.hear(start + 3)
+        feed.read(CHECK)  # the first two
+        feed.read(CHECK)  # the third
+        feed.read(CHECK)  # nothing more
+    assert len(reads) == 2
+    assert ids(feed.after(start + 1, feed.epoch)) == [booking.id for booking in made[1:]]  # it keeps the latest two
+    assert feed.after(start, feed.epoch) is None
+
+
+def test_a_notice_heard_as_the_feed_reads_what_it_tells_of_makes_it_read_nothing_more(
+    db: Database, setup: SchedulerSession, world: World
+) -> None:
+    start = now(setup)
+    feed = feed_from(db, start)
+    made = book(setup, world.meeting, at(9), at(10), world.room)
+    feed.hear(start + 1)  # in memory, at the commit
+    with reading_events(lambda n: feed.hear(start + 1)) as reads:  # from PostgreSQL, as the feed reads
+        feed.read(CHECK)
+        feed.read(CHECK)
+    assert len(reads) == 1
+    assert ids(feed.after(start, feed.epoch)) == [made.id]
+
+
+def test_a_notice_heard_as_the_feed_reads_of_news_the_read_misses_makes_it_read_again(
+    db: Database, setup: SchedulerSession, world: World
+) -> None:
+    start = now(setup)
+    feed = feed_from(db, start)
+    first = book(setup, world.meeting, at(9), at(10), world.room)
+    feed.hear(start + 1)
+
+    def during(n: int) -> None:
+        if n == 1:
+            feed.hear(start + 2)  # a commit this read doesn't find: it commits right after the read's look
+
+    with reading_events(during) as reads:
+        feed.read(CHECK)
+        second = book(setup, world.meeting, at(10), at(11), world.room)
+        feed.read(CHECK)
+        feed.read(CHECK)
+    assert len(reads) == 2
+    assert ids(feed.after(start, feed.epoch)) == [first.id, second.id]
 
 
 async def test_a_stream_reads_the_users_role_assignments_once(

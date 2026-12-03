@@ -1,16 +1,19 @@
 """Several instances on PostgreSQL (M3 spec §6.4): every commit with events sends `NOTIFY open_scheduler_events` with
-its tenant, after the commit, and each instance's hub listens on a connection of its own, outside the host's pool,
-while it has streams. So a stream hears of another instance's writes at once. Without notifications, the check every
-few seconds still brings them; a listener whose connection drops connects again, then has its feeds look for what it
-missed meanwhile."""
+its tenant and the log's last seq, after the commit, and each instance's hub listens on a connection of its own,
+outside the host's pool, while it has streams. So a stream hears of another instance's writes at once. Without
+notifications, the check every few seconds still brings them; a listener whose connection drops connects again, then
+has its feeds look for what it missed meanwhile."""
 
 import asyncio
 import inspect
+import json
+import threading
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -27,7 +30,7 @@ from open_scheduler.schemas import (
     WorkspaceOut,
 )
 from open_scheduler.service import Scheduler
-from open_scheduler.service.stream import LISTENER_NAME, StreamMessage
+from open_scheduler.service.stream import LISTENER_NAME, Hub, StreamMessage
 from open_scheduler.storage import Database
 
 from .build import alloc, at, book, booking_type, place, resource, workspace
@@ -192,6 +195,29 @@ async def test_a_listener_whose_connection_drops_connects_again_and_looks(
     assert len(listeners(db)) == 1
 
 
+async def test_the_hub_listens_only_once_its_feeds_were_told_to_look(
+    here: Scheduler, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whoever waits for `listening` before writing finds the look asked for already: asked for later, while a feed
+    reads, it would make the feed read again."""
+    entered, release = threading.Event(), threading.Event()
+    look = Hub._look_everywhere
+
+    def held(hub: Hub) -> None:  # the listener's thread waits as it asks the feeds to look
+        entered.set()
+        release.wait(WAIT)
+        look(hub)
+
+    monkeypatch.setattr(Hub, "_look_everywhere", held)
+    async with watching(here, world):
+        try:
+            await until(entered.is_set)
+            assert not here.hub.listening
+        finally:
+            release.set()
+        await until(lambda: here.hub.listening)
+
+
 async def test_the_last_stream_takes_the_listener_with_it(
     db: Database, here: Scheduler, world: World, stream: asyncio.Task[StreamMessage]
 ) -> None:
@@ -204,7 +230,8 @@ async def test_the_last_stream_takes_the_listener_with_it(
 
 
 def test_each_commit_with_events_notifies_once(db: Database) -> None:
-    """The writer sends its tenant after the commit; a dry run, which appends no event, sends nothing."""
+    """The writer sends its tenant and the log's last seq after the commit; a dry run, which appends no event, sends
+    nothing."""
     if db.dialect_name != "postgresql":
         pytest.skip("NOTIFY is PostgreSQL's")
     psycopg = pytest.importorskip("psycopg")
@@ -213,18 +240,34 @@ def test_each_commit_with_events_notifies_once(db: Database) -> None:
     with psycopg.connect(*cargs, **cparams, autocommit=True) as listener:
         listener.execute("LISTEN open_scheduler_events")
 
-        def heard() -> list[str]:
-            return [note.payload for note in listener.notifies(timeout=0.5) if note.payload == tenant]
+        def heard() -> list[dict[str, Any]]:
+            notes = [json.loads(note.payload) for note in listener.notifies(timeout=0.5)]
+            return [note for note in notes if note["tenant"] == tenant]
 
         with Scheduler(db, load_entry_points=False).session(tenant, User(id="setup")) as setup:
             team = workspace(setup, "Team")
             room = resource(setup, "Room")  # a resource type, then the resource
             place(setup, team, room)
             meeting = booking_type(setup, team, "Meeting")
-            assert heard() == [tenant] * 5
+            assert heard() == [{"tenant": tenant, "seq": seq} for seq in range(1, 6)]
             draft = BookingIn(booking_type_id=meeting.id, start=at(9), end=at(10), resources=[alloc(room)])
             setup.bookings.create(draft, dry_run=True)
             assert heard() == []
+
+
+async def test_a_notice_the_listener_cant_read_is_skipped(
+    db: Database, here: Scheduler, there: Scheduler, world: World, stream: asyncio.Task[StreamMessage]
+) -> None:
+    """Anyone with access to the database can notify on the channel: what isn't a notice of new events (another
+    version's, say) is skipped, and the listener goes on listening on the same connection."""
+    await until(lambda: here.hub.listening)
+    (listening,) = listeners(db)
+    with db.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        for payload in ("acme", "", "{}", '{"tenant": "acme", "seq": "x"}', '{"tenant": 1, "seq": 1}', "[1]", "\x7f"):
+            connection.execute(text("SELECT pg_notify('open_scheduler_events', :payload)"), {"payload": payload})
+    made = write(there, world)
+    assert booked(await asyncio.wait_for(stream, SOON)) == [made]
+    assert listeners(db) == [listening]
 
 
 def test_a_write_succeeds_when_its_notification_fails(db: Database, caplog: pytest.LogCaptureFixture) -> None:
@@ -240,7 +283,7 @@ def test_a_write_succeeds_when_its_notification_fails(db: Database, caplog: pyte
             found = text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name")
             return connection.execute(found, {"name": name}).scalar_one()
 
-    def cut(tenant_id: str) -> None:  # after the commit, before the notification: the writer's connection dies
+    def cut(tenant_id: str, last_seq: int) -> None:  # after the commit, before the notice: the writer's connection dies
         with db.engine.connect() as connection:
             end = text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = :name")
             connection.execute(end, {"name": name})

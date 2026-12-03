@@ -140,7 +140,8 @@ def deleted(
 
 
 def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> int:
-    """Number the write's recorded events and add them to the log, right before the commit; returns how many.
+    """Number the write's recorded events and add them to the log, right before the commit; returns the log's last seq,
+    or 0 when the write recorded none.
 
     Everything else the write does is flushed first. Then one statement raises the tenant's `last_seq` by the number
     of events (`INSERT … ON CONFLICT DO UPDATE`), taking the counter's row until the commit. PostgreSQL answers the new
@@ -172,7 +173,7 @@ def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> i
     s.add_all(rows)
     s.flush()
     webhook_rules.queue_deliveries(s, rows, now)  # in the same transaction (M3 spec §7.3)
-    return len(recorded)
+    return last
 
 
 @dataclass(frozen=True, slots=True)
