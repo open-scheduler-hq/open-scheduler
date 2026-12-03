@@ -33,6 +33,8 @@ from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
 from .engine.types import Blocks, OnConflict
 
 __all__ = [
+    "EARLIEST_DATE",
+    "LATEST_DATE",
     "MAX_METADATA_BYTES",
     "AllocationIn",
     "AllocationOut",
@@ -73,6 +75,7 @@ __all__ = [
     "QuotaAllowanceIn",
     "QuotaAllowanceOut",
     "QuotaAllowancePatch",
+    "QuotaDate",
     "QuotaGrantIn",
     "QuotaGrantOut",
     "QuotaGrantPatch",
@@ -240,6 +243,22 @@ IsoDuration = Annotated[
     WithJsonSchema({"type": "string", "maxLength": 64, "examples": ["P1D", "PT30M"]}),
 ]
 LocalDate = Annotated[date, BeforeValidator(_date_text)]
+
+# The dates of quotas' grants, allowances, balances and recomputes. Periods and buckets are computed past their ends,
+# so, like booking times (service/context.py), they stay within the years 2 to 9998 (M2 spec §6).
+EARLIEST_DATE = date(2, 1, 1)
+LATEST_DATE = date(9998, 12, 31)
+
+
+def _quota_date(value: date) -> date:
+    if not EARLIEST_DATE <= value <= LATEST_DATE:
+        raise PydanticCustomError(
+            "value.invalid", "the date is outside the years 2 to 9998", {"reason": "out_of_range"}
+        )
+    return value
+
+
+QuotaDate = Annotated[LocalDate, AfterValidator(_quota_date)]
 StartTime = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", examples=["09:00"])]
 EndTime = Annotated[str, Field(pattern=r"^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$", examples=["17:00", "24:00"])]
 DayValue = Annotated[
@@ -842,8 +861,8 @@ class QuotaGrantIn(_In):
 
     subject: Subject = ""
     amount: SignedAmount
-    valid_from: LocalDate
-    valid_until: LocalDate | None = None
+    valid_from: QuotaDate
+    valid_until: QuotaDate | None = None
     note: Comment | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -851,8 +870,8 @@ class QuotaGrantIn(_In):
 
 class QuotaGrantPatch(_Patch):
     amount: SignedAmount | None = None
-    valid_from: LocalDate | None = None
-    valid_until: LocalDate | None = None
+    valid_from: QuotaDate | None = None
+    valid_until: QuotaDate | None = None
     note: Comment | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -880,12 +899,12 @@ class QuotaAllowanceIn(_In):
 
     subject: Subject = ""
     amount: NonNegativeAmount
-    valid_from: LocalDate
+    valid_from: QuotaDate
 
 
 class QuotaAllowancePatch(_Patch):
     amount: NonNegativeAmount | None = None
-    valid_from: LocalDate | None = None
+    valid_from: QuotaDate | None = None
 
     _check = field_validator("amount", "valid_from")(_refuse_null)
 
@@ -929,7 +948,7 @@ class QuotaRecomputeIn(_In):
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
     subject: Subject | None = None
-    from_: LocalDate | None = Field(default=None, alias="from")
+    from_: QuotaDate | None = Field(default=None, alias="from")
 
 
 class QuotaRecomputeOut(_Out):

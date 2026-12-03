@@ -17,6 +17,8 @@ from ..engine.fields import Issue
 from ..engine.localtime import at, local_date, zone
 from ..engine.quotas import balance
 from ..schemas import (
+    EARLIEST_DATE,
+    LATEST_DATE,
     BalanceOut,
     ExpiringOut,
     Page,
@@ -260,6 +262,8 @@ class Quotas(_QuotaAccess):
         `subjects`, or else every resource of the workspace's tree (`per: resource`), every user with usage, grants
         or allowances (`per: user`), or the one balance (`per: workspace`). Sorted by subject (M2 spec §6.5)."""
         check_limit(limit)
+        if day is not None and not EARLIEST_DATE <= day <= LATEST_DATE:
+            raise_issues([Issue("value.invalid", ("date",), {"reason": "out_of_range"})])
         after = decode_text_cursor(cursor)
         with self._ctx.read() as s:
             quota = self._readable(s, id)

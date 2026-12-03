@@ -380,8 +380,9 @@ print(history[-1].comment)  # Enjoy the snow!
 
 Over HTTP it's `POST /v1/bookings/{id}/approve`, `/decline` or `/cancel`, with an optional `{"comment": "…"}` and
 the `If-Match` header, and `GET /v1/bookings/{id}/history`. A booking can be cancelled while it's `requested` or
-`confirmed` (`booking.cancel`); `declined` and `cancelled` bookings stop counting, and the list of bookings takes
-`status=` to show them.
+`confirmed` (`booking.cancel`). `declined` and `cancelled` bookings stop counting and leave the timeline, but the list
+of bookings still returns them, each with its status, unless `status=` filters it:
+`GET /v1/bookings?workspace_id=…&status=requested` lists every request waiting for approval.
 
 A quota caps what bookings of some types use per period: here 25 working days of vacation a year per person. Grants
 add to it for a while, like days carried over from last year; allowances change one subject's amount from a date on,
@@ -443,6 +444,11 @@ counts it too: 34 days in total against 28 available. Amounts are Decimals in Py
 34 days in total, 28 days available." Over HTTP the quota is `POST /v1/quotas`, its grants
 `POST /v1/quotas/{id}/grants`, and the balance `GET /v1/quotas/{id}/balances?date=&subject=`. A dry run,
 `POST /v1/bookings?dry_run=true`, checks a booking without saving it and answers what it would use of each quota.
+
+Usage is stored when a booking is written, by the calendars of that moment. After someone's calendar or the
+workspace's zone changes, recompute their usage from a date on: `s.quotas.recompute(...)`, or
+`POST /v1/quotas/{id}/recompute` with `{"subject", "from"}`. Recompute too after creating a quota, or adding a type to
+one, while people are booking: a booking saved at that very moment can miss it.
 
 ## 7. Put `<os-timeline>` on a page
 

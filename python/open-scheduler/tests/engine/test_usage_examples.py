@@ -6,10 +6,11 @@ from decimal import Decimal
 import pytest
 
 from open_scheduler.engine import BookingStatus
-from open_scheduler.engine.calendars import valued_working_time, working_time
+from open_scheduler.engine.calendars import resolve, valued_working_time, working_time
 from open_scheduler.engine.localtime import at, zone
-from open_scheduler.engine.quotas import QuotaPer, QuotaPeriod, QuotaUnit, period_of
+from open_scheduler.engine.quotas import QuotaPer, QuotaPeriod, QuotaUnit, by_period, period_of
 
+from .calendar_helpers import level, week
 from .quota_helpers import (
     BERLIN,
     GERMANY,
@@ -111,6 +112,18 @@ def test_half_days_on_dst_days_split_where_the_grid_does() -> None:
     assert usage(DAYS, morning, {"alice-row": None}, santiago) == {"alice-row": {date(2027, 9, 5): n("0.5")}}
 
 
+def test_half_days_on_a_dst_day_are_halves_by_a_real_calendar_too() -> None:
+    # Someone who works Sundays 09:00–17:00: the morning holds 3 of the 8 hours and the afternoon 5, and on Berlin's
+    # spring-forward Sunday the morning lasts 11 hours. Each half is still half a day, not its share of the hours.
+    sundays = resolve([level("sundays", weeks=[week(sun="09:00-17:00")])])
+    morning, afternoon = (
+        booking(local(2027, 3, 28), local(2027, 3, 28, 12)),
+        booking(local(2027, 3, 28, 12), local(2027, 3, 29)),
+    )
+    for half in (morning, afternoon):
+        assert usage(DAYS, half, {"alice-row": sundays}) == {"alice-row": {date(2027, 3, 28): n("0.5")}}
+
+
 # Hours, working hours, bookings
 
 
@@ -121,6 +134,16 @@ def test_hours_are_elapsed_time_per_local_date() -> None:
     assert found == {"alice-row": {date(2026, 10, 24): n("2"), date(2026, 10, 25): n("25"), date(2026, 10, 26): n("2")}}
     twenty_minutes = booking(local(2027, 1, 11, 9), local(2027, 1, 11, 9, 20))
     assert usage(hours, twenty_minutes, {"alice-row": None}) == {"alice-row": {date(2027, 1, 11): n("0.3333")}}
+
+
+def test_a_week_quota_counts_the_long_dst_sunday_in_the_week_it_ends() -> None:
+    weekly = quota(QuotaUnit.HOURS, period=QuotaPeriod.WEEK, allowance=Decimal(40))
+    # Sunday 2026-10-25 has 25 hours and ends the week that began on Monday the 19th; Monday the 26th starts the next.
+    found = usage(weekly, booking(local(2026, 10, 24, 22), local(2026, 10, 26, 2)), {"alice-row": GERMANY})
+    assert by_period(found["alice-row"], weekly) == {
+        (date(2026, 10, 19), date(2026, 10, 25)): n("27"),
+        (date(2026, 10, 26), date(2026, 11, 1)): n("2"),
+    }
 
 
 def test_working_hours_are_the_booked_hours_of_working_time() -> None:

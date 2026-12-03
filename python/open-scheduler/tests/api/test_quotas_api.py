@@ -165,3 +165,39 @@ def test_a_dry_run_answers_the_usage(client: TestClient) -> None:
         (quota, "2027-01-01", 2),
         (quota, "2028-01-01", 3),
     ]
+
+
+def test_quota_dates_outside_the_years_2_to_9998_are_invalid(client: TestClient) -> None:
+    """Periods and buckets are computed past their ends, which the years 1 and 9999 can't always hold: like booking
+    times, quota dates stay within the years 2 to 9998, so a typo is a 422, never a 500 on every later booking."""
+    team = office(client)
+    quota = annual_leave(client, team, year_start_month=4)["id"]  # from April: 0001-02-01's year starts in the year 0
+    for day in ("0001-02-01", "9999-01-01"):
+        balances = client.get(f"/v1/quotas/{quota}/balances", params={"date": day})
+        assert error_items(balances) == [("value.invalid", ["date"])], day
+        assert balances.json()["errors"][0]["params"] == {"reason": "out_of_range"}
+        grant = {"subject": team.resource, "amount": -1, "valid_from": day}
+        assert error_items(client.post(f"/v1/quotas/{quota}/grants", json=grant)) == [("value.invalid", ["valid_from"])]
+        allowance = {"subject": team.resource, "amount": 20, "valid_from": day}
+        response = client.post(f"/v1/quotas/{quota}/allowances", json=allowance)
+        assert error_items(response) == [("value.invalid", ["valid_from"])], day
+        response = client.post(f"/v1/quotas/{quota}/recompute", json={"from": day})
+        assert error_items(response) == [("value.invalid", ["from"])], day
+    until = {"subject": team.resource, "amount": 1, "valid_from": "2026-01-01", "valid_until": "9999-01-01"}
+    assert error_items(client.post(f"/v1/quotas/{quota}/grants", json=until)) == [("value.invalid", ["valid_until"])]
+    grant = create(
+        client, f"/quotas/{quota}/grants", {"subject": team.resource, "amount": 2, "valid_from": "2026-01-01"}
+    )
+    response = client.patch(f"/v1/quota-grants/{grant['id']}", json={"valid_until": "9999-01-01"})
+    assert error_items(response) == [("value.invalid", ["valid_until"])]
+    allowance = create(
+        client, f"/quotas/{quota}/allowances", {"subject": team.resource, "amount": 20, "valid_from": "2026-01-01"}
+    )
+    response = client.patch(f"/v1/quota-allowances/{allowance['id']}", json={"valid_from": "9999-01-01"})
+    assert error_items(response) == [("value.invalid", ["valid_from"])]
+
+    # The first and the last dates work, and a deduction on the last one leaves bookings alone.
+    create(client, f"/quotas/{quota}/grants", {"subject": team.resource, "amount": -1, "valid_from": "9998-12-31"})
+    for day in ("0002-01-01", "9998-12-31"):
+        call(client, "GET", f"/quotas/{quota}/balances", status=200, params={"date": day})
+    call(client, "POST", "/bookings", booking_body(team, *days("2026-12-14", "2026-12-15")), status=201)
