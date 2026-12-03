@@ -60,5 +60,18 @@
   "ui.group_not_bookable": "A group can’t be booked. Use one of its resources.",
   "ui.close": "Close",
   "ui.blocked": "Blocked: {name}",
-  "ui.now": "Now"
+  "ui.now": "Now",
+  "booking.inactive": "This booking is {status, select, declined {declined} cancelled {cancelled} other {closed}}: it can only be deleted.",
+  "booking.invalid_transition": "This booking is {from, select, requested {requested} confirmed {confirmed} declined {declined} cancelled {cancelled} other {closed}}, so it can’t be {to, select, confirmed {approved} declined {declined} cancelled {cancelled} other {changed}}.",
+  "quota.exceeded": "This would exceed “{name}”{hasResource, select, yes { for {resource_name}} other {}}{hasPeriod, select, yes { from {period_start, date, medium} to {period_end, date, medium}} other {}}: {used, number} of {unit, select, days {{available, plural, one {# day} other {# days}}} hours {{available, plural, one {# hour} other {# hours}}} working_hours {{available, plural, one {# working hour} other {# working hours}}} bookings {{available, plural, one {# booking} other {# bookings}}} other {{available, number}}} used.",
+  "ui.approve": "Approve",
+  "ui.decline": "Decline",
+  "ui.cancel_booking": "Cancel booking",
+  "ui.pending": "Waiting for approval",
+  "ui.comment": "Comment",
+  "ui.back": "Back",
+  "ui.approve_title": "Approve this booking?",
+  "ui.decline_title": "Decline this booking?",
+  "ui.cancel_title": "Cancel this booking?",
+  "ui.bookings_count": "{count, plural, one {# booking} other {# bookings}}"
 }

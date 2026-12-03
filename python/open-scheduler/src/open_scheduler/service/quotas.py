@@ -81,6 +81,8 @@ def _type_issues(s: OSSession, workspace_id: uuid.UUID, ids: Sequence[uuid.UUID]
 
 def _subject(s: OSSession, quota: Quota, subject: str, path: tuple[str | int, ...]) -> tuple[str, list[Issue]]:
     """`subject` in its stored form, and what's wrong with it for this quota."""
+    if "\x00" in subject:  # query parameters reach here unchecked; PostgreSQL text can't hold NUL
+        return subject, [Issue("value.invalid", path, {"reason": "nul_character"})]
     match quota.per:
         case "resource":
             try:

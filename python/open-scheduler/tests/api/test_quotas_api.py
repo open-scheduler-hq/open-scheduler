@@ -1,0 +1,167 @@
+"""Quotas, grants, allowances, balances and recomputing over HTTP (M2 spec §6.6)."""
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from .build import Lab, booking_body, call, create, error_items, problem
+
+
+def office(client: TestClient) -> Lab:
+    """A Berlin workspace whose one person works Monday to Friday, 09:00–17:00."""
+    workspace = create(client, "/workspaces", {"name": "Team", "time_zone": "Europe/Berlin"})["id"]
+    hours = [{"start": "09:00", "end": "17:00"}]
+    days = {day: hours for day in ("mon", "tue", "wed", "thu", "fri")}
+    calendar = create(client, "/calendars", {"name": "Office", "time_zone": "Europe/Berlin", "weeks": [{"days": days}]})
+    person = create(client, "/resource-types", {"name": "Person", "calendar_id": calendar["id"]})["id"]
+    alice = create(client, "/resources", {"resource_type_id": person, "name": "Alice"})["id"]
+    create(client, f"/workspaces/{workspace}/nodes", {"resource_id": alice})
+    vacation = create(client, "/booking-types", {"workspace_id": workspace, "name": "Vacation", "blocks": "everywhere"})
+    return Lab(workspace, person, alice, vacation["id"])
+
+
+def annual_leave(client: TestClient, team: Lab, **extra: Any) -> dict[str, Any]:
+    body = {
+        "workspace_id": team.workspace,
+        "name": "Annual leave",
+        "booking_type_ids": [team.booking_type],
+        "unit": "days",
+        "per": "resource",
+        "period": "year",
+        "allowance": 25,
+        **extra,
+    }
+    return create(client, "/quotas", body)
+
+
+def days(first: str, last_exclusive: str) -> tuple[str, str]:
+    """Berlin midnights in winter, as UTC."""
+    return f"{first}T00:00:00+01:00", f"{last_exclusive}T00:00:00+01:00"
+
+
+def test_quotas_are_created_read_listed_patched_and_deleted(client: TestClient) -> None:
+    team = office(client)
+    quota = annual_leave(client, team, external_id="leave")
+    assert (quota["allowance"], quota["year_start_month"], quota["on_exceed"]) == (25, 1, "reject")
+    assert call(client, "GET", f"/quotas/{quota['id']}", status=200) == quota
+    listed = call(client, "GET", "/quotas", status=200, params={"workspace_id": team.workspace})
+    assert [q["id"] for q in listed["items"]] == [quota["id"]]
+    by_external = call(
+        client, "GET", "/quotas", status=200, params={"workspace_id": team.workspace, "external_id": "x"}
+    )
+    assert by_external["items"] == []
+    changed = call(client, "PATCH", f"/quotas/{quota['id']}", {"allowance": 30, "year_start_month": 4}, status=200)
+    assert (changed["allowance"], changed["year_start_month"]) == (30, 4)
+    assert error_items(client.patch(f"/v1/quotas/{quota['id']}", json={"unit": "hours"})) == [
+        ("value.invalid", ["unit"])
+    ]
+    assert error_items(client.patch(f"/v1/quotas/{quota['id']}", json={"year_start_month": True})) == [
+        ("value.invalid", ["year_start_month"])
+    ]
+    call(client, "DELETE", f"/quotas/{quota['id']}", status=204)
+    problem(client.get(f"/v1/quotas/{quota['id']}"), 404, "not_found")
+
+
+def test_grants_and_allowances(client: TestClient) -> None:
+    team = office(client)
+    quota = annual_leave(client, team)["id"]
+    grant = create(
+        client,
+        f"/quotas/{quota}/grants",
+        {
+            "subject": team.resource,
+            "amount": 3,
+            "valid_from": "2027-01-01",
+            "valid_until": "2027-03-31",
+            "note": "2026",
+        },
+    )
+    assert (grant["amount"], grant["valid_until"], grant["note"]) == (3, "2027-03-31", "2026")
+    assert call(client, "GET", f"/quota-grants/{grant['id']}", status=200) == grant
+    listed = call(client, "GET", f"/quotas/{quota}/grants", status=200, params={"subject": team.resource})
+    assert [g["id"] for g in listed["items"]] == [grant["id"]]
+    changed = call(client, "PATCH", f"/quota-grants/{grant['id']}", {"amount": -2.5}, status=200)
+    assert changed["amount"] == -2.5
+    response = client.post(
+        f"/v1/quotas/{quota}/grants", json={"subject": "nobody", "amount": 1, "valid_from": "2027-01-01"}
+    )
+    assert error_items(response) == [("reference.not_found", ["subject"])]
+    call(client, "DELETE", f"/quota-grants/{grant['id']}", status=204)
+
+    allowance = create(
+        client, f"/quotas/{quota}/allowances", {"subject": team.resource, "amount": 15, "valid_from": "2027-01-01"}
+    )
+    assert call(client, "GET", f"/quota-allowances/{allowance['id']}", status=200) == allowance
+    assert len(call(client, "GET", f"/quotas/{quota}/allowances", status=200)["items"]) == 1
+    assert call(client, "PATCH", f"/quota-allowances/{allowance['id']}", {"amount": 16}, status=200)["amount"] == 16
+    duplicate = client.post(
+        f"/v1/quotas/{quota}/allowances", json={"subject": team.resource, "amount": 1, "valid_from": "2027-01-01"}
+    )
+    assert error_items(duplicate) == [("value.invalid", ["valid_from"])]
+    call(client, "DELETE", f"/quota-allowances/{allowance['id']}", status=204)
+
+
+def test_a_booking_beyond_the_quota_is_422_with_its_params(client: TestClient) -> None:
+    team = office(client)
+    quota = annual_leave(client, team, allowance=2)["id"]
+    start, end = days("2027-01-04", "2027-01-06")
+    create(client, "/bookings", booking_body(team, start, end))
+    start, end = days("2027-01-06", "2027-01-07")
+    refused = problem(client.post("/v1/bookings", json=booking_body(team, start, end)), 422, "validation_failed")
+    [item] = refused["errors"]
+    assert (item["code"], item["path"]) == ("quota.exceeded", ["resources", 0])
+    assert item["params"] == {
+        "quota_id": quota,
+        "name": "Annual leave",
+        "subject": team.resource,
+        "unit": "days",
+        "period_start": "2027-01-01",
+        "period_end": "2027-12-31",
+        "available": 2,
+        "used": 3,
+        "resource_id": team.resource,
+        "resource_name": "Alice",
+    }
+
+
+def test_balances_and_recompute(client: TestClient) -> None:
+    team = office(client)
+    quota = annual_leave(client, team)["id"]
+    start, end = days("2027-01-04", "2027-01-09")
+    create(client, "/bookings", booking_body(team, start, end))
+    balances = call(client, "GET", f"/quotas/{quota}/balances", status=200, params={"date": "2027-02-01"})
+    assert balances["items"] == [
+        {
+            "subject": team.resource,
+            "period_start": "2027-01-01",
+            "period_end": "2027-12-31",
+            "allowance": 25,
+            "granted": 0,
+            "deducted": 0,
+            "used": 5,
+            "requested": 0,
+            "remaining": 20,
+            "expiring": [],
+        }
+    ]
+    params = {"subject": [team.resource], "date": "2027-02-01", "limit": 1}
+    assert len(call(client, "GET", f"/quotas/{quota}/balances", status=200, params=params)["items"]) == 1
+    bad = client.get(f"/v1/quotas/{quota}/balances", params={"date": "2027-02-31"})
+    assert error_items(bad) == [("value.invalid", ["date"])]
+    done = call(
+        client, "POST", f"/quotas/{quota}/recompute", {"subject": team.resource, "from": "2027-01-06"}, status=200
+    )
+    assert done == {"bookings": 1}
+    assert call(client, "POST", f"/quotas/{quota}/recompute", status=200) == {"bookings": 1}
+
+
+def test_a_dry_run_answers_the_usage(client: TestClient) -> None:
+    team = office(client)
+    quota = annual_leave(client, team)["id"]
+    start, end = days("2027-12-30", "2028-01-06")
+    response = client.post("/v1/bookings", params={"dry_run": "true"}, json=booking_body(team, start, end))
+    assert response.status_code == 200, response.text
+    assert [(u["quota_id"], u["period_start"], u["amount"]) for u in response.json()["usage"]] == [
+        (quota, "2027-01-01", 2),
+        (quota, "2028-01-01", 3),
+    ]

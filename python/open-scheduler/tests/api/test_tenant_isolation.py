@@ -29,6 +29,9 @@ class Seed:
     booking: str
     calendar: str
     blocked_period: str
+    quota: str
+    grant: str
+    allowance: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -79,7 +82,42 @@ def seed(client: TestClient) -> Seed:
             "external_id": "bp-1",
         },
     )["id"]
-    return Seed(workspace, resource_type, resource, node, group, booking_type, booking, calendar, blocked_period)
+    quota = create(
+        client,
+        "/quotas",
+        {
+            "workspace_id": workspace,
+            "name": "Acme leave",
+            "booking_type_ids": [booking_type],
+            "unit": "days",
+            "per": "resource",
+            "period": "year",
+            "allowance": 25,
+            "external_id": "q-1",
+        },
+    )["id"]
+    grant = create(
+        client,
+        f"/quotas/{quota}/grants",
+        {"subject": resource, "amount": 3, "valid_from": "2026-01-01", "external_id": "g-1"},
+    )["id"]
+    allowance = create(
+        client, f"/quotas/{quota}/allowances", {"subject": resource, "amount": 30, "valid_from": "2026-01-01"}
+    )["id"]
+    return Seed(
+        workspace,
+        resource_type,
+        resource,
+        node,
+        group,
+        booking_type,
+        booking,
+        calendar,
+        blocked_period,
+        quota,
+        grant,
+        allowance,
+    )
 
 
 def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
@@ -104,6 +142,14 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "working_time": get(f"/calendars/{a.calendar}/working-time", **window),
         "blocked_periods": get("/blocked-periods", workspace_id=a.workspace),
         "blocked_period": get(f"/blocked-periods/{a.blocked_period}"),
+        "history": get(f"/bookings/{a.booking}/history"),
+        "quotas": get("/quotas", workspace_id=a.workspace),
+        "quota": get(f"/quotas/{a.quota}"),
+        "balances": get(f"/quotas/{a.quota}/balances", date="2026-12-14"),
+        "grants": get(f"/quotas/{a.quota}/grants"),
+        "grant": get(f"/quota-grants/{a.grant}"),
+        "allowances": get(f"/quotas/{a.quota}/allowances"),
+        "allowance": get(f"/quota-allowances/{a.allowance}"),
     }
 
 
@@ -293,6 +339,7 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "from": at(0), "to": at(23)}))
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "external_id": "b-1"}))
+    not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "status": "confirmed"}))
 
 
 @check("POST", "/bookings")
@@ -436,6 +483,138 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/blocked-periods/{blocked_period_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/blocked-periods/{a.blocked_period}"))
+
+
+@check("POST", "/bookings/{booking_id}/approve")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/bookings/{a.booking}/approve"))
+    not_found(b.post(f"/v1/bookings/{a.booking}/approve", json={"comment": "Mine"}, headers={"If-Match": '"1"'}))
+
+
+@check("POST", "/bookings/{booking_id}/decline")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/bookings/{a.booking}/decline", json={"comment": "Mine"}))
+
+
+@check("POST", "/bookings/{booking_id}/cancel")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/bookings/{a.booking}/cancel"))
+
+
+@check("GET", "/bookings/{booking_id}/history")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/bookings/{a.booking}/history"))
+
+
+QUOTA = {"name": "Mine", "unit": "days", "per": "resource", "period": "year"}
+
+
+def own_quota(b: TestClient) -> str:
+    own = lab(b, "Globex")
+    return create(b, "/quotas", {**QUOTA, "workspace_id": own.workspace, "booking_type_ids": [own.booking_type]})["id"]
+
+
+@check("GET", "/quotas")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/quotas", params={"workspace_id": a.workspace}))
+    not_found(b.get("/v1/quotas", params={"workspace_id": a.workspace, "external_id": "q-1"}))
+
+
+@check("POST", "/quotas")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.post("/v1/quotas", json={**QUOTA, "workspace_id": a.workspace, "booking_type_ids": [a.booking_type]})
+    reference_not_found(response, "workspace_id")
+    own = lab(b, "Globex")
+    response = b.post("/v1/quotas", json={**QUOTA, "workspace_id": own.workspace, "booking_type_ids": [a.booking_type]})
+    reference_not_found(response, "booking_type_ids", 0)
+    mine = {**QUOTA, "workspace_id": own.workspace, "booking_type_ids": [own.booking_type], "external_id": "q-1"}
+    assert create(b, "/quotas", mine)["id"] != a.quota
+
+
+@check("GET", "/quotas/{quota_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/quotas/{a.quota}"))
+
+
+@check("PATCH", "/quotas/{quota_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/quotas/{a.quota}", json={"name": "Taken over"}))
+    mine = own_quota(b)
+    reference_not_found(
+        b.patch(f"/v1/quotas/{mine}", json={"booking_type_ids": [a.booking_type]}), "booking_type_ids", 0
+    )
+
+
+@check("DELETE", "/quotas/{quota_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/quotas/{a.quota}"))
+
+
+@check("GET", "/quotas/{quota_id}/balances")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/quotas/{a.quota}/balances"))
+    reference_not_found(b.get(f"/v1/quotas/{own_quota(b)}/balances", params={"subject": a.resource}), "subject", 0)
+
+
+@check("POST", "/quotas/{quota_id}/recompute")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/quotas/{a.quota}/recompute"))
+    reference_not_found(b.post(f"/v1/quotas/{own_quota(b)}/recompute", json={"subject": a.resource}), "subject")
+
+
+@check("GET", "/quotas/{quota_id}/grants")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/quotas/{a.quota}/grants"))
+    not_found(b.get(f"/v1/quotas/{a.quota}/grants", params={"subject": a.resource}))
+
+
+@check("POST", "/quotas/{quota_id}/grants")
+def _(b: TestClient, a: Seed) -> None:
+    grant = {"subject": a.resource, "amount": 1, "valid_from": "2026-01-01"}
+    not_found(b.post(f"/v1/quotas/{a.quota}/grants", json=grant))
+    reference_not_found(b.post(f"/v1/quotas/{own_quota(b)}/grants", json=grant), "subject")
+
+
+@check("GET", "/quota-grants/{grant_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/quota-grants/{a.grant}"))
+
+
+@check("PATCH", "/quota-grants/{grant_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/quota-grants/{a.grant}", json={"amount": 99}))
+
+
+@check("DELETE", "/quota-grants/{grant_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/quota-grants/{a.grant}"))
+
+
+@check("GET", "/quotas/{quota_id}/allowances")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/quotas/{a.quota}/allowances"))
+
+
+@check("POST", "/quotas/{quota_id}/allowances")
+def _(b: TestClient, a: Seed) -> None:
+    allowance = {"subject": a.resource, "amount": 1, "valid_from": "2027-01-01"}
+    not_found(b.post(f"/v1/quotas/{a.quota}/allowances", json=allowance))
+    reference_not_found(b.post(f"/v1/quotas/{own_quota(b)}/allowances", json=allowance), "subject")
+
+
+@check("GET", "/quota-allowances/{allowance_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/quota-allowances/{a.allowance}"))
+
+
+@check("PATCH", "/quota-allowances/{allowance_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/quota-allowances/{a.allowance}", json={"amount": 99}))
+
+
+@check("DELETE", "/quota-allowances/{allowance_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/quota-allowances/{a.allowance}"))
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

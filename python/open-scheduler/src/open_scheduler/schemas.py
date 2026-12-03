@@ -62,6 +62,7 @@ __all__ = [
     "HoursIn",
     "IntervalOut",
     "IsoDuration",
+    "LocalDate",
     "NodeIn",
     "NodeOut",
     "NodePatch",

@@ -1,10 +1,21 @@
-"""Bookings (spec §5.4, §5.5): every booking response carries `ETag: "<version>"`; writes honour `If-Match`."""
+"""Bookings (spec §5.4, §5.5; M2 spec §5, §8.5): every booking response carries `ETag: "<version>"` (except dry runs,
+which save nothing); writes honour `If-Match`."""
 
 import uuid
+from typing import Annotated, Any
 
-from fastapi import Response
+from fastapi import Query, Response
 
-from ...schemas import BookingIn, BookingOut, BookingPatch, BookingWrite, Page
+from ...schemas import (
+    BookingIn,
+    BookingOut,
+    BookingPatch,
+    BookingStatusName,
+    BookingWrite,
+    Page,
+    StatusChangeIn,
+    StatusChangeOut,
+)
 from ..routing import (
     Cursor,
     ExternalIdFilter,
@@ -24,6 +35,20 @@ __all__ = ["bookings"]
 
 bookings = make_router("bookings")
 
+DryRun = Annotated[
+    bool,
+    Query(
+        description="Run every check and save nothing: the answer is 200 and adds `usage`, what the booking would "
+        "use of each quota."
+    ),
+]
+StatusFilter = Annotated[
+    list[BookingStatusName] | None, Query(alias="status", description="Only bookings with one of these statuses.")
+]
+_DRY_RUN: dict[int | str, dict[str, Any]] = {
+    200: {"description": "A dry run: the booking as it would be saved, its warnings and usage.", "model": BookingWrite}
+}
+
 
 @bookings.get("/bookings", responses=problems())
 def list_bookings(
@@ -32,20 +57,28 @@ def list_bookings(
     start: OptionalTimeFrom = None,
     end: OptionalTimeTo = None,
     external_id: ExternalIdFilter = None,
+    statuses: StatusFilter = None,
     limit: Limit = 100,
     cursor: Cursor = None,
 ) -> Page[BookingOut]:
-    """A workspace's bookings that overlap `[from, to)` (at most 400 days), or those with `external_id`."""
-    return s.bookings.list(workspace_id, start=start, end=end, external_id=external_id, limit=limit, cursor=cursor)
+    """A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, or those with
+    one of `status`: at least one of the three, and all of those given apply. Every status by default."""
+    return s.bookings.list(
+        workspace_id, start=start, end=end, external_id=external_id, statuses=statuses, limit=limit, cursor=cursor
+    )
 
 
-@bookings.post("/bookings", status_code=201, responses=problems(409, 415))
-def create_booking(s: Session, body: BookingIn, response: Response) -> BookingWrite:
-    """The workspace comes from the booking type. 422 when the type's grid, its rules or a blocked period reject it
-    (one item per broken rule), else 409 `booking.conflict` when the capacity check does; `warnings` lists what was
-    let through: overflows and broken rules that only warn."""
-    created = s.bookings.create(body)
-    set_etag(response, created.version)
+@bookings.post("/bookings", status_code=201, responses={**problems(409, 415), **_DRY_RUN})
+def create_booking(s: Session, body: BookingIn, response: Response, dry_run: DryRun = False) -> BookingWrite:
+    """The workspace comes from the booking type. 422 when the type's grid, its rules, a blocked period or a quota
+    reject it (one item per broken rule), else 409 `booking.conflict` when the capacity check does; `warnings` lists
+    what was let through: overflows and broken rules that only warn. The status is `requested` when the type needs
+    approval, else `confirmed`; sending `status: confirmed` for a type that needs approval takes `booking.approve`."""
+    created = s.bookings.create(body, dry_run=dry_run)
+    if dry_run:
+        response.status_code = 200
+    else:
+        set_etag(response, created.version)
     return created
 
 
@@ -58,12 +91,20 @@ def get_booking(s: Session, booking_id: uuid.UUID, response: Response) -> Bookin
 
 @bookings.patch("/bookings/{booking_id}", responses=problems(409, 412, 415))
 def update_booking(
-    s: Session, booking_id: uuid.UUID, body: BookingPatch, response: Response, if_match: IfMatch = None
+    s: Session,
+    booking_id: uuid.UUID,
+    body: BookingPatch,
+    response: Response,
+    if_match: IfMatch = None,
+    dry_run: DryRun = False,
 ) -> BookingWrite:
-    """Changes only the properties sent; `resources`, `fields` and `metadata` are replaced as a whole. Rules are
-    checked again when the times, resources, amounts or type change, and only for what the change adds."""
-    updated = s.bookings.update(booking_id, body, expected_version=expected_version(if_match))
-    set_etag(response, updated.version)
+    """Changes only the properties sent; `resources`, `fields` and `metadata` are replaced as a whole. Rules and
+    quotas are checked again when the times, resources, amounts or type change, and only for what the change adds.
+    Such a change to a confirmed booking of a type that needs approval makes it `requested` again. A declined or
+    cancelled booking is 409 `booking.inactive`."""
+    updated = s.bookings.update(booking_id, body, expected_version=expected_version(if_match), dry_run=dry_run)
+    if not dry_run:
+        set_etag(response, updated.version)
     return updated
 
 
@@ -71,3 +112,59 @@ def update_booking(
 def delete_booking(s: Session, booking_id: uuid.UUID, if_match: IfMatch = None) -> Response:
     s.bookings.delete(booking_id, expected_version=expected_version(if_match))
     return no_content()
+
+
+# --- statuses (M2 spec §5.2, §5.3) ------------------------------------------------------------------------------------
+
+
+@bookings.post("/bookings/{booking_id}/approve", responses=problems(409, 412, 415))
+def approve_booking(
+    s: Session,
+    booking_id: uuid.UUID,
+    response: Response,
+    body: StatusChangeIn | None = None,
+    if_match: IfMatch = None,
+) -> BookingOut:
+    """`requested` → `confirmed`, with an optional comment; takes `booking.approve`. Any other status is 409
+    `booking.invalid_transition`."""
+    done = s.bookings.approve(booking_id, body.comment if body else None, expected_version=expected_version(if_match))
+    set_etag(response, done.version)
+    return done
+
+
+@bookings.post("/bookings/{booking_id}/decline", responses=problems(409, 412, 415))
+def decline_booking(
+    s: Session,
+    booking_id: uuid.UUID,
+    response: Response,
+    body: StatusChangeIn | None = None,
+    if_match: IfMatch = None,
+) -> BookingOut:
+    """`requested` → `declined`, with an optional comment; takes `booking.approve`. The booking stops counting."""
+    done = s.bookings.decline(booking_id, body.comment if body else None, expected_version=expected_version(if_match))
+    set_etag(response, done.version)
+    return done
+
+
+@bookings.post("/bookings/{booking_id}/cancel", responses=problems(409, 412, 415))
+def cancel_booking(
+    s: Session,
+    booking_id: uuid.UUID,
+    response: Response,
+    body: StatusChangeIn | None = None,
+    if_match: IfMatch = None,
+) -> BookingOut:
+    """`requested` or `confirmed` → `cancelled`, with an optional comment; takes `booking.cancel`. The booking stops
+    counting."""
+    done = s.bookings.cancel(booking_id, body.comment if body else None, expected_version=expected_version(if_match))
+    set_etag(response, done.version)
+    return done
+
+
+@bookings.get("/bookings/{booking_id}/history", responses=problems())
+def booking_history(
+    s: Session, booking_id: uuid.UUID, limit: Limit = 100, cursor: Cursor = None
+) -> Page[StatusChangeOut]:
+    """Every status the booking has had, oldest first. A comment shows only to the booking's creator and to users
+    who may approve it."""
+    return s.bookings.history(booking_id, limit=limit, cursor=cursor)
