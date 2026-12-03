@@ -149,6 +149,7 @@ export function timeline(): Timeline {
     blocked_periods: [],
     actions: ['book', 'admin'],
     allowed: { [B1]: ['update', 'delete', 'cancel'] },
+    last_seq: 0,
   };
 }
 

@@ -6022,6 +6022,10 @@
             },
             "type": "object",
             "title": "Allowed"
+          },
+          "last_seq": {
+            "type": "integer",
+            "title": "Last Seq"
           }
         },
         "type": "object",
@@ -6040,7 +6044,8 @@
           "non_working",
           "blocked_periods",
           "actions",
-          "allowed"
+          "allowed",
+          "last_seq"
         ],
         "title": "TimelineOut",
         "description": "Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8). Each requested or\nconfirmed booking of the window shows once (M3 spec §4.7): in `bookings`, `private_bookings`, `others` or the load\nof `busy`."

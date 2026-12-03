@@ -12,12 +12,11 @@ from typing import Any
 from sqlalchemy import select
 
 from ..errors import EventsExpired
-from ..hooks import BookingFacts
 from ..schemas import BookingOut, EventOut, EventPage, QuotaOut, ResourceOut, SeriesOut
-from ..storage.models import Event, EventCounter
-from ..storage.tenant import OSSession
-from . import access
+from ..storage.models import Event
+from . import events
 from .context import Context
+from .event_facts import asked
 from .visibility import Visibility
 
 __all__ = ["Events"]
@@ -40,11 +39,11 @@ class Events:
         with self._ctx.read() as s:
             self._ctx.authorize("tenant.admin", None)
             if after is None:
-                return EventPage(items=[], last_seq=_counter(s, self._ctx.tenant_id)[0])
+                return EventPage(items=[], last_seq=events.position(s, self._ctx.tenant_id)[0])
             rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
             # The counter after the events: a prune that commits between the two reads shows in it, so the reader
             # starts again instead of skipping what the prune took (each read sees the latest commits on PostgreSQL).
-            last, pruned = _counter(s, self._ctx.tenant_id)
+            last, pruned = events.position(s, self._ctx.tenant_id)
             if after < pruned or after > last:
                 raise EventsExpired(
                     f"the log holds the events after {pruned} up to {last}: start again from now",
@@ -99,7 +98,7 @@ class _Reader:
         known = after_facts if after_facts is not None else before_facts
         assert known is not None, f"event {row.seq} has no facts"
         target = model.model_validate(row.data)
-        facts = self._facts(target, known)
+        facts = asked(self._user_id, target, known)
         visibility = self._visibility
         if not visibility.booking(target, facts=facts):
             return None
@@ -109,7 +108,7 @@ class _Reader:
         changes = row.changes
         if changes and before_facts is not None and after_facts is not None:
             before = model.model_validate({**row.data, **changes})
-            then = self._facts(before, before_facts)
+            then = asked(self._user_id, before, before_facts)
             if not visibility.booking(before, facts=then):
                 changes = None  # the reader may not see the subject as it was
             else:
@@ -139,21 +138,6 @@ class _Reader:
         quota = QuotaOut.model_validate(known["quota"])
         subject: str = row.data["subject"]
         return self._visibility.quota_subject_then(quota, subject, known.get("user_id"), counted_private=True)
-
-    def _facts(self, target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> BookingFacts:
-        """What the user was to the booking or series, from an event's facts."""
-        users: Mapping[str, str] = known["users"]
-        listed = [users[id] for id in known["resources"] if id in users]
-        private = known["privacy"] == "private"
-        return access.booking_facts(
-            self._user_id, target.booked_for, target.created_by, list(dict.fromkeys(listed)), private=private
-        )
-
-
-def _counter(s: OSSession, tenant_id: str) -> tuple[int, int]:
-    """The tenant's last seq and how far its log is pruned."""
-    counter = s.get(EventCounter, tenant_id)
-    return (counter.last_seq, counter.pruned_through) if counter is not None else (0, 0)
 
 
 def _without_fields(data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:

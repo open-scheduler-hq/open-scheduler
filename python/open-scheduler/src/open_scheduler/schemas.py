@@ -67,6 +67,15 @@ __all__ = [
     "HoursIn",
     "IntervalOut",
     "IsoDuration",
+    "LiveBookingOp",
+    "LiveBookingRemovedOp",
+    "LiveOp",
+    "LiveOps",
+    "LiveOtherOp",
+    "LiveOtherRemovedOp",
+    "LivePrivateOp",
+    "LivePrivateRemovedOp",
+    "LiveReloadOp",
     "LocalDate",
     "NodeIn",
     "NodeOut",
@@ -1416,6 +1425,84 @@ class TimelineOut(_Out):
     blocked_periods: list[BlockedPeriodOut]  # the workspace's, overlapping the window
     actions: list[WorkspaceAction]  # what the host's hook allows in the workspace
     allowed: dict[uuid.UUID, list[BookingAction]]  # for each booking listed, what the hook allows on it
+    last_seq: int  # the log's last seq, read first: the timeline holds at least the events up to it (M3 spec §6.1)
+
+
+# --- live updates (M3 spec §6.2) --------------------------------------------------------------------------------------
+
+
+class LiveBookingOp(_Out):
+    """Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with
+    it."""
+
+    op: Literal["booking"]
+    booking: BookingOut
+    allowed: list[BookingAction]
+
+
+class LiveBookingRemovedOp(_Out):
+    """Remove the booking from `bookings`."""
+
+    op: Literal["booking_removed"]
+    id: uuid.UUID
+
+
+class LivePrivateOp(_Out):
+    """Put the block in `private_bookings`."""
+
+    op: Literal["private"]
+    block: PrivateBookingOut
+
+
+class LivePrivateRemovedOp(_Out):
+    """Remove the block from `private_bookings` (`id`: the block's)."""
+
+    op: Literal["private_removed"]
+    id: uuid.UUID
+
+
+class LiveOtherOp(_Out):
+    """Put another workspace's booking in `others`, unless the client holds a later version; its type and workspace,
+    as `other_booking_types` and `other_workspaces` name them."""
+
+    op: Literal["other"]
+    booking: BookingOut
+    booking_type: OtherBookingTypeOut
+    workspace: OtherWorkspaceOut
+
+
+class LiveOtherRemovedOp(_Out):
+    """Remove the booking from `others`."""
+
+    op: Literal["other_removed"]
+    id: uuid.UUID
+
+
+class LiveReloadOp(_Out):
+    """Load the timeline again (at most once a second) and go on. `reason`: the kind of record whose change the ops
+    don't carry (`workspace`, `node`, `booking_type`, …), or `busy` when another workspace's booking changed its load
+    on the tree."""
+
+    op: Literal["reload"]
+    reason: str
+
+
+LiveOp = Annotated[
+    LiveBookingOp
+    | LiveBookingRemovedOp
+    | LivePrivateOp
+    | LivePrivateRemovedOp
+    | LiveOtherOp
+    | LiveOtherRemovedOp
+    | LiveReloadOp,
+    Field(discriminator="op"),
+]
+
+
+class LiveOps(_Out):
+    """One message of a workspace's stream: the ops one event makes in the user's timeline, applied in order."""
+
+    ops: list[LiveOp]
 
 
 # --- events (M3 spec §5) ----------------------------------------------------------------------------------------------

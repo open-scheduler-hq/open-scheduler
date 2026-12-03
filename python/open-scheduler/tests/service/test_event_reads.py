@@ -12,19 +12,18 @@ as the reader may see it:
 `last_seq` is the last seq looked at; without `after` there are no events, and the current `last_seq`; an `after` below
 what pruning kept or above the last seq is 410 `events.expired`."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import update
-from starlette.requests import Request
 
 from open_scheduler.engine import Blocks
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import EventsExpired, Forbidden
-from open_scheduler.hooks import AuthCheck, BookingFacts, User
+from open_scheduler.hooks import BookingFacts, User
 from open_scheduler.schemas import (
     BookingPatch,
     BookingTypeOut,
@@ -42,39 +41,12 @@ from open_scheduler.storage import Database
 from open_scheduler.storage.models import EventCounter
 
 from .build import at, book, booking_type, place, resource, resource_type, workspace
+from .rules import Rules, always, private_unless_involved
 from .series_build import repeat, week
 
 AGENDA = FieldDef(key="agenda", label="Agenda", type=FieldType.TEXT, private=True)
 ROOM = FieldDef(key="room", label="Room", type=FieldType.TEXT)
 SALARY = FieldDef(key="salary", label="Salary", type=FieldType.NUMBER, private=True)
-
-
-class Rules:
-    """A host that refuses each action of `refuse` when its predicate holds for the check, and allows the rest."""
-
-    def __init__(self) -> None:
-        self.refuse: dict[str, Callable[[AuthCheck], bool]] = {}
-        self.checks: list[AuthCheck] = []
-
-    def get_tenant_id(self, request: Request) -> str:
-        return "acme"
-
-    def get_current_user(self, request: Request) -> User | None:
-        return None
-
-    def authorize(self, check: AuthCheck) -> bool:
-        self.checks.append(check)
-        rule = self.refuse.get(check.action)
-        return rule is None or not rule(check)
-
-
-def private_unless_involved(check: AuthCheck) -> bool:
-    """`booking.view` as the ready-made model answers it for someone without `booking.view_private`."""
-    return check.booking is not None and check.booking.private and not check.booking.involved
-
-
-def always(check: AuthCheck) -> bool:
-    return True
 
 
 @dataclass

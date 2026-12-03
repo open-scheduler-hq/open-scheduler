@@ -31,6 +31,7 @@ __all__ = [
     "created",
     "deleted",
     "pending",
+    "position",
     "prune",
     "tenants_to_prune",
     "updated",
@@ -174,6 +175,12 @@ class PruneResult:
     deleted: int
     tenants: int
     before: datetime
+
+
+def position(s: OSSession, tenant_id: str) -> tuple[int, int]:
+    """The tenant's last seq and how far its log is pruned: (0, 0) before its first event."""
+    counter = s.get(EventCounter, tenant_id)
+    return (counter.last_seq, counter.pruned_through) if counter is not None else (0, 0)
 
 
 def tenants_to_prune(engine: Engine) -> list[str]:

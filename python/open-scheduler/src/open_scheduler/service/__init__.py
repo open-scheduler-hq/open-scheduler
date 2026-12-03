@@ -26,6 +26,7 @@ from .calendars import Calendars
 from .context import Context, system_clock
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
+from .live import Live
 from .nodes import Nodes
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
@@ -58,6 +59,7 @@ class SchedulerSession:
         self.roles = Roles(ctx)
         self.role_assignments = RoleAssignments(ctx)
         self.events = Events(ctx)
+        self.live = Live(ctx)
 
     @property
     def tenant_id(self) -> str:

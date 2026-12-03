@@ -27,7 +27,7 @@ from . import access
 from .context import BookingTarget, Context, field_defs
 from .convert import booking_out
 
-__all__ = ["PRIVATE_BLOCK_NAMESPACE", "SplitIds", "Visibility", "private_block", "redact_fields"]
+__all__ = ["PRIVATE_BLOCK_NAMESPACE", "SplitIds", "Visibility", "private_block", "private_block_id", "redact_fields"]
 
 # Private blocks' ids are name-based UUIDs of the bookings' ids in this namespace (M3 spec §4.7). Never change it:
 # clients keep blocks by id across loads.
@@ -291,10 +291,15 @@ def redact_fields(values: Mapping[str, object], defs: Sequence[FieldDef]) -> dic
     return {key: value for key, value in values.items() if key not in private}
 
 
+def private_block_id(booking_id: uuid.UUID) -> uuid.UUID:
+    """The id of a booking's private block: the same across changes, without telling when the booking was made."""
+    return uuid.uuid5(PRIVATE_BLOCK_NAMESPACE, str(booking_id))
+
+
 def private_block(booking: BookingOut, label: str) -> PrivateBookingOut:
     """A booking the user may not view, as the timeline shows it (M3 spec §4.7)."""
     return PrivateBookingOut(
-        id=uuid.uuid5(PRIVATE_BLOCK_NAMESPACE, str(booking.id)),
+        id=private_block_id(booking.id),
         resources=booking.resources,
         start=booking.start,
         end=booking.end,

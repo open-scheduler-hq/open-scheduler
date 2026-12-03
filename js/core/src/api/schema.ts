@@ -3070,6 +3070,8 @@ export interface components {
             allowed: {
                 [key: string]: ("update" | "delete" | "cancel" | "approve")[];
             };
+            /** Last Seq */
+            last_seq: number;
         };
         /**
          * UsageOut

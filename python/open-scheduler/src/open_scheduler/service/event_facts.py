@@ -2,15 +2,17 @@
 an event without another query, before and after the change. They're internal and never leave the server."""
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
+from ..hooks import BookingFacts
+from ..schemas import BookingOut, SeriesOut
 from ..storage.models import Booking, BookingSeries, BookingType, Workspace
 from ..storage.tenant import OSSession
 from . import access
 from .context import field_defs
 
-__all__ = ["facts", "of_booking", "of_series", "pair"]
+__all__ = ["asked", "facts", "of_booking", "of_series", "pair"]
 
 _CACHE = "open_scheduler.event_facts"
 Facts = dict[str, Any]
@@ -39,6 +41,15 @@ def facts(s: OSSession, booking_type: BookingType, resource_ids: Iterable[uuid.U
             "workspace_name": workspace.name if workspace is not None else "",
         }
     return cache[key]
+
+
+def asked(user_id: str, target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> BookingFacts:
+    """What the user was to the booking or series when the event happened, from its facts (`known`), as the hook is
+    asked about it (M3 spec §5.3, §6.3)."""
+    users: Mapping[str, str] = known["users"]
+    listed = list(dict.fromkeys(users[id] for id in known["resources"] if id in users))
+    private = known["privacy"] == "private"
+    return access.booking_facts(user_id, target.booked_for, target.created_by, listed, private=private)
 
 
 def pair(before: Facts | None, after: Facts | None) -> dict[str, Facts | None]:

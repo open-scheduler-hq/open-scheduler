@@ -1,0 +1,249 @@
+"""What a viewer gets (M3 spec §6.3): the changes of one user's timeline of one workspace, event by event.
+
+For each event, the stream works out how its subject looked to the user before the change and after it, from the
+event's data, changes and facts and the host's hook, never from a booking query, and sends the ops that turn the first
+into the second. Nothing when they look the same: a viewer learns that a block moved, not that a sick leave was
+approved or its note edited. What the ops don't carry, the client loads again (`reload`); `forbidden` and `gone` end
+the stream.
+
+The stream's idea of the workspace's tree is read when it opens, and again after each change of the tree's nodes or
+of the resources on it, when the client loads the timeline again too.
+"""
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Literal
+
+from sqlalchemy import select
+
+from ..errors import EventsExpired
+from ..hooks import BookingFacts
+from ..schemas import (
+    BookingOut,
+    LiveBookingOp,
+    LiveBookingRemovedOp,
+    LiveOp,
+    LiveOtherOp,
+    LiveOtherRemovedOp,
+    LivePrivateOp,
+    LivePrivateRemovedOp,
+    LiveReloadOp,
+    OtherBookingTypeOut,
+    OtherWorkspaceOut,
+    WorkspaceOut,
+)
+from ..storage.models import Event, Workspace, WorkspaceNode
+from ..storage.tenant import OSSession
+from . import events
+from .context import Context, get_or_404
+from .convert import workspace_out
+from .event_facts import asked
+from .timeline import Place, booking_actions, place
+from .visibility import Visibility, private_block, private_block_id
+
+__all__ = ["Change", "Ending", "Live", "LiveBatch", "ViewerState"]
+
+Ending = Literal["restart", "forbidden", "gone"]
+Change = list[LiveOp] | Ending
+
+_RELOAD_ANYWHERE = frozenset({"booking_type", "calendar", "resource_type"})  # another workspace's types name `others`
+_ROLES = frozenset({"role", "role_assignment"})
+
+
+@dataclass
+class ViewerState:
+    """What one user's stream of one workspace knows besides the log: the workspace as last seen, and the resources
+    of its tree, read when the stream opens and again when the tree changes."""
+
+    workspace: WorkspaceOut
+    tree: frozenset[uuid.UUID]
+
+
+@dataclass(frozen=True)
+class LiveBatch:
+    """What the events a call looked at change for the user: each event that changes something, with its seq and its
+    ops, or the ending that stops the stream (then the last item); `last_seq`, the last seq looked at."""
+
+    items: list[tuple[int, Change]]
+    last_seq: int
+
+
+class Live:
+    """The changes a workspace's stream sends one user (M3 spec §6): `open` it, then ask for the `changes` after a seq,
+    again and again. A host with a transport of its own (a WebSocket, say) can use it as the stream does."""
+
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def open(self, workspace_id: uuid.UUID) -> ViewerState:
+        """404 for a workspace that doesn't exist; `workspace.view`."""
+        with self._ctx.read() as s:
+            workspace = workspace_out(get_or_404(s, Workspace, workspace_id))
+            self._ctx.authorize("workspace.view", workspace)
+            return ViewerState(workspace, _tree(s, workspace_id))
+
+    def changes(self, viewer: ViewerState, after: int, *, limit: int = 100) -> LiveBatch:
+        """Looks at up to `limit` events after `after`, in order, and returns what each changes for the user, up to the
+        first ending. 410 `events.expired` for an `after` below what pruning kept, or past the log's last seq."""
+        with self._ctx.read() as s:
+            rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
+            last, pruned = events.position(s, self._ctx.tenant_id)  # after the rows, as the log's reader does
+            if after < pruned or after > last:
+                raise EventsExpired(
+                    f"the log holds the events after {pruned} up to {last}: start again from now",
+                    params={"after": after},
+                )
+            looking = _Looking(self._ctx, s, viewer)
+            items: list[tuple[int, Change]] = []
+            looked = after
+            for row in rows:
+                looked = row.seq
+                found = looking.change(row)
+                if found:
+                    items.append((row.seq, found))
+                    if isinstance(found, str):
+                        break
+            return LiveBatch(items, looked)
+
+
+class _Looking:
+    """One call's look at the events, in one read."""
+
+    def __init__(self, ctx: Context, s: OSSession, viewer: ViewerState) -> None:
+        self._ctx = ctx
+        self._s = s
+        self._viewer = viewer
+        self._visibility = Visibility(ctx, s)
+
+    def change(self, row: Event) -> Change | None:
+        """What the event changes for the user: ops, an ending, or nothing."""
+        kind, viewer = row.subject_kind, self._viewer
+        ours = row.workspace_id == viewer.workspace.id
+        if kind == "booking":
+            return self._booking(row)
+        if kind == "workspace":
+            return self._workspace(row)
+        if kind == "node":
+            return self._reload(kind, tree=True) if ours else None
+        if kind == "blocked_period":
+            return self._reload(kind) if ours else None
+        if kind in _RELOAD_ANYWHERE:
+            return self._reload(kind)
+        if kind == "resource" and row.subject_id in viewer.tree:
+            return self._reload(kind, tree=row.type == "resource.deleted")  # its nodes went with it
+        if kind == "resource" and "user_id" in (row.changes or {}):
+            return self._reload(kind)  # whose resource it is changes who's in its bookings
+        if kind in _ROLES:
+            self._ctx.forget_assignments(self._s)
+            if not self._ctx.allowed("workspace.view", viewer.workspace):
+                return "forbidden"
+            return self._reload(kind)
+        return None  # series (their occurrences' events carry them), quotas, other workspaces' trees, …
+
+    def _workspace(self, row: Event) -> Change | None:
+        viewer = self._viewer
+        if row.subject_id == viewer.workspace.id:
+            if row.type == "workspace.deleted":
+                return "gone"
+            viewer.workspace = WorkspaceOut.model_validate(row.data)
+            return self._reload("workspace")
+        if row.type == "workspace.deleted" or "name" in (row.changes or {}):
+            return self._reload("workspace")  # its bookings went with it, without events; or `others` name it
+        return None
+
+    def _reload(self, reason: str, *, tree: bool = False) -> list[LiveOp]:
+        """The client loads the timeline again; when `tree` changed, the stream reads it again too."""
+        if tree:
+            self._viewer.tree = _tree(self._s, self._viewer.workspace.id)
+        return [LiveReloadOp(op="reload", reason=reason)]
+
+    def _booking(self, row: Event) -> list[LiveOp]:
+        """The ops that move the booking from where the user saw it before the change to where they see it after:
+        the list it left, then the list it joined (M3 spec §6.3)."""
+        known_before: Mapping[str, Any] | None = row.facts.get("before")
+        known_after: Mapping[str, Any] | None = row.facts.get("after")
+        before = after = None
+        if row.type == "booking.deleted":
+            before = BookingOut.model_validate(row.data)
+        else:
+            after = BookingOut.model_validate(row.data)
+            if row.type != "booking.created":
+                before = BookingOut.model_validate({**row.data, **(row.changes or {})})
+        was, now = self._place(before, known_before), self._place(after, known_after)
+        ops: list[LiveOp] = []
+        if was == "bookings" and now != "bookings":
+            ops.append(LiveBookingRemovedOp(op="booking_removed", id=row.subject_id))
+        if was == "private_bookings" and now != "private_bookings":
+            ops.append(LivePrivateRemovedOp(op="private_removed", id=private_block_id(row.subject_id)))
+        if was == "others" and now != "others":
+            ops.append(LiveOtherRemovedOp(op="other_removed", id=row.subject_id))
+        if after is not None and known_after is not None:
+            facts = asked(self._ctx.user.id, after, known_after)
+            if now == "bookings":
+                shown = self._redacted(after, known_after, facts)
+                allowed = booking_actions(self._ctx, shown, facts=facts)
+                ops.append(LiveBookingOp(op="booking", booking=shown, allowed=allowed))
+            elif now == "private_bookings":
+                block = private_block(after, known_after["label"])
+                if (
+                    was != "private_bookings"
+                    or before is None
+                    or known_before is None
+                    or block != private_block(before, known_before["label"])
+                ):
+                    ops.append(LivePrivateOp(op="private", block=block))
+            elif now == "others":
+                ops.append(self._other(after, known_after, facts))
+        if self._share(before, was) != self._share(after, now):
+            ops.append(LiveReloadOp(op="reload", reason="busy"))  # the tree's busy load changed: the client sums it
+        return ops
+
+    def _place(self, booking: BookingOut | None, known: Mapping[str, Any] | None) -> Place | None:
+        """Where the user saw (or sees) the booking, with the event's facts."""
+        if booking is None or known is None:
+            return None
+        facts = asked(self._ctx.user.id, booking, known)
+        viewable = partial(self._visibility.booking, booking, facts=facts)
+        return place(self._viewer.workspace.id, self._viewer.tree, booking, known["blocks"], viewable)
+
+    def _redacted(self, booking: BookingOut, known: Mapping[str, Any], facts: BookingFacts) -> BookingOut:
+        """The booking without the private fields the user may not see (M3 spec §4.6)."""
+        keys: list[str] = known["private_keys"]
+        if self._visibility.private_fields(booking, keys, facts=facts):
+            return booking
+        return booking.model_copy(update={"fields": {k: v for k, v in booking.fields.items() if k not in keys}})
+
+    def _other(self, booking: BookingOut, known: Mapping[str, Any], facts: BookingFacts) -> LiveOtherOp:
+        """Another workspace's booking, with its type and workspace as the timeline names them."""
+        return LiveOtherOp(
+            op="other",
+            booking=self._redacted(booking, known, facts),
+            booking_type=OtherBookingTypeOut(
+                id=booking.booking_type_id,
+                workspace_id=booking.workspace_id,
+                name=known["type_name"],
+                color=known["type_color"],
+            ),
+            workspace=OtherWorkspaceOut(id=booking.workspace_id, name=known["workspace_name"]),
+        )
+
+    def _share(self, booking: BookingOut | None, placed: Place | None) -> object:
+        """Another workspace's booking's load on the tree, as `busy` sums it: its times and what it takes of each
+        resource of the tree; None when it isn't part of `busy`."""
+        if booking is None or placed != "busy":
+            return None
+        tree = self._viewer.tree
+        taken = sorted(((a.resource_id, a.amount) for a in booking.resources if a.resource_id in tree), key=_first)
+        return (booking.start, booking.end, taken)
+
+
+def _first(pair: tuple[uuid.UUID, object]) -> uuid.UUID:
+    return pair[0]
+
+
+def _tree(s: OSSession, workspace_id: uuid.UUID) -> frozenset[uuid.UUID]:
+    """The resources of the workspace's tree."""
+    found = select(WorkspaceNode.resource_id).where(WorkspaceNode.workspace_id == workspace_id)
+    return frozenset(id for id in s.scalars(found) if id is not None)

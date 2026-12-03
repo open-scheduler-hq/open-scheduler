@@ -193,6 +193,10 @@ class Context:
             known.update(access.private_types(s, missing))
         return known
 
+    def forget_assignments(self, s: OSSession) -> None:
+        """Read the user's role assignments again at the next check (a stream that saw them change)."""
+        s.info.pop(_ASSIGNMENTS, None)
+
     def _assignments(self, s: OSSession) -> access.Assignments:
         """The user's role assignments, read once per operation."""
         found: access.Assignments | None = s.info.get(_ASSIGNMENTS)

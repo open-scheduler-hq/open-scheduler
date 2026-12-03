@@ -15,20 +15,26 @@ What the user may do comes from the host's hook (M3 spec §3.8): `workspace.book
 workspace, and for each booking in `bookings` `booking.update`, `.delete`, `.cancel` and `.approve`, each with the
 booking's facts. `approve` is asked of confirmed bookings too: an edit can send one back for approval, and the UI
 offers it only when the status fits.
+
+`last_seq`, the log's last seq, is read before anything else, so the timeline holds at least the events up to it: a
+stream opened after it misses nothing (M3 spec §6.1). Where each booking shows is `place`, which the stream shares.
 """
 
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 from itertools import pairwise
+from typing import Literal
 
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import localized, non_working
 from ..engine.fields import FieldDef
+from ..hooks import BookingFacts
 from ..schemas import (
     BookingAction,
     BookingOut,
@@ -50,6 +56,7 @@ from ..storage.models import (
     Workspace,
     WorkspaceNode,
 )
+from . import events
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import EARLIEST_CALENDAR_TIME, LATEST_CALENDAR_TIME, Context, check_window, field_defs, get_or_404
 from .convert import (
@@ -63,10 +70,41 @@ from .convert import (
 )
 from .visibility import Visibility, private_block
 
-__all__ = ["build_timeline", "busy_blocks"]
+__all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place"]
 
 _WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (("book", "workspace.book"), ("admin", "workspace.admin"))
 _BOOKING_ACTIONS: tuple[BookingAction, ...] = ("update", "delete", "cancel", "approve")
+_BLOCKING = frozenset({Blocks.EVERYWHERE.value, Blocks.SHARED.value})
+
+Place = Literal["bookings", "private_bookings", "others", "busy"]
+
+
+def place(
+    workspace_id: uuid.UUID,
+    tree: Collection[uuid.UUID],
+    booking: BookingOut,
+    blocks: str,
+    viewable: Callable[[], bool],
+) -> Place | None:
+    """Where the timeline of `workspace_id`, whose tree holds the resources `tree`, shows the booking (M3 spec §4.7):
+    an active booking of the workspace in `bookings` when the user may view it, else in `private_bookings`; an active
+    booking of another workspace whose type blocks `everywhere` or `shared` (`blocks`) on a resource of the tree in
+    `others` when the user may view it, else in the load of `busy`; anything else nowhere. `viewable` asks
+    `booking.view`, only when the answer matters."""
+    if booking.status not in ACTIVE_STATUSES:
+        return None
+    if booking.workspace_id == workspace_id:
+        return "bookings" if viewable() else "private_bookings"
+    if blocks not in _BLOCKING or not any(a.resource_id in tree for a in booking.resources):
+        return None
+    return "others" if viewable() else "busy"
+
+
+def booking_actions(ctx: Context, booking: BookingOut, *, facts: BookingFacts | None = None) -> list[BookingAction]:
+    """What the user may do with a booking the timeline lists in `bookings`: each check with `facts`, or else the facts
+    derived from the rows (`Visibility.prime` read them); without hooks, everything is allowed and nothing is
+    derived."""
+    return [name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)]
 
 
 def busy_blocks(
@@ -99,6 +137,7 @@ def build_timeline(
 ) -> TimelineOut:
     """`locale` picks the language of holiday names (None: each country's own)."""
     with ctx.read() as s:
+        last_seq = events.position(s, ctx.tenant_id)[0]  # first: the timeline holds at least the events up to it
         workspace = get_or_404(s, Workspace, workspace_id)
         workspace_view = workspace_out(workspace)
         ctx.authorize("workspace.view", workspace_view)
@@ -163,11 +202,16 @@ def build_timeline(
         found = [booking_out(b, booking_defs[b.booking_type_id]) for b in bookings]
         elsewhere = [booking_out(o, other_defs[o.booking_type_id]) for o in others]
         visibility.prime([*found, *elsewhere])
-        seen = {b.id: visibility.booking(b) for b in [*found, *elsewhere]}
-        listed = [visibility.redacted(b, booking_defs[b.booking_type_id]) for b in found if seen[b.id]]
+        tree = set(resource_ids)
+        blocks = {t.id: t.blocks for t in booking_types} | {id: t.blocks for id, t in other_types.items()}
+        placed = {
+            b.id: place(workspace_id, tree, b, blocks[b.booking_type_id], partial(visibility.booking, b))
+            for b in [*found, *elsewhere]
+        }
+        listed = [visibility.redacted(b, booking_defs[b.booking_type_id]) for b in found if placed[b.id] == "bookings"]
         labels = {t.id: t.private_label for t in booking_types}
-        private = [private_block(b, labels[b.booking_type_id]) for b in found if not seen[b.id]]
-        shown = [visibility.redacted(o, other_defs[o.booking_type_id]) for o in elsewhere if seen[o.id]]
+        private = [private_block(b, labels[b.booking_type_id]) for b in found if placed[b.id] == "private_bookings"]
+        shown = [visibility.redacted(o, other_defs[o.booking_type_id]) for o in elsewhere if placed[o.id] == "others"]
         shown_types = sorted({o.booking_type_id for o in shown})
         shown_workspaces = s.scalars(
             select(Workspace).where(Workspace.id.in_({o.workspace_id for o in shown})).order_by(Workspace.id)
@@ -176,7 +220,7 @@ def build_timeline(
         capacities = {r.id: r.capacity for r in resources}
         loads: dict[uuid.UUID, list[tuple[datetime, datetime, Decimal]]] = defaultdict(list)
         for other in others:
-            if seen[other.id]:
+            if placed[other.id] != "busy":
                 continue  # listed in `others`: the user sees each booking once
             for allocation in other.allocations:
                 if allocation.resource_id in capacities:
@@ -222,16 +266,11 @@ def build_timeline(
             non_working=off,
             blocked_periods=[blocked_period_out(p) for p in blocked],
             actions=[name for name, action in _WORKSPACE_ACTIONS if ctx.allowed(action, workspace_view)],
-            allowed={b.id: _booking_actions(ctx, b) for b in listed},
+            allowed={b.id: booking_actions(ctx, b) for b in listed},
+            last_seq=last_seq,
         )
 
 
 def _shown_resource(visibility: Visibility, resource: Resource, defs: Sequence[FieldDef]) -> ResourceOut:
     """A row's resource without the private fields the user may not see (M3 spec §4.6)."""
     return visibility.redacted_resource(resource_out(resource, defs), defs)
-
-
-def _booking_actions(ctx: Context, booking: BookingOut) -> list[BookingAction]:
-    """What the user may do with a booking the timeline lists in `bookings`. Each check derives the booking's facts from
-    the users `Visibility.prime` read; without hooks, everything is allowed and nothing is derived."""
-    return [name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking)]
