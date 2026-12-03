@@ -12,6 +12,9 @@ from ..schemas import (
     CalendarOut,
     HolidayRegionIn,
     NodeOut,
+    QuotaAllowanceOut,
+    QuotaGrantOut,
+    QuotaOut,
     ResourceOut,
     ResourceTypeOut,
     StatusChangeOut,
@@ -24,6 +27,9 @@ from ..storage.models import (
     BookingStatusChange,
     BookingType,
     Calendar,
+    Quota,
+    QuotaAllowance,
+    QuotaGrant,
     Resource,
     ResourceType,
     Workspace,
@@ -37,6 +43,9 @@ __all__ = [
     "booking_type_out",
     "calendar_out",
     "node_out",
+    "quota_allowance_out",
+    "quota_grant_out",
+    "quota_out",
     "resource_out",
     "resource_type_out",
     "status_change_out",
@@ -187,4 +196,52 @@ def status_change_out(c: BookingStatusChange, *, show_comment: bool) -> StatusCh
         comment=c.comment if show_comment else None,
         user_id=c.user_id,
         created_at=c.created_at,
+    )
+
+
+def quota_out(q: Quota) -> QuotaOut:
+    return QuotaOut(
+        id=q.id,
+        workspace_id=q.workspace_id,
+        name=q.name,
+        booking_type_ids=q.booking_type_ids,  # pyright: ignore[reportArgumentType]
+        unit=q.unit,  # pyright: ignore[reportArgumentType]
+        per=q.per,  # pyright: ignore[reportArgumentType]
+        period=q.period,  # pyright: ignore[reportArgumentType]
+        year_start_month=q.year_start_month,
+        allowance=q.allowance,
+        on_exceed=q.on_exceed,  # pyright: ignore[reportArgumentType]
+        description=q.description,
+        metadata=q.meta,
+        external_id=q.external_id,
+        created_at=q.created_at,
+        updated_at=q.updated_at,
+    )
+
+
+def quota_grant_out(g: QuotaGrant) -> QuotaGrantOut:
+    return QuotaGrantOut(
+        id=g.id,
+        quota_id=g.quota_id,
+        subject=g.subject,
+        amount=g.amount,
+        valid_from=g.valid_from,
+        valid_until=g.valid_until,
+        note=g.note,
+        metadata=g.meta,
+        external_id=g.external_id,
+        created_at=g.created_at,
+        updated_at=g.updated_at,
+    )
+
+
+def quota_allowance_out(a: QuotaAllowance) -> QuotaAllowanceOut:
+    return QuotaAllowanceOut(
+        id=a.id,
+        quota_id=a.quota_id,
+        subject=a.subject,
+        amount=a.amount,
+        valid_from=a.valid_from,
+        created_at=a.created_at,
+        updated_at=a.updated_at,
     )

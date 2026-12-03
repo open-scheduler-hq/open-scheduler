@@ -18,6 +18,8 @@ from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.fields import FieldDef, Issue, validate_values, visible_values
+from ..engine.localtime import zone
+from ..engine.quotas import QuotaSpec
 from ..engine.rules import Granularity
 from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, transition, updated_status
 from ..errors import Conflict, NotFound, Stale, ValidationFailed
@@ -42,13 +44,14 @@ from ..storage.models import (
     BookingResource,
     BookingStatusChange,
     BookingType,
+    Quota,
     Resource,
     Workspace,
     WorkspaceNode,
 )
 from ..storage.tenant import OSSession
 from .blocked_periods import covering_periods
-from .booking_status import PERMISSIONS, drop_history, ensure_active, invalid_transition, record_status
+from .booking_status import PERMISSIONS, TARGETS, drop_history, ensure_active, invalid_transition, record_status
 from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import (
@@ -64,7 +67,17 @@ from .context import (
     raise_issues,
 )
 from .convert import booking_out, status_change_out, workspace_out
-from .quota_usage import drop_usage
+from .quota_usage import (
+    Usage,
+    drop_usage,
+    lock_booking_quotas,
+    quota_checks,
+    quota_spec,
+    stored_usage,
+    usage_of,
+    usage_out,
+    write_usage,
+)
 
 __all__ = ["Bookings"]
 
@@ -136,6 +149,10 @@ def _spec(
     )
 
 
+def _specs(quotas: Sequence[Quota]) -> list[QuotaSpec]:
+    return [quota_spec(quota) for quota in quotas]
+
+
 def _with_name(params: Mapping[str, object], resources: Mapping[uuid.UUID, Resource]) -> dict[str, Any]:
     """A finding's params as JSON, plus `resource_name` when `resource_id` is one of the booking's resources."""
     result = dict(params)
@@ -190,11 +207,12 @@ class Bookings:
             self._ctx.authorize("booking.create", draft)
             if approve_needed(default, plan.status):
                 self._ctx.authorize("booking.approve", draft)
+            quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(self._business_issues(s, booking_type.workspace_id, plan, resources))
             ensure_external_id_free(s, Booking, plan.external_id)
             booking_id = uuid7()
-            warnings = self._check(s, booking_id, booking_type.workspace_id, plan, resources)
+            warnings, usage = self._check(s, booking_id, booking_type.workspace_id, plan, resources, quotas)
             booking = Booking(
                 id=booking_id,
                 workspace_id=booking_type.workspace_id,
@@ -213,7 +231,8 @@ class Bookings:
             s.add(booking)
             s.flush()
             record_status(s, booking.id, plan.status, plan.created_by)
-            return self._answer(booking, plan.defs, warnings, dry_run)
+            write_usage(s, booking.id, usage)
+            return self._answer(booking, plan.defs, warnings, usage_out(_specs(quotas), usage) if dry_run else None)
 
     def update(
         self, id: uuid.UUID, patch: BookingPatch, *, expected_version: int | None = None, dry_run: bool = False
@@ -232,7 +251,9 @@ class Bookings:
                 resources = self._lookup_resources(s, patch.resources, issues)
             raise_issues(issues)
 
-            booking = self._lock_and_reread(s, booking, extra_resources=list(resources))
+            booking, quotas = self._lock_and_reread(
+                s, booking, extra_resources=list(resources), extra_types=[new_type.id] if new_type else []
+            )
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
             ensure_active(booking)
@@ -287,24 +308,33 @@ class Bookings:
             raise_issues(issues)
             if plan.external_id != booking.external_id:
                 ensure_external_id_free(s, Booking, plan.external_id, booking.id)
-            # The check runs when the update changes times, resources, amounts or type (spec §3.3, M2 spec §4.3).
-            warnings = (
-                self._check(s, booking.id, booking.workspace_id, plan, resources, stored=booking)
-                if moved or type_changed
-                else []
-            )
+            # The check runs when the update changes times, resources, amounts or type (spec §3.3, M2 spec §4.3), and
+            # then the usage is written again (M2 spec §6.2).
+            warnings: list[WarningOut] = []
+            usage: Usage | None = None
+            if moved or type_changed:
+                warnings, usage = self._check(s, booking.id, booking.workspace_id, plan, resources, quotas, booking)
             self._apply(s, booking, plan, self._ctx.user.id)
-            return self._answer(booking, defs, warnings, dry_run)
+            if usage is not None:
+                write_usage(s, booking.id, usage)
+            if not dry_run:
+                return self._answer(booking, defs, warnings, None)
+            return self._answer(
+                booking,
+                defs,
+                warnings,
+                usage_out(_specs(quotas), stored_usage(s, booking.id) if usage is None else usage),
+            )
 
     def delete(self, id: uuid.UUID, *, expected_version: int | None = None) -> None:
         """Deleting takes the booking's history and quota usage with it (M2 spec §5.3)."""
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
             self._ctx.authorize("booking.delete", booking_out(booking))
-            booking = self._lock_and_reread(s, booking)
+            booking, _ = self._lock_and_reread(s, booking)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
-            drop_usage(self._ctx.db, s, booking)
+            drop_usage(s, booking.id)
             drop_history(s, [booking.id])
             s.delete(booking)
 
@@ -328,7 +358,9 @@ class Bookings:
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
             self._ctx.authorize(PERMISSIONS[action], booking_out(booking))
-            booking = self._lock_and_reread(s, booking, lock_resources=False)
+            # Approving keeps what the booking uses; declining and cancelling drop it, under its quotas' locks.
+            closing = TARGETS[action] not in ACTIVE_STATUSES
+            booking, _ = self._lock_and_reread(s, booking, lock_quotas=closing, lock_resources=False)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
             target = transition(action, BookingStatus(booking.status))
@@ -338,7 +370,7 @@ class Bookings:
             booking.version += 1
             record_status(s, booking.id, target, self._ctx.user.id, comment)
             if target not in ACTIVE_STATUSES:
-                drop_usage(self._ctx.db, s, booking)
+                drop_usage(s, booking.id)
             s.flush()
             return booking_out(booking)
 
@@ -369,13 +401,17 @@ class Bookings:
         booking: Booking,
         extra_resources: Sequence[uuid.UUID] = (),
         *,
+        extra_types: Sequence[uuid.UUID] = (),
+        lock_quotas: bool = True,
         lock_resources: bool = True,
-    ) -> Booking:
-        """Lock the booking's row and read it again, then lock its resources and the new ones (spec §3.5).
+    ) -> tuple[Booking, list[Quota]]:
+        """Lock the booking's row and read it again, then the quotas of its type and of `extra_types` (and those it
+        has usage in), then its resources and `extra_resources` (spec §3.5, M2 spec §8.3). Returns the booking and the
+        locked quotas.
 
-        The row comes first: while it's locked, no one else can change the booking, so the resources locked next are
-        the ones the check reads, even if another request moved the booking since it was first read. A status action
-        runs no check, so it locks only the booking.
+        The row comes first: while it's locked, no one else can change the booking, so the quotas and resources
+        locked next are the ones the check reads, even if another request moved the booking since it was first read.
+        A status action runs no check, so it locks no resources.
         """
         id = booking.id
         self._ctx.db.lock_booking(s, id)
@@ -383,13 +419,20 @@ class Bookings:
         fresh = s.get(Booking, id, populate_existing=True)
         if fresh is None:
             raise NotFound(f"Booking {id} not found")
+        quotas = (
+            lock_booking_quotas(self._ctx.db, s, fresh.workspace_id, [fresh.booking_type_id, *extra_types], fresh.id)
+            if lock_quotas
+            else []
+        )
         if lock_resources:
             self._ctx.db.lock_resources(s, [a.resource_id for a in fresh.allocations] + list(extra_resources))
-        return fresh
+        return fresh, quotas
 
     @staticmethod
-    def _answer(booking: Booking, defs: Sequence[FieldDef], warnings: list[WarningOut], dry_run: bool) -> BookingWrite:
-        usage: list[UsageOut] | None = [] if dry_run else None
+    def _answer(
+        booking: Booking, defs: Sequence[FieldDef], warnings: list[WarningOut], usage: list[UsageOut] | None
+    ) -> BookingWrite:
+        """`usage` only on dry runs (M2 spec §8.5)."""
         return BookingWrite(**booking_out(booking, defs).model_dump(), warnings=warnings, usage=usage)
 
     @staticmethod
@@ -457,10 +500,12 @@ class Bookings:
         workspace_id: uuid.UUID,
         plan: _Plan,
         resources: dict[uuid.UUID, Resource],
+        quotas: Sequence[Quota],
         stored: Booking | None = None,
-    ) -> list[WarningOut]:
+    ) -> tuple[list[WarningOut], Usage]:
         """Run every `validate_booking` plugin (M2 spec §8.1): rejecting rule findings raise `ValidationFailed` (422),
-        else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning.
+        else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning, and the usage
+        the booking would have of `quotas` (the locked quotas of its old and new type, M2 spec §6.4).
 
         `stored`: on an update, the booking as stored, still unchanged.
         """
@@ -519,12 +564,15 @@ class Bookings:
         owners = {str(b.id): b.workspace_id for b, _ in rows}
         capacities = {str(r): resources[r].capacity for r in ids}
         rules = type_rules(plan.booking_type)
-        if rules.granularity is not Granularity.ANY or rules.rules:  # they read local times and calendars
+        if rules.granularity is not Granularity.ANY or rules.rules or quotas:  # they read local times and calendars
             raise_issues(calendar_range_issues(plan.start, plan.end, ("start", "end")))
         workspace = s.get(Workspace, workspace_id)
         assert workspace is not None  # a booking's workspace is a foreign key
         uses = {r: resource_calendar_id(resources[r]) for r in ids}
         resolved = resolved_calendars(s, {c for c in uses.values() if c is not None})
+        calendars = {str(r): None if c is None else resolved.get(c) for r, c in uses.items()}
+        specs = _specs(quotas)
+        usage = usage_of(specs, candidate, calendars, zone(workspace.time_zone)) if specs else {}
         check = BookingCheck(
             candidate=candidate,
             stored=before,
@@ -532,10 +580,11 @@ class Bookings:
             capacities=capacities,
             now=self._ctx.now(),
             booking_type=rules,
-            calendars={str(r): None if c is None else resolved.get(c) for r, c in uses.items()},
+            calendars=calendars,
             time_zone=workspace.time_zone,
             user=self._ctx.user,
             blocked_periods=covering_periods(s, workspace_id, plan.start, plan.end),
+            quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
         )
         findings = self._ctx.plugins.validate_booking(check)
         broken = [f for f in findings if f.reject and f.kind == "rule"]
@@ -544,7 +593,7 @@ class Bookings:
         rejecting = [f for f in findings if f.reject]
         if rejecting:
             raise self._conflict(rejecting[0], findings, owners, workspace_id, resources)
-        return [WarningOut(code=f.code, params=self._warning_params(f, resources)) for f in findings]
+        return [WarningOut(code=f.code, params=self._warning_params(f, resources)) for f in findings], usage
 
     @staticmethod
     def _warning_params(finding: Finding, resources: Mapping[uuid.UUID, Resource]) -> dict[str, Any]:

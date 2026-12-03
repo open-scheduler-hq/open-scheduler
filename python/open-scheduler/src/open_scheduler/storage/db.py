@@ -77,7 +77,14 @@ class Database:
         s.execute(select(Calendar.id).order_by(Calendar.id).with_for_update()).all()
 
     def lock_booking(self, s: OSSession, booking_id: uuid.UUID) -> None:
-        s.execute(select(Booking.id).where(Booking.id == booking_id).with_for_update()).all()
+        """Lock the booking's row, so writes to one booking take turns.
+
+        `FOR NO KEY UPDATE`, not `FOR UPDATE`: rows that point at the booking, such as the quota usage a recompute
+        writes while it holds the quota's lock, don't wait for it in their foreign-key checks. With `FOR UPDATE`, a
+        cancel holding the booking and waiting for the quota, and a recompute holding the quota and inserting the
+        booking's usage, would deadlock. Lock order: workspaces, then a booking, then quotas, then resources.
+        """
+        s.execute(select(Booking.id).where(Booking.id == booking_id).with_for_update(key_share=True)).all()
 
     def lock_quotas(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
         """Lock the quotas' rows in id order, so writes that count for the same quota take turns between reading its

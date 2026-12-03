@@ -1,11 +1,299 @@
-"""Stored quota usage (M2 spec §6.2): written with each booking, dropped when it stops counting."""
+"""Stored quota usage (M2 spec §6.2) and the inputs of the quota check (§6.4).
 
+`Usage` maps quota id → subject → local date → amount. A booking's rows are written when it's created and rewritten
+when its times, resources, type or status change, with the calendars of that moment; declining, cancelling or
+deleting it drops them. A quota's rows are rewritten when its types change, and on `recompute`.
+
+Locks: a booking write locks the quotas it touches after the booking's row and before the resources'
+(`lock_booking_quotas`); quota, grant and allowance writes lock their quota's row. So everything that reads or writes
+a quota's usage takes turns (M2 spec §8.3).
+"""
+
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import Select, delete, select
+from sqlalchemy.orm import selectinload
+
+from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
+from ..engine.calendars import Calendar
+from ..engine.localtime import zone
+from ..engine.quotas import (
+    AllowanceSpec,
+    GrantSpec,
+    QuotaCheck,
+    QuotaPer,
+    QuotaPeriod,
+    QuotaSpec,
+    QuotaUnit,
+    SubjectUsage,
+    buckets,
+    by_period,
+    combined,
+    deductions,
+)
+from ..engine.rules import OnViolation
+from ..engine.usage import booking_usage
+from ..schemas import UsageOut
 from ..storage import Database
-from ..storage.models import Booking
+from ..storage.models import Booking, BookingType, Quota, QuotaAllowance, QuotaGrant, QuotaUsage, Resource, Workspace
 from ..storage.tenant import OSSession
+from .calendars import resolved_calendars, resource_calendar_id
 
-__all__ = ["drop_usage"]
+__all__ = [
+    "Usage",
+    "allowance_specs",
+    "drop_usage",
+    "grant_specs",
+    "lock_booking_quotas",
+    "quota_checks",
+    "quota_spec",
+    "quotas_of",
+    "recount",
+    "stored_usage",
+    "usage_of",
+    "usage_out",
+    "write_usage",
+]
+
+Usage = dict[str, dict[str, dict[date, Decimal]]]
+
+_BATCH = 500  # ids per IN list
+_NO_SYNC = {"synchronize_session": False}
 
 
-def drop_usage(db: Database, s: OSSession, booking: Booking) -> None:
-    """Delete the booking's usage rows, after locking the quotas they count for."""
+def quotas_of(s: OSSession, workspace_id: uuid.UUID, type_ids: Iterable[uuid.UUID]) -> list[Quota]:
+    """The workspace's quotas that count any of `type_ids`, in id order."""
+    wanted = {str(id) for id in type_ids}
+    rows = s.scalars(select(Quota).where(Quota.workspace_id == workspace_id).order_by(Quota.id))
+    return [quota for quota in rows if wanted.intersection(quota.booking_type_ids)]
+
+
+def lock_booking_quotas(
+    db: Database,
+    s: OSSession,
+    workspace_id: uuid.UUID,
+    type_ids: Iterable[uuid.UUID],
+    booking_id: uuid.UUID | None = None,
+) -> list[Quota]:
+    """Lock, in id order, the quotas a booking write touches: those of `type_ids` (the old and the new type), plus
+    those the booking has usage in. Returns them as they are once locked."""
+    ids = {quota.id for quota in quotas_of(s, workspace_id, type_ids)}
+    if booking_id is not None:
+        ids.update(s.scalars(select(QuotaUsage.quota_id).where(QuotaUsage.booking_id == booking_id).distinct()))
+    if not ids:
+        return []
+    db.lock_quotas(s, sorted(ids))
+    statement = select(Quota).where(Quota.id.in_(ids)).order_by(Quota.id)
+    return list(s.scalars(statement.execution_options(populate_existing=True)))
+
+
+def quota_spec(quota: Quota) -> QuotaSpec:
+    return QuotaSpec(
+        id=str(quota.id),
+        name=quota.name,
+        booking_type_ids=frozenset(quota.booking_type_ids),
+        unit=QuotaUnit(quota.unit),
+        per=QuotaPer(quota.per),
+        period=QuotaPeriod(quota.period),
+        year_start_month=quota.year_start_month,
+        allowance=quota.allowance,
+        on_exceed=OnViolation(quota.on_exceed),
+    )
+
+
+def usage_of(
+    quotas: Sequence[QuotaSpec], booking: BookingSpec, calendars: Mapping[str, Calendar | None], tz: ZoneInfo
+) -> Usage:
+    """What `booking` would use of each of `quotas`; quotas it doesn't use are left out."""
+    return {quota.id: found for quota in quotas if (found := booking_usage(quota, booking, calendars, tz))}
+
+
+def stored_usage(s: OSSession, booking_id: uuid.UUID) -> Usage:
+    """The booking's usage rows."""
+    usage: Usage = {}
+    rows = s.execute(
+        select(QuotaUsage.quota_id, QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount).where(
+            QuotaUsage.booking_id == booking_id
+        )
+    )
+    for quota_id, subject, day, amount in rows:
+        days = usage.setdefault(str(quota_id), {}).setdefault(subject, {})
+        days[day] = days.get(day, Decimal(0)) + amount
+    return usage
+
+
+def grant_specs(s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str]) -> dict[str, list[GrantSpec]]:
+    """The subjects' grants, oldest first."""
+    found: dict[str, list[GrantSpec]] = {subject: [] for subject in subjects}
+    rows = s.scalars(
+        select(QuotaGrant)
+        .where(QuotaGrant.quota_id == quota_id, QuotaGrant.subject.in_(subjects))
+        .order_by(QuotaGrant.id)
+    )
+    for grant in rows:
+        found[grant.subject].append(GrantSpec(grant.amount, grant.valid_from, grant.valid_until))
+    return found
+
+
+def allowance_specs(s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str]) -> dict[str, list[AllowanceSpec]]:
+    found: dict[str, list[AllowanceSpec]] = {subject: [] for subject in subjects}
+    rows = s.scalars(
+        select(QuotaAllowance).where(QuotaAllowance.quota_id == quota_id, QuotaAllowance.subject.in_(subjects))
+    )
+    for row in rows:
+        found[row.subject].append(AllowanceSpec(row.amount, row.valid_from))
+    return found
+
+
+def quota_checks(s: OSSession, quotas: Sequence[QuotaSpec], booking_id: uuid.UUID, usage: Usage) -> list[QuotaCheck]:
+    """What the quota check needs (M2 spec §6.4): for every subject the booking has before or after the change, the
+    usage of the subject's other bookings plus its deductions, the booking's stored rows, `usage` (what it would use),
+    and the subject's buckets over every date involved."""
+    stored = stored_usage(s, booking_id)
+    checks: list[QuotaCheck] = []
+    for quota in quotas:
+        before, after = stored.get(quota.id, {}), usage.get(quota.id, {})
+        subjects = sorted(set(before) | set(after))
+        if not subjects:
+            continue
+        quota_id = uuid.UUID(quota.id)
+        grants = grant_specs(s, quota_id, subjects)
+        allowances = allowance_specs(s, quota_id, subjects)
+        others = _others(s, quota_id, subjects, booking_id)
+        found: list[SubjectUsage] = []
+        for subject in subjects:
+            theirs = combined(others.get(subject, {}), deductions(grants[subject]))
+            mine, candidate = before.get(subject, {}), after.get(subject, {})
+            days = {*theirs, *mine, *candidate}
+            available = buckets(quota, allowances[subject], grants[subject], days)
+            found.append(SubjectUsage(subject, theirs, mine, candidate, tuple(available)))
+        checks.append(QuotaCheck(quota, tuple(found)))
+    return checks
+
+
+def _others(
+    s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str], booking_id: uuid.UUID
+) -> dict[str, dict[date, Decimal]]:
+    """The subjects' usage from every other booking, per date."""
+    found: dict[str, dict[date, Decimal]] = {}
+    rows = s.execute(
+        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount).where(
+            QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(subjects), QuotaUsage.booking_id != booking_id
+        )
+    )
+    for subject, day, amount in rows:
+        days = found.setdefault(subject, {})
+        days[day] = days.get(day, Decimal(0)) + amount
+    return found
+
+
+def write_usage(s: OSSession, booking_id: uuid.UUID, usage: Usage) -> None:
+    """Replace the booking's usage rows with `usage`."""
+    drop_usage(s, booking_id)
+    s.add_all(_rows(booking_id, usage))
+
+
+def drop_usage(s: OSSession, booking_id: uuid.UUID) -> None:
+    """Delete the booking's usage rows. The caller holds the locks of the quotas they're in."""
+    s.execute(delete(QuotaUsage).where(QuotaUsage.booking_id == booking_id).execution_options(**_NO_SYNC))
+
+
+def _rows(booking_id: uuid.UUID, usage: Usage) -> list[QuotaUsage]:
+    return [
+        QuotaUsage(quota_id=uuid.UUID(quota_id), subject=subject, booking_id=booking_id, date=day, amount=amount)
+        for quota_id, subjects in usage.items()
+        for subject, days in subjects.items()
+        for day, amount in days.items()
+    ]
+
+
+def usage_out(quotas: Sequence[QuotaSpec], usage: Usage) -> list[UsageOut]:
+    """`usage` per quota, subject and period, in that order."""
+    found: list[UsageOut] = []
+    for quota in sorted(quotas, key=lambda quota: quota.id):
+        for subject, days in sorted(usage.get(quota.id, {}).items()):
+            periods = sorted(
+                by_period(days, quota).items(), key=lambda item: date.min if item[0] is None else item[0][0]
+            )
+            found.extend(
+                UsageOut(
+                    quota_id=uuid.UUID(quota.id),
+                    subject=subject,
+                    period_start=None if period is None else period[0],
+                    period_end=None if period is None else period[1],
+                    amount=amount,
+                )
+                for period, amount in periods
+            )
+    return found
+
+
+def recount(
+    s: OSSession,
+    quota: Quota,
+    bookings: Select[uuid.UUID],
+    *,
+    subject: str | None = None,
+    since: date | None = None,
+) -> int:
+    """Write what the active bookings among `bookings` use of `quota`, with today's calendars, replacing their rows:
+    only `subject`'s if given, and only those dated `since` or later if given. Returns how many bookings it counted.
+    The caller holds the quota's lock."""
+    workspace = s.get(Workspace, quota.workspace_id)
+    assert workspace is not None  # a quota's workspace is a foreign key
+    tz = zone(workspace.time_zone)
+    spec = quota_spec(quota)
+    active = [status.value for status in ACTIVE_STATUSES]
+    ids = list(s.scalars(bookings.where(Booking.status.in_(active)).order_by(Booking.id)))
+    for start in range(0, len(ids), _BATCH):
+        batch = ids[start : start + _BATCH]
+        rows = s.execute(
+            select(Booking, BookingType)
+            .join(BookingType, BookingType.id == Booking.booking_type_id)
+            .where(Booking.id.in_(batch))
+            .options(selectinload(Booking.allocations))
+        ).all()
+        calendars = _calendars(s, {a.resource_id for booking, _ in rows for a in booking.allocations})
+        stale = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(batch))
+        if subject is not None:
+            stale = stale.where(QuotaUsage.subject == subject)
+        if since is not None:
+            stale = stale.where(QuotaUsage.date >= since)
+        s.execute(stale.execution_options(**_NO_SYNC))
+        for booking, booking_type in rows:
+            found = booking_usage(spec, _booking_spec(booking, booking_type), calendars, tz)
+            kept = {
+                who: {day: amount for day, amount in days.items() if since is None or day >= since}
+                for who, days in found.items()
+                if subject is None or who == subject
+            }
+            s.add_all(_rows(booking.id, {spec.id: kept}))
+    return len(ids)
+
+
+def _calendars(s: OSSession, resource_ids: set[uuid.UUID]) -> dict[str, Calendar | None]:
+    resources = list(
+        s.scalars(select(Resource).where(Resource.id.in_(resource_ids)).options(selectinload(Resource.resource_type)))
+    )
+    uses = {resource.id: resource_calendar_id(resource) for resource in resources}
+    resolved = resolved_calendars(s, {id for id in uses.values() if id is not None})
+    return {str(resource): None if id is None else resolved.get(id) for resource, id in uses.items()}
+
+
+def _booking_spec(booking: Booking, booking_type: BookingType) -> BookingSpec:
+    return BookingSpec(
+        id=str(booking.id),
+        workspace_id=str(booking.workspace_id),
+        blocks=Blocks(booking_type.blocks),
+        on_conflict=OnConflict(booking_type.on_conflict),
+        start=booking.start_at,
+        end=booking.end_at,
+        allocations=tuple(Allocation(str(a.resource_id), a.amount) for a in booking.allocations),
+        booking_type_id=str(booking.booking_type_id),
+        created_by=booking.created_by,
+        status=BookingStatus(booking.status),
+    )

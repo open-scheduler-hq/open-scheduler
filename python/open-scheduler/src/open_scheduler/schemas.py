@@ -37,6 +37,7 @@ __all__ = [
     "AllocationIn",
     "AllocationOut",
     "Approval",
+    "BalanceOut",
     "BlockedPeriodIn",
     "BlockedPeriodOut",
     "BlockedPeriodPatch",
@@ -56,6 +57,7 @@ __all__ = [
     "CalendarPatch",
     "ChosenStatus",
     "DurationRuleIn",
+    "ExpiringOut",
     "HolidayRegionIn",
     "HoursIn",
     "IntervalOut",
@@ -67,6 +69,20 @@ __all__ = [
     "NoticeRuleIn",
     "OverlapRuleIn",
     "Page",
+    "QuotaAllowanceIn",
+    "QuotaAllowanceOut",
+    "QuotaAllowancePatch",
+    "QuotaGrantIn",
+    "QuotaGrantOut",
+    "QuotaGrantPatch",
+    "QuotaIn",
+    "QuotaOut",
+    "QuotaPatch",
+    "QuotaPerName",
+    "QuotaPeriodName",
+    "QuotaRecomputeIn",
+    "QuotaRecomputeOut",
+    "QuotaUnitName",
     "ResourceIn",
     "ResourceOut",
     "ResourcePatch",
@@ -152,6 +168,21 @@ Amount = Annotated[
     PlainSerializer(_json_number, when_used="json"),
     WithJsonSchema({"type": "number", "exclusiveMinimum": 0, "maximum": 99999999.9999}, mode="validation"),
 ]
+# Quota amounts (M2 spec §6): NUMERIC(12,4) like `Amount`, but zero is fine and grants may be negative.
+NonNegativeAmount = Annotated[
+    Decimal,
+    BeforeValidator(_number_only),
+    Field(ge=0, max_digits=12, decimal_places=4),
+    PlainSerializer(_json_number, when_used="json"),
+    WithJsonSchema({"type": "number", "minimum": 0, "maximum": 99999999.9999}, mode="validation"),
+]
+SignedAmount = Annotated[
+    Decimal,
+    BeforeValidator(_number_only),
+    Field(max_digits=12, decimal_places=4),
+    PlainSerializer(_json_number, when_used="json"),
+    WithJsonSchema({"type": "number", "minimum": -99999999.9999, "maximum": 99999999.9999}, mode="validation"),
+]
 Name = Annotated[str, Field(min_length=1, max_length=200)]
 Description = Annotated[str, Field(max_length=10_000)]
 ExternalId = Annotated[str, Field(min_length=1, max_length=255)]
@@ -225,14 +256,23 @@ Approval = Literal["none", "required"]
 BookingStatusName = Literal["requested", "confirmed", "declined", "cancelled"]
 ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may ask for (M2 spec §5.2)
 Comment = Annotated[str, Field(max_length=2000)]
+QuotaUnitName = Literal["days", "hours", "working_hours", "bookings"]
+QuotaPerName = Literal["resource", "user", "workspace"]
+QuotaPeriodName = Literal["year", "quarter", "month", "week", "day", "none"]
+# Whose balance: a resource id (`per: resource`), a user id (`per: user`) or "" (`per: workspace`).
+Subject = Annotated[str, Field(max_length=255)]
+YearStartMonth = Annotated[int, Field(strict=True, ge=1, le=12)]
 
 T = TypeVar("T")
 
 
 def to_json_value(value: Any) -> Any:
-    """Make problem/warning params JSON-ready: UTC `Z` timestamps, decimals as numbers, ids as strings."""
+    """Make problem/warning params JSON-ready: UTC `Z` timestamps, `YYYY-MM-DD` dates, decimals as numbers, ids as
+    strings."""
     if isinstance(value, datetime):
         return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, Decimal):
         return _json_number(value)
     if isinstance(value, uuid.UUID):
@@ -734,6 +774,165 @@ class BlockedPeriodOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+# --- quotas (M2 spec §6) --------------------------------------------------------------------------------------------
+
+
+class QuotaIn(_In):
+    """How much bookings of `booking_type_ids` may use per `period`, per resource, user or workspace (M2 spec §6.1).
+    `allowance` is what each subject gets per period; null: only what grants give."""
+
+    workspace_id: uuid.UUID
+    name: Name
+    booking_type_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    unit: QuotaUnitName
+    per: QuotaPerName
+    period: QuotaPeriodName
+    year_start_month: YearStartMonth = 1
+    allowance: NonNegativeAmount | None = None
+    on_exceed: OnViolation = "reject"
+    description: Description | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None
+
+
+class QuotaPatch(_Patch):
+    """`unit` and `per` can't change: only their current value is accepted."""
+
+    name: Name | None = None
+    booking_type_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
+    unit: QuotaUnitName | None = None
+    per: QuotaPerName | None = None
+    period: QuotaPeriodName | None = None
+    year_start_month: YearStartMonth | None = None
+    allowance: NonNegativeAmount | None = None
+    on_exceed: OnViolation | None = None
+    description: Description | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+
+    _check = field_validator(
+        "name", "booking_type_ids", "unit", "per", "period", "year_start_month", "on_exceed", "metadata"
+    )(_refuse_null)
+
+
+class QuotaOut(_Out):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    name: str
+    booking_type_ids: list[uuid.UUID]
+    unit: QuotaUnitName
+    per: QuotaPerName
+    period: QuotaPeriodName
+    year_start_month: int
+    allowance: Number | None
+    on_exceed: OnViolation
+    description: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuotaGrantIn(_In):
+    """An extra amount for one subject, valid from `valid_from` to `valid_until` (both included; null: no end). A
+    negative amount is a deduction, used on `valid_from` (M2 spec §6.3)."""
+
+    subject: Subject = ""
+    amount: SignedAmount
+    valid_from: LocalDate
+    valid_until: LocalDate | None = None
+    note: Comment | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None
+
+
+class QuotaGrantPatch(_Patch):
+    amount: SignedAmount | None = None
+    valid_from: LocalDate | None = None
+    valid_until: LocalDate | None = None
+    note: Comment | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+
+    _check = field_validator("amount", "valid_from", "metadata")(_refuse_null)
+
+
+class QuotaGrantOut(_Out):
+    id: uuid.UUID
+    quota_id: uuid.UUID
+    subject: str
+    amount: Number
+    valid_from: date
+    valid_until: date | None
+    note: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuotaAllowanceIn(_In):
+    """A subject's own allowance per period, from the period that contains `valid_from` on, until a later row
+    (M2 spec §6.3)."""
+
+    subject: Subject = ""
+    amount: NonNegativeAmount
+    valid_from: LocalDate
+
+
+class QuotaAllowancePatch(_Patch):
+    amount: NonNegativeAmount | None = None
+    valid_from: LocalDate | None = None
+
+    _check = field_validator("amount", "valid_from")(_refuse_null)
+
+
+class QuotaAllowanceOut(_Out):
+    id: uuid.UUID
+    quota_id: uuid.UUID
+    subject: str
+    amount: Number
+    valid_from: date
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExpiringOut(_Out):
+    """What's left in a bucket that runs out before the period ends, and its last day."""
+
+    amount: Number
+    on: date
+
+
+class BalanceOut(_Out):
+    """A subject's balance for the period that contains the requested date (M2 spec §6.5)."""
+
+    subject: str
+    period_start: date | None
+    period_end: date | None
+    allowance: Number | None
+    granted: Number
+    deducted: Number
+    used: Number
+    requested: Number
+    remaining: Number
+    expiring: list[ExpiringOut]
+
+
+class QuotaRecomputeIn(_In):
+    """Recompute the stored usage of the quota's bookings (of `subject`, or all) from `from` on (null: all dates),
+    with today's calendars (M2 spec §6.2)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
+
+    subject: Subject | None = None
+    from_: LocalDate | None = Field(default=None, alias="from")
+
+
+class QuotaRecomputeOut(_Out):
+    bookings: int  # how many bookings got their usage recomputed
 
 
 # --- bookings -----------------------------------------------------------------------------------------------------

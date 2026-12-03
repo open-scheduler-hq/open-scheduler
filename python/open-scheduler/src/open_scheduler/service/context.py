@@ -19,6 +19,7 @@ from ..plugins import Plugins
 from ..schemas import Page
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
+from ..storage.models import QuotaGrant
 
 __all__ = ["EARLIEST_CALENDAR_TIME", "LATEST_CALENDAR_TIME", "MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
 
@@ -137,7 +138,7 @@ def raise_issues(issues: Sequence[Issue]) -> None:
 
 
 def ensure_external_id_free(
-    s: OSSession, model: type[MainEntity], external_id: str | None, own_id: uuid.UUID | None = None
+    s: OSSession, model: type[MainEntity] | type[QuotaGrant], external_id: str | None, own_id: uuid.UUID | None = None
 ) -> None:
     if external_id is None:
         return
@@ -172,6 +173,20 @@ def decode_cursor(cursor: str | None) -> uuid.UUID | None:
             raise ValueError("wrong length")
         return uuid.UUID(bytes=raw)
     except (ValueError, binascii.Error) as error:
+        raise ValidationFailed([Issue("value.invalid", ("cursor",), {"reason": "invalid_cursor"})]) from error
+
+
+def encode_text_cursor(text: str) -> str:
+    """A cursor for lists ordered by text rather than id, such as balances by subject."""
+    return base64.urlsafe_b64encode(text.encode()).rstrip(b"=").decode()
+
+
+def decode_text_cursor(cursor: str | None) -> str | None:
+    if cursor is None:
+        return None
+    try:
+        return base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True).decode()
+    except (ValueError, binascii.Error) as error:  # UnicodeDecodeError is a ValueError
         raise ValidationFailed([Issue("value.invalid", ("cursor",), {"reason": "invalid_cursor"})]) from error
 
 

@@ -3,12 +3,21 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from ..engine.fields import Issue, validate_values, visible_values
 from ..errors import InUse
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
-from ..storage.models import BookingResource, Calendar, Resource, ResourceType, WorkspaceNode
+from ..storage.models import (
+    BookingResource,
+    Calendar,
+    Quota,
+    QuotaAllowance,
+    QuotaGrant,
+    Resource,
+    ResourceType,
+    WorkspaceNode,
+)
 from ..storage.tenant import OSSession
 from .context import (
     Context,
@@ -153,4 +162,12 @@ class Resources:
             self._ctx.db.lock_workspaces(s, later)
             for node in list(s.scalars(nodes.execution_options(populate_existing=True))):
                 remove_node_keep_children(s, node)
+            # Its grants and allowances in per-resource quotas (M2 spec §6.3); with no bookings left, it has no usage.
+            per_resource = select(Quota.id).where(Quota.per == "resource")
+            for model in (QuotaGrant, QuotaAllowance):
+                s.execute(
+                    delete(model)
+                    .where(model.subject == str(id), model.quota_id.in_(per_resource))
+                    .execution_options(synchronize_session=False)
+                )
             s.delete(resource)
