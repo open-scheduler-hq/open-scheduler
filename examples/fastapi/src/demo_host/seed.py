@@ -10,7 +10,8 @@ spec §4):
   Eve; Lab hours for the devices; a part-time week for Chris.
 - Lab equipment: two microscopes; a microscope kit (Microscope 1 with 2 laptops) as one booking; Microscope 2 in
   maintenance, which blocks it in every workspace; a day when all 10 laptops are out. Bookings go in 30-minute steps,
-  last 30 minutes to 8 hours and lie within the lab's hours.
+  last 30 minutes to 8 hours and lie within the lab's hours. A microscopy training repeats on Thursday afternoons for
+  10 weeks, a series (M2 spec §7): the weeks when the lab is closed then are skipped.
 - Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %.
   Allocations are whole days.
 - Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows her busy); Chris's,
@@ -63,6 +64,8 @@ from open_scheduler.schemas import (
     ResourceTypeIn,
     ResourceTypeOut,
     RuleIn,
+    SeriesIn,
+    SeriesWrite,
     WeekPatternIn,
     WorkingTimeRuleIn,
     WorkspaceIn,
@@ -82,6 +85,10 @@ WEEKDAYS: tuple[DayName, ...] = ("mon", "tue", "wed", "thu", "fri")
 LAB_DAYS = (1, 2, 8)
 # How many weeks on the sample may move to find them open; real holidays never take more than a few.
 MAX_WEEKS_ON = 8
+# The repeating microscopy training: on this resource, for this many weeks.
+TRAINING_RESOURCE = "Microscope 1"
+TRAINING_WEEKS = 10
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 # A workspace tree: a resource by its name, a group as (label, children).
 Tree: TypeAlias = list["str | tuple[str, Tree]"]
@@ -100,6 +107,7 @@ class SeedReport:
     bookings: dict[str, BookingWrite]  # the sample's own, all confirmed, in its two weeks
     quota: QuotaOut | None = None  # Annual leave
     requests: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])  # waiting for approval
+    series: dict[str, SeriesWrite] = field(default_factory=dict[str, SeriesWrite])  # repeating bookings
 
 
 def berlin(day: date, hour: int = 0) -> datetime:
@@ -138,6 +146,7 @@ class _Seed:
     workspaces: dict[str, WorkspaceOut] = field(default_factory=dict[str, WorkspaceOut])
     types: dict[str, BookingTypeOut] = field(default_factory=dict[str, BookingTypeOut])
     bookings: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])
+    series: dict[str, SeriesWrite] = field(default_factory=dict[str, SeriesWrite])
     quota: QuotaOut | None = None
 
     def run(self) -> SeedReport:
@@ -192,7 +201,14 @@ class _Seed:
         self.year_end_closing()
         self.quota = self.annual_leave()
         self.sample_bookings()
-        return SeedReport(monday=self.monday, workspaces=self.workspaces, bookings=self.bookings, quota=self.quota)
+        self.microscopy_training()
+        return SeedReport(
+            monday=self.monday,
+            workspaces=self.workspaces,
+            bookings=self.bookings,
+            quota=self.quota,
+            series=self.series,
+        )
 
     def make_calendars(self) -> None:
         """Germany (Bavaria) with its public holidays, and two calendars that inherit them (M2 spec §11)."""
@@ -428,6 +444,22 @@ class _Seed:
         book("bob_on_call", "On-call", ["Bob"], at(4, 17), at(7, 9))
         book("alice_on_call", "On-call", ["Alice"], at(11, 17), at(14, 9))
 
+    def microscopy_training(self) -> None:
+        """Every Thursday from 14:00 to 16:00 for 10 weeks, from the sample's first. A week when the lab closes early
+        (Christmas Eve, New Year's Eve) or not at all is skipped rather than failing the series (M2 spec §7.3)."""
+        self.series["microscopy_training"] = self.s.series.create(
+            SeriesIn(
+                booking_type_id=self.types["Booking"].id,
+                start=self.at(3, 14),
+                end=self.at(3, 16),
+                resources=[AllocationIn(resource_id=self.resources[TRAINING_RESOURCE])],
+                description="Microscopy training",
+                rule=f"FREQ=WEEKLY;COUNT={TRAINING_WEEKS}",
+                time_zone=TIME_ZONE,
+                on_conflict="skip",
+            )
+        )
+
 
 @dataclass(frozen=True)
 class BookingTypeDef:
@@ -491,6 +523,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"gets 15, and Alice carries 3 days over until {carried_until.isoformat()}."
         )
     zone = ZoneInfo(TIME_ZONE)
+    for series in report.series.values():
+        start, end = series.start.astimezone(zone), series.end.astimezone(zone)
+        skipped = ", ".join(o.recurrence_id.astimezone(zone).date().isoformat() for o in series.skipped)
+        print(
+            f"Every {DAY_NAMES[start.weekday()]}: {series.description} on {TRAINING_RESOURCE}, {start:%H:%M} to "
+            f"{end:%H:%M}, in {len(series.bookings)} of {TRAINING_WEEKS} weeks from {start.date().isoformat()}"
+            + (f"; skipped while the lab is closed: {skipped}." if skipped else ".")
+        )
     for request in report.requests.values():
         first = request.start.astimezone(zone).date()
         last = (request.end.astimezone(zone) - timedelta(days=1)).date()  # it ends at the midnight after

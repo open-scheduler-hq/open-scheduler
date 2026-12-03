@@ -21,6 +21,16 @@ export interface Booking {
   resources: { resource_id: string; amount: number | null }[];
   status: 'requested' | 'confirmed' | 'declined' | 'cancelled';
   version: number;
+  /** An occurrence's series, and its start in the series' pattern; null for a single booking. */
+  series_id: string | null;
+  recurrence_id: string | null;
+}
+
+export interface Series {
+  id: string;
+  description: string | null;
+  version: number;
+  excluded: string[];
 }
 
 export interface Point {
@@ -84,6 +94,20 @@ export async function booking(page: Page, workspace: string, description: string
   const found = bookings.find((item) => item.description === description);
   if (!found) throw new Error(`no booking "${description}" in ${workspace}`);
   return found;
+}
+
+/** A series, by its description. */
+export async function series(page: Page, workspace: string, description: string): Promise<Series> {
+  const all = await items<Series>(page, `series?workspace_id=${await workspaceId(page, workspace)}`);
+  const found = all.find((item) => item.description === description);
+  if (!found) throw new Error(`no series "${description}" in ${workspace}`);
+  return found;
+}
+
+/** A series' occurrences, in date order. */
+export async function occurrences(page: Page, workspace: string, seriesId: string): Promise<Booking[]> {
+  const query = `bookings?workspace_id=${await workspaceId(page, workspace)}&series_id=${seriesId}&limit=500`;
+  return (await items<Booking>(page, query)).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
 export interface NewBooking {

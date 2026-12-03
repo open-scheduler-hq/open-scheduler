@@ -450,7 +450,80 @@ workspace's zone changes, recompute their usage from a date on: `s.quotas.recomp
 `POST /v1/quotas/{id}/recompute` with `{"subject", "from"}`. Recompute too after creating a quota, or adding a type to
 one, while people are booking: a booking saved at that very moment can miss it.
 
-## 7. Put `<os-timeline>` on a page
+## 7. Series
+
+A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.
+`FREQ` is `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`, with `INTERVAL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` and
+`WKST`, and the rule must end with `COUNT` or `UNTIL`: at most 500 occurrences, within 3 years. The first
+occurrence's start and end set the pattern's local times, in the series' `time_zone` (the workspace's unless it says
+otherwise), so a session at 10:00 stays at 10:00 when the clocks change. Each occurrence is an ordinary booking, checked
+and authorized like one, which carries the series' id and its `recurrence_id`, its start in the pattern. When one is
+refused, nothing is saved, unless the series says `on_conflict: "skip"`: then the rest are booked, and the refused
+ones are listed. Continuing the example, with a weekly training on the microscope, in 2030 so that it's still ahead
+whenever you run this:
+
+```python
+from open_scheduler.errors import SeriesRejected
+from open_scheduler.schemas import SeriesIn, SeriesPatch
+
+
+def day_of(moment: datetime) -> str:
+    return moment.astimezone(BERLIN).date().isoformat()
+
+
+training = SeriesIn(
+    booking_type_id=instrument_time.id,
+    start=datetime(2030, 1, 8, 10, tzinfo=BERLIN),  # Tuesday 10:00 to 12:00, the first of ten weeks
+    end=datetime(2030, 1, 8, 12, tzinfo=BERLIN),
+    resources=[AllocationIn(resource_id=microscope.id)],
+    description="Microscopy training",
+    rule="FREQ=WEEKLY;COUNT=10",
+)
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    s.bookings.create(  # someone has the microscope in the fourth week
+        BookingIn(
+            booking_type_id=instrument_time.id,
+            start=datetime(2030, 1, 29, 11, tzinfo=BERLIN),
+            end=datetime(2030, 1, 29, 13, tzinfo=BERLIN),
+            resources=[AllocationIn(resource_id=microscope.id)],
+        )
+    )
+    try:
+        s.series.create(training)
+    except SeriesRejected as error:  # 409 series.rejected over HTTP, and nothing is saved
+        refused = [(day_of(o.start), o.problem.code) for o in error.occurrences]
+    series = s.series.create(training.model_copy(update={"on_conflict": "skip"}))
+
+print(refused)  # [('2030-01-29', 'booking.conflict')]
+print(len(series.bookings), [day_of(t) for t in series.excluded])  # 9 ['2030-01-29']
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    changed = s.series.update(series.id, SeriesPatch(description="Microscopy training, level 2"))
+
+print(changed.version, len(changed.bookings), changed.bookings[0].description)  # 2 9 Microscopy training, level 2
+```
+
+Each refused occurrence comes with the problem a single booking at its times would have got: here
+`booking.conflict`, with its `conflicts`. A skipped one joins the series' `excluded`.
+
+A change to a series reaches only the occurrences that haven't started; the others stay as they are. A template change
+(`resources`, `fields`, `description`, `metadata`) sets what it changes on each requested or confirmed occurrence, as
+an update of that booking would, over what the occurrence had of its own; their times and their other properties stay.
+A schedule change (`rule`, `start`, `end` or `time_zone`) ends the series before its next occurrence and starts a new
+series there, which the answer returns. One occurrence can still be moved, changed, approved or cancelled on its own,
+as a booking: it stays in the series, and when it's cancelled or deleted, the series excludes it. `s.series.approve`,
+`decline` and `cancel` act on every occurrence that hasn't started, and `s.series.delete` deletes those and the series,
+keeping the ones that have started as plain bookings.
+
+Over HTTP it's `POST /v1/series`, `GET /v1/series?workspace_id=`, `GET`, `PATCH` and `DELETE /v1/series/{id}`, and
+`POST /v1/series/{id}/approve`, `/decline` and `/cancel`; `GET /v1/bookings?workspace_id=…&series_id=…` lists the
+occurrences. A rejected series is 409 `series.rejected`, whose `occurrences` list each refused one with its problem. A
+series has a `version` and an `ETag`, as a booking has. Writing one takes the booking permissions for each occurrence it
+touches: `booking.create` for a new one, `booking.update`, `booking.delete`, `booking.approve` or `booking.cancel` for
+the others. On the timeline, an occurrence shows ↻ before its name.
+
+## 8. Put `<os-timeline>` on a page
 
 `<os-timeline>` shows one workspace: its tree of resources as rows, its bookings as bars, and the bookings that other
 workspaces have on the same resources as grey busy blocks, without their details. People can drag, resize and draw
@@ -512,8 +585,8 @@ document.querySelector('os-timeline').addEventListener('os-booking-saved', (even
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
-  types, bookings, calendars (with `/v1/calendars/{id}/working-time`), blocked periods and the timeline
-  (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also holds each row's non-working time.
+  types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas and the
+  timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also holds each row's non-working time.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
   (`2026-12-14T08:00:00Z`).
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as

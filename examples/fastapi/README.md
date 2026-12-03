@@ -33,7 +33,7 @@ uv run demo-host --db demo.db --port 8000                     # serve it (needs 
 |---|---|
 | [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user, and `authorize` (only Alice approves; everything else is allowed) |
 | [`src/demo_host/app.py`](src/demo_host/app.py) | mount the API at `/scheduler` next to the host's own routes and session cookie |
-| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, and bookings with `Scheduler`, without HTTP; and make a request in Bob's name |
+| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; and make a request in Bob's name |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 
 ## The sample data
@@ -60,6 +60,10 @@ confirmed. The quota "Annual leave" allows 25 working days of vacation a year pe
 gets 15; Alice carries 3 days over into the next year, to take by the end of March. Three weeks on, Bob has asked for
 a week off, and his request waits for Alice.
 
+A microscopy training repeats every Thursday from 14:00 to 16:00 on Microscope 1, for 10 weeks from the sample's first:
+a series, made with `on_conflict: skip`, so the weeks when the lab is closed then (it closes at noon on Christmas Eve
+and New Year's Eve) are left out. The seed says which weeks it skipped.
+
 The bookings lie in the current week and the next. When a public holiday or a half day would close the lab on one of
 its sample days, they move on a week; the seed says which Monday they start on. Things to try:
 
@@ -77,6 +81,11 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   waiting for approval. Signed in as Alice, right-click it and pick Approve or Decline, with a comment if you like:
   approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, Approve is refused. Cancel takes a
   request or a vacation off the timeline.
+- **Series:** on Thursday afternoon, Microscope 1's microscopy training has a ↻ before its name, and its tooltip says
+  it's part of a repeating series. Drag one week's session to Friday: only that one moves, and it stays part of the
+  series. `GET /scheduler/v1/series?workspace_id=…` lists the series, and `GET /scheduler/v1/bookings?series_id=…` its
+  sessions; [the guide's "Series" section](../../docs/getting-started.md#7-series) shows how to change or cancel
+  all of them at once.
 - **Quotas, over HTTP:** sign in with `curl`, find the quota, and read its balances on a day: each person's
   allowance, grants, usage (requests included) and what's left. In January of the next year, Alice has her 25 days
   and the 3 carried over, which expire on March 31.

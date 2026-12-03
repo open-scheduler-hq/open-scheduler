@@ -249,6 +249,29 @@ def test_projects_shows_alices_vacation_as_busy(scheduler: Scheduler, report: Se
     ]
 
 
+def test_a_microscopy_training_repeats_on_thursday_afternoons(scheduler: Scheduler, report: SeedReport) -> None:
+    training = report.series["microscopy_training"]
+    with open_session(scheduler) as s:
+        microscope = resource_ids(s)["Microscope 1"]
+        occurrences = s.bookings.list(report.workspaces["Lab equipment"].id, series_id=training.id).items
+    assert (training.rule, training.time_zone, training.description) == (
+        "FREQ=WEEKLY;COUNT=10",
+        "Europe/Berlin",
+        "Microscopy training",
+    )
+    assert [(a.resource_id, a.amount) for a in training.resources] == [(microscope, 1)]
+    # Ten Thursdays from the sample's first, 14:00 to 16:00. The lab closes at noon on Christmas Eve and on New Year's
+    # Eve, so those two weeks are skipped, and the series keeps them as excluded.
+    thursdays = [day(3 + 7 * week) for week in range(10)]
+    closed = [date(2026, 12, 24), date(2026, 12, 31)]
+    assert [(b.start, b.end, b.status) for b in occurrences] == [
+        (berlin(on, 14), berlin(on, 16), "confirmed") for on in thursdays if on not in closed
+    ]
+    assert [b.id for b in occurrences] == [b.id for b in training.bookings]
+    assert training.excluded == [o.recurrence_id for o in training.skipped] == [berlin(on, 14) for on in closed]
+    assert {i.code for o in training.skipped for i in o.problem.errors or []} == {"booking.outside_working_time"}
+
+
 def test_the_rules_refuse_what_the_sample_leaves_no_room_for(scheduler: Scheduler, report: SeedReport) -> None:
     lab_booking = report.bookings["laptop_workshop"].booking_type_id
     vacation = report.bookings["alice_vacation"].booking_type_id
@@ -293,6 +316,7 @@ def test_the_sample_moves_on_by_weeks_while_a_holiday_would_close_the_lab_on_its
     report = seed(scheduler, today=today)
     assert report.monday == monday
     assert min(b.start for b in report.bookings.values()) == berlin(monday)
+    assert report.series["microscopy_training"].start == berlin(monday + timedelta(days=3), 14)  # its first Thursday
 
 
 def vacation_quota(s: SchedulerSession, report: SeedReport) -> QuotaOut:
@@ -379,6 +403,10 @@ def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsy
     assert "Monday 2026-12-14" in out
     assert "Annual leave: 25 days a year per person" in out
     assert "Waiting for approval: Bob's vacation, 2027-01-04 to 2027-01-08" in out
+    assert (
+        "Every Thursday: Microscopy training on Microscope 1, 14:00 to 16:00, in 8 of 10 weeks from 2026-12-17; "
+        "skipped while the lab is closed: 2026-12-24, 2026-12-31."
+    ) in out
     assert main(["--db", str(db), "--today", "2026-12-16"]) == 1
     assert "--fresh" in capsys.readouterr().err
     assert main(["--db", str(db), "--today", "2026-12-16", "--fresh"]) == 0

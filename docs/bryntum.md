@@ -168,7 +168,9 @@ styling.
 
 **Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
 each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved
-`record.set({ cls: '' })` takes the class off again (checked end to end in `approvals.spec.ts`). Fields the model
+`record.set({ cls: '' })` takes the class off again (checked end to end in `approvals.spec.ts`). Several classes go
+in one string, separated by spaces: a pending occurrence of a series has `cls: 'os-pending os-occurrence'`, and each
+lands on `.b-sch-event` (checked end to end in `series.spec.ts`). Fields the model
 doesn't define, such as `status`, `busy` or `bookingTypeId`, are stored by `set()` and read with `get()`.
 
 **The event tooltip after a drop:** `DragBase` turns `eventTooltip` off at the end of every drop, ours included after
@@ -176,7 +178,9 @@ its async finalize, and back on 200 ms later. A pointer that stayed on the bar g
 comes back, so an end-to-end test that hovers right after a drop retries the hover (`expect(...).toPass()`).
 
 **HTML escaping:** tree cells and combo list items are escaped by Bryntum. Our own `eventRenderer` and tooltip
-templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`).
+templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`). A string the `eventRenderer`
+returns is HTML, so markup of our own can go around the escaped text: an occurrence's bar is
+`<span class="os-repeat" aria-hidden="true">↻</span>` and then its name.
 
 **Shadow DOM:** widgets accept `rootElement?: ShadowRoot | HTMLElement`; inside a web component, set it to the shadow
 root so floating widgets (tooltips, menus, the editor) render inside it. Load the CSS inside the shadow root too.
