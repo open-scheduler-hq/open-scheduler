@@ -7,7 +7,7 @@ from typing import TypeAlias
 
 import pytest
 from open_scheduler.errors import Conflict, ValidationFailed
-from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut
+from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut, QuotaOut
 from open_scheduler.service import Scheduler, SchedulerSession
 
 from demo_host.hooks import TENANT_ID
@@ -295,6 +295,77 @@ def test_the_sample_moves_on_by_weeks_while_a_holiday_would_close_the_lab_on_its
     assert min(b.start for b in report.bookings.values()) == berlin(monday)
 
 
+def vacation_quota(s: SchedulerSession, report: SeedReport) -> QuotaOut:
+    [quota] = s.quotas.list(report.workspaces["Vacation"].id).items
+    return quota
+
+
+def test_vacations_need_approval_and_the_sample_ones_are_confirmed(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        approvals = {t.name: t.approval for w in s.workspaces.list().items for t in s.booking_types.list(w.id).items}
+    assert approvals == {
+        "Booking": "none",
+        "Maintenance": "none",
+        "Vacation": "required",
+        "Allocation": "none",
+        "On-call": "none",
+    }
+    assert {b.status for b in report.bookings.values()} == {"confirmed"}
+
+
+def test_annual_leave_is_25_days_a_year_per_person(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        quota = vacation_quota(s, report)
+        [vacation] = s.booking_types.list(report.workspaces["Vacation"].id).items
+        ids = {name: str(id) for name, id in resource_ids(s).items()}
+        allowances = s.quota_allowances.list(quota.id).items
+        grants = s.quota_grants.list(quota.id).items
+    assert (quota.name, quota.unit, quota.per, quota.period, quota.allowance, quota.on_exceed) == (
+        "Annual leave",
+        "days",
+        "resource",
+        "year",
+        Decimal(25),
+        "reject",
+    )
+    assert quota.booking_type_ids == [vacation.id]
+    # Chris works part-time; Alice carries 3 days over into the next year, to use by the end of March.
+    assert [(a.subject, a.amount, a.valid_from) for a in allowances] == [(ids["Chris"], Decimal(15), date(2026, 1, 1))]
+    assert [(g.subject, g.amount, g.valid_from, g.valid_until, g.note) for g in grants] == [
+        (ids["Alice"], Decimal(3), date(2027, 1, 1), date(2027, 3, 31), "Carried over")
+    ]
+
+
+def test_bob_asks_for_a_week_off_three_weeks_on(scheduler: Scheduler, report: SeedReport) -> None:
+    request = report.requests["bob_vacation"]
+    with open_session(scheduler) as s:
+        history = s.bookings.history(request.id).items
+        bob = resource_ids(s)["Bob"]
+        quota = vacation_quota(s, report)
+        [balance] = s.quotas.balances(quota.id, day=date(2027, 1, 15), subjects=[str(bob)]).items
+    assert (request.status, request.created_by, request.description) == ("requested", "bob", "Skiing")
+    assert (request.start, request.end) == (berlin(day(21)), berlin(day(26)))  # Monday to Friday
+    assert [allocation.resource_id for allocation in request.resources] == [bob]
+    assert [(h.status, h.user_id) for h in history] == [("requested", "bob")]
+    # Four days: Wednesday is Epiphany, a public holiday in Bavaria. A request counts while it waits.
+    assert (balance.used, balance.requested, balance.remaining) == (Decimal(4), Decimal(4), Decimal(21))
+
+
+def test_alice_has_her_carried_over_days_until_march(scheduler: Scheduler, report: SeedReport) -> None:
+    with open_session(scheduler) as s:
+        quota = vacation_quota(s, report)
+        alice = str(resource_ids(s)["Alice"])
+        [balance] = s.quotas.balances(quota.id, day=date(2027, 1, 15), subjects=[alice]).items
+    used = Decimal(0)  # her sample vacation lies in December
+    assert (balance.allowance, balance.granted, balance.used, balance.remaining) == (
+        Decimal(25),
+        Decimal(3),
+        used,
+        Decimal(28) - used,
+    )
+    assert [(e.amount, e.on) for e in balance.expiring] == [(Decimal(3), date(2027, 3, 31))]
+
+
 def test_seeding_twice_is_refused(scheduler: Scheduler, report: SeedReport) -> None:
     with pytest.raises(AlreadySeeded):
         seed(scheduler, today=TODAY)
@@ -306,6 +377,8 @@ def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsy
     out = capsys.readouterr().out
     assert "Lab equipment" in out
     assert "Monday 2026-12-14" in out
+    assert "Annual leave: 25 days a year per person" in out
+    assert "Waiting for approval: Bob's vacation, 2027-01-04 to 2027-01-08" in out
     assert main(["--db", str(db), "--today", "2026-12-16"]) == 1
     assert "--fresh" in capsys.readouterr().err
     assert main(["--db", str(db), "--today", "2026-12-16", "--fresh"]) == 0

@@ -15,6 +15,9 @@ spec §4):
   Allocations are whole days.
 - Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows her busy); Chris's,
   which ends at noon. Vacations are half days, one person's never overlap, and the year-end closing warns about them.
+  They need approval, which only Alice gives (the demo's hooks); the sample's own are confirmed. Bob asks for a week off
+  three weeks on, a request that waits for her. "Annual leave" allows 25 days a year per person: Chris, part-time, gets
+  15, and Alice carries 3 days over into the next year, to take by the end of March (M2 spec §11).
 - On-call: Bob's weekend, and Alice's, which starts while she's still on vacation (a warning).
 
 The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
@@ -25,7 +28,7 @@ import argparse
 import sys
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -37,6 +40,7 @@ from open_scheduler.engine.types import Blocks, OnConflict
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     AllocationIn,
+    Approval,
     BlockedPeriodIn,
     BookingIn,
     BookingTypeIn,
@@ -51,6 +55,10 @@ from open_scheduler.schemas import (
     HoursIn,
     NodeIn,
     OverlapRuleIn,
+    QuotaAllowanceIn,
+    QuotaGrantIn,
+    QuotaIn,
+    QuotaOut,
     ResourceIn,
     ResourceTypeIn,
     ResourceTypeOut,
@@ -63,7 +71,7 @@ from open_scheduler.schemas import (
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import migrate
 
-from .hooks import TENANT_ID
+from .hooks import TENANT_ID, USERS
 
 __all__ = ["AlreadySeeded", "SeedReport", "main", "seed"]
 
@@ -89,7 +97,9 @@ class AlreadySeeded(Exception):
 class SeedReport:
     monday: date  # the Monday of the sample's first week
     workspaces: dict[str, WorkspaceOut]
-    bookings: dict[str, BookingWrite]
+    bookings: dict[str, BookingWrite]  # the sample's own, all confirmed, in its two weeks
+    quota: QuotaOut | None = None  # Annual leave
+    requests: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])  # waiting for approval
 
 
 def berlin(day: date, hour: int = 0) -> datetime:
@@ -103,7 +113,20 @@ def seed(scheduler: Scheduler, *, today: date) -> SeedReport:
     with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
         if s.workspaces.list(limit=1).items:
             raise AlreadySeeded("the database already has workspaces")
-        return _Seed(s, monday=today - timedelta(days=today.weekday())).run()
+        sample = _Seed(s, monday=today - timedelta(days=today.weekday()))
+        report = sample.run()
+    # Made in Bob's own session, so it's his request: Monday to Friday, three weeks on. It waits for Alice.
+    with scheduler.session(tenant_id=TENANT_ID, user=USERS["bob"]) as s:
+        request = s.bookings.create(
+            BookingIn(
+                booking_type_id=sample.types["Vacation"].id,
+                start=berlin(report.monday + timedelta(weeks=3)),
+                end=berlin(report.monday + timedelta(weeks=3, days=5)),
+                resources=[AllocationIn(resource_id=sample.resources["Bob"])],
+                description="Skiing",
+            )
+        )
+    return replace(report, requests={"bob_vacation": request})
 
 
 @dataclass
@@ -115,6 +138,7 @@ class _Seed:
     workspaces: dict[str, WorkspaceOut] = field(default_factory=dict[str, WorkspaceOut])
     types: dict[str, BookingTypeOut] = field(default_factory=dict[str, BookingTypeOut])
     bookings: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])
+    quota: QuotaOut | None = None
 
     def run(self) -> SeedReport:
         self.make_calendars()
@@ -151,6 +175,7 @@ class _Seed:
                     OnConflict.WARN,
                     granularity="half_day",
                     rules=(OverlapRuleIn(kind="overlap"),),  # with no types named: another vacation
+                    approval="required",
                 )
             ],
         )
@@ -165,8 +190,9 @@ class _Seed:
             [BookingTypeDef("On-call", "#ea580c", Blocks.WORKSPACE, OnConflict.WARN)],
         )
         self.year_end_closing()
+        self.quota = self.annual_leave()
         self.sample_bookings()
-        return SeedReport(monday=self.monday, workspaces=self.workspaces, bookings=self.bookings)
+        return SeedReport(monday=self.monday, workspaces=self.workspaces, bookings=self.bookings, quota=self.quota)
 
     def make_calendars(self) -> None:
         """Germany (Bavaria) with its public holidays, and two calendars that inherit them (M2 spec §11)."""
@@ -310,6 +336,38 @@ class _Seed:
             )
         )
 
+    def annual_leave(self) -> QuotaOut:
+        """25 days of vacation a year per person, counted in working days. Chris works part-time and gets 15; Alice
+        carries 3 days over into the next year, to take by the end of March, as German law has it (§ 7 BUrlG)."""
+        year = self.monday.year
+        quota = self.s.quotas.create(
+            QuotaIn(
+                workspace_id=self.workspaces["Vacation"].id,
+                name="Annual leave",
+                booking_type_ids=[self.types["Vacation"].id],
+                unit="days",
+                per="resource",
+                period="year",
+                allowance=Decimal(25),
+                description="Working days of vacation a year; public holidays and days off don't count.",
+            )
+        )
+        chris, alice = str(self.resources["Chris"]), str(self.resources["Alice"])
+        self.s.quota_allowances.create(
+            quota.id, QuotaAllowanceIn(subject=chris, amount=Decimal(15), valid_from=date(year, 1, 1))
+        )
+        self.s.quota_grants.create(
+            quota.id,
+            QuotaGrantIn(
+                subject=alice,
+                amount=Decimal(3),
+                valid_from=date(year + 1, 1, 1),
+                valid_until=date(year + 1, 3, 31),
+                note="Carried over",
+            ),
+        )
+        return quota
+
     def at(self, day: int, hour: int = 0) -> datetime:
         """`hour` o'clock in Berlin on the `day`-th day after the sample's Monday, as UTC."""
         return berlin(self.monday + timedelta(days=day), hour)
@@ -336,6 +394,7 @@ class _Seed:
                 end=end,
                 resources=resources,
                 description=description,
+                status="confirmed",  # the sample's own: vacations need approval, which the seed gives itself
             )
         )
 
@@ -380,6 +439,7 @@ class BookingTypeDef:
     granularity: Granularity = "any"
     minute_step: int = 1
     rules: tuple[RuleIn, ...] = ()
+    approval: Approval = "none"
 
     def input(self, workspace_id: uuid.UUID) -> BookingTypeIn:
         return BookingTypeIn(
@@ -392,6 +452,7 @@ class BookingTypeDef:
             granularity=self.granularity,
             minute_step=self.minute_step,
             rules=list(self.rules),
+            approval=self.approval,
         )
 
 
@@ -423,6 +484,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Sample data in {path}: {', '.join(report.workspaces)}; {len(report.bookings)} bookings in the two weeks "
         f"from Monday {report.monday.isoformat()}, {warned} of them with a warning on purpose."
     )
+    if report.quota and report.quota.allowance is not None:
+        carried_until = date(report.monday.year + 1, 3, 31)
+        print(
+            f"{report.quota.name}: {int(report.quota.allowance)} days a year per person; Chris works part-time and "
+            f"gets 15, and Alice carries 3 days over until {carried_until.isoformat()}."
+        )
+    zone = ZoneInfo(TIME_ZONE)
+    for request in report.requests.values():
+        first = request.start.astimezone(zone).date()
+        last = (request.end.astimezone(zone) - timedelta(days=1)).date()  # it ends at the midnight after
+        who = USERS[request.created_by].display_name if request.created_by in USERS else request.created_by
+        print(
+            f"Waiting for approval: {who}'s vacation, {first.isoformat()} to {last.isoformat()}. "
+            "Sign in as Alice to approve or decline it."
+        )
     return 0
 
 

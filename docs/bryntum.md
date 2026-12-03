@@ -132,6 +132,14 @@ the `change` event carries `userAction: true` only when the user changed the val
 - Bryntum sets the time fields' `step` from `scheduler.timeAxisViewModel.timeResolution` (units hour and minute only)
   right after `editor.show()`, which is after `beforeEventEditShow`. A step set in that listener gets overwritten. The
   show runs synchronously (except for drawer editors), so set it in a `queueMicrotask` from the listener.
+- `TimeField` (8.0.2) renders `<bry-time>`, a custom element with an `<input>` each for the hour and the minute and an
+  AM/PM `<button>`. Its `value` attribute holds what it shows, after the partnered date field's text
+  (`01/18/2027 9:00 AM`): the simplest thing for an end-to-end test to read. `Shift+ArrowUp` and `Shift+ArrowDown`,
+  like the step triggers (`b-step-trigger`), step the whole value by `step`; plain arrows change the focused segment,
+  by the step's magnitude when the step's unit is that segment's.
+- A `DateField`'s `Shift+ArrowUp` and `Shift+ArrowDown` step a day even without a `step`; its step triggers show only
+  with one.
+- Every widget with a `ref` carries it on its element as `data-ref`, such as `[data-ref="startTimeField"]`.
 - `save()` checks `editor.isValid` before it fires `beforeEventSave`. At `finalize(true)` Bryntum reads the fields
   again and writes them to the event, `duration` included (`updateRecord` → `record.set(values)`).
 
@@ -160,8 +168,12 @@ styling.
 
 **Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
 each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved
-`record.set({ cls: '' })` takes the class off again. Fields the model doesn't define, such as `status`, `busy` or
-`bookingTypeId`, are stored by `set()` and read with `get()`.
+`record.set({ cls: '' })` takes the class off again (checked end to end in `approvals.spec.ts`). Fields the model
+doesn't define, such as `status`, `busy` or `bookingTypeId`, are stored by `set()` and read with `get()`.
+
+**The event tooltip after a drop:** `DragBase` turns `eventTooltip` off at the end of every drop, ours included after
+its async finalize, and back on 200 ms later. A pointer that stayed on the bar gets no tooltip until it leaves and
+comes back, so an end-to-end test that hovers right after a drop retries the hover (`expect(...).toPass()`).
 
 **HTML escaping:** tree cells and combo list items are escaped by Bryntum. Our own `eventRenderer` and tooltip
 templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`).

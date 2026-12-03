@@ -1,4 +1,5 @@
-"""The demo's host hooks (spec §4.7): one fixed tenant, the user picked at the demo login, and no restrictions.
+"""The demo's host hooks (spec §4.7): one fixed tenant, the user picked at the demo login, and one restriction: only
+Alice approves (M2 spec §11), so Bob and Chris can ask for vacations but not grant them.
 
 NOT SECURE: the login is a list to pick from, without a password. It's for trying Open Scheduler on your own machine.
 A real host answers these three questions from its own login and permissions.
@@ -30,4 +31,6 @@ class DemoHooks:
         return USERS.get(user_id) if isinstance(user_id, str) else None
 
     def authorize(self, check: AuthCheck) -> bool:
-        return True  # every signed-in user may do everything; permissions come in M3
+        if check.action == "booking.approve":  # approving and declining, and booking `confirmed` where it needs it
+            return check.user.id == "alice"
+        return True  # everything else: every signed-in user; permissions come in M3

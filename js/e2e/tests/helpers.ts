@@ -11,6 +11,7 @@ export const DAY = 100;
 export const HOUR = DAY / 24;
 export const THIS_WEEK = 'locale=en&view=week&date=2026-12-14';
 export const NEXT_WEEK = 'locale=en&view=week&date=2026-12-21';
+export const VACATION_ROWS = ['Engineering', 'Alice', 'Bob', 'Design', 'Chris'];
 
 export interface Booking {
   id: string;
@@ -18,6 +19,7 @@ export interface Booking {
   start: string;
   end: string;
   resources: { resource_id: string; amount: number | null }[];
+  status: 'requested' | 'confirmed' | 'declined' | 'cancelled';
   version: number;
 }
 
@@ -26,10 +28,10 @@ export interface Point {
   y: number;
 }
 
-/** Opens the page and signs in as Alice; the page keeps its state in the address. */
-export async function open(page: Page, query: string): Promise<void> {
+/** Opens the page and signs in, as Alice unless told otherwise; the page keeps its state in the address. */
+export async function open(page: Page, query: string, user = 'Alice'): Promise<void> {
   await page.goto(`/?${query}`);
-  await page.getByRole('button', { name: 'Alice' }).click();
+  await page.getByRole('button', { name: user }).click();
   await expect(treeRows(page).first()).toBeVisible();
 }
 
@@ -91,9 +93,11 @@ export interface NewBooking {
   start: string;
   end: string;
   description: string;
+  /** `confirmed` books a type that needs approval as approved, which takes `booking.approve`. */
+  status?: 'requested' | 'confirmed';
 }
 
-/** Makes a booking through the API, for a test that needs one the sample data doesn't have. */
+/** Makes a booking through the API, as the user signed in, for a test that needs one the sample data doesn't have. */
 export async function create(page: Page, input: NewBooking): Promise<Booking> {
   const workspace = await workspaceId(page, input.workspace);
   const type = (await items<{ id: string; name: string }>(page, `booking-types?workspace_id=${workspace}`)).find(
@@ -110,6 +114,7 @@ export async function create(page: Page, input: NewBooking): Promise<Booking> {
       end: input.end,
       resources: [{ resource_id: resource.id }],
       description: input.description,
+      ...(input.status ? { status: input.status } : {}),
     },
   });
   expect(response.status(), await response.text()).toBe(201);

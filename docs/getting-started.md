@@ -75,8 +75,9 @@ class MyHooks:
         return User(id=user_id) if user_id else None  # None: the API answers 401
 
     def authorize(self, check: AuthCheck) -> bool:
-        # check.action: tenant.admin, workspace.view, workspace.admin, booking.create, booking.update or
-        # booking.delete. check.target: the record, or the booking as it would be saved.
+        # check.action: tenant.admin, workspace.view, workspace.admin, booking.create, booking.update,
+        # booking.delete, booking.approve or booking.cancel. check.target: the record, or the booking as it would be
+        # saved.
         return check.action != "tenant.admin" or check.user.id in ADMINS
 
 
@@ -322,7 +323,128 @@ working at 17:00. Each issue's `params` hold the details, such as the times outs
 the issue under `warnings`. A blocked period (`POST /v1/blocked-periods`) closes a workspace, or
 some branches of its tree, to some or all booking types for a while, such as a year-end closing for vacations.
 
-## 6. Put `<os-timeline>` on a page
+## 6. Approvals and quotas
+
+A booking type with `approval: "required"` takes new bookings as `requested`. A request counts against capacity and
+quotas while it waits, and someone allowed `booking.approve` confirms or declines it. Who that is, is your `authorize`
+hook's call: its target carries `created_by`, so a host can refuse self-approval. Each status change goes into the
+booking's history, with an optional comment. Continuing the example:
+
+```python
+from open_scheduler.errors import Forbidden
+from open_scheduler.schemas import BookingDraft, BookingOut
+
+
+class TeamHooks(MyHooks):
+    def authorize(self, check: AuthCheck) -> bool:
+        # booking.approve covers approving, declining, and booking `confirmed` on a type that needs approval.
+        if check.action == "booking.approve" and isinstance(check.target, BookingOut | BookingDraft):
+            return check.target.created_by != check.user.id  # nobody approves their own bookings
+        return super().authorize(check)
+
+
+team_scheduler = Scheduler("sqlite:///scheduler.db", TeamHooks())
+bob = User(id="bob", display_name="Bob")
+
+with team_scheduler.session(tenant_id="default", user=alice) as s:
+    team = s.workspaces.create(WorkspaceIn(name="Team", time_zone="Europe/Berlin"))
+    person = s.resource_types.create(ResourceTypeIn(name="Person", calendar_id=germany.id))
+    bob_row = s.resources.create(ResourceIn(resource_type_id=person.id, name="Bob"))
+    s.nodes.create(team.id, NodeIn(resource_id=bob_row.id))
+    vacation = s.booking_types.create(
+        BookingTypeIn(workspace_id=team.id, name="Vacation", granularity="day", approval="required")
+    )
+
+with team_scheduler.session(tenant_id="default", user=bob) as s:
+    request = s.bookings.create(
+        BookingIn(
+            booking_type_id=vacation.id,
+            start=datetime(2027, 1, 4, tzinfo=BERLIN),  # Monday to Friday: a day ends at the midnight after it
+            end=datetime(2027, 1, 9, tzinfo=BERLIN),
+            resources=[AllocationIn(resource_id=bob_row.id)],
+        )
+    )
+    try:
+        s.bookings.approve(request.id)
+    except Forbidden as error:  # 403 over HTTP
+        print(error.code)  # forbidden
+
+with team_scheduler.session(tenant_id="default", user=alice) as s:
+    approved = s.bookings.approve(request.id, "Enjoy the snow!")
+    history = s.bookings.history(request.id).items
+
+print(request.status, approved.status)  # requested confirmed
+print([(h.status, h.user_id) for h in history])  # [('requested', 'bob'), ('confirmed', 'alice')]
+print(history[-1].comment)  # Enjoy the snow!
+```
+
+Over HTTP it's `POST /v1/bookings/{id}/approve`, `/decline` or `/cancel`, with an optional `{"comment": "…"}` and
+the `If-Match` header, and `GET /v1/bookings/{id}/history`. A booking can be cancelled while it's `requested` or
+`confirmed` (`booking.cancel`); `declined` and `cancelled` bookings stop counting, and the list of bookings takes
+`status=` to show them.
+
+A quota caps what bookings of some types use per period: here 25 working days of vacation a year per person. Grants
+add to it for a while, like days carried over from last year; allowances change one subject's amount from a date on,
+like a part-timer's. A booking that would go over is refused, or saved with a warning if the quota says
+`on_exceed: "warn"`:
+
+```python
+from datetime import date
+from decimal import Decimal
+
+from open_scheduler.schemas import QuotaGrantIn, QuotaIn
+
+with team_scheduler.session(tenant_id="default", user=alice) as s:
+    annual_leave = s.quotas.create(  # it counts the bookings that already exist, such as Bob's week
+        QuotaIn(
+            workspace_id=team.id,
+            name="Annual leave",
+            booking_type_ids=[vacation.id],
+            unit="days",  # working days, by each person's calendar: Germany (Bavaria)
+            per="resource",
+            period="year",
+            allowance=Decimal(25),
+        )
+    )
+    s.quota_grants.create(
+        annual_leave.id,
+        QuotaGrantIn(
+            subject=str(bob_row.id),
+            amount=Decimal(3),
+            valid_from=date(2027, 1, 1),
+            valid_until=date(2027, 3, 31),  # carried over, to take by the end of March
+            note="Carried over",
+        ),
+    )
+
+with team_scheduler.session(tenant_id="default", user=bob) as s:
+    try:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=vacation.id,
+                start=datetime(2027, 2, 1, tzinfo=BERLIN),  # six weeks
+                end=datetime(2027, 3, 13, tzinfo=BERLIN),
+                resources=[AllocationIn(resource_id=bob_row.id)],
+            )
+        )
+    except ValidationFailed as error:
+        [issue] = error.issues
+        print(issue.code, issue.params["used"], issue.params["available"])  # quota.exceeded 34 28
+    [balance] = s.quotas.balances(annual_leave.id, day=date(2027, 1, 15), subjects=[str(bob_row.id)]).items
+
+numbers = balance.model_dump(mode="json", include={"allowance", "granted", "used", "remaining", "expiring"})
+print(numbers)  # {'allowance': 25, 'granted': 3, 'used': 4, 'remaining': 24, 'expiring': []}
+```
+
+Bob's week counts four days, because January 6 is a public holiday in Bavaria. Usage draws first on what runs out
+first, so his week used up the carried-over days and nothing is left to expire in March. The refused request's `used`
+counts it too: 34 days in total against 28 available. Amounts are Decimals in Python and plain numbers in JSON.
+`@open-scheduler/core` turns the issue into "This exceeds “Annual leave” for Bob from Jan 1, 2027 to Dec 31, 2027:
+34 days in total, 28 days available." Over HTTP the quota is `POST /v1/quotas`, its grants
+`POST /v1/quotas/{id}/grants`, and the balance `GET /v1/quotas/{id}/balances?date=&subject=`. A dry run,
+`POST /v1/bookings?dry_run=true`, checks a booking without saving it and answers what it would use of each quota.
+
+## 7. Put `<os-timeline>` on a page
 
 `<os-timeline>` shows one workspace: its tree of resources as rows, its bookings as bars, and the bookings that other
 workspaces have on the same resources as grey busy blocks, without their details. People can drag, resize and draw

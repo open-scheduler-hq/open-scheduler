@@ -2,7 +2,7 @@
 
 A small app that hosts Open Scheduler the way your own app would: it mounts the API, answers the three host hooks
 and puts `<os-timeline>` on a page. It also loads sample data that shows every capacity rule, calendars with
-holidays, and booking rules.
+holidays, booking rules, approvals and a vacation quota.
 
 > **Not secure.** The demo login is a list of users to pick from, without a password, so the server listens on
 > 127.0.0.1 only. Don't expose it, and don't copy the login into a real app.
@@ -31,9 +31,9 @@ uv run demo-host --db demo.db --port 8000                     # serve it (needs 
 
 | File | Shows how to |
 |---|---|
-| [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user, and `authorize` (everything allowed) |
+| [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user, and `authorize` (only Alice approves; everything else is allowed) |
 | [`src/demo_host/app.py`](src/demo_host/app.py) | mount the API at `/scheduler` next to the host's own routes and session cookie |
-| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period and bookings with `Scheduler`, without HTTP |
+| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, and bookings with `Scheduler`, without HTTP; and make a request in Bob's name |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 
 ## The sample data
@@ -43,7 +43,7 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 | Workspace | Tree | Booking types |
 |---|---|---|
 | Lab equipment | Erlangen → Lab A → Microscope 1, Microscope 2; Erlangen → Laptops (capacity 10) | Booking (`shared`, amount 1, `reject`; 30-minute steps, 30 minutes to 8 hours, within working time); Maintenance (`everywhere`, `reject`) |
-| Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person) |
+| Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person; needs approval) |
 | Projects | Alice, Bob, Chris | Allocation (`shared`, amount 50 %, `warn`; whole days) |
 | On-call | Alice, Bob | On-call (`workspace`, `warn`) |
 
@@ -54,6 +54,11 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 | Part-time (Mon–Wed) | inherits from Germany (Bavaria); Monday to Wednesday 9:00–17:00 | Chris |
 
 The Vacation workspace has a blocked period, the year-end closing (December 28 to 31), which warns about vacations.
+
+Vacations need approval, which only Alice gives (the demo's `authorize` hook); the sample's own vacations are
+confirmed. The quota "Annual leave" allows 25 working days of vacation a year per person. Chris works part-time and
+gets 15; Alice carries 3 days over into the next year, to take by the end of March. Three weeks on, Bob has asked for
+a week off, and his request waits for Alice.
 
 The bookings lie in the current week and the next. When a public holiday or a half day would close the lab on one of
 its sample days, they move on a week; the seed says which Monday they start on. Things to try:
@@ -68,6 +73,30 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   snaps back. Drag one into the year-end closing: it's saved, with a warning.
 - **On-call:** an on-call shift doesn't use anyone's project capacity, but Alice's next weekend starts while she's
   still on vacation, which was saved with a warning.
+- **Approvals:** in the Vacation workspace, go three weeks on. Bob's request is hatched, and its tooltip says it's
+  waiting for approval. Signed in as Alice, right-click it and pick Approve or Decline, with a comment if you like:
+  approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, Approve is refused. Cancel takes a
+  request or a vacation off the timeline.
+- **Quotas, over HTTP:** sign in with `curl`, find the quota, and read its balances on a day: each person's
+  allowance, grants, usage (requests included) and what's left. In January of the next year, Alice has her 25 days
+  and the 3 carried over, which expire on March 31.
+
+  ```sh
+  curl -c cookies.txt -H 'Content-Type: application/json' -d '{"user": "alice"}' http://127.0.0.1:8000/demo/login
+  curl -b cookies.txt http://127.0.0.1:8000/scheduler/v1/workspaces                  # the Vacation workspace's id
+  curl -b cookies.txt 'http://127.0.0.1:8000/scheduler/v1/quotas?workspace_id=…'      # the quota's id
+  curl -b cookies.txt 'http://127.0.0.1:8000/scheduler/v1/quotas/…/balances?date=…'   # a day, such as 2027-01-15
+  ```
+
+  A dry run checks a booking without saving it, and says what it would use of each quota. With the Vacation type's
+  id (`GET /scheduler/v1/booking-types?workspace_id=…`) and Alice's (`GET /scheduler/v1/resources`), a week in
+  February uses 5 of her days:
+
+  ```sh
+  curl -b cookies.txt -H 'Content-Type: application/json' 'http://127.0.0.1:8000/scheduler/v1/bookings?dry_run=true' \
+    -d '{"booking_type_id": "…", "resources": [{"resource_id": "…"}],
+         "start": "2027-02-01T00:00:00+01:00", "end": "2027-02-06T00:00:00+01:00"}'
+  ```
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

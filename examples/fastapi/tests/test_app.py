@@ -112,13 +112,43 @@ def request_with(session: dict[str, Any]) -> Request:
     return Request({"type": "http", "method": "GET", "path": "/", "headers": [], "session": session})
 
 
-def test_the_hooks_use_one_tenant_and_allow_every_signed_in_user_everything() -> None:
+def test_the_hooks_use_one_tenant_and_let_only_alice_approve() -> None:
     hooks = DemoHooks()
     assert hooks.get_tenant_id(request_with({})) == "default"
     assert hooks.get_current_user(request_with({})) is None
     assert hooks.get_current_user(request_with({"user": "nobody"})) is None
     assert hooks.get_current_user(request_with({"user": "bob"})) == User(id="bob", display_name="Bob")
     assert hooks.authorize(AuthCheck("default", User(id="bob"), "tenant.admin", None)) is True
+    assert hooks.authorize(AuthCheck("default", User(id="bob"), "booking.cancel", None)) is True
+    assert hooks.authorize(AuthCheck("default", User(id="bob"), "booking.approve", None)) is False
+    assert hooks.authorize(AuthCheck("default", User(id="alice"), "booking.approve", None)) is True
+
+
+def test_bob_cannot_approve_and_alice_can(client: TestClient) -> None:
+    sign_in(client, "bob")
+    workspace = client.post("/scheduler/v1/workspaces", json={"name": "Team"}).json()["id"]
+    person = client.post("/scheduler/v1/resource-types", json={"name": "Person"}).json()["id"]
+    bob = client.post("/scheduler/v1/resources", json={"resource_type_id": person, "name": "Bob"}).json()["id"]
+    client.post(f"/scheduler/v1/workspaces/{workspace}/nodes", json={"resource_id": bob})
+    vacation = client.post(
+        "/scheduler/v1/booking-types", json={"workspace_id": workspace, "name": "Vacation", "approval": "required"}
+    ).json()["id"]
+    body: dict[str, Any] = {
+        "booking_type_id": vacation,
+        "start": "2027-01-04T00:00:00Z",
+        "end": "2027-01-05T00:00:00Z",
+        "resources": [{"resource_id": bob}],
+    }
+    request = client.post("/scheduler/v1/bookings", json=body).json()
+    assert request["status"] == "requested"
+    refused = client.post(f"/scheduler/v1/bookings/{request['id']}/approve")
+    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+    confirmed = {**body, "start": "2027-01-11T00:00:00Z", "end": "2027-01-12T00:00:00Z", "status": "confirmed"}
+    assert client.post("/scheduler/v1/bookings", json=confirmed).status_code == 403  # booking it confirmed is approving
+
+    sign_in(client, "alice")
+    approved = client.post(f"/scheduler/v1/bookings/{request['id']}/approve", json={"comment": "Enjoy!"})
+    assert (approved.status_code, approved.json()["status"]) == (200, "confirmed")
 
 
 def test_main_listens_on_127_0_0_1_only(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, elements_dir: Path) -> None:

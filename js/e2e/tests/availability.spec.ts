@@ -24,12 +24,12 @@ import {
   THIS_WEEK,
   toast,
   treeRows,
+  VACATION_ROWS,
   warning,
 } from './helpers';
 
 /** Wednesday 2026-12-16, 10:30 in Berlin. */
 const NOW = new Date('2026-12-16T09:30:00Z');
-const VACATION_ROWS = ['Engineering', 'Alice', 'Bob', 'Design', 'Chris'];
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(NOW);

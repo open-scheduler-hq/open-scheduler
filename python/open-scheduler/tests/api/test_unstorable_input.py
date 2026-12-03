@@ -36,6 +36,19 @@ def test_nul_characters_are_invalid_in_filters(client: TestClient) -> None:
     assert error_items(client.get("/v1/resources", params={"q": "Micro\u0000"})) == [("value.invalid", ["q"])]
 
 
+def test_nul_characters_are_invalid_in_quota_subjects(client: TestClient) -> None:
+    """A balance's subjects are checked per quota (resource ids, user ids), the lists' subject filters as text."""
+    ids = lab(client)
+    for per, subject in (("user", "alice"), ("resource", ids.resource)):
+        body = {"workspace_id": ids.workspace, "name": per, "booking_type_ids": [ids.booking_type], "unit": "bookings"}
+        quota = client.post("/v1/quotas", json={**body, "per": per, "period": "year", "allowance": 3}).json()["id"]
+        response = client.get(f"/v1/quotas/{quota}/balances", params={"subject": [subject, "a\u0000b"]})
+        assert error_items(response) == [("value.invalid", ["subject", 1])], per
+        assert response.json()["errors"][0]["params"] == {"reason": "nul_character"}
+        for path in (f"/v1/quotas/{quota}/grants", f"/v1/quotas/{quota}/allowances"):
+            assert error_items(client.get(path, params={"subject": "a\u0000b"})) == [("value.invalid", ["subject"])]
+
+
 def test_numbers_json_doesnt_allow_are_invalid(client: TestClient) -> None:
     """Python's JSON parser reads NaN, Infinity and -Infinity, and reads 1e400 as Infinity."""
     ids = lab(client)

@@ -28,7 +28,7 @@ web component. It tests the riskiest parts early:
 
 | Not in M1 | Comes in |
 |---|---|
-| Booking status and approvals, quotas, recurrence, availability (working hours, holiday calendars, blocked periods), time zones beyond storing UTC, half days, booking-type rules (min/max length, minimum notice, maximum advance) | M2 |
+| Booking status and approvals, quotas, recurrence, availability (working hours, holiday calendars, blocked periods), time zones beyond storing UTC, half days, booking-type rules (min/max length, minimum notice, maximum advance) | M2 (part A: availability, time zones, half days, booking-type rules; part B: statuses, approvals and quotas, [M2 spec §5–§6](2026-12-02-m2-rules-engine.md#5-approval-part-b); part C: recurrence) |
 | A ready-made per-workspace permission model, permission-based access to other workspaces' booking details, domain events, SSE, webhooks | M3 |
 | More plugin hooks, the TS UI registry, the template format, ICS, CSV | M4 |
 | Filtering, calendar and list views, `<os-booking-form>` (custom fields, several resources), the React wrapper, mobile layout, the utilization row | M5 |
