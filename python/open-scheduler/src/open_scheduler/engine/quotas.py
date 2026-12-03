@@ -4,14 +4,41 @@ Plain functions over local dates in the workspace's zone. What a booking uses co
 service stores it and passes it back in here.
 """
 
+import heapq
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from .rules import OnViolation
 
-__all__ = ["QUANTUM", "Period", "QuotaPer", "QuotaPeriod", "QuotaSpec", "QuotaUnit", "period_of"]
+__all__ = [
+    "QUANTUM",
+    "Allocation",
+    "AllowanceSpec",
+    "Balance",
+    "Bucket",
+    "GrantSpec",
+    "Period",
+    "QuotaCheck",
+    "QuotaPer",
+    "QuotaPeriod",
+    "QuotaSpec",
+    "QuotaUnit",
+    "QuotaViolation",
+    "SubjectUsage",
+    "allocate",
+    "allowance_for",
+    "balance",
+    "buckets",
+    "by_period",
+    "check_quota",
+    "combined",
+    "deductions",
+    "period_of",
+]
 
 QUANTUM = Decimal("0.0001")  # usage and balances keep 4 decimal places (NUMERIC(12,4))
 Period = tuple[date, date]  # the first and the last date, both included
@@ -82,3 +109,266 @@ def _months(first: date, count: int) -> Period:
     """`count` months from the 1st `first`, as a period."""
     index = first.year * 12 + first.month - 1 + count
     return first, date(index // 12, index % 12 + 1, 1) - timedelta(days=1)
+
+
+# --- allowances, grants and buckets (spec §6.3) -------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AllowanceSpec:
+    """A subject's own allowance per period, from the period that contains `valid_from` on."""
+
+    amount: Decimal
+    valid_from: date
+
+
+@dataclass(frozen=True, slots=True)
+class GrantSpec:
+    """Extra amount usable from `valid_from` to `valid_until` (both included; None never ends). A negative amount is
+    a deduction: it uses its amount on `valid_from`, the way a booking would."""
+
+    amount: Decimal
+    valid_from: date
+    valid_until: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Bucket:
+    """An amount usable on the dates `first` to `last` (both included; None: no limit on that side)."""
+
+    amount: Decimal
+    first: date | None
+    last: date | None
+    kind: Literal["allowance", "grant"]
+    order: int = 0  # among grants: older first
+
+    def valid_on(self, day: date) -> bool:
+        return (self.first is None or self.first <= day) and (self.last is None or day <= self.last)
+
+    def overlaps(self, period: Period | None) -> bool:
+        if period is None:
+            return True
+        return (self.first is None or self.first <= period[1]) and (self.last is None or period[0] <= self.last)
+
+
+def allowance_for(quota: QuotaSpec, allowances: Sequence[AllowanceSpec], period: Period | None) -> Decimal | None:
+    """A subject's allowance for `period`: its own row with the latest `valid_from` whose period starts no later than
+    this one (for `none`: its latest row), else the quota's."""
+    rows = [row for row in allowances if period is None or row.valid_from <= period[1]]
+    if not rows:
+        return quota.allowance
+    return max(rows, key=lambda row: row.valid_from).amount
+
+
+def buckets(
+    quota: QuotaSpec, allowances: Sequence[AllowanceSpec], grants: Sequence[GrantSpec], days: Iterable[date]
+) -> list[Bucket]:
+    """The allowance of every period that contains one of `days`, then every grant with a positive amount, in the
+    order given (oldest first)."""
+    periods = sorted(
+        {period_of(day, quota.period, quota.year_start_month) for day in days},
+        key=lambda period: date.min if period is None else period[0],
+    )
+    found: list[Bucket] = []
+    for period in periods:
+        amount = allowance_for(quota, allowances, period)
+        if amount is not None and amount > 0:
+            first, last = (None, None) if period is None else period
+            found.append(Bucket(amount, first, last, "allowance"))
+    found.extend(
+        Bucket(grant.amount, grant.valid_from, grant.valid_until, "grant", index)
+        for index, grant in enumerate(grants)
+        if grant.amount > 0
+    )
+    return found
+
+
+def deductions(grants: Sequence[GrantSpec]) -> dict[date, Decimal]:
+    """Negative grants as usage on their `valid_from`."""
+    return combined(*({grant.valid_from: -grant.amount} for grant in grants if grant.amount < 0))
+
+
+def combined(*parts: Mapping[date, Decimal]) -> dict[date, Decimal]:
+    """Usage per date, summed over `parts`."""
+    total: dict[date, Decimal] = {}
+    for part in parts:
+        for day, amount in part.items():
+            total[day] = total.get(day, Decimal(0)) + amount
+    return total
+
+
+# --- the allocation -----------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Allocation:
+    """`over`: per date, the usage no bucket could take; `left`: what each bucket still holds, in the order given."""
+
+    over: Mapping[date, Decimal]
+    left: tuple[Decimal, ...]
+
+
+def _key(bucket: Bucket) -> tuple[date, date, int, int]:
+    """Which valid bucket a date takes from first: the one that runs out first, then the one that started first,
+    then the allowance before grants, then older grants (spec §6.3)."""
+    return (bucket.last or date.max, bucket.first or date.min, 0 if bucket.kind == "allowance" else 1, bucket.order)
+
+
+def allocate(usage: Mapping[date, Decimal], buckets: Sequence[Bucket]) -> Allocation:
+    """Take each date's usage, in date order, from the valid buckets that run out first; one date may take from
+    several. A sweep with a heap: O((dates + buckets) log buckets)."""
+    left = [bucket.amount for bucket in buckets]
+    starting = sorted(range(len(buckets)), key=lambda index: buckets[index].first or date.min)
+    ready: list[tuple[tuple[date, date, int, int], int]] = []
+    over: dict[date, Decimal] = {}
+    next_start = 0
+    for day in sorted(usage):
+        need = usage[day]
+        if need <= 0:
+            continue
+        while next_start < len(starting) and (buckets[starting[next_start]].first or date.min) <= day:
+            index = starting[next_start]
+            heapq.heappush(ready, (_key(buckets[index]), index))
+            next_start += 1
+        while need > 0 and ready:
+            _, index = ready[0]
+            if not buckets[index].valid_on(day) or left[index] <= 0:  # ran out of dates or of amount
+                heapq.heappop(ready)
+                continue
+            taken = min(need, left[index])
+            left[index] -= taken
+            need -= taken
+        if need > 0:
+            over[day] = need
+    return Allocation(over, tuple(left))
+
+
+def by_period(amounts: Mapping[date, Decimal], quota: QuotaSpec) -> dict[Period | None, Decimal]:
+    """Amounts per date, summed per period of `quota`."""
+    total: dict[Period | None, Decimal] = {}
+    for day, amount in amounts.items():
+        period = period_of(day, quota.period, quota.year_start_month)
+        total[period] = total.get(period, Decimal(0)) + amount
+    return total
+
+
+def _in(day: date, period: Period | None) -> bool:
+    return period is None or period[0] <= day <= period[1]
+
+
+# --- the check (spec §6.4) ----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class SubjectUsage:
+    """One subject of a quota, as a booking write sees it: `others`, the usage of its other bookings and its
+    deductions; `stored`, this booking's stored usage; `candidate`, what the booking would use; `buckets`, what the
+    subject may use on the dates involved."""
+
+    subject: str
+    others: Mapping[date, Decimal]
+    stored: Mapping[date, Decimal]
+    candidate: Mapping[date, Decimal]
+    buckets: tuple[Bucket, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class QuotaCheck:
+    """A quota of the booking's old or new type, with every subject the booking has before or after the change."""
+
+    quota: QuotaSpec
+    subjects: tuple[SubjectUsage, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class QuotaViolation:
+    """`quota.exceeded` for one subject: `params` has `quota_id`, `name`, `subject`, `unit`, `period_start`,
+    `period_end` (None for `period: none`), `available` and `used`."""
+
+    subject: str
+    reject: bool
+    params: Mapping[str, object]
+
+
+def check_quota(check: QuotaCheck) -> list[QuotaViolation]:
+    """Per subject: the first period whose amount over quota the change raises (spec §6.4)."""
+    quota = check.quota
+    found: list[QuotaViolation] = []
+    for subject in check.subjects:
+        after = combined(subject.others, subject.candidate)
+        over_before = by_period(allocate(combined(subject.others, subject.stored), subject.buckets).over, quota)
+        over_after = by_period(allocate(after, subject.buckets).over, quota)
+        raised = [period for period, amount in over_after.items() if amount > over_before.get(period, Decimal(0))]
+        if not raised:
+            continue
+        period = min(raised, key=lambda item: date.min if item is None else item[0])
+        params: dict[str, object] = {
+            "quota_id": quota.id,
+            "name": quota.name,
+            "subject": subject.subject,
+            "unit": quota.unit.value,
+            "period_start": None if period is None else period[0],
+            "period_end": None if period is None else period[1],
+            "available": sum((b.amount for b in subject.buckets if b.overlaps(period)), Decimal(0)),
+            "used": sum((amount for day, amount in after.items() if _in(day, period)), Decimal(0)),
+        }
+        found.append(QuotaViolation(subject.subject, quota.on_exceed is OnViolation.REJECT, params))
+    return found
+
+
+# --- balances (spec §6.5) -----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Balance:
+    """A subject's balance for the period that contains a date. `expiring`: (amount, last date) of what's left in
+    buckets that run out before the period ends."""
+
+    period: Period | None
+    allowance: Decimal | None
+    granted: Decimal
+    deducted: Decimal
+    used: Decimal
+    requested: Decimal
+    remaining: Decimal
+    expiring: tuple[tuple[Decimal, date], ...]
+
+
+def balance(
+    quota: QuotaSpec,
+    day: date,
+    booked: Mapping[date, Decimal],
+    requested: Mapping[date, Decimal],
+    allowances: Sequence[AllowanceSpec],
+    grants: Sequence[GrantSpec],
+) -> Balance:
+    """`booked`: the usage of the subject's bookings, `requested` the part of it still waiting for a decision.
+
+    `remaining` is what the buckets valid on `day` still hold after all usage up to the period's end, minus what's
+    over quota in the period.
+    """
+    period = period_of(day, quota.period, quota.year_start_month)
+    usage = combined(booked, deductions(grants))
+    if period is not None:
+        usage = {when: amount for when, amount in usage.items() if when <= period[1]}
+    found = buckets(quota, allowances, grants, [*usage, day])
+    allocated = allocate(usage, found)
+    over = sum((amount for when, amount in allocated.over.items() if _in(when, period)), Decimal(0))
+    valid = [index for index, bucket in enumerate(found) if bucket.valid_on(day)]
+    expiring = sorted(
+        (allocated.left[index], last)
+        for index in valid
+        if (last := found[index].last) is not None
+        and (period is None or last < period[1])
+        and allocated.left[index] > 0
+    )
+    return Balance(
+        period=period,
+        allowance=allowance_for(quota, allowances, period),
+        granted=sum((g.amount for g in grants if g.amount > 0 and _in(g.valid_from, period)), Decimal(0)),
+        deducted=sum((-g.amount for g in grants if g.amount < 0 and _in(g.valid_from, period)), Decimal(0)),
+        used=sum((amount for when, amount in booked.items() if _in(when, period)), Decimal(0)),
+        requested=sum((amount for when, amount in requested.items() if _in(when, period)), Decimal(0)),
+        remaining=sum((allocated.left[index] for index in valid), Decimal(0)) - over,
+        expiring=tuple(sorted(expiring, key=lambda item: item[1])),
+    )
