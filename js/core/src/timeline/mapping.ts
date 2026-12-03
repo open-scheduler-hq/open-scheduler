@@ -7,13 +7,16 @@
  *   several resources shows on each of their rows. A booking that waits for approval has the class `os-pending`;
  *   an occurrence of a series (M2 spec §7.1) has `os-occurrence` and its `seriesId`.
  *   The timeline only shows bookings that count, requested or confirmed (M2 spec §5.1).
+ * - What the user may do (M3 spec §3.8): each event carries its booking's `allowed` actions, and without `update` it is
+ *   read-only, so Bryntum neither drags nor resizes it and opens its editor only to show it. `actions` says what the
+ *   user may do in the workspace.
  * - Busy blocks (load from other workspaces) become grey read-only events `busy:<n>`.
  * - Ranges (M2 spec §10.3): per resource row, its calendar's non-working time and the blocked periods over it.
  *
  * Every Date shows the display zone's wall clock in its local fields (M2 spec §10.2): Bryntum lays them out as they
  * are.
  */
-import type { Booking, BookingType, Timeline, TreeNode } from '../api/types';
+import type { Booking, BookingAction, BookingType, Timeline, TreeNode, WorkspaceAction } from '../api/types';
 import { wallClock } from '../time/zone';
 
 export interface ResourceRow {
@@ -45,6 +48,8 @@ export interface EventRow {
   readOnly?: boolean;
   cls?: string;
   load?: number;
+  /** What the user may do with the booking. */
+  allowed?: BookingAction[];
 }
 
 export interface AssignmentRow {
@@ -69,6 +74,8 @@ export interface SchedulerData {
   assignments: AssignmentRow[];
   /** By row id; rows without any are left out. */
   ranges: Record<string, RangeRow[]>;
+  /** What the user may do in the workspace. */
+  actions: WorkspaceAction[];
 }
 
 export interface BookingRows {
@@ -96,8 +103,16 @@ function shown(iso: string, zone: string | undefined): Date {
   return zone === undefined ? new Date(iso) : wallClock(new Date(iso), zone);
 }
 
-/** One booking's rows; with a `zone`, its times as that zone's wall clock. */
-export function bookingRows(booking: Booking, type: BookingType | undefined, zone?: string): BookingRows {
+/**
+ * One booking's rows, given what the user may do with it; with a `zone`, its times as that zone's wall clock.
+ */
+export function bookingRows(
+  booking: Booking,
+  type: BookingType | undefined,
+  allowed: readonly BookingAction[],
+  zone?: string,
+): BookingRows {
+  const editable = allowed.includes('update');
   return {
     event: {
       id: booking.id,
@@ -112,6 +127,10 @@ export function bookingRows(booking: Booking, type: BookingType | undefined, zon
       version: booking.version,
       description: booking.description,
       cls: classes(booking),
+      allowed: [...allowed],
+      readOnly: !editable,
+      draggable: editable,
+      resizable: editable,
     },
     assignments: booking.resources.map((allocation) => ({
       id: assignmentId(booking.id, allocation.resource_id),
@@ -222,7 +241,8 @@ export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}
   const events: EventRow[] = [];
   const assignments: AssignmentRow[] = [];
   for (const booking of timeline.bookings) {
-    const rows = bookingRows(booking, types.get(booking.booking_type_id), zone);
+    const allowed = timeline.allowed[booking.id] ?? []; // the server lists every booking it shows
+    const rows = bookingRows(booking, types.get(booking.booking_type_id), allowed, zone);
     events.push(rows.event);
     assignments.push(...rows.assignments);
   }
@@ -243,5 +263,5 @@ export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}
     assignments.push({ id, eventId: id, resourceId: block.resource_id, amount: block.load });
   });
   const resources = treeRows(timeline);
-  return { resources, events, assignments, ranges: ranges(timeline, resources, zone) };
+  return { resources, events, assignments, ranges: ranges(timeline, resources, zone), actions: [...timeline.actions] };
 }

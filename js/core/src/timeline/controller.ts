@@ -9,6 +9,7 @@ import type { ApiClient } from '../api/client';
 import { localProblem, networkProblem, ProblemError, problemFromResponse } from '../api/problem';
 import type {
   Booking,
+  BookingAction,
   BookingInput,
   BookingPatch,
   BookingType,
@@ -70,6 +71,11 @@ const HOUR_MS = 3_600_000;
 const WIDEST_GAP_MS = 26 * HOUR_MS;
 /** The longest window the server gives a timeline for (`time.window_too_large`). */
 const MAX_WINDOW_MS = 400 * 24 * HOUR_MS;
+/**
+ * What the user may do with a booking made since the last load, until the next load asks the server: what the
+ * ready-made permission model gives whoever made it (M3 spec §3.3). Approving it needs more, so it waits for that load.
+ */
+const MADE_SINCE: readonly BookingAction[] = ['update', 'delete', 'cancel'];
 
 interface Answer<T> {
   data?: T;
@@ -97,6 +103,7 @@ export class TimelineController {
   #workspaceZone: string | undefined;
   #bookings = new Map<string, Booking>();
   #types = new Map<string, BookingType>();
+  #allowed = new Map<string, readonly BookingAction[]>();
 
   constructor(options: TimelineControllerOptions) {
     this.client = options.client;
@@ -155,6 +162,7 @@ export class TimelineController {
     const timeline = answer.data;
     this.#bookings = new Map(timeline.bookings.map((booking) => [booking.id, booking]));
     this.#types = new Map(timeline.booking_types.map((type) => [type.id, type]));
+    this.#allowed = new Map(timeline.bookings.map((booking) => [booking.id, timeline.allowed[booking.id] ?? []]));
     this.#workspaceZone = timeline.workspace.time_zone;
     return toSchedulerData(timeline, { ...this.#mapping, zone: this.zone ?? timeline.workspace.time_zone });
   }
@@ -179,9 +187,13 @@ export class TimelineController {
     return this.#bookings.get(id);
   }
 
-  /** The event and assignments of one booking, for updating the stores after an edit. */
+  /**
+   * The event and assignments of one booking, for updating the stores after an edit, with what the last load said the
+   * user may do with it (for one made since: what its maker may do).
+   */
   rowsFor(booking: Booking): BookingRows {
-    return bookingRows(booking, this.#types.get(booking.booking_type_id), this.zone);
+    const allowed = this.#allowed.get(booking.id) ?? MADE_SINCE;
+    return bookingRows(booking, this.#types.get(booking.booking_type_id), allowed, this.zone);
   }
 
   async create(input: BookingInput): Promise<EditResult> {

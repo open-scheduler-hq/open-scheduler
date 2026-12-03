@@ -141,6 +141,8 @@ export function timeline(): Timeline {
     busy: [{ resource_id: R3, start: '2026-12-14T08:00:00Z', end: '2026-12-14T12:00:00Z', load: 50 }],
     non_working: [],
     blocked_periods: [],
+    actions: ['book', 'admin'],
+    allowed: { [B1]: ['update', 'delete', 'cancel'] },
   };
 }
 

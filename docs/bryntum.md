@@ -114,7 +114,10 @@ Drag-create opens the editor on a provisional event (`eventRecord.isCreating`), 
 that event in `beforeDragCreateFinalize` (`eventRecord.set({ … })`, also data fields the model doesn't define, such as
 our `amount`) show up in the editor's fields. A double click on an empty spot opens the editor on a provisional event
 too: Bryntum fires `beforeAutoCreate` (preventable, with `resourceRecord`), then calls `createEvent` and `editEvent`.
-Return `false` from `beforeAutoCreate` to create nothing. Vetoing later, in `beforeEventEdit`, would leave the new
+Return `false` from `beforeAutoCreate` to create nothing (we do on group rows, and when the user may not book in the
+workspace). A feature turns off and on at runtime through its `disabled` property: we configure
+`eventDragCreate: { disabled: true }` and set `scheduler.features.eventDragCreate.disabled` after each load, from
+whether the user may book (M3). Vetoing later, in `beforeEventEdit`, would leave the new
 event's assignment in the store, because `editEvent` makes it before firing that event. The editor is created once and
 reused: `beforeEventEditShow` hands over `editor.widgetMap`, whose fields take listeners with `field.on('change', fn)`;
 the `change` event carries `userAction: true` only when the user changed the value, not when the editor loads a record.
@@ -153,7 +156,9 @@ assignments.
 eventRecord }) }`, adds an item. Edit sits at weight 100 and Delete at 500 (with a separator), so ours use 200–220.
 `processItems({ eventRecord, items })` gets the items for this one showing as `MenuItemEntry` values (a config object,
 `true`, `false` or `null`). Setting `item.text` and `item.hidden` there changes only that showing, so we set both every
-time: the text follows the element's language and `hidden` follows the booking's `status`. Bryntum's own icon font has
+time: the text follows the element's language and `hidden` follows the booking's `status` and what the user may do
+with it (M3). Bryntum shows no menu when none of its items is visible (`ContextMenuBase.hasActiveMenuItems`), so
+hiding every item is enough; `processItems` returning `false` skips the menu outright. Bryntum's own icon font has
 `b-icon b-icon-check`, `b-icon-close`, `b-icon-remove-circle` and `b-icon-trash` (Delete's).
 
 **Features that change data only in the browser,** which we turn off because every change must go through our API:
@@ -164,7 +169,11 @@ time: the text follows the element's language and `hidden` follows the booking's
 `eventsData` and `assignmentsData` keys still work in 8.x but log a deprecation warning (removed in 9.0).
 
 **Busy blocks and other read-only bars:** per-event `draggable: false` and `resizable: false` fields, plus `cls` for
-styling.
+styling. A per-event `readOnly: true` does more (read in the 8.0.2 sources): drags and resizes don't start, the Delete
+key skips the event, the editor opens read-only (titled "Information", its buttons hidden), the event menu hides Edit
+but only *disables* Delete, and the bar gets the class `b-read-only`. `readOnly` is about the UI only: `record.set()`
+still changes the record. A booking the user may not update (M3) is read-only this way, and our `processItems` also
+hides Delete without the `delete` permission.
 
 **Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
 each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved

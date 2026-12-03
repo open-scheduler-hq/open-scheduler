@@ -51,6 +51,7 @@ import {
   TimelineController,
   type Translator,
   type Warning,
+  type WorkspaceAction,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
 import { barHtml, markerLines } from './bar';
@@ -61,7 +62,7 @@ import { emit, type OsTimelineEventMap } from './events';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { covers, loadWindow, type Range, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
-import { dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
+import { allowedOf, BRYNTUM_ITEMS, dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
 import { putTimes } from './times';
 import { Toasts } from './toast';
 
@@ -174,6 +175,8 @@ export class OsTimeline extends HTMLElement {
   #opened: { fields: Span; span: Span } | undefined;
   /** Non-working time and blocked periods by row id, from the last load. */
   #ranges: Record<string, RangeRow[]> = {};
+  /** Whether the user may book here, from the last load (M3 spec §3.8); until it says so, nothing is drawn. */
+  #canBook = false;
   #clock: ReturnType<typeof setInterval> | undefined;
   #warnedZone: string | undefined;
 
@@ -356,6 +359,7 @@ export class OsTimeline extends HTMLElement {
             bookableRow(newResource, this.#t('ui.group_not_bookable')),
         },
         eventDragCreate: {
+          disabled: true, // until a load says the user may book here
           validatorFn: ({ resourceRecord }: { resourceRecord?: ResourceModel }) =>
             bookableRow(resourceRecord, this.#t('ui.group_not_bookable')),
         },
@@ -387,8 +391,10 @@ export class OsTimeline extends HTMLElement {
       afterEventDrop: this.#onDropRefused,
       beforeEventResizeFinalize: this.#onResize,
       beforeDragCreateFinalize: this.#onDragCreate,
-      // A double click on an empty spot creates a booking there: not on a group row (docs/bryntum.md).
-      beforeAutoCreate: ({ resourceRecord }: { resourceRecord?: ResourceModel }) => isBookable(resourceRecord),
+      // A double click on an empty spot creates a booking there: not on a group row, and only for a user who may book
+      // here (docs/bryntum.md).
+      beforeAutoCreate: ({ resourceRecord }: { resourceRecord?: ResourceModel }) =>
+        this.#canBook && isBookable(resourceRecord),
       beforeEventEdit: ({ eventRecord }: { eventRecord: EventModel }) => !isBusy(eventRecord),
       beforeEventEditShow: this.#onEditorShow,
       beforeEventSave: this.#onSave,
@@ -422,18 +428,33 @@ export class OsTimeline extends HTMLElement {
     );
   }
 
-  /** Busy blocks get no menu. A booking's menu offers what its status allows, in the element's language. */
+  /**
+   * Busy blocks get no menu. A booking's menu offers what its status allows and the user may do (M3 spec §3.8), in the
+   * element's language. Bryntum shows no menu when every item is hidden.
+   */
   #processMenu = ({ eventRecord, items }: { eventRecord: EventModel; items: Record<string, MenuItemEntry> }) => {
     if (isBusy(eventRecord)) return false;
-    const offered = statusItems(eventRecord.get('status'));
+    const allowed = allowedOf(eventRecord.get('allowed'));
+    const offered = statusItems(eventRecord.get('status'), allowed);
     for (const action of STATUS_ACTIONS) {
       const item = items[MENU_ITEMS[action].id];
       if (typeof item !== 'object' || item === null) continue;
       item.text = this.#t(MENU_ITEMS[action].text);
       item.hidden = !offered[action] || eventRecord.isCreating;
     }
+    for (const [id, action] of Object.entries(BRYNTUM_ITEMS)) {
+      const item = items[id];
+      if (typeof item === 'object' && item !== null && !allowed.includes(action)) item.hidden = true;
+    }
     return true;
   };
+
+  /** Drawing a booking and double-click creating need `book` (M3 spec §3.8). */
+  #applyActions(scheduler: Scheduler, actions: readonly WorkspaceAction[]): void {
+    this.#canBook = actions.includes('book');
+    const create = scheduler.features.eventDragCreate as { disabled: boolean } | undefined;
+    if (create) create.disabled = !this.#canBook;
+  }
 
   #tooltip(record: EventModel): string {
     const encode = StringHelper.encodeHtml;
@@ -486,6 +507,7 @@ export class OsTimeline extends HTMLElement {
       if (token !== this.#loadToken || this.#scheduler !== scheduler) return; // a newer load or a teardown won
       this.#types.data = controller.bookingTypes.map((type) => ({ id: type.id, name: type.name, color: type.color }));
       this.#ranges = data.ranges;
+      this.#applyActions(scheduler, data.actions);
       await (scheduler.project as ProjectModelCommunity).loadInlineData(this.#storeData(data, scheduler));
       this.#loaded = window;
       this.#syncTranslator(this.#translator.locale);

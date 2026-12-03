@@ -104,7 +104,35 @@ test('a request Alice declines from the menu leaves the timeline', async ({ page
   await expect(target).toHaveCount(0);
 });
 
-test('signed in as Bob, Approve on his own request is refused, and the bar stays hatched', async ({ page }) => {
+test('signed in as Bob, his own request offers no Approve or Decline', async ({ page }) => {
+  await open(page, NEXT_WEEK, 'Bob');
+  const request = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Bob',
+    start: '2027-01-12T23:00:00Z', // Wednesday and Thursday in Berlin
+    end: '2027-01-14T23:00:00Z',
+    description: 'Dentist',
+  });
+  await showWorkspace(page, 'Vacation', VACATION_ROWS);
+  const target = await bar(page, request, 'Bob');
+  await target.click({ button: 'right' });
+  await expect(menuItem(page, 'Cancel booking')).toBeVisible(); // the timeline says what he may do (M3 spec §3.8)
+  await expect(menuItem(page, 'Approve')).toBeHidden();
+  await expect(menuItem(page, 'Decline')).toBeHidden();
+  await page.keyboard.press('Escape');
+});
+
+test('an Approve the server refuses, from a timeline loaded before the permission went, is refused with its message and the bar stays hatched', async ({
+  page,
+}) => {
+  // The timeline offers Approve, as if Bob still had the permission when it loaded; the server has the last word.
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const view = (await response.json()) as { allowed: Record<string, string[]> };
+    for (const [id, actions] of Object.entries(view.allowed)) view.allowed[id] = [...new Set([...actions, 'approve'])];
+    await route.fulfill({ response, json: view });
+  });
   await open(page, NEXT_WEEK, 'Bob');
   const request = await create(page, {
     workspace: 'Vacation',

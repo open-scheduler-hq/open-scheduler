@@ -148,6 +148,20 @@ describe('TimelineController', () => {
     expect(controller.bookingTypes.map((type) => [type.id, type.name])).toEqual([[TYPE, 'Instrument time']]);
   });
 
+  it('keeps what the user may do with a loaded booking; one made since may be changed by its maker', async () => {
+    const data = timeline();
+    data.allowed = { [B1]: ['cancel'] };
+    const server = fakeFetch(() => jsonResponse(data));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO);
+    expect(controller.rowsFor(booking({ version: 4 })).event).toMatchObject({ allowed: ['cancel'], readOnly: true });
+    expect(controller.rowsFor(booking({ id: 'made-since' })).event).toMatchObject({
+      allowed: ['update', 'delete', 'cancel'],
+      readOnly: false,
+    });
+  });
+
   it('gives the rows of one booking, for updating the stores after an edit', async () => {
     const { controller } = await loaded(() => jsonResponse({}));
     const rows = controller.rowsFor(booking({ resources: [{ resource_id: R3, amount: null }] }));

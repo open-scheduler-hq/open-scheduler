@@ -1,6 +1,8 @@
 import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../src/status';
+import { allowedOf, BRYNTUM_ITEMS, dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../src/status';
+
+const EVERYTHING = ['update', 'delete', 'cancel', 'approve'] as const;
 
 describe('statusItems', () => {
   it.each([
@@ -10,8 +12,29 @@ describe('statusItems', () => {
     ['cancelled', { approve: false, decline: false, cancel: false }],
     [undefined, { approve: false, decline: false, cancel: false }],
     ['archived', { approve: false, decline: false, cancel: false }],
-  ])('a %s booking offers %o', (status, offered) => {
-    expect(statusItems(status)).toEqual(offered);
+  ])('a %s booking offers %o to a user who may do everything', (status, offered) => {
+    expect(statusItems(status, EVERYTHING)).toEqual(offered);
+  });
+
+  it.each([
+    ['requested', ['cancel'], { approve: false, decline: false, cancel: true }],
+    ['requested', ['approve'], { approve: true, decline: true, cancel: false }], // approve covers declining
+    ['confirmed', ['approve'], { approve: false, decline: false, cancel: false }],
+    ['requested', [], { approve: false, decline: false, cancel: false }],
+  ] as const)('a %s booking offers a user allowed %o only %o', (status, allowed, offered) => {
+    expect(statusItems(status, allowed)).toEqual(offered);
+  });
+});
+
+describe('what the user may do with a bar', () => {
+  it('reads the actions from the event, keeping only known ones', () => {
+    expect(allowedOf(['update', 'fly', 'approve', 3])).toEqual(['update', 'approve']);
+    expect(allowedOf(undefined)).toEqual([]);
+    expect(allowedOf('update')).toEqual([]);
+  });
+
+  it('guards Bryntum’s own Edit and Delete items', () => {
+    expect(BRYNTUM_ITEMS).toEqual({ editEvent: 'update', deleteEvent: 'delete' });
   });
 });
 

@@ -1,22 +1,37 @@
 /**
- * The status actions of a booking's menu (M2 spec §5.2): which ones a status offers, the menu items, and the texts of
- * the dialog that asks for a comment. Whether the user may approve is the server's call: a refusal comes back as a
- * toast.
+ * The status actions of a booking's menu (M2 spec §5.2): which ones a status offers to the user, the menu items, and
+ * the texts of the dialog that asks for a comment. What the user may do comes with the timeline (M3 spec §3.8); the
+ * server still has the last word, and a refusal comes back as a toast.
  */
-import type { StatusAction } from '@open-scheduler/core';
+import type { BookingAction, StatusAction } from '@open-scheduler/core';
 
 export const STATUS_ACTIONS: readonly StatusAction[] = ['approve', 'decline', 'cancel'];
 
+const BOOKING_ACTIONS: readonly BookingAction[] = ['update', 'delete', 'cancel', 'approve'];
+
 export type Offered = Record<StatusAction, boolean>;
 
-/** A requested booking can be approved, declined or cancelled; a confirmed one only cancelled; any other, nothing. */
-export function statusItems(status: unknown): Offered {
+/**
+ * A requested booking can be approved, declined or cancelled; a confirmed one only cancelled; any other, nothing. Of
+ * those, the menu offers what the user may do: approving and declining both need `approve`.
+ */
+export function statusItems(status: unknown, allowed: readonly BookingAction[]): Offered {
+  const decides = status === 'requested' && allowed.includes('approve');
   return {
-    approve: status === 'requested',
-    decline: status === 'requested',
-    cancel: status === 'requested' || status === 'confirmed',
+    approve: decides,
+    decline: decides,
+    cancel: (status === 'requested' || status === 'confirmed') && allowed.includes('cancel'),
   };
 }
+
+/** The `allowed` actions an event carries; anything else counts as nothing allowed. */
+export function allowedOf(value: unknown): BookingAction[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is BookingAction => BOOKING_ACTIONS.includes(item as BookingAction));
+}
+
+/** Bryntum's own items of a booking's menu, and what each needs: Edit `update`, Delete `delete`. */
+export const BRYNTUM_ITEMS: Readonly<Record<string, BookingAction>> = { editEvent: 'update', deleteEvent: 'delete' };
 
 export interface MenuItem {
   /** The item's key in Bryntum's event menu. */

@@ -2861,7 +2861,10 @@ export interface components {
              */
             created_at: string;
         };
-        /** TimelineOut */
+        /**
+         * TimelineOut
+         * @description Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8).
+         */
         TimelineOut: {
             workspace: components["schemas"]["WorkspaceOut"];
             /** Nodes */
@@ -2880,6 +2883,12 @@ export interface components {
             non_working: components["schemas"]["NonWorkingOut"][];
             /** Blocked Periods */
             blocked_periods: components["schemas"]["BlockedPeriodOut"][];
+            /** Actions */
+            actions: ("book" | "admin")[];
+            /** Allowed */
+            allowed: {
+                [key: string]: ("update" | "delete" | "cancel" | "approve")[];
+            };
         };
         /**
          * UsageOut

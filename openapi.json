@@ -5691,6 +5691,36 @@
             },
             "type": "array",
             "title": "Blocked Periods"
+          },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "book",
+                "admin"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "allowed": {
+            "additionalProperties": {
+              "items": {
+                "type": "string",
+                "enum": [
+                  "update",
+                  "delete",
+                  "cancel",
+                  "approve"
+                ]
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Allowed"
           }
         },
         "type": "object",
@@ -5703,9 +5733,12 @@
           "bookings",
           "busy",
           "non_working",
-          "blocked_periods"
+          "blocked_periods",
+          "actions",
+          "allowed"
         ],
-        "title": "TimelineOut"
+        "title": "TimelineOut",
+        "description": "Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8)."
       },
       "UsageOut": {
         "properties": {

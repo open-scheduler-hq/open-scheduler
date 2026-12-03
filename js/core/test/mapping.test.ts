@@ -62,6 +62,25 @@ describe('toSchedulerData', () => {
     ]);
   });
 
+  it('gives each event what the user may do with it; without update its bar is read-only', () => {
+    const data = timeline();
+    data.bookings = [booking(), booking({ id: 'b2', status: 'requested' }), booking({ id: 'b3' })];
+    data.allowed = { [B1]: ['update', 'delete', 'cancel'], b2: ['approve'] };
+    const events = toSchedulerData(data).events.filter((row) => !row.busy);
+    expect(events.map((row) => [row.id, row.allowed, row.readOnly, row.draggable, row.resizable])).toEqual([
+      [B1, ['update', 'delete', 'cancel'], false, true, true],
+      ['b2', ['approve'], true, false, false],
+      ['b3', [], true, false, false], // the server lists every booking it shows: one it left out allows nothing
+    ]);
+  });
+
+  it('passes on what the user may do in the workspace', () => {
+    const data = timeline();
+    expect(toSchedulerData(data).actions).toEqual(['book', 'admin']);
+    data.actions = [];
+    expect(toSchedulerData(data).actions).toEqual([]);
+  });
+
   it('shows requested and confirmed bookings, and no others', () => {
     const statuses = ['requested', 'confirmed', 'declined', 'cancelled'] as const;
     expect(statuses.map((status) => isShown(status))).toEqual([true, true, false, false]);

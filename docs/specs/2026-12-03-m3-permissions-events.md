@@ -300,8 +300,9 @@ reject: they're returned as warnings, each marked `overridden: true`, and the bo
 `TimelineOut` gains:
 
 - `actions`: what the user may do in the workspace, among `book` (`workspace.book`) and `admin` (`workspace.admin`);
-- `allowed`: for each booking it lists, the actions the user may take on it, among `update`, `delete`, `cancel`
-  (active bookings) and `approve` (requests; it covers declining).
+- `allowed`: for each booking it lists, the actions the user may take on it, among `update`, `delete`, `cancel` and
+  `approve` (it covers declining). Every listed booking is active, so it's asked about all four, `approve` too: an edit
+  can send a confirmed booking back for approval, and the UI checks the status itself.
 
 Both come from the hook, so they follow a host's own rules too. `<os-timeline>` makes a bar read-only without
 `update`, shows each menu item only when its action is allowed and the status fits, and turns off drawing new

@@ -43,6 +43,7 @@ __all__ = [
     "BlockedPeriodIn",
     "BlockedPeriodOut",
     "BlockedPeriodPatch",
+    "BookingAction",
     "BookingDraft",
     "BookingIn",
     "BookingOut",
@@ -122,6 +123,7 @@ __all__ = [
     "WeekPatternIn",
     "WorkingTimeOut",
     "WorkingTimeRuleIn",
+    "WorkspaceAction",
     "WorkspaceIn",
     "WorkspaceOut",
     "WorkspacePatch",
@@ -1333,7 +1335,13 @@ class BusyBlock(_Out):
     load: Number
 
 
+WorkspaceAction = Literal["book", "admin"]  # `workspace.book`, `workspace.admin`
+BookingAction = Literal["update", "delete", "cancel", "approve"]  # `booking.<name>`; `approve` covers declining
+
+
 class TimelineOut(_Out):
+    """Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8)."""
+
     workspace: WorkspaceOut
     nodes: list[NodeOut]
     resources: list[ResourceOut]
@@ -1343,3 +1351,5 @@ class TimelineOut(_Out):
     busy: list[BusyBlock]
     non_working: list[NonWorkingOut]  # once per calendar a resource of the tree uses, clipped to the window
     blocked_periods: list[BlockedPeriodOut]  # the workspace's, overlapping the window
+    actions: list[WorkspaceAction]  # what the host's hook allows in the workspace
+    allowed: dict[uuid.UUID, list[BookingAction]]  # for each booking listed, what the hook allows on it

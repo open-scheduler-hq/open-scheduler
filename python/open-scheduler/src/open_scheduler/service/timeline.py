@@ -6,6 +6,11 @@ of this tree. They carry only resource, start, end and load: no ids, types, fiel
 
 Only requested and confirmed bookings are drawn or counted; declined and cancelled ones leave the timeline (M2 spec
 §5.1).
+
+What the user may do comes from the host's hook (M3 spec §3.8): `workspace.book` and `workspace.admin` with the
+workspace, and for each booking listed `booking.update`, `.delete`, `.cancel` and `.approve`, each with the booking's
+facts. `approve` is asked of confirmed bookings too: an edit can send one back for approval, and the UI offers it only
+when the status fits.
 """
 
 import uuid
@@ -18,7 +23,8 @@ from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import localized, non_working
-from ..schemas import BusyBlock, NonWorkingOut, TimelineOut
+from ..schemas import BookingAction, BookingOut, BusyBlock, NonWorkingOut, TimelineOut, WorkspaceAction
+from ..storage import OSSession
 from ..storage.models import (
     BlockedPeriod,
     Booking,
@@ -42,6 +48,9 @@ from .convert import (
 )
 
 __all__ = ["build_timeline", "busy_blocks"]
+
+_WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (("book", "workspace.book"), ("admin", "workspace.admin"))
+_BOOKING_ACTIONS: tuple[BookingAction, ...] = ("update", "delete", "cancel", "approve")
 
 
 def busy_blocks(
@@ -153,14 +162,23 @@ def build_timeline(
             .order_by(BlockedPeriod.start_at, BlockedPeriod.id)
         )
 
+        listed = [booking_out(b, booking_defs[b.booking_type_id]) for b in bookings]
         return TimelineOut(
             workspace=workspace_view,
             nodes=[node_out(n) for n in nodes],
             resources=[resource_out(r, resource_defs[r.resource_type_id]) for r in resources],
             resource_types=[resource_type_out(t) for t in resource_types],
             booking_types=[booking_type_out(t) for t in booking_types],
-            bookings=[booking_out(b, booking_defs[b.booking_type_id]) for b in bookings],
+            bookings=listed,
             busy=busy,
             non_working=off,
             blocked_periods=[blocked_period_out(p) for p in blocked],
+            actions=[name for name, action in _WORKSPACE_ACTIONS if ctx.allowed(action, workspace_view)],
+            allowed={b.id: _booking_actions(ctx, s, b) for b in listed},
         )
+
+
+def _booking_actions(ctx: Context, s: OSSession, booking: BookingOut) -> list[BookingAction]:
+    """What the user may do with a booking the timeline lists."""
+    facts = ctx.facts(s, booking)
+    return [name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)]

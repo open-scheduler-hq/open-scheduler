@@ -3,6 +3,7 @@
 from fastapi.testclient import TestClient
 
 from .build import at, book, call, create, error_items, lab, problem
+from .conftest import HeaderHooks
 
 MISSING = "00000000-0000-7000-8000-000000000000"
 
@@ -56,3 +57,15 @@ def test_timeline_errors(client: TestClient) -> None:
     too_long = client.get(path, params={"from": at(0), "to": "2028-02-01T00:00:00Z"})
     assert error_items(too_long) == [("time.window_too_large", ["to"])]
     problem(client.get(f"/v1/workspaces/{MISSING}/timeline", params={"from": at(0), "to": at(1)}), 404, "not_found")
+
+
+def test_the_timeline_says_what_the_user_may_do(client: TestClient, hooks: HeaderHooks) -> None:
+    room = lab(client)
+    booking = book(client, room, at(9), at(10))
+    path, window = f"/workspaces/{room.workspace}/timeline", {"from": at(0), "to": at(23)}
+    view = call(client, "GET", path, status=200, params=window)
+    everything = ["update", "delete", "cancel", "approve"]
+    assert (view["actions"], view["allowed"]) == (["book", "admin"], {booking["id"]: everything})
+    hooks.deny = {"workspace.admin", "booking.delete"}
+    view = call(client, "GET", path, status=200, params=window)
+    assert (view["actions"], view["allowed"]) == (["book"], {booking["id"]: ["update", "cancel", "approve"]})
