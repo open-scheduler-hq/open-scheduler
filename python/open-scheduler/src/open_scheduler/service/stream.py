@@ -1,9 +1,11 @@
 """The stream (M3 spec §6.2, §6.4, §6.5): one user's messages for one workspace's timeline, while the log grows.
 
 A `Hub` per `Scheduler` keeps a feed per tenant with open streams. A feed reads each new event of its tenant once and
-keeps the latest ones for its streams. It reads when the database says that a commit in this process grew the log, and
-at least every `check_every` seconds, which covers other processes and lost notifications. Each stream catches up from
-the log by itself, then follows its feed, and goes back to the log whenever the feed no longer reaches back to it.
+keeps the latest ones for its streams. It reads when it hears of a commit that grew the log, and at least every
+`check_every` seconds, which covers lost notifications. It hears of commits in this process from the database, and on
+PostgreSQL of other instances' commits from the hub's listener: a thread that runs while the hub has streams and
+listens (`LISTEN open_scheduler_events`) on a connection of its own. Each stream catches up from the log by itself,
+then follows its feed, and goes back to the log whenever the feed no longer reaches back to it.
 
 A stream holds no database connection while it waits. Its reads and the hook calls that decide what it sends run on
 the hub's own small thread pool, so streams don't take the threads that serve the API. Streams run on asyncio: a
@@ -11,6 +13,7 @@ stream waits on the event loop that iterates it.
 """
 
 import asyncio
+import logging
 import threading
 import time
 import uuid
@@ -21,27 +24,35 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
-from typing import Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar, cast
 
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 
 from ..errors import EventsExpired
 from ..schemas import LiveOp
 from ..storage import Database
+from ..storage.db import EVENTS_CHANNEL
 from ..storage.models import Event
 from . import events
 from .context import Context
 from .live import Live, LiveBatch, ViewerState
 
-__all__ = ["DEFAULT_MAX_AGE", "Hub", "LiveStream", "StreamMessage"]
+if TYPE_CHECKING:
+    import psycopg
+
+__all__ = ["DEFAULT_MAX_AGE", "LISTENER_NAME", "Hub", "LiveStream", "StreamMessage"]
 
 DEFAULT_MAX_AGE = timedelta(minutes=15)
 CHECK_EVERY = 5.0  # seconds between a feed's checks for events no commit in this process announced
 PING_EVERY = 15.0  # seconds between a stream's pings
 KEEP = 1000  # the latest events a feed keeps for its streams; also how many it reads at once
 WORKERS = 4  # the hub's threads
+LISTENER_NAME: Final = "open-scheduler-events"  # the listener connection's application_name (pg_stat_activity)
+LISTEN_POLL = 0.5  # seconds: how soon a stopped listener lets go of its connection
+RECONNECT_AFTER = (0.2, 1.0, 5.0)  # seconds before each attempt in a row to listen again; the last one repeats
 
 T = TypeVar("T")
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -58,23 +69,34 @@ class StreamMessage:
 
 class Hub:
     """The streams of one `Scheduler` (M3 spec §6.4). `max_age`, `ping_every` and `check_every` (seconds) are read as
-    streams go, so tests can shorten them."""
+    streams go, so tests can shorten them. `listen`: on PostgreSQL, hear of other instances' commits at once (it needs
+    the psycopg driver; without it, streams find them at the next check)."""
 
     def __init__(self, db: Database, *, max_age: timedelta = DEFAULT_MAX_AGE) -> None:
         self.max_age = max_age
         self.ping_every = PING_EVERY
         self.check_every = CHECK_EVERY
+        self.listen = True
         self._db = db
         self._lock = threading.Lock()
         self._feeds: dict[str, _Feed] = {}
         self._pool: ThreadPoolExecutor | None = None
-        self._stop_listening: Callable[[], None] | None = None
+        self._unsubscribe: Callable[[], None] | None = None  # from the database's commits
+        self._listener: _Listener | None = None
+        self._warned = False
 
     @property
     def tenants(self) -> frozenset[str]:
         """The tenants with open streams."""
         with self._lock:
             return frozenset(self._feeds)
+
+    @property
+    def listening(self) -> bool:
+        """Whether the hub hears of other instances' commits now (it listens only while it has streams)."""
+        with self._lock:
+            listener = self._listener
+        return listener is not None and listener.listening
 
     def waiting(self, tenant_id: str) -> int:
         """How many of the tenant's streams wait for news."""
@@ -94,8 +116,10 @@ class Hub:
         with self._lock:
             if self._pool is None:
                 self._pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="open-scheduler-stream")
-            if self._stop_listening is None:
-                self._stop_listening = self._db.add_commit_listener(self._committed)
+            if self._unsubscribe is None:
+                self._unsubscribe = self._db.add_commit_listener(self._committed)
+            if self._listener is None and self.listen and self._can_listen():
+                self._listener = _Listener(self._db.engine, self._committed, self._look_everywhere)
             feed = self._feeds.get(tenant_id)
             if feed is None:
                 feed = self._feeds[tenant_id] = _Feed(self._db, tenant_id)
@@ -103,7 +127,7 @@ class Hub:
             return feed
 
     def leave(self, feed: "_Feed", wake: Callable[[], None]) -> None:
-        """The last stream to leave takes the tenant's feed with it, and the last feed the pool and the listener."""
+        """The last stream to leave takes the tenant's feed with it, and the last feed the pool and the listeners."""
         with self._lock:
             feed.wakes.discard(wake)
             if feed.wakes or self._feeds.get(feed.tenant_id) is not feed:
@@ -111,19 +135,41 @@ class Hub:
             del self._feeds[feed.tenant_id]
             if self._feeds:
                 return
-            stop, pool = self._stop_listening, self._pool
-            self._stop_listening = self._pool = None
-        if stop is not None:
-            stop()
+            unsubscribe, listener, pool = self._unsubscribe, self._listener, self._pool
+            self._unsubscribe = self._listener = self._pool = None
+        if unsubscribe is not None:
+            unsubscribe()
+        if listener is not None:
+            listener.stop()
         if pool is not None:
             pool.shutdown(wait=False)
 
+    def _can_listen(self) -> bool:
+        if self._db.dialect_name != "postgresql":
+            return False
+        if self._db.engine.dialect.driver == "psycopg":
+            return True
+        if not self._warned:
+            self._warned = True
+            _log.warning("streams find other instances' writes at their checks: hearing of them needs psycopg")
+        return False
+
     def _committed(self, tenant_id: str) -> None:
-        """The database's commit listener, in the writer's thread: the tenant's log grew."""
+        """A commit grew the tenant's log: from the database (in the writer's thread) or the listener (in its own)."""
         with self._lock:
             feed = self._feeds.get(tenant_id)
-            wakes = list(feed.wakes) if feed is not None else []
-        if feed is not None:
+        self._wake([] if feed is None else [feed])
+
+    def _look_everywhere(self) -> None:
+        """The listener listens (again): the notifications sent before it did are lost, so every feed reads."""
+        with self._lock:
+            feeds = list(self._feeds.values())
+        self._wake(feeds)
+
+    def _wake(self, feeds: list["_Feed"]) -> None:
+        with self._lock:
+            wakes = [wake for feed in feeds for wake in feed.wakes]
+        for feed in feeds:
             feed.dirty = True
         for wake in wakes:
             wake()
@@ -134,6 +180,56 @@ class Hub:
             pool = self._pool
         assert pool is not None, "the hub's pool runs only while a stream is open"
         return await asyncio.get_running_loop().run_in_executor(pool, function)
+
+
+class _Listener:
+    """Hears of other instances' commits (M3 spec §6.4): a thread that listens on a connection of its own, made by a
+    copy of the engine's pool (`Pool.recreate()`: connected the way the host's connections are, outside its pool). It
+    calls `heard(tenant_id)` for each notification, and `on_listening()` each time it starts listening: the first time,
+    and again after its connection dropped."""
+
+    def __init__(self, engine: Engine, heard: Callable[[str], None], on_listening: Callable[[], None]) -> None:
+        self.listening = False
+        self._engine = engine
+        self._heard = heard
+        self._on_listening = on_listening
+        self._stop = threading.Event()
+        threading.Thread(target=self._run, name="open-scheduler-listener", daemon=True).start()
+
+    def stop(self) -> None:
+        """Ends the listener: it lets go of its connection within `LISTEN_POLL` seconds."""
+        self._stop.set()
+
+    def _run(self) -> None:
+        failures = 0  # attempts in a row that failed
+        while not self._stop.is_set():
+            pool = self._engine.pool.recreate()
+            try:
+                record = pool.connect()
+                try:
+                    connection = cast("psycopg.Connection[Any]", record.driver_connection)
+                    connection.autocommit = True
+                    connection.execute(f"SET application_name TO '{LISTENER_NAME}'")
+                    connection.execute(f"LISTEN {EVENTS_CHANNEL}")
+                    failures = 0
+                    self.listening = True
+                    self._on_listening()
+                    while not self._stop.is_set():
+                        for note in connection.notifies(timeout=LISTEN_POLL):
+                            self._heard(note.payload)
+                finally:
+                    self.listening = False
+                    record.invalidate()
+            except Exception:
+                if self._stop.is_set():
+                    break
+                level = logging.WARNING if failures == 0 else logging.DEBUG
+                _log.log(level, "listening for other instances' commits failed: trying again", exc_info=True)
+                failures += 1
+            finally:
+                pool.dispose()
+            if failures:
+                self._stop.wait(RECONNECT_AFTER[min(failures, len(RECONNECT_AFTER)) - 1])
 
 
 class _Feed:
@@ -177,8 +273,8 @@ class _Feed:
             return self.epoch
 
     def read(self, check_every: float) -> None:
-        """Reads the tenant's new events, once for all its streams: when a commit said the log grew, or when
-        `check_every` seconds have passed since the last read. Runs on the hub's pool."""
+        """Reads the tenant's new events, once for all its streams: when the hub heard of a commit that grew the log, or
+        when `check_every` seconds have passed since the last read. Runs on the hub's pool."""
         with self._reading:
             with self._lock:
                 if self._base is None:

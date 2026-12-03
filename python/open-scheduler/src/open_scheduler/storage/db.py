@@ -6,17 +6,19 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from typing import Any, cast
+from typing import Any, Final, cast
 
-from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy import Engine, create_engine, event, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
 from .models import Booking, BookingSeries, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
-__all__ = ["Database"]
+__all__ = ["EVENTS_CHANNEL", "Database"]
 
+EVENTS_CHANNEL: Final = "open_scheduler_events"  # PostgreSQL's channel for new events; the payload is the tenant id
+_NOTIFY = text("SELECT pg_notify(:channel, :tenant)")
 _SUPPORTED = ("sqlite", "postgresql")
 _log = logging.getLogger(__name__)
 
@@ -60,7 +62,9 @@ class Database:
         return remove
 
     def events_committed(self, tenant_id: str) -> None:
-        """Tell the listeners that `tenant_id`'s log grew; called after the commit."""
+        """Tell the listeners that `tenant_id`'s log grew, then, on PostgreSQL, every instance (`NOTIFY
+        open_scheduler_events` with the tenant id, M3 spec §6.4); called after the commit. Neither ever fails the write,
+        which has committed: a listener that raises, or a notification that can't be sent, is logged."""
         with self._listeners_lock:
             listeners = list(self._listeners)
         for listener in listeners:
@@ -68,6 +72,20 @@ class Database:
                 listener(tenant_id)
             except Exception:
                 _log.exception("an event listener failed")
+        if self.dialect_name == "postgresql":
+            self._announce(tenant_id)
+
+    def _announce(self, tenant_id: str) -> None:
+        """`NOTIFY` in a transaction of its own, outside the write's, on a connection of the engine's pool."""
+        try:
+            with self.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+                connection.execute(_NOTIFY, {"channel": EVENTS_CHANNEL, "tenant": tenant_id})
+        except Exception:
+            _log.warning(
+                "could not announce new events of tenant %r: other instances' streams find them at their next check",
+                tenant_id,
+                exc_info=True,
+            )
 
     def session(self, tenant_id: str) -> OSSession:
         """A new session that only ever sees `tenant_id`'s rows."""
