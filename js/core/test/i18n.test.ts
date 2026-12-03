@@ -88,6 +88,7 @@ const UI = [
   'ui.decline',
   'ui.cancel_booking',
   'ui.pending',
+  'ui.occurrence',
   'ui.comment',
   'ui.back',
   'ui.approve_title',

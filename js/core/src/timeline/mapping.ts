@@ -4,7 +4,8 @@
  * - Rows: resource nodes use the resource id (bookable, even with children); group nodes use the node id and are not
  *   bookable. Groups always have `children`, so they show as folders; resources only when they have any.
  * - Events: one per booking; one assignment per booking resource (`<bookingId>:<resourceId>`), so a booking with
- *   several resources shows on each of their rows. A booking that waits for approval has the class `os-pending`.
+ *   several resources shows on each of their rows. A booking that waits for approval has the class `os-pending`;
+ *   an occurrence of a series (M2 spec §7.1) has `os-occurrence` and its `seriesId`.
  *   The timeline only shows bookings that count, requested or confirmed (M2 spec §5.1).
  * - Busy blocks (load from other workspaces) become grey read-only events `busy:<n>`.
  * - Ranges (M2 spec §10.3): per resource row, its calendar's non-working time and the blocked periods over it.
@@ -35,6 +36,8 @@ export interface EventRow {
   eventColor?: string | undefined;
   bookingTypeId?: string;
   status?: Booking['status'];
+  /** The series of an occurrence; null for a single booking. */
+  seriesId?: string | null;
   version?: number;
   description?: string | null;
   draggable?: boolean;
@@ -105,9 +108,10 @@ export function bookingRows(booking: Booking, type: BookingType | undefined, zon
       eventColor: type?.color,
       bookingTypeId: booking.booking_type_id,
       status: booking.status,
+      seriesId: booking.series_id ?? null,
       version: booking.version,
       description: booking.description,
-      cls: booking.status === 'requested' ? 'os-pending' : '',
+      cls: classes(booking),
     },
     assignments: booking.resources.map((allocation) => ({
       id: assignmentId(booking.id, allocation.resource_id),
@@ -116,6 +120,14 @@ export function bookingRows(booking: Booking, type: BookingType | undefined, zon
       amount: allocation.amount ?? null,
     })),
   };
+}
+
+/** `os-pending` for a booking that waits for approval, `os-occurrence` for an occurrence of a series. */
+function classes(booking: Booking): string {
+  const names: string[] = [];
+  if (booking.status === 'requested') names.push('os-pending');
+  if (booking.series_id) names.push('os-occurrence');
+  return names.join(' ');
 }
 
 function byPosition(a: TreeNode, b: TreeNode): number {

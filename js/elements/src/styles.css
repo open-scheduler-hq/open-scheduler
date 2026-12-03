@@ -35,6 +35,12 @@
   opacity: 0.85;
 }
 
+/* The repeat marker before the name of an occurrence of a series (M2 spec §7.1); the tooltip says it in words. */
+.os-repeat {
+  margin-inline-end: 0.3em;
+  font-weight: bold;
+}
+
 /* The dialog before approving, declining or cancelling: an optional comment, then the action or Back. */
 .os-comment {
   box-sizing: border-box;

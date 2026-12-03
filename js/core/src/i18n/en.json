@@ -68,6 +68,7 @@
   "ui.decline": "Decline",
   "ui.cancel_booking": "Cancel booking",
   "ui.pending": "Waiting for approval",
+  "ui.occurrence": "Part of a repeating series",
   "ui.comment": "Comment",
   "ui.back": "Back",
   "ui.approve_title": "Approve this booking?",

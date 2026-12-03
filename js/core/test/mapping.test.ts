@@ -47,6 +47,21 @@ describe('toSchedulerData', () => {
     ]);
   });
 
+  it('marks an occurrence of a series and gives it its series id, beside the pending class', () => {
+    const data = timeline();
+    data.bookings = [
+      booking(),
+      booking({ id: 'b2', series_id: 's1', recurrence_id: '2026-12-14T09:00:00Z' }),
+      booking({ id: 'b3', status: 'requested', series_id: 's1', recurrence_id: '2026-12-21T09:00:00Z' }),
+    ];
+    const { events } = toSchedulerData(data);
+    expect(events.filter((row) => !row.busy).map((row) => [row.id, row.seriesId, row.cls])).toEqual([
+      [B1, null, ''],
+      ['b2', 's1', 'os-occurrence'],
+      ['b3', 's1', 'os-pending os-occurrence'],
+    ]);
+  });
+
   it('shows requested and confirmed bookings, and no others', () => {
     const statuses = ['requested', 'confirmed', 'declined', 'cancelled'] as const;
     expect(statuses.map((status) => isShown(status))).toEqual([true, true, false, false]);

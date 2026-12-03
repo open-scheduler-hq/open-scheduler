@@ -53,6 +53,7 @@ import {
   type Warning,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
+import { barHtml, markerLines } from './bar';
 import { askComment } from './comment';
 import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
 import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
@@ -331,7 +332,8 @@ export class OsTimeline extends HTMLElement {
         renderRow: ({ row, record }: { row: Row; record: Model }) => this.#paintRow(row, String(record.id)),
       },
       columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: 220, editable: false }],
-      eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) => StringHelper.encodeHtml(eventRecord.name ?? ''),
+      eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
+        barHtml(eventRecord.name ?? '', eventRecord.get('seriesId'), StringHelper.encodeHtml),
       features: {
         tree: true,
         cellEdit: false,
@@ -438,7 +440,7 @@ export class OsTimeline extends HTMLElement {
     if (isBusy(record)) return encode(this.#t('ui.busy_load', { load: record.get('load') }));
     const when = new Intl.DateTimeFormat(this.#translator.locale, { dateStyle: 'medium', timeStyle: 'short' });
     const lines = [`<strong>${encode(record.name ?? '')}</strong>`];
-    if (record.get('status') === 'requested') lines.push(`<em>${encode(this.#t('ui.pending'))}</em>`);
+    lines.push(...markerLines(record.get('status'), record.get('seriesId'), (code) => this.#t(code), encode));
     if (record.startDate instanceof Date && record.endDate instanceof Date) {
       // A day-based type's booking reads as the days it includes (M2 spec §10.4).
       const granularity = this.#typeOf(record.get('bookingTypeId'))?.granularity;

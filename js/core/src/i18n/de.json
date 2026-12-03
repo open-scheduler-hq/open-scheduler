@@ -68,6 +68,7 @@
   "ui.decline": "Ablehnen",
   "ui.cancel_booking": "Buchung stornieren",
   "ui.pending": "Wartet auf Genehmigung",
+  "ui.occurrence": "Teil einer Serie",
   "ui.comment": "Kommentar",
   "ui.back": "Zurück",
   "ui.approve_title": "Diese Buchung genehmigen?",
