@@ -1,0 +1,350 @@
+"""Roles and role assignments (M3 spec §3.2, §3.4, §3.6).
+
+Every signed-in user may read roles; creating, changing and deleting one asks `role.write`, with the role as stored and
+as it would be saved. Assignments are read by the admins of their scope (`workspace.admin` there, `tenant.admin` for
+tenant-wide ones and for every assignment), and given and taken back with `role.assign`.
+
+A tenant that has a tenant-wide assignment of a role with `tenant.admin` keeps one (§3.4). The writes that could take
+the last one away lock every role row (in id order), then every tenant-wide assignment of a role with `tenant.admin`
+(in id order), and count what would remain. Role writes take turns on the role rows; a new assignment holds its role's
+row against deletion (`FOR KEY SHARE`).
+"""
+
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+
+from ..engine.fields import Issue
+from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
+from ..ids import uuid7
+from ..permissions import PERMISSIONS, PRESET_NAMES, PRESETS
+from ..schemas import Page, PresetName, RoleAssignmentIn, RoleAssignmentOut, RoleIn, RoleOut, RolePatch
+from ..storage.base import utcnow
+from ..storage.models import Role, RoleAssignment, Workspace
+from ..storage.tenant import OSSession
+from .context import (
+    Context,
+    check_filters,
+    ensure_external_id_free,
+    get_or_404,
+    lookup_shared,
+    paginate,
+    raise_issues,
+)
+from .convert import role_assignment_out, role_out, workspace_out
+
+__all__ = ["RoleAssignments", "Roles"]
+
+TENANT_ADMIN = "tenant.admin"
+_ATTRIBUTES = {"metadata": "meta"}  # patch property → model attribute, where they differ
+
+
+def _permission_issues(permissions: Sequence[str]) -> list[Issue]:
+    """Each permission must be one of the model's, once (`value.invalid` at `permissions/<index>`)."""
+    issues: list[Issue] = []
+    seen: set[str] = set()
+    for index, name in enumerate(permissions):
+        if name not in PERMISSIONS:
+            issues.append(Issue("value.invalid", ("permissions", index), {"allowed": list(PERMISSIONS)}))
+        elif name in seen:
+            issues.append(Issue("value.invalid", ("permissions", index), {"reason": "duplicate"}))
+        seen.add(name)
+    return issues
+
+
+def _ensure_name_free(s: OSSession, name: str, own_id: uuid.UUID | None = None) -> None:
+    statement = select(Role.id).where(Role.name == name)
+    if own_id is not None:
+        statement = statement.where(Role.id != own_id)
+    if s.scalar(statement.limit(1)) is not None:
+        raise RoleNameTaken(f"another role is named {name!r}", params={"name": name})
+
+
+def _unique_violation(error: IntegrityError) -> str:
+    """The text of a unique violation, lowercased; empty for any other integrity error."""
+    text = str(error.orig).lower()
+    return text if "unique" in text or "duplicate" in text else ""
+
+
+def _flush_role(s: OSSession, name: str) -> None:
+    """Flush role rows, turning a race for the same name or preset that the unique keys caught into the same 409 as
+    the checks before it (an `external_id` race stays the transaction's `external_id.taken`)."""
+    try:
+        s.flush()
+    except IntegrityError as error:
+        text = _unique_violation(error)
+        if text and "external_id" not in text and ("name" in text or "preset" in text):
+            raise RoleNameTaken(f"another role is named {name!r}", params={"name": name}) from error
+        raise
+
+
+def _lock_roles(s: OSSession) -> list[Role]:
+    """Lock every role row in id order, and read them again: role writes take turns (the first lock of the order)."""
+    statement = select(Role).order_by(Role.id).with_for_update().execution_options(populate_existing=True)
+    return list(s.scalars(statement))
+
+
+def _lock_admin_assignments(s: OSSession, roles: Sequence[Role], also: uuid.UUID | None = None) -> list[RoleAssignment]:
+    """Lock, in id order, and read again every tenant-wide assignment of a role with `tenant.admin` (and `also`)."""
+    admin_roles = [r.id for r in roles if TENANT_ADMIN in r.permissions]
+    condition = and_(RoleAssignment.workspace_id.is_(None), RoleAssignment.role_id.in_(admin_roles))
+    if also is not None:
+        condition = or_(condition, RoleAssignment.id == also)
+    statement = (
+        select(RoleAssignment)
+        .where(condition)
+        .order_by(RoleAssignment.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return list(s.scalars(statement))
+
+
+def _admins(assignments: Sequence[RoleAssignment], roles: Sequence[Role]) -> list[RoleAssignment]:
+    """The tenant-wide assignments of a role with `tenant.admin`, among `assignments`."""
+    admin_roles = {r.id for r in roles if TENANT_ADMIN in r.permissions}
+    return [a for a in assignments if a.workspace_id is None and a.role_id in admin_roles]
+
+
+def _last_admin() -> LastAdmin:
+    return LastAdmin("the tenant would have no tenant-wide assignment of a role with tenant.admin left")
+
+
+class Roles:
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def get(self, id: uuid.UUID) -> RoleOut:
+        with self._ctx.read() as s:
+            return role_out(get_or_404(s, Role, id))
+
+    def create(self, data: RoleIn) -> RoleOut:
+        with self._ctx.write() as s:
+            raise_issues(_permission_issues(data.permissions))
+            now = utcnow()
+            role = Role(
+                id=uuid7(),
+                name=data.name,
+                permissions=list(data.permissions),
+                preset=None,
+                description=data.description,
+                meta=data.metadata,
+                external_id=data.external_id,
+                created_at=now,
+                updated_at=now,
+            )
+            self._ctx.authorize("role.write", role_out(role))
+            _ensure_name_free(s, data.name)
+            ensure_external_id_free(s, Role, data.external_id)
+            s.add(role)
+            _flush_role(s, data.name)
+            return role_out(role)
+
+    def update(self, id: uuid.UUID, patch: RolePatch) -> RoleOut:
+        """Removing `tenant.admin` from a role with tenant-wide assignments is refused when no other role's would
+        remain (409 `role_assignment.last_admin`)."""
+        with self._ctx.write() as s:
+            role = get_or_404(s, Role, id)
+            self._ctx.authorize("role.write", role_out(role))
+            changes: dict[str, Any] = patch.changes()
+            if "permissions" in changes:
+                raise_issues(_permission_issues(changes["permissions"]))
+            roles = _lock_roles(s)
+            role = next((r for r in roles if r.id == id), None)
+            if role is None:
+                raise NotFound(f"Role {id} not found")
+            changed = {
+                name: value for name, value in changes.items() if getattr(role, _ATTRIBUTES.get(name, name)) != value
+            }
+            updated_at = utcnow() if changed else role.updated_at
+            draft = role_out(role).model_copy(update={**changed, "updated_at": updated_at})
+            self._ctx.authorize("role.write", draft)
+            if "name" in changed:
+                _ensure_name_free(s, changed["name"], role.id)
+            if "external_id" in changed:
+                ensure_external_id_free(s, Role, changed["external_id"], role.id)
+            if TENANT_ADMIN in role.permissions and TENANT_ADMIN not in draft.permissions:
+                admins = _admins(_lock_admin_assignments(s, roles), roles)
+                if any(a.role_id == role.id for a in admins) and all(a.role_id == role.id for a in admins):
+                    raise _last_admin()
+            for name, value in changed.items():
+                setattr(role, _ATTRIBUTES.get(name, name), value)
+            if changed:
+                role.updated_at = updated_at
+            _flush_role(s, role.name)
+            return role_out(role)
+
+    def delete(self, id: uuid.UUID) -> None:
+        """A role that is still assigned stays (409 `role.in_use`)."""
+        with self._ctx.write() as s:
+            role = get_or_404(s, Role, id)
+            self._ctx.authorize("role.write", role_out(role))
+            if all(r.id != id for r in _lock_roles(s)):
+                raise NotFound(f"Role {id} not found")
+            if s.scalar(select(RoleAssignment.id).where(RoleAssignment.role_id == id).limit(1)) is not None:
+                raise InUse("the role is still assigned", code="role.in_use")
+            s.delete(role)
+
+    def presets(self) -> list[RoleOut]:
+        """Create the preset roles the tenant doesn't have yet (by `preset`), asking `role.write` for each, and return
+        all six (M3 spec §3.2). All or nothing: when another role has a missing preset's name, 409 `role.name_taken`
+        and nothing is created."""
+        with self._ctx.write() as s:
+            roles = _lock_roles(s)
+            found: dict[str, Role] = {r.preset: r for r in roles if r.preset is not None}
+            now = utcnow()
+            made = {
+                preset: Role(
+                    id=uuid7(),
+                    name=PRESET_NAMES[preset],
+                    permissions=list(permissions),
+                    preset=preset,
+                    description=None,
+                    meta={},
+                    external_id=None,
+                    created_at=now,
+                    updated_at=now,
+                )
+                for preset, permissions in PRESETS.items()
+                if preset not in found
+            }
+            for role in made.values():
+                self._ctx.authorize("role.write", role_out(role))
+            names = {r.name for r in roles}
+            for role in made.values():
+                if role.name in names:
+                    raise RoleNameTaken(f"another role is named {role.name!r}", params={"name": role.name})
+            if made:
+                s.add_all(made.values())
+                _flush_role(s, next(iter(made.values())).name)
+            found.update(made)
+            return [role_out(found[preset]) for preset in PRESETS]
+
+    # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
+    def list(
+        self,
+        *,
+        limit: int = 100,
+        cursor: str | None = None,
+        preset: PresetName | None = None,
+        external_id: str | None = None,
+    ) -> Page[RoleOut]:
+        check_filters(external_id=external_id)
+        with self._ctx.read() as s:
+            base = select(Role)
+            if preset is not None:
+                base = base.where(Role.preset == preset)
+            if external_id is not None:
+                base = base.where(Role.external_id == external_id)
+            return paginate(s, base, Role, limit=limit, cursor=cursor, convert=role_out)
+
+
+class RoleAssignments:
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def _authorize_scope(self, s: OSSession, workspace_id: uuid.UUID | None) -> None:
+        """Reading assignments needs `workspace.admin` in their workspace, or `tenant.admin` for tenant-wide ones."""
+        if workspace_id is None:
+            self._ctx.authorize("tenant.admin", None)
+        else:
+            self._ctx.authorize("workspace.admin", workspace_out(get_or_404(s, Workspace, workspace_id)))
+
+    def get(self, id: uuid.UUID) -> RoleAssignmentOut:
+        with self._ctx.read() as s:
+            assignment = get_or_404(s, RoleAssignment, id)
+            self._authorize_scope(s, assignment.workspace_id)
+            return role_assignment_out(assignment)
+
+    def create(self, data: RoleAssignmentIn) -> RoleAssignmentOut:
+        with self._ctx.write() as s:
+            issues: list[Issue] = []
+            role = lookup_shared(s, Role, data.role_id, ("role_id",), issues)
+            if data.workspace_id is not None:
+                lookup_shared(s, Workspace, data.workspace_id, ("workspace_id",), issues)
+            raise_issues(issues)
+            assert role is not None
+            now = utcnow()
+            assignment = RoleAssignment(
+                id=uuid7(),
+                role_id=role.id,
+                principal_kind=data.principal.kind,
+                principal_id=data.principal.id or "",
+                workspace_id=data.workspace_id,
+                created_at=now,
+                updated_at=now,
+            )
+            out = role_assignment_out(assignment, role)
+            self._ctx.authorize("role.assign", out)
+            scope = (
+                RoleAssignment.workspace_id.is_(None)
+                if data.workspace_id is None
+                else RoleAssignment.workspace_id == data.workspace_id
+            )
+            same = select(RoleAssignment.id).where(
+                RoleAssignment.role_id == role.id,
+                RoleAssignment.principal_kind == assignment.principal_kind,
+                RoleAssignment.principal_id == assignment.principal_id,
+                scope,
+            )
+            if s.scalar(same.limit(1)) is not None:
+                raise AssignmentExists("the role is already assigned to this principal here")
+            s.add(assignment)
+            try:
+                s.flush()
+            except IntegrityError as error:
+                if _unique_violation(error):
+                    raise AssignmentExists("the role is already assigned to this principal here") from error
+                raise
+            return out
+
+    def delete(self, id: uuid.UUID) -> None:
+        """Deleting the tenant's last tenant-wide assignment of a role with `tenant.admin` is refused (409
+        `role_assignment.last_admin`)."""
+        with self._ctx.write() as s:
+            assignment = get_or_404(s, RoleAssignment, id)
+            self._ctx.authorize("role.assign", role_assignment_out(assignment))
+            roles = _lock_roles(s)
+            locked = _lock_admin_assignments(s, roles, also=id)
+            fresh = next((a for a in locked if a.id == id), None)
+            if fresh is None:
+                raise NotFound(f"RoleAssignment {id} not found")
+            admins = _admins(locked, roles)
+            if any(a.id == id for a in admins) and all(a.id == id for a in admins):
+                raise _last_admin()
+            s.delete(fresh)
+
+    # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
+    def list(
+        self,
+        *,
+        workspace_id: uuid.UUID | None = None,
+        tenant_wide: bool = False,
+        role_id: uuid.UUID | None = None,
+        principal_kind: str | None = None,
+        principal_id: str | None = None,
+        limit: int = 100,
+        cursor: str | None = None,
+    ) -> Page[RoleAssignmentOut]:
+        """A workspace's assignments (`workspace.admin` there), or without `workspace_id` every assignment, or only
+        the tenant-wide ones with `tenant_wide` (`tenant.admin`); oldest first."""
+        if tenant_wide and workspace_id is not None:
+            raise_issues([Issue("value.invalid", ("tenant_wide",), {"reason": "with_workspace_id"})])
+        check_filters(principal_kind=principal_kind, principal_id=principal_id)
+        with self._ctx.read() as s:
+            self._authorize_scope(s, workspace_id)
+            base = select(RoleAssignment)
+            if workspace_id is not None:
+                base = base.where(RoleAssignment.workspace_id == workspace_id)
+            elif tenant_wide:
+                base = base.where(RoleAssignment.workspace_id.is_(None))
+            if role_id is not None:
+                base = base.where(RoleAssignment.role_id == role_id)
+            if principal_kind is not None:
+                base = base.where(RoleAssignment.principal_kind == principal_kind)
+            if principal_id is not None:
+                base = base.where(RoleAssignment.principal_id == principal_id)
+            return paginate(s, base, RoleAssignment, limit=limit, cursor=cursor, convert=role_assignment_out)

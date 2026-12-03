@@ -17,6 +17,7 @@ from ..storage.models import (
     QuotaAllowance,
     QuotaGrant,
     QuotaUsage,
+    RoleAssignment,
     Workspace,
     WorkspaceNode,
 )
@@ -108,4 +109,6 @@ class Workspaces:
             s.execute(delete(BookingType).where(BookingType.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(WorkspaceNode).where(WorkspaceNode.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(BlockedPeriod).where(BlockedPeriod.workspace_id == id).execution_options(**no_sync))
+            # Its role assignments go too (M3 spec §3.2); none is tenant-wide, so no tenant admin is lost.
+            s.execute(delete(RoleAssignment).where(RoleAssignment.workspace_id == id).execution_options(**no_sync))
             s.delete(workspace)

@@ -13,11 +13,14 @@ from ..schemas import (
     CalendarOut,
     HolidayRegionIn,
     NodeOut,
+    PrincipalOut,
     QuotaAllowanceOut,
     QuotaGrantOut,
     QuotaOut,
     ResourceOut,
     ResourceTypeOut,
+    RoleAssignmentOut,
+    RoleOut,
     SeriesOut,
     StatusChangeOut,
     WeekPatternIn,
@@ -35,6 +38,8 @@ from ..storage.models import (
     QuotaGrant,
     Resource,
     ResourceType,
+    Role,
+    RoleAssignment,
     Workspace,
     WorkspaceNode,
 )
@@ -51,6 +56,8 @@ __all__ = [
     "quota_out",
     "resource_out",
     "resource_type_out",
+    "role_assignment_out",
+    "role_out",
     "series_out",
     "status_change_out",
     "workspace_out",
@@ -275,6 +282,36 @@ def quota_allowance_out(a: QuotaAllowance) -> QuotaAllowanceOut:
         subject=a.subject,
         amount=a.amount,
         valid_from=a.valid_from,
+        created_at=a.created_at,
+        updated_at=a.updated_at,
+    )
+
+
+def role_out(r: Role) -> RoleOut:
+    return RoleOut(
+        id=r.id,
+        name=r.name,
+        permissions=list(r.permissions),
+        preset=r.preset,  # pyright: ignore[reportArgumentType]
+        description=r.description,
+        metadata=r.meta,
+        external_id=r.external_id,
+        created_at=r.created_at,
+        updated_at=r.updated_at,
+    )
+
+
+def role_assignment_out(a: RoleAssignment, role: Role | None = None) -> RoleAssignmentOut:
+    """`role`: the assignment's role, when the caller has it (a new assignment); else it's loaded."""
+    principal = PrincipalOut.model_validate(
+        {"kind": a.principal_kind, "id": None if a.principal_kind == "everyone" else a.principal_id}
+    )
+    return RoleAssignmentOut(
+        id=a.id,
+        role_id=a.role_id,
+        role=role_out(a.role if role is None else role),
+        principal=principal,
+        workspace_id=a.workspace_id,
         created_at=a.created_at,
         updated_at=a.updated_at,
     )

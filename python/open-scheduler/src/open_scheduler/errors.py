@@ -7,18 +7,22 @@ from .engine.fields import Issue
 from .schemas import RejectedOccurrence
 
 __all__ = [
+    "AssignmentExists",
     "Conflict",
     "ExternalIdTaken",
     "Forbidden",
     "InUse",
     "InvalidState",
     "Issue",
+    "LastAdmin",
     "NotFound",
+    "RoleNameTaken",
     "SchedulerError",
     "SeriesRejected",
     "Stale",
     "Unauthenticated",
     "UnsupportedMediaType",
+    "UserIdTaken",
     "ValidationFailed",
 ]
 
@@ -104,6 +108,28 @@ class UserIdTaken(SchedulerError):
 
     status = 409
     default_code = "resource.user_id_taken"
+
+
+class RoleNameTaken(SchedulerError):
+    """Another role of the tenant has this name (M3 spec §3.2)."""
+
+    status = 409
+    default_code = "role.name_taken"
+
+
+class AssignmentExists(SchedulerError):
+    """The role is already assigned to this principal in this scope (M3 spec §3.2)."""
+
+    status = 409
+    default_code = "role_assignment.exists"
+
+
+class LastAdmin(SchedulerError):
+    """The change would leave the tenant without a tenant-wide assignment of a role with `tenant.admin` (M3 spec
+    §3.4)."""
+
+    status = 409
+    default_code = "role_assignment.last_admin"
 
 
 class Stale(SchedulerError):

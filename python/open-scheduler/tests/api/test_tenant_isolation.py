@@ -35,6 +35,8 @@ class Seed:
     grant: str
     allowance: str
     series: str
+    role: str
+    assignment: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -112,6 +114,15 @@ def seed(client: TestClient) -> Seed:
         "/series",
         {**SERIES, "booking_type_id": booking_type, "resources": [{"resource_id": resource}], "external_id": "s-1"},
     )["id"]
+    call(client, "POST", "/roles/presets", status=200)
+    role = create(
+        client, "/roles", {"name": "Acme planner", "permissions": ["workspace.view"], "external_id": "role-1"}
+    )["id"]
+    assignment = create(
+        client,
+        "/role-assignments",
+        {"role_id": role, "principal": {"kind": "user", "id": "carol"}, "workspace_id": workspace},
+    )["id"]
     return Seed(
         workspace,
         resource_type,
@@ -126,6 +137,8 @@ def seed(client: TestClient) -> Seed:
         grant,
         allowance,
         series,
+        role,
+        assignment,
     )
 
 
@@ -162,6 +175,10 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "series_list": get("/series", workspace_id=a.workspace),
         "series": get(f"/series/{a.series}"),
         "occurrences": get("/bookings", workspace_id=a.workspace, series_id=a.series),
+        "roles": get("/roles"),
+        "role": get(f"/roles/{a.role}"),
+        "assignments": get("/role-assignments"),
+        "assignment": get(f"/role-assignments/{a.assignment}"),
     }
 
 
@@ -695,6 +712,71 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/quota-allowances/{allowance_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/quota-allowances/{a.allowance}"))
+
+
+@check("GET", "/roles")
+def _(b: TestClient, a: Seed) -> None:
+    for params in ({}, {"external_id": "role-1"}, {"preset": "owner"}):
+        assert ids(b.get("/v1/roles", params=params)) == set(), params
+
+
+@check("POST", "/roles")
+def _(b: TestClient, a: Seed) -> None:
+    created = create(b, "/roles", {"name": "Acme planner", "external_id": "role-1"})  # unique per tenant only
+    assert created["id"] != a.role
+
+
+@check("POST", "/roles/presets")
+def _(b: TestClient, a: Seed) -> None:
+    made = {role["id"] for role in call(b, "POST", "/roles/presets", status=200)}  # acme's six don't count
+    assert len(made) == 6
+    assert ids(b.get("/v1/roles")) == made
+
+
+@check("GET", "/roles/{role_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/roles/{a.role}"))
+
+
+@check("PATCH", "/roles/{role_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/roles/{a.role}", json={"name": "Taken over"}))
+
+
+@check("DELETE", "/roles/{role_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/roles/{a.role}"))
+
+
+@check("GET", "/role-assignments")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/role-assignments", params={"workspace_id": a.workspace}))
+    for params in (
+        {},
+        {"tenant_wide": "true"},
+        {"role_id": a.role},
+        {"principal_kind": "user", "principal_id": "carol"},
+    ):
+        assert ids(b.get("/v1/role-assignments", params=params)) == set(), params
+
+
+@check("POST", "/role-assignments")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.post("/v1/role-assignments", json={"role_id": a.role, "principal": {"kind": "user", "id": "bob"}})
+    reference_not_found(response, "role_id")
+    own = create(b, "/roles", {"name": "Globex role"})["id"]
+    everyone = {"role_id": own, "principal": {"kind": "everyone"}, "workspace_id": a.workspace}
+    reference_not_found(b.post("/v1/role-assignments", json=everyone), "workspace_id")
+
+
+@check("GET", "/role-assignments/{role_assignment_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/role-assignments/{a.assignment}"))
+
+
+@check("DELETE", "/role-assignments/{role_assignment_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/role-assignments/{a.assignment}"))
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

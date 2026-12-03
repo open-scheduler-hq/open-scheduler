@@ -74,6 +74,10 @@ __all__ = [
     "OccurrenceProblem",
     "OverlapRuleIn",
     "Page",
+    "PresetName",
+    "Principal",
+    "PrincipalKind",
+    "PrincipalOut",
     "QuotaAllowanceIn",
     "QuotaAllowanceOut",
     "QuotaAllowancePatch",
@@ -96,6 +100,11 @@ __all__ = [
     "ResourceTypeIn",
     "ResourceTypeOut",
     "ResourceTypePatch",
+    "RoleAssignmentIn",
+    "RoleAssignmentOut",
+    "RoleIn",
+    "RoleOut",
+    "RolePatch",
     "RuleIn",
     "RuleText",
     "SeriesConflictMode",
@@ -1211,6 +1220,89 @@ class SeriesWrite(SeriesOut):
 
     bookings: list[BookingWrite]
     skipped: list[RejectedOccurrence]
+
+
+# --- roles (M3 spec §3.2) -----------------------------------------------------------------------------------------
+
+PermissionName = Annotated[str, Field(min_length=1, max_length=64)]  # one of `permissions.PERMISSIONS`
+PresetName = Literal["viewer", "member", "planner", "approver", "admin", "owner"]  # `permissions.PRESETS`' keys
+PrincipalKind = Literal["user", "group", "everyone"]
+PrincipalId = Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class RoleIn(_In):
+    """A named set of permissions; each must be one of the model's, once (M3 spec §3.2)."""
+
+    name: Name
+    permissions: list[PermissionName] = Field(default_factory=list, max_length=64)
+    description: Description | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None
+
+
+class RolePatch(_Patch):
+    name: Name | None = None
+    permissions: list[PermissionName] | None = Field(default=None, max_length=64)
+    description: Description | None = None
+    metadata: Metadata | None = None
+    external_id: ExternalId | None = None
+
+    _check = field_validator("name", "permissions", "metadata")(_refuse_null)
+
+
+class RoleOut(_Out):
+    """`preset`: the preset the role was created as (`viewer` … `owner`), None for the tenant's own roles."""
+
+    id: uuid.UUID
+    name: str
+    permissions: list[str]
+    preset: PresetName | None
+    description: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class Principal(_In):
+    """Whom a role is given to: a user or a group, by the id the host gives them, or everyone signed in to the tenant
+    (no id)."""
+
+    kind: PrincipalKind
+    id: PrincipalId | None = Field(default=None, validate_default=True)
+
+    @field_validator("id")
+    @classmethod
+    def _id_by_kind(cls, value: str | None, info: ValidationInfo) -> str | None:
+        kind = info.data.get("kind")
+        if kind == "everyone" and value is not None:
+            raise PydanticCustomError("value.invalid", "everyone has no id", {"reason": "not_allowed"})
+        if kind in ("user", "group") and value is None:
+            raise PydanticCustomError("value.invalid", "a user or a group needs an id", {"reason": "required"})
+        return value
+
+
+class PrincipalOut(_Out):
+    kind: PrincipalKind
+    id: str | None
+
+
+class RoleAssignmentIn(_In):
+    """A role given to a principal in one workspace, or tenant-wide without `workspace_id` (M3 spec §3.2)."""
+
+    role_id: uuid.UUID
+    principal: Principal
+    workspace_id: uuid.UUID | None = None
+
+
+class RoleAssignmentOut(_Out):
+    id: uuid.UUID
+    role_id: uuid.UUID
+    role: RoleOut
+    principal: PrincipalOut
+    workspace_id: uuid.UUID | None  # None: tenant-wide
+    created_at: datetime
+    updated_at: datetime
 
 
 # --- timeline -----------------------------------------------------------------------------------------------------

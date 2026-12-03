@@ -27,6 +27,7 @@ from .nodes import Nodes
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
+from .roles import RoleAssignments, Roles
 from .series import Series
 from .timeline import build_timeline
 from .workspaces import Workspaces
@@ -51,6 +52,8 @@ class SchedulerSession:
         self.quotas = Quotas(ctx)
         self.quota_grants = QuotaGrants(ctx)
         self.quota_allowances = QuotaAllowances(ctx)
+        self.roles = Roles(ctx)
+        self.role_assignments = RoleAssignments(ctx)
 
     @property
     def tenant_id(self) -> str:

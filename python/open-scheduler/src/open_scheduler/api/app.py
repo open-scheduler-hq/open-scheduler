@@ -29,6 +29,7 @@ from .routes.bookings import bookings
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.quotas import quota_allowances, quota_grants, quotas
+from .routes.roles import role_assignments, roles
 from .routes.series import series
 from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline
 from .routing import STATE_KEY
@@ -81,6 +82,8 @@ def create_app(
         quotas,
         quota_grants,
         quota_allowances,
+        roles,
+        role_assignments,
     )
     for router in routers:
         v1.include_router(router)
