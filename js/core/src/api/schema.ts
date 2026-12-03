@@ -1003,6 +1003,8 @@ export interface components {
             external_id?: string | null;
             /** Status */
             status?: ("requested" | "confirmed") | null;
+            /** Booked For */
+            booked_for?: string | null;
         };
         /** BookingOut */
         BookingOut: {
@@ -1047,6 +1049,8 @@ export interface components {
             external_id: string | null;
             /** Created By */
             created_by: string | null;
+            /** Booked For */
+            booked_for: string | null;
             /**
              * Status
              * @enum {string}
@@ -1093,6 +1097,8 @@ export interface components {
             external_id?: string | null;
             /** Status */
             status?: ("requested" | "confirmed") | null;
+            /** Booked For */
+            booked_for?: string | null;
         };
         /** BookingTypeIn */
         BookingTypeIn: {
@@ -1275,6 +1281,8 @@ export interface components {
             external_id: string | null;
             /** Created By */
             created_by: string | null;
+            /** Booked For */
+            booked_for: string | null;
             /**
              * Status
              * @enum {string}
@@ -2342,6 +2350,8 @@ export interface components {
             external_id?: string | null;
             /** Status */
             status?: ("requested" | "confirmed") | null;
+            /** Booked For */
+            booked_for?: string | null;
             /**
              * Rule
              * @example FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10
@@ -2406,6 +2416,8 @@ export interface components {
             external_id: string | null;
             /** Created By */
             created_by: string | null;
+            /** Booked For */
+            booked_for: string | null;
             /** Excluded */
             excluded: string[];
             /** Version */
@@ -2423,10 +2435,10 @@ export interface components {
         };
         /**
          * SeriesPatch
-         * @description A template change (`resources`, `fields`, `description`, `metadata`, `external_id`) updates each requested or
-         *     confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`, `time_zone`) ends
-         *     the series before its next occurrence and starts a new series there (M2 spec §7.4). `on_conflict` is how this
-         *     request treats rejected occurrences.
+         * @description A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`) updates each
+         *     requested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,
+         *     `time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).
+         *     `on_conflict` is how this request treats rejected occurrences.
          */
         SeriesPatch: {
             /** Resources */
@@ -2443,6 +2455,8 @@ export interface components {
             } | null;
             /** External Id */
             external_id?: string | null;
+            /** Booked For */
+            booked_for?: string | null;
             /** Rule */
             rule?: string | null;
             /** Start */
@@ -2509,6 +2523,8 @@ export interface components {
             external_id: string | null;
             /** Created By */
             created_by: string | null;
+            /** Booked For */
+            booked_for: string | null;
             /** Excluded */
             excluded: string[];
             /** Version */

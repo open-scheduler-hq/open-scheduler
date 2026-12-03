@@ -999,6 +999,9 @@ class BookingIn(_In):
     # Left out: the type decides (`requested` with approval, else `confirmed`). `confirmed` on a type with approval
     # needs `booking.approve` (M2 spec §5.2).
     status: ChosenStatus | None = None
+    # The user it's for; null: nobody. Left out: the user of its only resource that is a user, else its creator (M3
+    # spec §2.2).
+    booked_for: UserId | None = None
 
 
 class BookingPatch(_Patch):
@@ -1011,6 +1014,8 @@ class BookingPatch(_Patch):
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
     status: ChosenStatus | None = None
+    # Left out while the resources change: it follows the row (M3 spec §2.2).
+    booked_for: UserId | None = None
 
     _check = field_validator("booking_type_id", "start", "end", "resources", "fields", "metadata", "status")(
         _refuse_null
@@ -1019,7 +1024,8 @@ class BookingPatch(_Patch):
 
 class BookingDraft(_Out):
     """A booking as it would be saved: the target of `booking.create` and of the second `booking.update` check, and
-    of `booking.approve` when the request asks for `confirmed`. `created_by` lets a host refuse self-approval."""
+    of `booking.approve` when the request asks for `confirmed`. `created_by` lets a host refuse self-approval, and
+    `booked_for` lets it refuse users it doesn't know (M3 spec §2.2)."""
 
     workspace_id: uuid.UUID
     booking_type_id: uuid.UUID
@@ -1031,6 +1037,7 @@ class BookingDraft(_Out):
     metadata: dict[str, Any]
     external_id: str | None
     created_by: str | None
+    booked_for: str | None
     status: BookingStatusName
 
 
@@ -1046,6 +1053,7 @@ class BookingOut(_Out):
     metadata: dict[str, Any]
     external_id: str | None
     created_by: str | None
+    booked_for: str | None  # the user it's for; null: nobody (M3 spec §2.2)
     status: BookingStatusName
     version: int
     created_at: datetime
@@ -1118,22 +1126,24 @@ class SeriesIn(_In):
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None  # the series'; its occurrences have none
     status: ChosenStatus | None = None  # for every occurrence, as on a booking
+    booked_for: UserId | None = None  # for every occurrence, with a booking's default (M3 spec §2.2)
     rule: RuleText
     time_zone: TimeZoneName | None = None
     on_conflict: SeriesConflictMode = "fail"
 
 
 class SeriesPatch(_Patch):
-    """A template change (`resources`, `fields`, `description`, `metadata`, `external_id`) updates each requested or
-    confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`, `time_zone`) ends
-    the series before its next occurrence and starts a new series there (M2 spec §7.4). `on_conflict` is how this
-    request treats rejected occurrences."""
+    """A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`) updates each
+    requested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,
+    `time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).
+    `on_conflict` is how this request treats rejected occurrences."""
 
     resources: list[AllocationIn] | None = None
     fields: Fields | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
+    booked_for: UserId | None = None  # left out while the resources change: each occurrence follows its row
     rule: RuleText | None = None
     start: UtcDateTime | None = None
     end: UtcDateTime | None = None
@@ -1163,6 +1173,7 @@ class SeriesOut(_Out):
     metadata: dict[str, Any]
     external_id: str | None
     created_by: str | None
+    booked_for: str | None
     excluded: list[datetime]
     version: int
     created_at: datetime

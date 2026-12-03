@@ -132,7 +132,7 @@ def test_usage_equals_a_minute_by_minute_count(
     case: tuple[QuotaUnit, QuotaPer, datetime, datetime, dict[str, Calendar | None], ZoneInfo],
 ) -> None:
     unit, per, start, end, resources, tz = case
-    item = booking(start, end, *resources, created_by="bob")
+    item = booking(start, end, *resources, booked_for="bob")
     found = booking_usage(quota(unit, per), item, resources, tz, NO_HOLIDAYS)
     if per is QuotaPer.RESOURCE:
         wanted = {r: _expected(unit, start, end, [c], tz) for r, c in resources.items()}

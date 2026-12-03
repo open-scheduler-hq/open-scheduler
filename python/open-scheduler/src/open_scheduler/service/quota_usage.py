@@ -296,5 +296,6 @@ def _booking_spec(booking: Booking, booking_type: BookingType) -> BookingSpec:
         allocations=tuple(Allocation(str(a.resource_id), a.amount) for a in booking.allocations),
         booking_type_id=str(booking.booking_type_id),
         created_by=booking.created_by,
+        booked_for=booking.booked_for,
         status=BookingStatus(booking.status),
     )

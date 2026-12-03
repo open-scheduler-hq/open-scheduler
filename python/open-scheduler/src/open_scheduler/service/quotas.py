@@ -244,7 +244,7 @@ class Quotas(_QuotaAccess):
                 holding = select(BookingResource.booking_id).where(BookingResource.resource_id == uuid.UUID(subject))
                 ids = ids.where(Booking.id.in_(holding))
             elif subject is not None and quota.per == "user":
-                ids = ids.where(Booking.created_by == subject)
+                ids = ids.where(Booking.booked_for == subject)
             counted = recount(s, quota, ids, subject=subject, since=data.from_)
             s.flush()
             return QuotaRecomputeOut(bookings=counted)

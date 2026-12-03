@@ -52,7 +52,7 @@ class QuotaUnit(StrEnum):
 
 
 class QuotaPer(StrEnum):
-    """Whose balance a booking uses: each of its resources, its creator, or the workspace's one."""
+    """Whose balance a booking uses: each of its resources, the user it's for, or the workspace's one."""
 
     RESOURCE = "resource"
     USER = "user"

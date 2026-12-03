@@ -9,8 +9,9 @@ before the check, so autoflush can't leak the new values into the queries the ch
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import select
 
@@ -22,6 +23,7 @@ from ..ids import uuid7
 from ..schemas import BookingIn, BookingOut, BookingPatch, BookingWrite, Page, StatusChangeOut, WarningOut
 from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
+from . import access
 from . import booking_steps as steps
 from .booking_status import (
     PERMISSIONS,
@@ -73,12 +75,18 @@ class Bookings:
             raise_issues(issues)
             assert booking_type is not None
             default = initial_status(Approval(booking_type.approval))
+            allocations = steps.resolve(data.resources, booking_type)
+            if "booked_for" in data.model_fields_set:
+                booked_for = data.booked_for
+            else:
+                ids = [r for r, _ in allocations]
+                booked_for = access.default_booked_for(access.users_in(ids, access.users_of(s, ids)), self._ctx.user.id)
             plan = steps.Plan(
                 booking_type=booking_type,
                 defs=field_defs(booking_type.field_defs),
                 start=data.start,
                 end=data.end,
-                allocations=steps.resolve(data.resources, booking_type),
+                allocations=allocations,
                 fields=data.fields,
                 check_fields=True,
                 description=data.description,
@@ -86,6 +94,7 @@ class Bookings:
                 external_id=data.external_id,
                 status=BookingStatus(data.status) if data.status is not None else default,
                 created_by=self._ctx.user.id,
+                booked_for=booked_for,
             )
             draft = plan.draft()
             self._ctx.authorize("booking.create", draft)
@@ -142,12 +151,15 @@ class Bookings:
             else:
                 fields, check_fields = booking.fields, False
             start, end = changes.get("start", booking.start_at), changes.get("end", booking.end_at)
-            # Times, resources or amounts: what the check reads (spec §3.3, M2 spec §4.3).
+            booked_for = _booked_for(s, booking, changes, stored, allocations)
+            # Times, resources or amounts: what the check reads (spec §3.3, M2 spec §4.3); and whom it's for, which
+            # moves its usage and needs approval again, though it adds no time (M3 spec §2.2).
             moved = (start, end, allocations) != (booking.start_at, booking.end_at, stored)
+            changed = moved or type_changed or booked_for != booking.booked_for
             default = updated_status(
                 BookingStatus(booking.status),
                 Approval(booking_type.approval),
-                changed=moved or type_changed,
+                changed=changed,
                 type_changed=type_changed,
             )
             plan = steps.Plan(
@@ -163,6 +175,7 @@ class Bookings:
                 external_id=changes.get("external_id", booking.external_id),
                 status=BookingStatus(patch.status) if patch.status is not None else default,
                 created_by=booking.created_by,
+                booked_for=booked_for,
             )
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
             self._ctx.authorize("booking.update", draft)
@@ -176,11 +189,11 @@ class Bookings:
             raise_issues(issues)
             if plan.external_id != booking.external_id:
                 ensure_external_id_free(s, Booking, plan.external_id, booking.id)
-            # The check runs when the update changes times, resources, amounts or type (spec §3.3, M2 spec §4.3), and
-            # then the usage is written again (M2 spec §6.2).
+            # The check runs when the update changes times, resources, amounts, type or whom it's for (spec §3.3, M2
+            # spec §4.3, M3 spec §2.2), and then the usage is written again (M2 spec §6.2).
             warnings: list[WarningOut] = []
             usage: Usage | None = None
-            if moved or type_changed:
+            if changed:
                 warnings, usage = steps.check(
                     self._ctx, s, booking.id, booking.workspace_id, plan, resources, quotas, booking
                 )
@@ -354,3 +367,21 @@ class Bookings:
             return paginate(
                 s, base, Booking, limit=limit, cursor=cursor, convert=lambda b: booking_out(b, defs[b.booking_type_id])
             )
+
+
+def _booked_for(
+    s: OSSession,
+    booking: Booking,
+    changes: Mapping[str, Any],
+    stored: Sequence[tuple[uuid.UUID, object]],
+    allocations: Sequence[tuple[uuid.UUID, object]],
+) -> str | None:
+    """`booked_for` after an update (M3 spec §2.2): the sent one; else, when the resources change, it follows the
+    row."""
+    if "booked_for" in changes:
+        return changes["booked_for"]
+    before, after = [r for r, _ in stored], [r for r, _ in allocations]
+    if before == after:
+        return booking.booked_for
+    users = access.users_of(s, [*before, *after])
+    return access.followed_booked_for(booking.booked_for, access.users_in(before, users), access.users_in(after, users))

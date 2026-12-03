@@ -15,6 +15,7 @@ const CODES = [
   'booking_type.in_use',
   'node.in_use',
   'external_id.taken',
+  'resource.user_id_taken',
   'booking.stale',
   'unsupported_media_type',
   'validation_failed',

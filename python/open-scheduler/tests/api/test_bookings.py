@@ -26,6 +26,29 @@ def test_create_returns_201_with_etag_warnings_and_utc_times(client: TestClient)
     assert "warnings" not in fetched.json()
 
 
+def test_booked_for_in_and_out(client: TestClient) -> None:
+    """Who a booking is for (M3 spec §2.2): the default, a user sent, null, and following the row."""
+    room = lab(client)
+    person = create(client, "/resource-types", {"name": "Person"})["id"]
+    bob = create(client, "/resources", {"resource_type_id": person, "name": "Bob", "user_id": "bob"})["id"]
+    chris = create(client, "/resources", {"resource_type_id": person, "name": "Chris", "user_id": "chris"})["id"]
+    for row in (bob, chris):
+        create(client, f"/workspaces/{room.workspace}/nodes", {"resource_id": row})
+    assert book(client, room, at(9), at(10))["booked_for"] == "alice"  # the microscope isn't a user: its creator
+    bobs = create(client, "/bookings", booking_body(room, at(11), at(12), resources=[{"resource_id": bob}]))
+    assert (bobs["booked_for"], bobs["created_by"]) == ("bob", "alice")
+    moved = call(client, "PATCH", f"/bookings/{bobs['id']}", {"resources": [{"resource_id": chris}]}, status=200)
+    assert moved["booked_for"] == "chris"
+    cleared = call(client, "PATCH", f"/bookings/{bobs['id']}", {"booked_for": None}, status=200)
+    assert cleared["booked_for"] is None
+    assert call(client, "GET", f"/bookings/{bobs['id']}", status=200)["booked_for"] is None
+    dana = book(client, room, at(13), at(14), booked_for="dana")
+    assert dana["booked_for"] == "dana"
+    assert error_items(client.post("/v1/bookings", json=booking_body(room, at(15), at(16), booked_for=""))) == [
+        ("value.invalid", ["booked_for"])
+    ]
+
+
 def test_naive_and_numeric_timestamps_are_refused(client: TestClient) -> None:
     room = lab(client)
     naive = client.post("/v1/bookings", json=booking_body(room, "2026-12-14T09:00:00", at(10)))

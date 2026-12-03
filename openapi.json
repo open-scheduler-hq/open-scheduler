@@ -591,6 +591,19 @@
               }
             ],
             "title": "Status"
+          },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
           }
         },
         "additionalProperties": false,
@@ -680,6 +693,17 @@
             ],
             "title": "Created By"
           },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -742,6 +766,7 @@
           "metadata",
           "external_id",
           "created_by",
+          "booked_for",
           "status",
           "version",
           "created_at",
@@ -866,6 +891,19 @@
               }
             ],
             "title": "Status"
+          },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
           }
         },
         "additionalProperties": false,
@@ -1448,6 +1486,17 @@
             ],
             "title": "Created By"
           },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1531,6 +1580,7 @@
           "metadata",
           "external_id",
           "created_by",
+          "booked_for",
           "status",
           "version",
           "created_at",
@@ -4545,6 +4595,19 @@
             ],
             "title": "Status"
           },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
+          },
           "rule": {
             "type": "string",
             "maxLength": 500,
@@ -4677,6 +4740,17 @@
             ],
             "title": "Created By"
           },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
+          },
           "excluded": {
             "items": {
               "type": "string",
@@ -4715,6 +4789,7 @@
           "metadata",
           "external_id",
           "created_by",
+          "booked_for",
           "excluded",
           "version",
           "created_at",
@@ -4788,6 +4863,19 @@
             ],
             "title": "External Id"
           },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
+          },
           "rule": {
             "anyOf": [
               {
@@ -4857,7 +4945,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SeriesPatch",
-        "description": "A template change (`resources`, `fields`, `description`, `metadata`, `external_id`) updates each requested or\nconfirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`, `time_zone`) ends\nthe series before its next occurrence and starts a new series there (M2 spec §7.4). `on_conflict` is how this\nrequest treats rejected occurrences."
+        "description": "A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`) updates each\nrequested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,\n`time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).\n`on_conflict` is how this request treats rejected occurrences."
       },
       "SeriesWrite": {
         "properties": {
@@ -4944,6 +5032,17 @@
             ],
             "title": "Created By"
           },
+          "booked_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked For"
+          },
           "excluded": {
             "items": {
               "type": "string",
@@ -4996,6 +5095,7 @@
           "metadata",
           "external_id",
           "created_by",
+          "booked_for",
           "excluded",
           "version",
           "created_at",

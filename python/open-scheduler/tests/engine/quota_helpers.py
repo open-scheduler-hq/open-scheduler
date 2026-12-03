@@ -59,6 +59,7 @@ def booking(
     *resources: str,
     type_id: str = VACATION,
     created_by: str | None = "alice",
+    booked_for: str | None = "alice",
     status: BookingStatus = BookingStatus.CONFIRMED,
     id: str = "b1",
 ) -> BookingSpec:
@@ -72,6 +73,7 @@ def booking(
         allocations=tuple(Allocation(resource) for resource in resources or ("alice-row",)),
         booking_type_id=type_id,
         created_by=created_by,
+        booked_for=booked_for,
         status=status,
     )
 

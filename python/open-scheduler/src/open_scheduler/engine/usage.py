@@ -35,7 +35,8 @@ def booking_usage(
     """What `booking` uses of `quota`, per subject and local date in `tz`; dates that use nothing are left out.
 
     Only active bookings of the quota's types use it. Subjects: each resource, on its own calendar (`per: resource`);
-    the creator (`per: user`) or `""` (`per: workspace`), working when any of the booking's resources works. A
+    the user it's for (`per: user`, none for nobody) or `""` (`per: workspace`), working when any of the booking's
+    resources works. A
     resource without a calendar, or missing from `calendars`, works all the time.
     """
     if not booking.active or booking.booking_type_id not in quota.booking_type_ids:
@@ -46,9 +47,9 @@ def booking_usage(
         case QuotaPer.RESOURCE:
             groups = {resource: [calendars.get(resource)] for resource in resources}
         case QuotaPer.USER:
-            if booking.created_by is None:
+            if booking.booked_for is None:
                 return {}
-            groups = {booking.created_by: [calendars.get(resource) for resource in resources]}
+            groups = {booking.booked_for: [calendars.get(resource) for resource in resources]}
         case QuotaPer.WORKSPACE:
             groups = {"": [calendars.get(resource) for resource in resources]}
     result: dict[str, dict[date, Decimal]] = {}

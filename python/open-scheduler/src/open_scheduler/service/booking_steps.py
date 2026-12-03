@@ -74,6 +74,7 @@ class Plan:
     external_id: str | None
     status: BookingStatus
     created_by: str | None
+    booked_for: str | None  # M3 spec §2.2
 
     def draft(self) -> BookingDraft:
         return BookingDraft(
@@ -87,6 +88,7 @@ class Plan:
             metadata=self.metadata,
             external_id=self.external_id,
             created_by=self.created_by,
+            booked_for=self.booked_for,
             status=self.status.value,
         )
 
@@ -104,6 +106,7 @@ def _spec(
     end: datetime,
     allocations: Allocations,
     created_by: str | None,
+    booked_for: str | None,
     status: BookingStatus,
 ) -> BookingSpec:
     return BookingSpec(
@@ -116,6 +119,7 @@ def _spec(
         allocations=tuple(Allocation(str(r), a) for r, a in allocations),
         booking_type_id=str(booking_type.id),
         created_by=created_by,
+        booked_for=booked_for,
         status=status,
     )
 
@@ -222,6 +226,7 @@ def check(
         plan.end,
         plan.allocations,
         plan.created_by,
+        plan.booked_for,
         plan.status,
     )
     before = (
@@ -235,6 +240,7 @@ def check(
             stored.end_at,
             [(a.resource_id, a.amount) for a in stored.allocations],
             stored.created_by,
+            stored.booked_for,
             BookingStatus(stored.status),
         )
     )
@@ -262,6 +268,7 @@ def check(
             allocations=tuple(Allocation(str(a.resource_id), a.amount) for a in b.allocations),
             booking_type_id=str(b.booking_type_id),
             created_by=b.created_by,
+            booked_for=b.booked_for,
             status=BookingStatus(b.status),
         )
         for b, t in rows
@@ -364,6 +371,7 @@ def insert(
         meta=plan.metadata,
         external_id=plan.external_id,
         created_by=plan.created_by,
+        booked_for=plan.booked_for,
         status=plan.status.value,
         version=1,
         series_id=series_id,
@@ -389,6 +397,7 @@ def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
         "description": plan.description,
         "meta": plan.metadata,
         "external_id": plan.external_id,
+        "booked_for": plan.booked_for,
         "status": plan.status.value,
     }
     changed = [name for name, value in new.items() if getattr(booking, name) != value]

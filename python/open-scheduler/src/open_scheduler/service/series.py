@@ -14,7 +14,7 @@ whose stored start is after now.
 """
 
 import uuid
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -55,6 +55,7 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingSeries, BookingSeriesResource, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
+from . import access
 from . import booking_steps as steps
 from .booking_status import PERMISSIONS, TARGETS, add_excluded, drop_history, record_status
 from .context import (
@@ -105,12 +106,18 @@ class Series:
             time_zone = data.time_zone or workspace.time_zone
             rule, occurrences = _expand(data, time_zone)
             default = initial_status(Approval(booking_type.approval))
+            allocations = steps.resolve(data.resources, booking_type)
+            if "booked_for" in data.model_fields_set:
+                booked_for = data.booked_for
+            else:
+                ids = [r for r, _ in allocations]
+                booked_for = access.default_booked_for(access.users_in(ids, access.users_of(s, ids)), self._ctx.user.id)
             template = steps.Plan(
                 booking_type=booking_type,
                 defs=field_defs(booking_type.field_defs),
                 start=occurrences[0].start,
                 end=occurrences[0].end,
-                allocations=steps.resolve(data.resources, booking_type),
+                allocations=allocations,
                 fields=data.fields,
                 check_fields=True,
                 description=data.description,
@@ -118,6 +125,7 @@ class Series:
                 external_id=None,  # the series has `data.external_id`; its occurrences have none
                 status=BookingStatus(data.status) if data.status is not None else default,
                 created_by=self._ctx.user.id,
+                booked_for=booked_for,
             )
             plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
             for plan in plans:
@@ -289,9 +297,10 @@ class Series:
         whose fields or resources change, with that type's; each occurrence whose resources or amounts change is
         checked on its own."""
         stored = _template(series)
-        template = _patched(stored, patch, changes)
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
-        planned = [(booking, _occurrence_plan(booking, template, patch, changes)) for booking in affected]
+        users = _users(s, stored, patch, affected)
+        template = _patched(stored, patch, changes, users)
+        planned = [(booking, _occurrence_plan(booking, template, patch, changes, users)) for booking in affected]
         for booking, plan in planned:
             self._ctx.authorize("booking.update", booking_out(booking))
             self._ctx.authorize("booking.update", plan.draft())
@@ -320,7 +329,7 @@ class Series:
                 if retyped and plan.booking_type.id != series.booking_type_id:
                     kept = set(held_now)
                     raise_issues(steps.business_issues(s, series.workspace_id, plan, resources, kept=kept))
-                if plan.allocations != held_now:
+                if plan.allocations != held_now or plan.booked_for != booking.booked_for:
                     warnings, usage = steps.check(
                         self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking
                     )
@@ -365,7 +374,8 @@ class Series:
         rule, occurrences = _restart(series, changes, cut, now, old_zone, new_zone)
         taken = _taken_dates(series, cut, old_zone)
         excluded = [o.recurrence_id for o in occurrences if local_date(o.recurrence_id, new_zone) in taken]
-        template = _patched(_template(series), patch, changes)
+        stored = _template(series)
+        template = _patched(stored, patch, changes, _users(s, stored, patch, []))
         template = replace(template, start=occurrences[0].start, end=occurrences[0].end)
         occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
@@ -428,6 +438,7 @@ class Series:
             meta=template.metadata,
             external_id=external_id,
             created_by=template.created_by,
+            booked_for=template.booked_for,
             version=1,
             excluded=[],
             allocations=[BookingSeriesResource(resource_id=r, amount=a) for r, a in template.allocations],
@@ -508,38 +519,72 @@ def _template(series: BookingSeries) -> steps.Plan:
         external_id=None,
         status=initial_status(Approval(booking_type.approval)),
         created_by=series.created_by,
+        booked_for=series.booked_for,
     )
 
 
-def _patched(template: steps.Plan, patch: SeriesPatch, changes: Mapping[str, Any]) -> steps.Plan:
+def _users(
+    s: OSSession, template: steps.Plan, patch: SeriesPatch, occurrences: Sequence[Booking]
+) -> dict[uuid.UUID, str]:
+    """The users of every resource a template change reads: the template's, the patch's and the occurrences'."""
+    ids = [r for r, _ in template.allocations]
+    ids += [a.resource_id for a in patch.resources or ()]
+    ids += [a.resource_id for b in occurrences for a in b.allocations]
+    return access.users_of(s, ids)
+
+
+def _follow(
+    stored: str | None,
+    before: Sequence[tuple[uuid.UUID, Any]],
+    after: Sequence[tuple[uuid.UUID, Any]],
+    changes: Mapping[str, Any],
+    users: Mapping[uuid.UUID, str],
+) -> str | None:
+    """`booked_for` after a template change (M3 spec §2.2): the sent one; else it follows the row."""
+    if "booked_for" in changes:
+        return changes["booked_for"]
+    return access.followed_booked_for(
+        stored, access.users_in((r for r, _ in before), users), access.users_in((r for r, _ in after), users)
+    )
+
+
+def _patched(
+    template: steps.Plan, patch: SeriesPatch, changes: Mapping[str, Any], users: Mapping[uuid.UUID, str]
+) -> steps.Plan:
     """The template with the patch's template properties; new fields are checked."""
+    allocations = (
+        steps.resolve(patch.resources, template.booking_type) if patch.resources is not None else template.allocations
+    )
     return replace(
         template,
-        allocations=(
-            steps.resolve(patch.resources, template.booking_type)
-            if patch.resources is not None
-            else template.allocations
-        ),
+        allocations=allocations,
         fields=changes.get("fields", template.fields),
         check_fields="fields" in changes,
         description=changes.get("description", template.description),
         metadata=changes.get("metadata", template.metadata),
+        booked_for=_follow(template.booked_for, template.allocations, allocations, changes, users),
     )
 
 
 def _occurrence_plan(
-    booking: Booking, template: steps.Plan, patch: SeriesPatch, changes: Mapping[str, Any]
+    booking: Booking,
+    template: steps.Plan,
+    patch: SeriesPatch,
+    changes: Mapping[str, Any],
+    users: Mapping[uuid.UUID, str],
 ) -> steps.Plan:
     """An occurrence after a template change: the changed properties from the template, the rest its own, and the
     status an update of the booking would give it (M2 spec §4.3). It keeps its type, which may be one of its own:
-    new resources then take that type's default amount, and new fields its field definitions."""
+    new resources then take that type's default amount, and new fields its field definitions. Its `booked_for`
+    follows its own row (M3 spec §2.2)."""
     booking_type = booking.booking_type
     stored = [(a.resource_id, a.amount) for a in booking.allocations]
     allocations = steps.resolve(patch.resources, booking_type) if patch.resources is not None else stored
+    booked_for = _follow(booking.booked_for, stored, allocations, changes, users)
     status = updated_status(
         BookingStatus(booking.status),
         Approval(booking_type.approval),
-        changed=allocations != stored,
+        changed=allocations != stored or booked_for != booking.booked_for,
         type_changed=False,
     )
     return steps.Plan(
@@ -555,6 +600,7 @@ def _occurrence_plan(
         external_id=booking.external_id,
         status=status,
         created_by=booking.created_by,
+        booked_for=booked_for,
     )
 
 
@@ -565,6 +611,7 @@ def _write_template(s: OSSession, series: BookingSeries, template: steps.Plan, e
         "description": template.description,
         "meta": template.metadata,
         "external_id": external_id,
+        "booked_for": template.booked_for,
     }
     changed = [name for name, value in new.items() if getattr(series, name) != value]
     for name in changed:

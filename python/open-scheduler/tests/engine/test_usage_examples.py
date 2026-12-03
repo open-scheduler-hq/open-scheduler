@@ -162,17 +162,17 @@ def test_a_booking_counts_once_on_the_date_it_starts() -> None:
 # Subjects
 
 
-def test_per_user_counts_the_creator_over_the_union_of_the_resources_hours() -> None:
+def test_per_user_counts_whom_it_is_for_over_the_union_of_the_resources_hours() -> None:
     spec = quota(QuotaUnit.DAYS, QuotaPer.USER, types=(LAB_BOOKING,))
     item = booking(
-        local(2027, 1, 11, 8), local(2027, 1, 11, 10), "microscope", "laptop", type_id=LAB_BOOKING, created_by="bob"
-    )
+        local(2027, 1, 11, 8), local(2027, 1, 11, 10), "microscope", "laptop", type_id=LAB_BOOKING, booked_for="bob"
+    )  # created by Alice, for Bob (M3 spec §2.2)
     # Lab 08–18 and Germany 09–17 together work 08–18: two of ten hours.
     assert usage(spec, item, {"microscope": LAB, "laptop": GERMANY}) == {"bob": {date(2027, 1, 11): n("0.2")}}
     hours = quota(QuotaUnit.WORKING_HOURS, QuotaPer.USER, types=(LAB_BOOKING,))
     assert usage(hours, item, {"microscope": LAB, "laptop": GERMANY}) == {"bob": {date(2027, 1, 11): n("2")}}
-    nobody = booking(local(2027, 1, 11, 8), local(2027, 1, 11, 10), "microscope", type_id=LAB_BOOKING, created_by=None)
-    assert usage(spec, nobody, {"microscope": LAB}) == {}
+    nobody = booking(local(2027, 1, 11, 8), local(2027, 1, 11, 10), "microscope", type_id=LAB_BOOKING, booked_for=None)
+    assert usage(spec, nobody, {"microscope": LAB}) == {}  # for nobody, though Alice created it
 
 
 def test_per_resource_counts_each_resource_on_its_own_calendar() -> None:

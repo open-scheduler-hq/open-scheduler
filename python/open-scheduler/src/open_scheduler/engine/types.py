@@ -45,8 +45,8 @@ class Allocation:
 
 @dataclass(frozen=True, slots=True)
 class BookingSpec:
-    """A booking as the engine sees it: `[start, end)` in UTC, with its type's rules resolved, its type, creator and
-    status."""
+    """A booking as the engine sees it: `[start, end)` in UTC, with its type's rules resolved, its type, creator, the
+    user it's for (None: nobody) and status."""
 
     id: str
     workspace_id: str
@@ -57,6 +57,7 @@ class BookingSpec:
     allocations: tuple[Allocation, ...]
     booking_type_id: str = ""
     created_by: str | None = None
+    booked_for: str | None = None
     status: BookingStatus = BookingStatus.CONFIRMED
 
     @property
