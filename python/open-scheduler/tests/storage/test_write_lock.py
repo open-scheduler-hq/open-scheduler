@@ -2,6 +2,7 @@
 
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -10,7 +11,16 @@ from sqlalchemy import create_engine, event, select, text
 
 from open_scheduler.storage import Database
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys
-from open_scheduler.storage.models import Calendar, Quota, Resource, ResourceType, Workspace
+from open_scheduler.storage.models import (
+    Booking,
+    BookingSeries,
+    BookingType,
+    Calendar,
+    Quota,
+    Resource,
+    ResourceType,
+    Workspace,
+)
 
 
 def make_resource(db: Database) -> Resource:
@@ -191,6 +201,67 @@ def test_quota_writers_take_turns(db: Database) -> None:
         with db.session("a") as s:
             db.begin_write(s)
             db.lock_quotas(s, list(reversed(ids)))  # any order: the lock takes them in id order
+            order.append("second has lock")
+            s.commit()
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert order == ["first commits", "second has lock"]
+
+
+def test_series_writers_take_turns_and_occurrences_still_insert(db: Database) -> None:
+    """A series write locks the series' row first (M2 spec §8.3). The lock doesn't stop the writer's own new
+    occurrences, which point at the series."""
+    with db.session("a") as s:
+        workspace = Workspace(name="Lab")
+        s.add(workspace)
+        s.flush()
+        booking_type = BookingType(workspace_id=workspace.id, name="Session", color="#336699", blocks="everywhere")
+        booking_type.on_conflict = "reject"
+        s.add(booking_type)
+        s.flush()
+        start = datetime(2027, 1, 4, 8, tzinfo=UTC)
+        series = BookingSeries(
+            workspace_id=workspace.id,
+            booking_type_id=booking_type.id,
+            rule="FREQ=WEEKLY;COUNT=2",
+            time_zone="UTC",
+            start_at=start,
+            end_at=start + timedelta(hours=1),
+        )
+        s.add(series)
+        s.commit()
+    order: list[str] = []
+    first_has_lock = threading.Event()
+
+    def first() -> None:
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_series(s, series.id)
+            s.add(
+                Booking(
+                    workspace_id=workspace.id,
+                    booking_type_id=booking_type.id,
+                    start_at=start,
+                    end_at=start + timedelta(hours=1),
+                    series_id=series.id,
+                    recurrence_id=start,
+                )
+            )
+            s.flush()
+            first_has_lock.set()
+            time.sleep(0.3)
+            order.append("first commits")
+            s.commit()
+
+    def second() -> None:
+        first_has_lock.wait()
+        with db.session("a") as s:
+            db.begin_write(s)
+            db.lock_series(s, series.id)
             order.append("second has lock")
             s.commit()
 

@@ -9,7 +9,7 @@ from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
-from .models import Booking, Calendar, Quota, Resource, Workspace
+from .models import Booking, BookingSeries, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
 __all__ = ["Database"]
@@ -82,13 +82,30 @@ class Database:
         `FOR NO KEY UPDATE`, not `FOR UPDATE`: rows that point at the booking, such as the quota usage a recompute
         writes while it holds the quota's lock, don't wait for it in their foreign-key checks. With `FOR UPDATE`, a
         cancel holding the booking and waiting for the quota, and a recompute holding the quota and inserting the
-        booking's usage, would deadlock. Lock order: workspaces, then a booking, then quotas, then resources.
+        booking's usage, would deadlock. Lock order: workspaces, a series, bookings, quotas, resources.
         """
         s.execute(select(Booking.id).where(Booking.id == booking_id).with_for_update(key_share=True)).all()
 
+    def lock_bookings(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
+        """Lock the bookings' rows in id order (no deadlocks), as `lock_booking` does for one: a series write locks
+        the occurrences it changes. Lock order: workspaces, a series, bookings, quotas, resources."""
+        if not ids:
+            return
+        statement = select(Booking.id).where(Booking.id.in_(sorted(set(ids)))).order_by(Booking.id)
+        s.execute(statement.with_for_update(key_share=True)).all()
+
+    def lock_series(self, s: OSSession, series_id: uuid.UUID) -> None:
+        """Lock the series' row, so writes to one series and to its occurrences take turns (M2 spec §8.3).
+
+        `FOR NO KEY UPDATE`, like a booking's: new occurrences, which point at the series, don't wait for it in their
+        foreign-key checks. A write to one occurrence that changes its series locks the series before the booking.
+        Lock order: workspaces, a series, bookings, quotas, resources.
+        """
+        s.execute(select(BookingSeries.id).where(BookingSeries.id == series_id).with_for_update(key_share=True)).all()
+
     def lock_quotas(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
         """Lock the quotas' rows in id order, so writes that count for the same quota take turns between reading its
-        usage and writing theirs (M2 spec §6.4). Lock order: workspaces, then a booking, then quotas, then resources.
+        usage and writing theirs (M2 spec §6.4). Lock order: workspaces, a series, bookings, quotas, resources.
         """
         if not ids:
             return
@@ -99,7 +116,7 @@ class Database:
         """Lock the workspaces' rows in id order, so writes to one tree take turns; return the ids still there.
 
         `FOR NO KEY UPDATE`, not `FOR UPDATE`: it doesn't wait for the foreign-key checks of booking writes in the
-        same workspace, and they don't wait for it. Lock order: workspaces, then a booking, then quotas, then resources.
+        same workspace, and they don't wait for it. Lock order: workspaces, a series, bookings, quotas, resources.
         """
         if not ids:
             return set()

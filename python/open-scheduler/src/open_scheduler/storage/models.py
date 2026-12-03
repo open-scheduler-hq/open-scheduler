@@ -27,6 +27,8 @@ __all__ = [
     "BlockedPeriod",
     "Booking",
     "BookingResource",
+    "BookingSeries",
+    "BookingSeriesResource",
     "BookingStatusChange",
     "BookingType",
     "Calendar",
@@ -187,14 +189,78 @@ class BlockedPeriod(MainEntity, Base):
     on_violation: Mapped[str] = mapped_column(String(16))
 
 
-class Booking(MainEntity, Base):
-    __tablename__ = "os_booking"
+class BookingSeries(MainEntity, Base):
+    """A booking that repeats: a template and a rule, expanded into ordinary bookings, its occurrences (M2 spec §7.1).
+
+    `start_at` and `end_at` are the first occurrence's; their local times in `time_zone` set the pattern. `excluded` is
+    a sorted JSON list of the occurrences taken out of the series: their `recurrence_id`s as UTC ISO 8601 strings.
+    """
+
+    __tablename__ = "os_booking_series"
     __table_args__ = (
         *_keys(main=True),
         _tenant_fk("workspace_id", "os_workspace"),
         _tenant_fk("booking_type_id", "os_booking_type"),
         CheckConstraint("end_at > start_at", name="time_range"),
+        Index("ix_os_booking_series_workspace", "tenant_id", "workspace_id"),
+        Index("ix_os_booking_series_type", "tenant_id", "booking_type_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    booking_type_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    rule: Mapped[str] = mapped_column(String(500))
+    time_zone: Mapped[str] = mapped_column(String(64))
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    end_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    excluded: Mapped[list[str]] = mapped_column(JSONType, default=list)
+
+    allocations: Mapped[list["BookingSeriesResource"]] = relationship(
+        primaryjoin="BookingSeries.id == foreign(BookingSeriesResource.series_id)",
+        back_populates="series",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="BookingSeriesResource.id",
+    )
+
+
+class BookingSeriesResource(Record, Base):
+    """One resource of a series' template. `amount` None means the resource's full capacity."""
+
+    __tablename__ = "os_booking_series_resource"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("series_id", "os_booking_series"),
+        _tenant_fk("resource_id", "os_resource"),
+        UniqueConstraint("tenant_id", "series_id", "resource_id"),
+        Index("ix_os_booking_series_resource_resource", "tenant_id", "resource_id"),
+    )
+
+    series_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    resource_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    amount: Mapped[Decimal | None] = mapped_column(DecimalType, nullable=True)
+
+    series: Mapped[BookingSeries] = relationship(
+        primaryjoin="BookingSeries.id == foreign(BookingSeriesResource.series_id)", back_populates="allocations"
+    )
+
+
+class Booking(MainEntity, Base):
+    """A booking. An occurrence of a series has `series_id` and `recurrence_id`, its start as the rule produced it,
+    which keeps identifying it after it's moved (M2 spec §7.1)."""
+
+    __tablename__ = "os_booking"
+    __table_args__ = (
+        *_keys(main=True),
+        _tenant_fk("workspace_id", "os_workspace"),
+        _tenant_fk("booking_type_id", "os_booking_type"),
+        _tenant_fk("series_id", "os_booking_series"),
+        CheckConstraint("end_at > start_at", name="time_range"),
         CheckConstraint(_STATUSES, name="status"),
+        CheckConstraint("(series_id IS NULL) = (recurrence_id IS NULL)", name="occurrence"),
+        UniqueConstraint("tenant_id", "series_id", "recurrence_id"),
         Index("ix_os_booking_workspace_start", "tenant_id", "workspace_id", "start_at"),
         Index("ix_os_booking_end", "tenant_id", "end_at"),
         Index("ix_os_booking_type", "tenant_id", "booking_type_id"),
@@ -209,6 +275,8 @@ class Booking(MainEntity, Base):
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16), default="confirmed", server_default="confirmed")
+    series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    recurrence_id: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     allocations: Mapped[list["BookingResource"]] = relationship(
         primaryjoin="Booking.id == foreign(BookingResource.booking_id)",
