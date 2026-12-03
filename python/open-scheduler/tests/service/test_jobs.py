@@ -294,6 +294,50 @@ def test_a_claim_takes_at_most_its_limit_of_due_jobs_the_earliest_first(
     assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []
 
 
+def test_a_tenants_jobs_in_one_lane_run_one_at_a_time_the_earliest_due_first(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kind may put its jobs in lanes, as webhooks do with their deliveries: a claim takes a lane's earliest due job,
+    and only while none of the lane's jobs runs; other lanes' jobs, other tenants' and jobs without a lane go
+    alongside."""
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, lane=lambda payload: payload.get("lane")))
+    db = scheduler.db
+    for n, tenant, lane, minutes in (
+        (1, "acme", "a", 1),
+        (2, "acme", "a", 2),
+        (3, "acme", "a", 3),
+        (4, "acme", "b", 1),
+        (5, "globex", "a", 1),
+        (6, "acme", None, 1),
+    ):
+        queue(scheduler, tenant, {"n": n, "lane": lane}, run_at=T0 - minutes * MINUTE)
+    assert {job.payload["n"]: job.lane for job in stored(db)} == {1: "a", 2: "a", 3: "a", 4: "b", 5: "a", 6: None}
+    first = {c.payload["n"]: c for c in jobs.claim(db, T0, limit=10, lease=jobs.LEASE)}
+    assert sorted(first) == [3, 4, 5, 6]
+    assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []  # acme's lane "a" runs 3: 2 and 1 wait
+    for n in (4, 5, 6):
+        assert jobs.finish(db, first[n], T0)
+    assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []
+    assert jobs.retry(db, first[3], T0 + MINUTE, "failed")  # 3 comes due again after the lane's other jobs
+    [two] = jobs.claim(db, T0, limit=10, lease=jobs.LEASE)
+    assert two.payload["n"] == 2
+    # 2's worker crashed: the lane waits until its lease runs out, then 2 runs again, before 1 and 3
+    assert jobs.claim(db, T0 + jobs.LEASE - timedelta(seconds=1), limit=10, lease=jobs.LEASE) == []
+    [again] = jobs.claim(db, T0 + jobs.LEASE, limit=10, lease=jobs.LEASE)
+    assert (again.id, again.attempt) == (two.id, 2)
+
+
+def test_a_lane_is_1_to_255_characters_on_every_database(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, lane=lambda payload: "x" * payload["length"]))
+    queue(scheduler, payload={"length": 255})
+    for length in (0, 256):
+        with pytest.raises(ValueError, match=rf"a job's lane is 1 to 255 characters, not {length}"):
+            queue(scheduler, payload={"length": length})
+    assert [len(job.lane or "") for job in stored(scheduler.db)] == [255]
+
+
 def test_prune_deletes_done_jobs_after_7_days_and_failed_ones_after_30(
     scheduler: Scheduler, recorder: Recorder
 ) -> None:

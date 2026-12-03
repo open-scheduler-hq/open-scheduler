@@ -535,17 +535,20 @@ class EventCounter(Base):
 class Job(Base):
     """Work for later, of any tenant (M3 spec §7.1). A system table, like the event counter: the tenant filter doesn't
     touch it, so a worker claims every tenant's due jobs at once, and each job runs in a session of its own tenant.
-    Only queueing, the worker and pruning touch it. `attempts` counts the claims, and names the current one."""
+    Only queueing, the worker and pruning touch it. `attempts` counts the claims, and names the current one; a tenant's
+    jobs with the same `lane` run one at a time."""
 
     __tablename__ = "os_job"
     __table_args__ = (
         CheckConstraint("status IN ('queued', 'running', 'done', 'failed')", name="status"),
         Index("ix_os_job_due", "status", "run_at"),
+        Index("ix_os_job_lane", "lane", "status", "run_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     tenant_id: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(64))
+    lane: Mapped[str | None] = mapped_column(String(255), nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     run_at: Mapped[datetime] = mapped_column(UTCDateTime)
     attempts: Mapped[int] = mapped_column(Integer, default=0)

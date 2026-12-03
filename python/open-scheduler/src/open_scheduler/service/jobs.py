@@ -8,7 +8,9 @@ outcome (`finish`, `retry`, `fail`) only while its claim still holds, that is wh
 once, and never twice at the same time. A failed attempt runs again on its kind's schedule; after the last one, the job
 is `failed`. Done jobs are deleted after 7 days, failed ones after 30 (`prune`).
 
-Each kind of job registers in `KINDS`: the function that runs one attempt, and its retry schedule.
+Each kind of job registers in `KINDS`: the function that runs one attempt, its retry schedule, and the lane its jobs run
+in, if any. A tenant's jobs in one lane run one at a time, the earliest due first: a webhook's deliveries share a lane,
+so a receiver that doesn't answer holds one of the worker's threads, not all of them.
 """
 
 import logging
@@ -20,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import ColumnElement, and_, delete, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from ..hooks import User
 from ..ids import uuid7
@@ -63,6 +65,7 @@ SYSTEM_USER: Final = User(id="open-scheduler", display_name="Open Scheduler")  #
 
 _QUEUED: Final = "open_scheduler.jobs_queued"  # in a write session's `info`: the write queued jobs
 _MAX_ERROR: Final = 2000  # characters of an error kept in `last_error`
+_MAX_LANE: Final = 255  # characters of a lane, as `os_job.lane` holds them
 
 _log = logging.getLogger(__name__)
 _random = random.Random()
@@ -96,11 +99,16 @@ class Running:
 class Kind:
     """A kind of job. `run` does one attempt and returns when it succeeded. Raising `Retry`, or anything else, fails
     the attempt: the job runs again `retries[n - 1]` later, n being its attempts so far, each wait up to `jitter` of
-    itself longer at random; after the last wait's attempt, the job is `failed`. Raising `GiveUp` fails it at once."""
+    itself longer at random; after the last wait's attempt, the job is `failed`. Raising `GiveUp` fails it at once.
+
+    `lane`, given a job's payload, names the lane the job runs in (None: none), 1 to 255 characters: a tenant's jobs in
+    one lane run one at a time, the earliest due first, so jobs that hang hold one of the worker's threads, not all of
+    them. A job that fails comes due again after the lane's jobs due before it."""
 
     run: Callable[[Running], None]
     retries: tuple[timedelta, ...] = ()
     jitter: float = 0.0
+    lane: Callable[[dict[str, Any]], str | None] | None = None
 
 
 KINDS: dict[str, Kind] = {}  # each kind's module registers it
@@ -131,13 +139,19 @@ class JobsRun:
 def queue(s: Session, kind: str, payload: dict[str, Any], *, now: datetime, run_at: datetime | None = None) -> Job:
     """Queue a job of the session's tenant in the session's write, due at `run_at` (default: `now`, the scheduler's
     time). A write that rolls back queues nothing (M3 spec §7.1); after its commit, `Context.write` wakes this
-    process's worker. Raises `ValueError` for a kind not in `KINDS`."""
-    if kind not in KINDS:
+    process's worker. Raises `ValueError` for a kind not in `KINDS`, or a lane its kind names that isn't 1 to 255
+    characters."""
+    found = KINDS.get(kind)
+    if found is None:
         raise ValueError(f"unknown job kind {kind!r}")
+    lane = found.lane(payload) if found.lane is not None else None
+    if lane is not None and not 1 <= len(lane) <= _MAX_LANE:
+        raise ValueError(f"a job's lane is 1 to {_MAX_LANE} characters, not {len(lane)}")
     job = Job(
         id=uuid7(),
         tenant_id=session_tenant(s),
         kind=kind,
+        lane=lane,
         payload=payload,
         run_at=run_at or now,
         attempts=0,
@@ -154,22 +168,48 @@ def queued(s: Session) -> bool:
     return bool(s.info.get(_QUEUED))
 
 
-def _due(now: datetime) -> ColumnElement[bool]:
+def _due(job: type[Job], now: datetime) -> ColumnElement[bool]:
     return or_(
-        and_(Job.status == "queued", Job.run_at <= now),
-        and_(Job.status == "running", Job.locked_until <= now),
+        and_(job.status == "queued", job.run_at <= now),
+        and_(job.status == "running", job.locked_until <= now),
     )
+
+
+def _first_in_lane(now: datetime) -> ColumnElement[bool]:
+    """A job without a lane, or one no other job of its tenant's lane is ahead of: running (its lease holds), or due
+    before it. A lane's earliest due job is the only one a claim may take, so claims at the same time, which skip the
+    rows other claims locked, never take two jobs of one lane."""
+    other = aliased(Job)
+    ahead = (
+        select(other.id)
+        .where(
+            other.tenant_id == Job.tenant_id,
+            other.lane == Job.lane,
+            other.status.in_(("queued", "running")),  # as `ix_os_job_lane` finds them
+            other.id != Job.id,
+            or_(
+                and_(other.status == "running", other.locked_until > now),
+                and_(
+                    _due(other, now),
+                    or_(other.run_at < Job.run_at, and_(other.run_at == Job.run_at, other.id < Job.id)),
+                ),
+            ),
+        )
+        .exists()
+    )
+    return or_(Job.lane.is_(None), ~ahead)
 
 
 def claim(db: Database, now: datetime, *, limit: int, lease: timedelta = LEASE) -> list[Claimed]:
     """Claim up to `limit` due jobs of any tenant, the earliest first: `queued` ones whose `run_at` has come, and
-    `running` ones whose lease ran out. Each becomes `running` with one more attempt, held until `now + lease`. Claims
-    at the same time never take the same job: on PostgreSQL a claim skips the rows another one locked (FOR UPDATE SKIP
-    LOCKED); on SQLite, which has RETURNING only since 3.35, claims run one at a time (BEGIN IMMEDIATE), selecting the
-    due jobs, updating them, then reading them back."""
+    `running` ones whose lease ran out; of a lane, only its earliest due job, while none of its jobs runs. Each becomes
+    `running` with one more attempt, held until `now + lease`. Claims at the same time never take the same job: on
+    PostgreSQL a claim skips the rows another one locked (FOR UPDATE SKIP LOCKED); on SQLite, which has RETURNING only
+    since 3.35, claims run one at a time (BEGIN IMMEDIATE), selecting the due jobs, updating them, then reading them
+    back."""
     values = {"status": "running", "attempts": Job.attempts + 1, "locked_until": now + lease}
     columns = (Job.id, Job.tenant_id, Job.kind, Job.payload, Job.attempts, Job.run_at)
-    due = select(Job.id).where(_due(now)).order_by(Job.run_at, Job.id).limit(limit)
+    due = select(Job.id).where(_due(Job, now), _first_in_lane(now)).order_by(Job.run_at, Job.id).limit(limit)
     with db.system_write() as connection:
         if db.dialect_name == "postgresql":
             locked = due.with_for_update(skip_locked=True).cte("due")

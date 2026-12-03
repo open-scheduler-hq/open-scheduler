@@ -492,5 +492,11 @@ def prune_attempts(db: Database, now: datetime) -> int:
         return result.rowcount
 
 
-jobs.KINDS[DELIVERY] = jobs.Kind(_deliver, retries=RETRIES, jitter=0.1)
-jobs.KINDS[PING] = jobs.Kind(_ping)  # tried once
+def _lane(payload: dict[str, Any]) -> str:
+    """A webhook's deliveries and pings go one at a time (M3 spec §7.2): a receiver that doesn't answer holds one of
+    the worker's threads, and other webhooks' deliveries go on."""
+    return f"webhook:{payload['webhook_id']}"
+
+
+jobs.KINDS[DELIVERY] = jobs.Kind(_deliver, retries=RETRIES, jitter=0.1, lane=_lane)
+jobs.KINDS[PING] = jobs.Kind(_ping, lane=_lane)  # tried once

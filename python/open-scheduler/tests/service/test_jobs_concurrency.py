@@ -103,3 +103,42 @@ def test_two_schedulers_running_due_jobs_at_once_run_each_job_once(
     assert sorted(ran) == list(range(40))
     assert sum(result.done for result in results) == 40
     assert sum(result.retried + result.failed for result in results) == 0
+
+
+def test_workers_at_once_never_run_two_jobs_of_a_lane_together(
+    db: Database, other: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Jobs in one lane (a webhook's deliveries) run one at a time, also when workers in two processes claim at
+    once."""
+    lock = threading.Lock()
+    running = Counter[str]()
+    overlapped: list[str] = []
+    ran: list[int] = []
+
+    def record(job: jobs.Running) -> None:
+        lane = job.job.payload["lane"]
+        with lock:
+            running[lane] += 1
+            if running[lane] > 1:
+                overlapped.append(lane)
+        time.sleep(0.002)  # long enough for the other workers to claim meanwhile
+        with lock:
+            running[lane] -= 1
+            ran.append(job.job.payload["n"])
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(record, lane=lambda payload: payload["lane"]))
+    ctx = Context(db, "acme", User(id="alice"), None, Plugins((), load_entry_points=False), lambda: T0)
+    with ctx.write() as s:
+        for n in range(60):
+            jobs.queue(s, KIND, {"n": n, "lane": f"lane-{n % 3}"}, now=T0)
+    schedulers = [Scheduler(database, load_entry_points=False, clock=lambda: T0) for database in (db, other)]
+
+    def runner(scheduler: Scheduler) -> Callable[[], None]:
+        def run() -> None:
+            scheduler.run_due_jobs()
+
+        return run
+
+    at_once(*(runner(scheduler) for scheduler in schedulers for _ in range(3)))
+    assert overlapped == []
+    assert sorted(ran) == list(range(60))

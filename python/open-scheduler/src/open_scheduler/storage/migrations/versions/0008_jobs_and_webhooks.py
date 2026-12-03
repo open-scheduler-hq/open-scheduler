@@ -36,6 +36,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.String(length=64), nullable=False),
         sa.Column("kind", sa.String(length=64), nullable=False),
+        sa.Column("lane", sa.String(length=255), nullable=True),
         sa.Column("payload", _json(), nullable=False),
         _time("run_at"),
         sa.Column("attempts", sa.Integer(), nullable=False),
@@ -48,6 +49,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_os_job")),
     )
     op.create_index("ix_os_job_due", "os_job", ["status", "run_at"])
+    op.create_index("ix_os_job_lane", "os_job", ["lane", "status", "run_at"])
     op.create_table(
         "os_webhook",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -100,5 +102,6 @@ def downgrade() -> None:
     op.drop_index("ix_os_webhook_attempt_webhook", table_name="os_webhook_attempt")
     op.drop_table("os_webhook_attempt")
     op.drop_table("os_webhook")
+    op.drop_index("ix_os_job_lane", table_name="os_job")
     op.drop_index("ix_os_job_due", table_name="os_job")
     op.drop_table("os_job")

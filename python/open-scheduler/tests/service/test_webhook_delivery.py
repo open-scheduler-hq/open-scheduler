@@ -6,6 +6,7 @@ time, since the reference library checks timestamps against it, and moves only w
 
 import json
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -368,6 +369,43 @@ def test_a_ping_is_signed_logged_and_tried_once(
     s.webhooks.ping(made.id)
     assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=1)
     assert len(s.webhooks.attempts(made.id).items) == 2
+
+
+def test_a_receiver_that_doesnt_answer_holds_up_only_its_own_webhook(
+    scheduler: Scheduler, clock: Clock, receiver: Receiver
+) -> None:
+    """A webhook's deliveries and pings go one at a time (M3 part D review, I1): one whose receiver doesn't answer
+    holds one of the worker's threads, and other webhooks' deliveries, of any tenant, go out meanwhile."""
+    answer = threading.Event()
+
+    def hold() -> None:
+        answer.wait(30)
+
+    silent = Receiver()
+    silent.replies = [Reply(before=hold) for _ in range(4)]
+    try:
+        with scheduler.session("acme", ALICE) as s:
+            stuck = hook(s, silent, events=["workspace.*"])
+            for name in ("A", "B", "C"):
+                workspace(s, name)
+            s.webhooks.ping(stuck.id)
+        clock.advance(timedelta(seconds=1))  # globex's delivery comes due after acme's four
+        with scheduler.session("globex", ALICE) as s:
+            hook(s, receiver, events=["workspace.*"])
+            workspace(s)
+        scheduler.start_worker(threads=2, poll_every=timedelta(milliseconds=50))
+        deadline = time.monotonic() + 3
+        while not (receiver.received and silent.received) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(receiver.received) == 1  # not after acme's deliveries time out
+        acme = [job for job in jobs_of(scheduler.db) if job.tenant_id == "acme"]
+        assert {job.lane for job in acme} == {f"webhook:{stuck.id}"}
+        assert sorted(job.status for job in acme) == ["queued", "queued", "queued", "running"]
+        assert len(silent.received) == 1
+    finally:
+        answer.set()
+        scheduler.stop_worker(10)
+        silent.close()
 
 
 def test_webhook_events_go_out_without_webhook_urls(

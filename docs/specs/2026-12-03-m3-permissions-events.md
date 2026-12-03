@@ -580,14 +580,16 @@ serve the API.
 
 ### 7.1 Jobs
 
-`os_job` holds work for later: `tenant_id`, `kind`, `payload`, `run_at`, `attempts`, `status` (`queued`, `running`,
-`done`, `failed`), `last_error`, `locked_until`. It's a system table, like the event counter: workers claim the jobs
-of every tenant through a session without a tenant, and each job runs in a session of its own tenant.
+`os_job` holds work for later: `tenant_id`, `kind`, `lane`, `payload`, `run_at`, `attempts`, `status` (`queued`,
+`running`, `done`, `failed`), `last_error`, `locked_until`. It's a system table, like the event counter: workers claim
+the jobs of every tenant through a session without a tenant, and each job runs in a session of its own tenant.
 
 - Jobs are queued in the transaction that causes them, so a rolled-back write queues nothing.
 - A worker claims due jobs (`FOR UPDATE SKIP LOCKED` on PostgreSQL) and holds each for a lease of 5 minutes. A job
   whose lease ran out (a crashed worker) is claimed again, so a job runs at least once, and never twice at the same
   time.
+- A kind may put its jobs in lanes: a tenant's jobs in one lane run one at a time, the earliest due first. A job that
+  fails comes due again after the lane's jobs due before it.
 - A failed job runs again on its kind's schedule, then is marked `failed`.
 - Done jobs are deleted after 7 days, failed ones after 30.
 
@@ -599,8 +601,9 @@ of every tenant through a session without a tenant, and each job runs in a sessi
 - `Scheduler.run_worker()` runs a worker in the calling thread until stopped, and `open-scheduler worker` (with
   `--url` or `OPEN_SCHEDULER_DATABASE_URL`, as the other commands) runs one as its own process; hosts that use either
   pass `run_jobs=False` to the API.
-- A worker runs jobs on a small pool (4 threads), so one slow receiver doesn't hold up the others. It wakes at once
-  for jobs its own process queues, and checks for others every 5 seconds.
+- A worker runs jobs on a small pool (4 threads). A webhook's deliveries and pings share a lane (§7.1), so a receiver
+  that doesn't answer holds one thread at a time until the timeout, and the others go on with other webhooks'
+  deliveries. It wakes at once for jobs its own process queues, and checks for others every 5 seconds.
 - `Scheduler.run_due_jobs()` runs the jobs that are due by the scheduler's clock, once, and returns; tests and the
   demo use it.
 - Every day, the worker prunes events (§5.4), done and failed jobs, and webhook attempts, in every tenant with

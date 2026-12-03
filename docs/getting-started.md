@@ -975,11 +975,12 @@ you act on it, refuse old timestamps (a replay), and skip an id you've seen: a m
 come in order; order them by the event's `seq`.
 
 **Delivery.** A change queues its deliveries in its own transaction, and the worker posts them, each within 15
-seconds (`webhook_timeout`). A 2xx answer is a success, and 410 switches the webhook off. After anything else, a
-redirect or no answer, the worker tries again after 5 seconds, 5 minutes, 30 minutes, then 2, 5, 10, 14, 20 and 24
-hours, or at the answer's `Retry-After` if that's later; then it gives up. `GET /v1/webhooks/{id}/attempts` lists each
-try for 30 days, with the status or the error and the start of the answer, and `POST /v1/webhooks/{id}/ping` sends a
-`webhook.ping` to try a receiver out, also while the webhook is off.
+seconds (`webhook_timeout`), one at a time for each webhook, so a receiver that doesn't answer holds up only its own
+deliveries. A 2xx answer is a success, and 410 switches the webhook off. After anything else, a redirect or no answer,
+the worker tries again after 5 seconds, 5 minutes, 30 minutes, then 2, 5, 10, 14, 20 and 24 hours, or at the answer's
+`Retry-After` if that's later; then it gives up. `GET /v1/webhooks/{id}/attempts` lists each try for 30 days, with
+the status or the error and the start of the answer, and `POST /v1/webhooks/{id}/ping` sends a `webhook.ping` to try a
+receiver out, also while the webhook is off.
 
 Deliveries go only to public addresses: the worker resolves the host, refuses private, loopback and other local
 addresses, so that a webhook can't reach into your network, and connects to the address it checked. A receiver on
