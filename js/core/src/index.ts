@@ -1,4 +1,7 @@
-/** @open-scheduler/core: the typed REST client, timeline data for Bryntum Scheduler, and translations. */
+/**
+ * @open-scheduler/core: the typed REST client, timeline data for Bryntum Scheduler, the workspace's stream of changes,
+ * and translations.
+ */
 export { type ApiClient, type ApiClientOptions, createApiClient } from './api/client';
 export { isProblem, localProblem, ProblemError } from './api/problem';
 export type * from './api/types';
@@ -11,11 +14,20 @@ export {
   type Translator,
   type TranslatorOptions,
 } from './i18n';
+export { readEvents, type SseMessage } from './live/sse';
+export {
+  retryDelay,
+  type StreamEnding,
+  type StreamHandlers,
+  type SubscribeOptions,
+  subscribe,
+} from './live/subscribe';
 export { alignEdit, finestGrid, type Grid, gridOf, onGrid, roundToGrid } from './time/grid';
 export { browserZone, displayZone, fromWallClock, isZone, wallClock } from './time/zone';
 export {
   type EditResult,
   type Failure,
+  type LiveChange,
   type LoadOptions,
   type MoveChange,
   type RemoveResult,

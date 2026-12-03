@@ -165,7 +165,7 @@ export function bookingRows(
 }
 
 /** A booking the user may not view (M3 spec §4.7): read-only, named by its type's label or `privateName`. */
-function privateRows(block: PrivateBooking, privateName: string, zone: string): BookingRows {
+export function privateRows(block: PrivateBooking, privateName: string, zone: string): BookingRows {
   return {
     event: {
       id: block.id,
@@ -193,7 +193,7 @@ function privateRows(block: PrivateBooking, privateName: string, zone: string): 
  * Another workspace's booking the user may view (M3 spec §4.7): read-only, named and coloured by its type, with its
  * workspace's name; only on `rows`, this tree's resources.
  */
-function otherRows(
+export function otherRows(
   booking: Booking,
   type: OtherBookingType | undefined,
   workspace: OtherWorkspace | undefined,

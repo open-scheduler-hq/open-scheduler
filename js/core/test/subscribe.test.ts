@@ -1,0 +1,278 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type ApiClient, createApiClient } from '../src/api/client';
+import type { LiveOp } from '../src/api/types';
+import { type StreamHandlers, subscribe } from '../src/live/subscribe';
+import { jsonResponse, problem, WS } from './fixtures';
+
+const encoder = new TextEncoder();
+const BUSY: LiveOp = { op: 'reload', reason: 'busy' };
+const ROLE: LiveOp = { op: 'reload', reason: 'role_assignment' };
+
+/** A stream answer the test writes to as it goes; `drop()` ends it as a lost connection does. */
+class Wire {
+  readonly response: Response;
+  #controller!: ReadableStreamDefaultController<Uint8Array>;
+
+  constructor(signal: AbortSignal) {
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        this.#controller = controller;
+      },
+    });
+    signal.addEventListener('abort', () => this.#controller.error(new DOMException('aborted', 'AbortError')));
+    this.response = new Response(body, { headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+  }
+
+  send(...frames: string[]): void {
+    for (const frame of frames) this.#controller.enqueue(encoder.encode(frame));
+  }
+
+  drop(): void {
+    this.#controller.close();
+  }
+}
+
+type Answer = 'wire' | 'unreachable' | Response;
+
+/** A server that gives each request the next answer: a stream to write to, a network failure, or a response. */
+function server(answers: Answer[], getHeaders?: () => Record<string, string>) {
+  const requests: Request[] = [];
+  const wires: Wire[] = [];
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    requests.push(request);
+    const answer = answers.shift();
+    if (answer === undefined) throw new Error(`no answer left for request ${requests.length}`);
+    if (answer === 'unreachable') throw new TypeError('fetch failed');
+    if (answer !== 'wire') return answer;
+    const wire = new Wire(request.signal);
+    wires.push(wire);
+    return wire.response;
+  };
+  const client: ApiClient = createApiClient({
+    baseUrl: 'https://example.test/scheduler/',
+    fetch: fetch as typeof globalThis.fetch,
+    ...(getHeaders ? { getHeaders } : {}),
+  });
+  return { client, requests, wires };
+}
+
+function ops(seq: number, ...list: LiveOp[]): string {
+  return `id: ${seq}\ndata: ${JSON.stringify({ ops: list })}\n\n`;
+}
+
+/** Handlers that write down what they're told; `resync` answers `next()`. */
+function recorder(next: () => Promise<number> = async () => 0) {
+  const seen: unknown[][] = [];
+  const handlers: StreamHandlers = {
+    ops: (seq, list) => seen.push(['ops', seq, list]),
+    status: (online) => seen.push(['status', online]),
+    resync: async () => {
+      seen.push(['resync']);
+      return next();
+    },
+    end: (ending, failed) => seen.push(['end', ending, failed?.code]),
+  };
+  return { seen, handlers };
+}
+
+function sent(request: Request | undefined): { after: string | null; lastEventId: string | null } {
+  const url = new URL(request?.url ?? 'https://invalid');
+  return { after: url.searchParams.get('after'), lastEventId: request?.headers.get('last-event-id') ?? null };
+}
+
+const stops: AbortController[] = [];
+
+function stopper(): AbortSignal {
+  const stop = new AbortController();
+  stops.push(stop);
+  return stop.signal;
+}
+
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop.abort();
+  vi.restoreAllMocks();
+});
+
+describe('subscribe', () => {
+  it("goes on after the seq it's given, and hands over each message's ops with its seq", async () => {
+    const { client, requests, wires } = server(['wire']);
+    const { seen, handlers } = recorder();
+    const stop = new AbortController();
+    const done = subscribe(client, WS, handlers, { after: 5, signal: stop.signal, backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    expect(new URL(requests[0]?.url ?? '').pathname).toBe(`/scheduler/v1/workspaces/${WS}/stream`);
+    expect(sent(requests[0])).toEqual({ after: '5', lastEventId: null });
+    wires[0]?.send(ops(6, BUSY), 'event: ping\nid: 6\ndata: {}\n\n', ops(7, ROLE, BUSY));
+    await vi.waitFor(() => expect(seen).toHaveLength(3));
+    stop.abort();
+    await done;
+    expect(seen).toEqual([
+      ['status', true],
+      ['ops', 6, [BUSY]],
+      ['ops', 7, [ROLE, BUSY]],
+    ]);
+  });
+
+  it('without a seq, goes on from now', async () => {
+    const { client, requests, wires } = server(['wire']);
+    void subscribe(client, WS, recorder().handlers, { signal: stopper(), backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    expect(sent(requests[0])).toEqual({ after: null, lastEventId: null });
+  });
+
+  it('after a lost connection, says it is offline, waits, and goes on with Last-Event-ID', async () => {
+    const { client, requests, wires } = server(['wire', 'wire']);
+    const { seen, handlers } = recorder();
+    const waits: number[] = [];
+    const backoff = (attempt: number) => {
+      waits.push(attempt);
+      return 0;
+    };
+    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send(ops(6, BUSY), 'event: ping\nid: 9\ndata: {}\n\n');
+    wires[0]?.drop();
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(sent(requests[1])).toEqual({ after: null, lastEventId: '9' }); // a ping moves it on too
+    wires[1]?.send(ops(10, ROLE));
+    await vi.waitFor(() => expect(seen).toContainEqual(['ops', 10, [ROLE]]));
+    expect(waits).toEqual([1]);
+    expect(seen.filter(([kind]) => kind === 'status')).toEqual([
+      ['status', true],
+      ['status', false],
+      ['status', true],
+    ]);
+  });
+
+  it('waits longer after each failure in a row, and starts over once a message comes', async () => {
+    const unavailable = jsonResponse(problem(503, 'unavailable'), 503);
+    const { client, wires } = server([unavailable, 'unreachable', 'wire', 'unreachable', 'wire']);
+    const waits: number[] = [];
+    const backoff = (attempt: number) => {
+      waits.push(attempt);
+      return 0;
+    };
+    void subscribe(client, WS, recorder().handlers, { after: 5, signal: stopper(), backoff });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    expect(waits).toEqual([1, 2]);
+    wires[0]?.send(ops(6, BUSY));
+    wires[0]?.drop();
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(waits).toEqual([1, 2, 1, 2]);
+  });
+
+  it('goes on at once after a restart for its age, from the last id, without going offline', async () => {
+    const { client, requests, wires } = server(['wire', 'wire']);
+    const { seen, handlers } = recorder();
+    const backoff = vi.fn(() => 0);
+    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send(ops(6, BUSY), 'event: restart\ndata: {"reason":"max_age"}\n\n');
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(sent(requests[1])).toEqual({ after: null, lastEventId: '6' });
+    expect(backoff).not.toHaveBeenCalled();
+    expect(seen).toEqual([
+      ['status', true],
+      ['ops', 6, [BUSY]],
+    ]);
+  });
+
+  it('after a restart because the log no longer reaches back, resyncs and goes on after the seq it gets', async () => {
+    const { client, requests, wires } = server(['wire', 'wire']);
+    const { seen, handlers } = recorder(async () => 40);
+    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send('event: restart\ndata: {"reason":"expired"}\n\n');
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(sent(requests[1])).toEqual({ after: '40', lastEventId: null });
+    expect(seen).toEqual([['status', true], ['resync']]);
+  });
+
+  it('tries again when the resync fails', async () => {
+    const { client, requests, wires } = server(['wire', 'wire', 'wire']);
+    const answers = [() => Promise.reject(new Error('offline')), () => Promise.resolve(40)];
+    const { seen, handlers } = recorder(() => (answers.shift() ?? (() => Promise.resolve(0)))());
+    void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send('event: restart\ndata: {"reason":"expired"}\n\n');
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(sent(requests[1])).toEqual({ after: null, lastEventId: '5' }); // still where it was: it hears again
+    wires[1]?.send('event: restart\ndata: {"reason":"expired"}\n\n');
+    await vi.waitFor(() => expect(wires).toHaveLength(3));
+    expect(sent(requests[2])).toEqual({ after: '40', lastEventId: null });
+    expect(seen.filter(([kind]) => kind === 'resync')).toHaveLength(2);
+  });
+
+  it.each([
+    ['forbidden', 'event: forbidden\ndata: {}\n\n'],
+    ['gone', 'event: gone\ndata: {}\n\n'],
+  ])('ends for good when the stream says %s', async (ending, frame) => {
+    const { client, wires } = server(['wire']);
+    const { seen, handlers } = recorder();
+    const done = subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send(frame);
+    await done;
+    expect(seen).toEqual([
+      ['status', true],
+      ['end', ending, undefined],
+    ]);
+  });
+
+  it.each([
+    [403, 'forbidden', 'forbidden'],
+    [404, 'not_found', 'gone'],
+    [401, 'unauthenticated', 'failed'],
+    [422, 'validation_failed', 'failed'],
+  ])('ends for good when connecting answers %i', async (status, code, ending) => {
+    const { client } = server([jsonResponse(problem(status, code), status)]);
+    const { seen, handlers } = recorder();
+    await subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 0 });
+    expect(seen).toEqual([['end', ending, code]]);
+  });
+
+  it('stops when the signal says so, also while it waits to connect again', async () => {
+    const { client, wires } = server(['wire', 'unreachable']);
+    const stop = new AbortController();
+    const { seen, handlers } = recorder();
+    const done = subscribe(client, WS, handlers, { after: 5, signal: stop.signal, backoff: () => 60_000 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.drop();
+    await vi.waitFor(() => expect(seen).toContainEqual(['status', false]));
+    stop.abort();
+    await done; // no minute's wait
+    expect(seen).toEqual([
+      ['status', true],
+      ['status', false],
+    ]);
+  });
+
+  it("sends the host's headers each time it connects", async () => {
+    let token = 0;
+    const { client, requests, wires } = server(['wire', 'wire'], () => ({ Authorization: `Bearer t${++token}` }));
+    void subscribe(client, WS, recorder().handlers, { after: 5, signal: stopper(), backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.drop();
+    await vi.waitFor(() => expect(wires).toHaveLength(2));
+    expect(requests.map((request) => request.headers.get('authorization'))).toEqual(['Bearer t1', 'Bearer t2']);
+  });
+
+  it('logs a handler that throws, and goes on', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { client, wires } = server(['wire']);
+    const { seen, handlers } = recorder();
+    const throwing: StreamHandlers = {
+      ...handlers,
+      ops: (seq, list) => {
+        handlers.ops(seq, list);
+        if (seq === 6) throw new Error('boom');
+      },
+    };
+    void subscribe(client, WS, throwing, { after: 5, signal: stopper(), backoff: () => 0 });
+    await vi.waitFor(() => expect(wires).toHaveLength(1));
+    wires[0]?.send(ops(6, BUSY), ops(7, ROLE));
+    await vi.waitFor(() => expect(seen).toContainEqual(['ops', 7, [ROLE]]));
+    expect(error).toHaveBeenCalledOnce();
+  });
+});

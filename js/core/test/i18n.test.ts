@@ -93,6 +93,8 @@ const UI = [
   'ui.close',
   'ui.blocked',
   'ui.now',
+  'ui.offline',
+  'ui.offline_detail',
   'ui.approve',
   'ui.decline',
   'ui.cancel_booking',

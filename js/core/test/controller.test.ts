@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApiClient } from '../src/api/client';
-import type { Booking, BookingType } from '../src/api/types';
+import type { Booking, BookingAction, BookingType, LiveOp } from '../src/api/types';
 import { TimelineController } from '../src/timeline/controller';
 import { B1, booking, fakeFetch, jsonResponse, problem, R1, R2, R3, TYPE, timeline, WS } from './fixtures';
 
@@ -388,5 +388,198 @@ describe('TimelineController window', () => {
     const [start, end] = [Date.parse(url.searchParams.get('from') ?? ''), Date.parse(url.searchParams.get('to') ?? '')];
     expect(end - start).toBeLessThanOrEqual(400 * 86_400_000);
     expect(new Date(start).toISOString()).toBe('2026-09-30T22:00:00.000Z');
+  });
+});
+
+describe('TimelineController: live changes (M3 spec §6.6)', () => {
+  const B2 = '0193a0a0-0000-7000-8000-0000000000d2';
+  const ELSEWHERE = '0193a0a0-0000-7000-8000-0000000000c9';
+  const TEAM = '0193a0a0-0000-7000-8000-000000000002';
+  const MEETING = '0193a0a0-0000-7000-8000-0000000000b2';
+  const NOTHING = { put: [], remove: [], reload: [] };
+
+  function shown(b: Booking, allowed: BookingAction[] = ['update']): LiveOp {
+    return { op: 'booking', booking: b, allowed };
+  }
+
+  /** A controller that loaded a timeline with `last_seq` 10; later loads answer what `next` gives. */
+  async function live(next?: () => Promise<Response>) {
+    let loads = 0;
+    const server = fakeFetch((request) => {
+      if (request.url.includes('/timeline')) {
+        loads += 1;
+        return loads === 1 || !next ? jsonResponse({ ...timeline(), last_seq: 10 }) : next();
+      }
+      return new Response(null, { status: 204 });
+    });
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO);
+    return controller;
+  }
+
+  it('applies nothing before its first load', () => {
+    const client = createApiClient({
+      baseUrl: 'https://example.test/scheduler/',
+      fetch: fakeFetch(() => jsonResponse({})).fetch,
+    });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    expect(controller.lastSeq).toBeUndefined();
+    expect(controller.apply(1, [shown(booking())])).toEqual(NOTHING);
+  });
+
+  it('skips what the timeline holds already: the changes up to its last_seq, and those it applied', async () => {
+    const controller = await live();
+    expect(controller.lastSeq).toBe(10);
+    expect(controller.apply(10, [shown(booking({ version: 9 }))])).toEqual(NOTHING);
+    expect(controller.known(B1)?.version).toBe(3);
+    const change = controller.apply(11, [shown(booking({ version: 4, description: 'Recalibration' }), ['approve'])]);
+    expect(change.put.map(({ event }) => event)).toMatchObject([
+      { id: B1, version: 4, description: 'Recalibration', allowed: ['approve'], readOnly: true },
+    ]);
+    expect(change.put[0]?.assignments.map((row) => row.resourceId)).toEqual([R1, R2]);
+    expect(controller.lastSeq).toBe(11);
+    expect(controller.known(B1)?.version).toBe(4);
+    expect(controller.apply(11, [shown(booking({ version: 5 }))])).toEqual(NOTHING);
+  });
+
+  it('keeps a later version it holds; the same version tells what the user may do now', async () => {
+    const controller = await live();
+    expect(controller.apply(11, [shown(booking({ version: 2 }))])).toEqual(NOTHING);
+    const same = controller.apply(12, [shown(booking({ version: 3 }), ['update', 'approve'])]);
+    expect(same.put.map(({ event }) => event.allowed)).toEqual([['update', 'approve']]);
+    expect(controller.rowsFor(booking()).event.allowed).toEqual(['update', 'approve']);
+  });
+
+  it('takes out a booking that is removed, no longer shows, or leaves the loaded window', async () => {
+    for (const op of [
+      { op: 'booking_removed', id: B1 } as const,
+      shown(booking({ version: 4, status: 'cancelled' })),
+      shown(booking({ version: 4, start: '2026-12-20T09:00:00Z', end: '2026-12-20T10:00:00Z' })),
+    ]) {
+      const controller = await live();
+      expect(controller.apply(11, [op])).toEqual({ ...NOTHING, remove: [B1] });
+      expect(controller.known(B1)).toBeUndefined();
+    }
+  });
+
+  it("leaves out a booking outside the loaded window it never showed, and ignores removals of what it doesn't show", async () => {
+    const controller = await live();
+    const later = booking({ id: B2, version: 1, start: '2026-12-20T09:00:00Z', end: '2026-12-20T10:00:00Z' });
+    expect(controller.apply(11, [shown(later)])).toEqual(NOTHING);
+    expect(controller.apply(12, [{ op: 'booking_removed', id: B2 }])).toEqual(NOTHING);
+    const edge = booking({ id: B2, version: 2, start: '2026-12-13T23:00:00Z', end: '2026-12-14T00:00:00Z' });
+    expect(controller.apply(13, [shown(edge)])).toEqual(NOTHING); // it ends where the window starts
+    const inside = booking({ id: B2, version: 3, start: '2026-12-13T23:00:00Z', end: '2026-12-14T00:01:00Z' });
+    expect(controller.apply(14, [shown(inside)]).put.map(({ event }) => event.id)).toEqual([B2]);
+  });
+
+  it("doesn't bring back a booking it let go of with a change from before, but does with a later one", async () => {
+    const controller = await live();
+    expect((await controller.remove(B1)).ok).toBe(true);
+    expect(controller.apply(11, [shown(booking({ version: 3 }))])).toEqual(NOTHING); // the stream lags behind
+    expect(controller.apply(12, [{ op: 'booking_removed', id: B1 }])).toEqual(NOTHING);
+    const other = await live();
+    other.apply(11, [{ op: 'booking_removed', id: B1 }]);
+    expect(other.apply(12, [shown(booking({ version: 3 }))])).toEqual(NOTHING);
+    expect(other.apply(13, [shown(booking({ version: 5 }))]).put.map(({ event }) => event.version)).toEqual([5]);
+  });
+
+  it('puts and takes out private blocks', async () => {
+    const controller = await live();
+    const block = {
+      id: 'p1',
+      start: '2026-12-14T13:00:00Z',
+      end: '2026-12-14T14:00:00Z',
+      resources: [{ resource_id: R1, amount: null }],
+      label: 'Away',
+    };
+    const change = controller.apply(11, [{ op: 'private', block }]);
+    expect(change.put.map(({ event }) => event)).toMatchObject([
+      { id: 'p1', name: 'Away', kind: 'private', readOnly: true, draggable: false, cls: 'os-private' },
+    ]);
+    expect(change.put[0]?.assignments).toEqual([{ id: `p1:${R1}`, eventId: 'p1', resourceId: R1, amount: null }]);
+    expect(controller.apply(12, [{ op: 'private_removed', id: 'p1' }])).toEqual({ ...NOTHING, remove: ['p1'] });
+    expect(controller.apply(13, [{ op: 'private_removed', id: 'p1' }])).toEqual(NOTHING);
+  });
+
+  it("puts other workspaces' bookings on this tree's rows only, keeps their later versions, and takes them out", async () => {
+    const controller = await live();
+    const other = (version: number): LiveOp => ({
+      op: 'other',
+      booking: booking({
+        id: B2,
+        version,
+        workspace_id: TEAM,
+        booking_type_id: MEETING,
+        resources: [
+          { resource_id: R3, amount: null },
+          { resource_id: ELSEWHERE, amount: null },
+        ],
+      }),
+      booking_type: { id: MEETING, workspace_id: TEAM, name: 'Meeting', color: '#0000ff' },
+      workspace: { id: TEAM, name: 'Team' },
+    });
+    const change = controller.apply(11, [other(2)]);
+    expect(change.put.map(({ event }) => event)).toMatchObject([
+      { id: B2, name: 'Meeting', eventColor: '#0000ff', kind: 'other', workspaceName: 'Team', readOnly: true },
+    ]);
+    expect(change.put[0]?.assignments.map((row) => row.resourceId)).toEqual([R3]);
+    expect(controller.apply(12, [other(1)])).toEqual(NOTHING);
+    expect(controller.apply(13, [{ op: 'other_removed', id: B2 }])).toEqual({ ...NOTHING, remove: [B2] });
+  });
+
+  it('says why the timeline should load again', async () => {
+    const controller = await live();
+    const change = controller.apply(11, [
+      { op: 'reload', reason: 'busy' },
+      { op: 'reload', reason: 'role_assignment' },
+    ]);
+    expect(change).toEqual({ ...NOTHING, reload: ['busy', 'role_assignment'] });
+  });
+
+  it('gives one change per bar: the last one', async () => {
+    const controller = await live();
+    const change = controller.apply(11, [
+      shown(booking({ version: 4 })),
+      { op: 'booking_removed', id: B1 },
+      shown(booking({ id: B2, version: 1 })),
+      shown(booking({ id: B2, version: 2, description: 'Second' })),
+    ]);
+    expect(change.remove).toEqual([B1]);
+    expect(change.put.map(({ event }) => [event.id, event.version])).toEqual([[B2, 2]]);
+  });
+
+  it('keeps a held booking as the view shows it, and gives what changed meanwhile on release', async () => {
+    const controller = await live();
+    controller.hold(B1);
+    expect(
+      controller.apply(11, [shown(booking({ version: 4 })), shown(booking({ id: B2, version: 1 }))]).put,
+    ).toHaveLength(1);
+    expect(controller.apply(12, [shown(booking({ version: 5, description: 'Moved' }))])).toEqual(NOTHING);
+    expect(controller.known(B1)?.version).toBe(3);
+    const released = controller.release(B1);
+    expect(released.put.map(({ event }) => [event.id, event.version, event.description])).toEqual([[B1, 5, 'Moved']]);
+    expect(controller.release(B1)).toEqual(NOTHING);
+    controller.hold(B1);
+    controller.apply(13, [{ op: 'booking_removed', id: B1 }]);
+    expect(controller.release(B1)).toEqual({ ...NOTHING, remove: [B1] });
+  });
+
+  it('keeps the changes that came while a load ran on top of what it loaded', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const controller = await live(() => new Promise((resolve) => (answer = resolve)));
+    const loading = controller.load(FROM, TO);
+    const early = controller.apply(11, [shown(booking({ version: 4, description: 'During the load' }))]);
+    expect(early.put).toHaveLength(1); // the view shows it at once, on what it holds now
+    controller.apply(12, [shown(booking({ id: B2, version: 1 }))]);
+    answer(jsonResponse({ ...timeline(), last_seq: 11, bookings: [booking({ version: 4, description: 'Loaded' })] }));
+    const data = await loading;
+    const bookings = data.events.filter((event) => !event.busy);
+    expect(bookings.map((event) => [event.id, event.version, event.description])).toEqual([
+      [B1, 4, 'Loaded'], // seq 11 came with the timeline
+      [B2, 1, 'Calibration'], // seq 12 came after it
+    ]);
+    expect(controller.lastSeq).toBe(12);
   });
 });

@@ -29,5 +29,9 @@ export type WorkspaceAction = Timeline['actions'][number];
 /** What the user may do with a booking; `approve` covers declining (M3 spec §3.8). */
 export type BookingAction = Timeline['allowed'][string][number];
 export type Warning = Schemas['WarningOut'];
+/** One message of a workspace's stream (M3 spec §6.2). */
+export type LiveOps = Schemas['LiveOps'];
+/** One change in a message of a workspace's stream: what to put on the timeline, take off, or load again. */
+export type LiveOp = LiveOps['ops'][number];
 export type Problem = Schemas['Problem'];
 export type ProblemItem = Schemas['ProblemItem'];

@@ -4,6 +4,9 @@
  *
  * The view sees times as the display zone's wall clock (M2 spec §10.2): `load` and `move` take such Dates, and the
  * data they give back holds them. `toDisplay` and `fromDisplay` convert for everything else, such as the editor.
+ *
+ * It keeps the view in step with the workspace's stream (M3 spec §6.6): `apply` turns a message's ops into what to put
+ * in the stores and take out of them, as a load of the same window would show it.
  */
 import type { ApiClient } from '../api/client';
 import { localProblem, networkProblem, ProblemError, problemFromResponse } from '../api/problem';
@@ -14,6 +17,10 @@ import type {
   BookingPatch,
   BookingType,
   BookingWrite,
+  LiveOp,
+  OtherBookingType,
+  OtherWorkspace,
+  PrivateBooking,
   Problem,
   Timeline,
   Warning,
@@ -25,6 +32,8 @@ import {
   bookingRows,
   isShown,
   type MappingOptions,
+  otherRows,
+  privateRows,
   type SchedulerData,
   toSchedulerData,
 } from './mapping';
@@ -51,6 +60,16 @@ export interface MoveChange {
   end?: Date;
   fromResourceId?: string;
   toResourceId?: string;
+}
+
+/** What a change from the stream does to the stores (M3 spec §6.6): one entry per bar at most, for its last change. */
+export interface LiveChange {
+  /** Rows to put in the stores: each replaces the event with its id, and all that event's assignments. */
+  put: BookingRows[];
+  /** Events to take out of the stores, with their assignments. */
+  remove: string[];
+  /** The server's reasons to load the timeline again, such as `busy`; none: no need. */
+  reload: string[];
 }
 
 export interface LoadOptions {
@@ -95,6 +114,38 @@ function ifMatch(booking: Booking | undefined): { 'If-Match'?: string } {
   return booking ? { 'If-Match': `"${booking.version}"` } : {};
 }
 
+/** Another workspace's booking on the timeline, with its type and workspace. */
+interface OtherShown {
+  booking: Booking;
+  type: OtherBookingType | undefined;
+  workspace: OtherWorkspace | undefined;
+}
+
+/** A change being put together: the last op about a bar decides what happens to it. */
+class Changes {
+  readonly #put = new Map<string, BookingRows>();
+  readonly #remove = new Set<string>();
+  readonly reload: string[] = [];
+
+  put(rows: BookingRows): void {
+    this.#remove.delete(rows.event.id);
+    this.#put.set(rows.event.id, rows);
+  }
+
+  remove(id: string): void {
+    this.#put.delete(id);
+    this.#remove.add(id);
+  }
+
+  get change(): LiveChange {
+    return { put: [...this.#put.values()], remove: [...this.#remove], reload: [...this.reload] };
+  }
+}
+
+function uniqueById<T extends { id: string }>(items: readonly T[]): T[] {
+  return [...new Map(items.map((item) => [item.id, item])).values()];
+}
+
 export class TimelineController {
   readonly client: ApiClient;
   readonly workspaceId: string;
@@ -104,6 +155,21 @@ export class TimelineController {
   #bookings = new Map<string, Booking>();
   #types = new Map<string, BookingType>();
   #allowed = new Map<string, readonly BookingAction[]>();
+  #privates = new Map<string, PrivateBooking>();
+  #others = new Map<string, OtherShown>();
+  /** The resources of the workspace's tree, from the last load. */
+  #tree = new Set<string>();
+  /** The UTC window of the last load, in milliseconds. */
+  #loaded: readonly [number, number] | undefined;
+  /** The loaded timeline's `last_seq`, then the seq of each change applied. */
+  #lastSeq: number | undefined;
+  /** Bookings the view let go of, with the version they had: a change from before never brings them back. */
+  readonly #gone = new Map<string, number>();
+  /** Changes to the bookings the view holds (`hold`), waiting for `release`. */
+  readonly #held = new Map<string, LiveOp[]>();
+  /** The changes that come while loads run, one list per load. */
+  readonly #during = new Set<Array<[number, readonly LiveOp[]]>>();
+  #loads = 0;
 
   constructor(options: TimelineControllerOptions) {
     this.client = options.client;
@@ -143,11 +209,17 @@ export class TimelineController {
    * Loads `[from, to)`, in the display zone's wall clock. Throws a `ProblemError` if the server or the network fails.
    * Until the first load tells the workspace's zone (when it's the one shown), the window is read in the browser's
    * zone and widened by the most that two zones' clocks differ, so it covers the days asked for in any zone.
+   *
+   * The changes `apply` takes while it runs and that the timeline doesn't hold yet (after its `last_seq`) are in the
+   * data it gives back. When loads overlap, the last one started is the one the controller keeps.
    */
   async load(from: Date, to: Date, options: LoadOptions = {}): Promise<SchedulerData> {
     let answer: Answer<Timeline>;
-    const [start, end] = this.#window(from, to);
+    const [start, end] = this.#span(from, to);
     const query = { from: start.toISOString(), to: end.toISOString() };
+    const token = ++this.#loads;
+    const during: Array<[number, readonly LiveOp[]]> = [];
+    this.#during.add(during);
     try {
       answer = await this.client.GET('/v1/workspaces/{workspace_id}/timeline', {
         params: {
@@ -157,18 +229,192 @@ export class TimelineController {
       });
     } catch (error) {
       throw new ProblemError(networkProblem(error));
+    } finally {
+      this.#during.delete(during);
     }
     if (!answer.data) throw new ProblemError(problemFromResponse(answer.response, answer.error));
     const timeline = answer.data;
+    if (token !== this.#loads) {
+      return toSchedulerData(timeline, { ...this.#mapping, zone: this.zone ?? timeline.workspace.time_zone });
+    }
+    this.#take(timeline, start, end);
+    for (const [seq, ops] of during) {
+      if (seq <= (this.#lastSeq ?? seq)) continue;
+      this.#lastSeq = seq;
+      const changes = new Changes();
+      for (const op of ops) this.#applyOp(op, changes, true);
+    }
+    return toSchedulerData(this.#merged(timeline), { ...this.#mapping, zone: this.#shownZone() });
+  }
+
+  /** What a load holds, as the state live changes apply to. */
+  #take(timeline: Timeline, start: Date, end: Date): void {
     this.#bookings = new Map(timeline.bookings.map((booking) => [booking.id, booking]));
     this.#types = new Map(timeline.booking_types.map((type) => [type.id, type]));
     this.#allowed = new Map(timeline.bookings.map((booking) => [booking.id, timeline.allowed[booking.id] ?? []]));
     this.#workspaceZone = timeline.workspace.time_zone;
-    return toSchedulerData(timeline, { ...this.#mapping, zone: this.zone ?? timeline.workspace.time_zone });
+    this.#privates = new Map(timeline.private_bookings.map((block) => [block.id, block]));
+    const types = new Map(timeline.other_booking_types.map((type) => [type.id, type]));
+    const workspaces = new Map(timeline.other_workspaces.map((workspace) => [workspace.id, workspace]));
+    this.#others = new Map(
+      timeline.others.map((booking) => [
+        booking.id,
+        { booking, type: types.get(booking.booking_type_id), workspace: workspaces.get(booking.workspace_id) },
+      ]),
+    );
+    this.#tree = new Set(timeline.resources.map((resource) => resource.id));
+    this.#loaded = [start.getTime(), end.getTime()];
+    this.#lastSeq = timeline.last_seq;
+    for (const id of this.#bookings.keys()) this.#gone.delete(id);
+  }
+
+  /** The loaded timeline with the changes applied since. */
+  #merged(timeline: Timeline): Timeline {
+    const others = [...this.#others.values()];
+    return {
+      ...timeline,
+      bookings: [...this.#bookings.values()],
+      allowed: Object.fromEntries([...this.#allowed].map(([id, allowed]) => [id, [...allowed]])),
+      private_bookings: [...this.#privates.values()],
+      others: others.map(({ booking }) => booking),
+      other_booking_types: uniqueById([
+        ...timeline.other_booking_types,
+        ...others.flatMap(({ type }) => (type ? [type] : [])),
+      ]),
+      other_workspaces: uniqueById([
+        ...timeline.other_workspaces,
+        ...others.flatMap(({ workspace }) => (workspace ? [workspace] : [])),
+      ]),
+    };
+  }
+
+  /** The zone rows show times in: the display zone, else the workspace's. */
+  #shownZone(): string {
+    return this.zone ?? this.#workspaceZone ?? 'UTC';
+  }
+
+  /** The seq the stream goes on after: the loaded timeline's `last_seq`, or the last change applied since. */
+  get lastSeq(): number | undefined {
+    return this.#lastSeq;
+  }
+
+  /**
+   * Applies one message of the workspace's stream (M3 spec §6.6), the ops of the event `seq`, and returns what to do
+   * to the stores. It skips what the loaded timeline holds already (`seq` up to its `last_seq`, or applied before),
+   * keeps a later version of a booking it holds, leaves out what's outside the loaded window, and keeps the changes to
+   * a held booking for `release`.
+   */
+  apply(seq: number, ops: readonly LiveOp[]): LiveChange {
+    for (const during of this.#during) during.push([seq, ops]);
+    const changes = new Changes();
+    if (this.#lastSeq === undefined || seq <= this.#lastSeq) return changes.change;
+    this.#lastSeq = seq;
+    for (const op of ops) this.#applyOp(op, changes);
+    return changes.change;
+  }
+
+  /** Keeps a booking as the view shows it, e.g. while the user drags it: its changes wait for `release`. */
+  hold(id: string): void {
+    if (!this.#held.has(id)) this.#held.set(id, []);
+  }
+
+  /** Lets go of a booking `hold` kept, and returns what changed meanwhile. */
+  release(id: string): LiveChange {
+    const waiting = this.#held.get(id) ?? [];
+    this.#held.delete(id);
+    const changes = new Changes();
+    for (const op of waiting) this.#applyOp(op, changes);
+    return changes.change;
+  }
+
+  /** `again`: ops a load takes up after it applied them already, whose held bookings keep them already. */
+  #applyOp(op: LiveOp, changes: Changes, again = false): void {
+    switch (op.op) {
+      case 'booking':
+      case 'booking_removed': {
+        const id = op.op === 'booking' ? op.booking.id : op.id;
+        const held = this.#held.get(id);
+        if (held) {
+          if (!again) held.push(op);
+        } else if (op.op === 'booking') {
+          this.#putBooking(op.booking, op.allowed, changes);
+        } else {
+          this.#forget(id, undefined, changes);
+        }
+        return;
+      }
+      case 'private':
+        if (!this.#within(op.block.start, op.block.end)) {
+          this.#dropPrivate(op.block.id, changes);
+          return;
+        }
+        this.#privates.set(op.block.id, op.block);
+        changes.put(privateRows(op.block, this.#mapping.privateName ?? '', this.#shownZone()));
+        return;
+      case 'private_removed':
+        this.#dropPrivate(op.id, changes);
+        return;
+      case 'other': {
+        const { booking, booking_type: type, workspace } = op;
+        const known = this.#others.get(booking.id);
+        if (known && known.booking.version > booking.version) return;
+        if (!isShown(booking.status) || !this.#within(booking.start, booking.end)) {
+          this.#dropOther(booking.id, changes);
+          return;
+        }
+        this.#others.set(booking.id, { booking, type, workspace });
+        changes.put(otherRows(booking, type, workspace, this.#tree, this.#shownZone()));
+        return;
+      }
+      case 'other_removed':
+        this.#dropOther(op.id, changes);
+        return;
+      case 'reload':
+        changes.reload.push(op.reason);
+        return;
+    }
+  }
+
+  #putBooking(booking: Booking, allowed: readonly BookingAction[], changes: Changes): void {
+    const known = this.#bookings.get(booking.id);
+    if (known ? known.version > booking.version : (this.#gone.get(booking.id) ?? 0) >= booking.version) return;
+    if (!isShown(booking.status) || !this.#within(booking.start, booking.end)) {
+      this.#forget(booking.id, booking.version, changes);
+      return;
+    }
+    this.#gone.delete(booking.id);
+    this.#bookings.set(booking.id, booking);
+    this.#allowed.set(booking.id, [...allowed]);
+    changes.put(this.rowsFor(booking));
+  }
+
+  /** The view lets go of a booking; `version`: the one that made it go, when known. */
+  #forget(id: string, version: number | undefined, changes: Changes): void {
+    const known = this.#bookings.get(id);
+    const last = Math.max(version ?? 0, known?.version ?? 0, this.#gone.get(id) ?? 0);
+    if (last > 0) this.#gone.set(id, last);
+    if (!known) return;
+    this.#bookings.delete(id);
+    this.#allowed.delete(id);
+    changes.remove(id);
+  }
+
+  #dropPrivate(id: string, changes: Changes): void {
+    if (this.#privates.delete(id)) changes.remove(id);
+  }
+
+  #dropOther(id: string, changes: Changes): void {
+    if (this.#others.delete(id)) changes.remove(id);
+  }
+
+  /** Whether `[start, end)` meets the loaded window. */
+  #within(start: string, end: string): boolean {
+    const loaded = this.#loaded;
+    return loaded !== undefined && Date.parse(start) < loaded[1] && Date.parse(end) > loaded[0];
   }
 
   /** The UTC window for `[from, to)`, at most as long as the server allows. */
-  #window(from: Date, to: Date): [Date, Date] {
+  #span(from: Date, to: Date): [Date, Date] {
     const zone = this.zone;
     const [start, end] =
       zone === undefined
@@ -296,7 +542,7 @@ export class TimelineController {
       return failure(networkProblem(error));
     }
     if (!answer.response.ok) return failure(problemFromResponse(answer.response, answer.error));
-    this.#bookings.delete(id);
+    this.#forget(id, undefined, new Changes());
     return { ok: true, id };
   }
 
@@ -339,8 +585,12 @@ export class TimelineController {
     if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
     const booking = answer.data;
     const shown = isShown(booking.status);
-    if (shown) this.#bookings.set(booking.id, booking);
-    else this.#bookings.delete(booking.id);
+    if (shown) {
+      this.#gone.delete(booking.id);
+      this.#bookings.set(booking.id, booking);
+    } else {
+      this.#forget(booking.id, booking.version, new Changes());
+    }
     return { ok: true, booking, shown };
   }
 
@@ -353,6 +603,7 @@ export class TimelineController {
     }
     if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
     const { warnings = [], ...booking } = answer.data;
+    this.#gone.delete(booking.id);
     this.#bookings.set(booking.id, booking);
     return { ok: true, booking: answer.data, warnings };
   }

@@ -1,0 +1,174 @@
+/**
+ * A workspace's stream of changes (M3 spec §6.2, §6.5, §6.6): Server-Sent Events read over `fetch`, so a host that
+ * uses tokens sends them as headers (`ApiClient`'s `getHeaders`), never in the URL.
+ *
+ * It connects after the seq it's given, the timeline's `last_seq`, and hands each message's ops to `handlers.ops`.
+ * When the connection drops, it says it's offline, waits (longer after each failure in a row), and connects again
+ * with `Last-Event-ID`, as a browser's `EventSource` would. The server ends a stream with a last message:
+ * `restart` because of its age (it connects again at once, from where it was), `restart` because the log no longer
+ * reaches back to where it was (`handlers.resync` loads the timeline again and says where to go on from), `forbidden`
+ * or `gone` (it stops).
+ */
+import type { ApiClient } from '../api/client';
+import { problemFromResponse } from '../api/problem';
+import type { LiveOp, LiveOps, Problem } from '../api/types';
+import { readEvents } from './sse';
+
+/** Why a stream stopped for good: the user may no longer view the workspace, it was deleted, or connecting failed. */
+export type StreamEnding = 'forbidden' | 'gone' | 'failed';
+
+export interface StreamHandlers {
+  /** One message's ops, with the seq of the event they come from: hand them to `TimelineController.apply`. */
+  ops(seq: number, ops: LiveOp[]): void;
+  /** Whether the stream is connected: false while it's down and tries again (show "offline"). */
+  status?(online: boolean): void;
+  /**
+   * The log no longer reaches back to where the stream was: load the timeline again and return its `last_seq`, which
+   * the stream goes on after. A rejection counts as a failure to connect: it tries again later.
+   */
+  resync(): Promise<number>;
+  /** The stream stopped for good; for `failed`, the problem connecting gave. */
+  end?(ending: StreamEnding, problem?: Problem): void;
+}
+
+export interface SubscribeOptions {
+  /** The seq to go on after: the timeline's `last_seq`. Left out: from now. */
+  after?: number;
+  /** Ends the stream. */
+  signal?: AbortSignal;
+  /** Milliseconds to wait before connecting again after the `attempt`th failure in a row (1, 2, …). */
+  backoff?: (attempt: number) => number;
+}
+
+/** 1, 2, 4, … up to 30 seconds after each failure in a row, each between half and all of that, so clients spread. */
+export function retryDelay(attempt: number): number {
+  const most = Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1));
+  return most / 2 + Math.random() * (most / 2);
+}
+
+/** What one connection came to. */
+type Outcome =
+  | { kind: 'dropped' }
+  | { kind: 'again' }
+  | { kind: 'resync' }
+  | { kind: 'ended'; ending: StreamEnding; problem?: Problem };
+
+const ENDINGS: Record<number, StreamEnding> = { 403: 'forbidden', 404: 'gone' };
+
+/** Follows the workspace's stream until `signal` aborts or the stream ends for good. */
+export async function subscribe(
+  client: ApiClient,
+  workspaceId: string,
+  handlers: StreamHandlers,
+  options: SubscribeOptions = {},
+): Promise<void> {
+  const { signal } = options;
+  const backoff = options.backoff ?? retryDelay;
+  const where = { after: options.after, resume: false, heard: false };
+  let failures = 0;
+  let online: boolean | undefined;
+  const say = (now: boolean) => {
+    if (online === now) return;
+    online = now;
+    guard(() => handlers.status?.(now));
+  };
+  while (!signal?.aborted) {
+    where.heard = false;
+    let outcome: Outcome;
+    try {
+      outcome = await follow(client, workspaceId, handlers, where, signal, () => say(true));
+    } catch {
+      outcome = { kind: 'dropped' };
+    }
+    if (signal?.aborted) return;
+    if (outcome.kind === 'ended') {
+      guard(() => handlers.end?.(outcome.ending, outcome.problem));
+      return;
+    }
+    if (where.heard) failures = 0;
+    if (outcome.kind === 'again') {
+      where.resume = true;
+      continue;
+    }
+    if (outcome.kind === 'resync') {
+      try {
+        where.after = await handlers.resync();
+        where.resume = false;
+        continue;
+      } catch {
+        // as if the connection dropped: it hears `restart` again where it was, and resyncs then
+      }
+    }
+    where.resume = true;
+    failures += 1;
+    say(false);
+    await sleep(backoff(failures), signal);
+  }
+}
+
+/** One connection: its messages, up to how it ends. */
+async function follow(
+  client: ApiClient,
+  workspaceId: string,
+  handlers: StreamHandlers,
+  where: { after: number | undefined; resume: boolean; heard: boolean },
+  signal: AbortSignal | undefined,
+  connected: () => void,
+): Promise<Outcome> {
+  const { after, resume } = where;
+  const answer = await client.GET('/v1/workspaces/{workspace_id}/stream', {
+    params: {
+      path: { workspace_id: workspaceId },
+      ...(after === undefined ? {} : resume ? { header: { 'Last-Event-ID': after } } : { query: { after } }),
+    },
+    parseAs: 'stream',
+    ...(signal ? { signal } : {}),
+  });
+  const { response } = answer;
+  if (!response.ok || !answer.data) {
+    const status = response.status;
+    if (status >= 500 || status === 408 || status === 429) return { kind: 'dropped' };
+    return { kind: 'ended', ending: ENDINGS[status] ?? 'failed', problem: problemFromResponse(response, answer.error) };
+  }
+  connected();
+  for await (const message of readEvents(answer.data)) {
+    where.heard = true;
+    if (message.id !== undefined && /^\d+$/.test(message.id)) where.after = Number(message.id);
+    if (message.event === 'message' && where.after !== undefined) {
+      const seq = where.after;
+      const { ops } = JSON.parse(message.data) as LiveOps;
+      guard(() => handlers.ops(seq, ops));
+    } else if (message.event === 'restart') {
+      const { reason } = JSON.parse(message.data) as { reason?: string };
+      return { kind: reason === 'expired' ? 'resync' : 'again' };
+    } else if (message.event === 'forbidden' || message.event === 'gone') {
+      return { kind: 'ended', ending: message.event };
+    }
+  }
+  return { kind: 'dropped' };
+}
+
+/** A handler that throws is the host's bug: it's logged, and the stream goes on. */
+function guard(call: () => void): void {
+  try {
+    call();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
