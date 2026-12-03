@@ -88,6 +88,7 @@
   "series.empty": "Die Wiederholungsregel ergibt innerhalb von {max_years, number} Jahren nach dem Beginn keinen Termin.",
   "series.rejected": "{count, plural, one {Ein Termin wurde} other {# Termine wurden}} abgelehnt, daher wurde nichts gespeichert.",
   "series.stale": "Jemand anderes hat diese Serie inzwischen geändert. Die Ansicht zeigt jetzt den aktuellen Stand.",
+  "events.expired": "Einige Änderungen sind hier nicht mehr verfügbar. Die Ansicht zeigt jetzt den aktuellen Stand.",
   "series.all_started": "Alle Termine dieser Serie haben schon begonnen. Geben Sie einen neuen Beginn an, um sie erneut zu wiederholen.",
   "series.start_in_past": "Ein neuer Zeitplan muss in der Zukunft beginnen: Termine, die schon begonnen haben, bleiben, wie sie sind."
 }

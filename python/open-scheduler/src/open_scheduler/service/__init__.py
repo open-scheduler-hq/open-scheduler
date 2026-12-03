@@ -23,6 +23,7 @@ from .booking_types import BookingTypes
 from .bookings import Bookings
 from .calendars import Calendars
 from .context import Context, system_clock
+from .event_reads import Events
 from .nodes import Nodes
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
@@ -54,6 +55,7 @@ class SchedulerSession:
         self.quota_allowances = QuotaAllowances(ctx)
         self.roles = Roles(ctx)
         self.role_assignments = RoleAssignments(ctx)
+        self.events = Events(ctx)
 
     @property
     def tenant_id(self) -> str:

@@ -9,6 +9,7 @@ from .schemas import RejectedOccurrence
 __all__ = [
     "AssignmentExists",
     "Conflict",
+    "EventsExpired",
     "ExternalIdTaken",
     "Forbidden",
     "InUse",
@@ -142,6 +143,14 @@ class UnsupportedMediaType(SchedulerError):
 
     status = 415
     default_code = "unsupported_media_type"
+
+
+class EventsExpired(SchedulerError):
+    """The events after the reader's `after` aren't all kept any more, or `after` is past the log's end (a restored
+    database): the reader must start again from now (M3 spec §5.3, §6.5)."""
+
+    status = 410
+    default_code = "events.expired"
 
 
 class ValidationFailed(SchedulerError):

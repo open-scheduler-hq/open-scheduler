@@ -17,6 +17,7 @@ to Zed. Numbers can't hold the marker: the probes check that balances, `usage` a
 subjects Frank may not see.
 """
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +35,7 @@ from .conftest import HeaderHooks
 MARKER = "s3cr3t"
 ZED = f"zed-{MARKER}"  # a user only private data names
 CLINIC_ADMIN = ["workspace.view", "workspace.admin", "booking.book_own", "booking.book_any"]
+AUDITOR = ["tenant.admin", "workspace.view"]  # Tess's, tenant-wide: she reads the event log
 WINDOW = {"from": at(0, day=1), "to": at(0, day=31)}
 TIMELINE = {"from": at(0), "to": at(0, day=17)}
 DRY_RUN = {"dry_run": "true"}
@@ -137,10 +139,12 @@ def seed(alice: TestClient) -> Seed:
     )["id"]
     presets = {role["preset"]: role["id"] for role in call(alice, "POST", "/roles/presets", status=200)}
     role = create(alice, "/roles", {"name": "Clinic admin", "permissions": CLINIC_ADMIN})["id"]
+    auditor = create(alice, "/roles", {"name": "Auditor", "permissions": AUDITOR})["id"]
     for user, role_id, workspace in (
         ("frank", role, clinic),
         ("frank", presets["viewer"], lab),
         ("ann", presets["approver"], clinic),
+        ("tess", auditor, None),
     ):
         principal = {"kind": "user", "id": user}
         create(alice, "/role-assignments", {"role_id": role_id, "principal": principal, "workspace_id": workspace})
@@ -742,6 +746,22 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("DELETE", "/role-assignments/{role_assignment_id}")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", f"/role-assignments/{s.assignment}", status=204)
+
+
+# --- the event log -----------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/events")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/events", status=403, params={"after": 0})  # not a tenant admin
+    tess = TestClient(frank.app, headers={"X-User": "tess"})  # a tenant admin without booking.view_private
+    events = call(tess, "GET", "/events", status=200, params={"after": 0, "limit": 1000})["items"]
+    # `decide()` lets tenant admins see resources' private fields: Bob's note shows in his row's event only.
+    leaked = [event for event in events if event["subject_kind"] != "resource" and MARKER in json.dumps(event)]
+    assert leaked == []
+    assert [e["subject_id"] for e in events if MARKER in json.dumps(e)] == [s.bob]
+    hidden = {s.bobs_sick, s.zeds_sick, s.private_series, s.zeds_grant, s.zeds_allowance}
+    assert {e["subject_id"] for e in events} & hidden == set()
 
 
 # --- the sweep ---------------------------------------------------------------------------------------------------

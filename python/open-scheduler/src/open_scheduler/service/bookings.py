@@ -348,12 +348,9 @@ class Bookings:
             workspace = get_or_404(s, Workspace, booking.workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
             shown = booking_out(booking)
-            Visibility(self._ctx, s).require(shown)
-            show = (
-                self._ctx.hooks is None
-                or self._ctx.facts(s, shown).involved
-                or self._ctx.allowed("booking.approve", shown)
-            )
+            visibility = Visibility(self._ctx, s)
+            visibility.require(shown)
+            show = visibility.comments(shown)
             base = select(BookingStatusChange).where(BookingStatusChange.booking_id == id)
             return paginate(
                 s,

@@ -779,6 +779,15 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/role-assignments/{a.assignment}"))
 
 
+@check("GET", "/events")
+def _(b: TestClient, a: Seed) -> None:
+    acme = set(vars(a).values())
+    response = b.get("/v1/events", params={"after": 0})
+    assert response.status_code == 200, response.text
+    assert {item["subject_id"] for item in response.json()["items"]} & acme == set()
+    assert b.get("/v1/events").json()["last_seq"] == 0  # each tenant has its own log
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 

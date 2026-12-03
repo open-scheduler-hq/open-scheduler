@@ -60,6 +60,8 @@ __all__ = [
     "CalendarPatch",
     "ChosenStatus",
     "DurationRuleIn",
+    "EventOut",
+    "EventPage",
     "ExpiringOut",
     "HolidayRegionIn",
     "HoursIn",
@@ -1414,3 +1416,36 @@ class TimelineOut(_Out):
     blocked_periods: list[BlockedPeriodOut]  # the workspace's, overlapping the window
     actions: list[WorkspaceAction]  # what the host's hook allows in the workspace
     allowed: dict[uuid.UUID, list[BookingAction]]  # for each booking listed, what the hook allows on it
+
+
+# --- events (M3 spec §5) ----------------------------------------------------------------------------------------------
+
+
+class EventOut(_Out):
+    """One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is
+    the subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,
+    each changed property with its previous value, null when the reader may not see the subject as it was; `comment`,
+    an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
+    `override_rules` let through."""
+
+    id: uuid.UUID
+    seq: int
+    type: str
+    occurred_at: datetime
+    actor: str
+    workspace_id: uuid.UUID | None
+    subject_kind: str
+    subject_id: uuid.UUID
+    data: dict[str, Any]
+    changes: dict[str, Any] | None
+    comment: str | None
+    overridden: list[str]
+
+
+class EventPage(_Out):
+    """The events after `after` that the reader may see, and `last_seq`, the last seq looked at: the next call's
+    `after`. Fewer than `limit` events may come back while more follow; the reader has caught up when `last_seq` comes
+    back as the `after` it sent (M3 spec §5.3)."""
+
+    items: list[EventOut]
+    last_seq: int

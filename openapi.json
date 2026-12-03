@@ -2135,6 +2135,127 @@
         "title": "DurationRuleIn",
         "description": "A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone."
       },
+      "EventOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "subject_kind": {
+            "type": "string",
+            "title": "Subject Kind"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "overridden": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Overridden"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "seq",
+          "type",
+          "occurred_at",
+          "actor",
+          "workspace_id",
+          "subject_kind",
+          "subject_id",
+          "data",
+          "changes",
+          "comment",
+          "overridden"
+        ],
+        "title": "EventOut",
+        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through."
+      },
+      "EventPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EventOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "last_seq": {
+            "type": "integer",
+            "title": "Last Seq"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "last_seq"
+        ],
+        "title": "EventPage",
+        "description": "The events after `after` that the reader may see, and `last_seq`, the last seq looked at: the next call's\n`after`. Fewer than `limit` events may come back while more follow; the reader has caught up when `last_seq` comes\nback as the `after` it sent (M3 spec §5.3)."
+      },
       "ExpiringOut": {
         "properties": {
           "amount": {
@@ -14410,6 +14531,113 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "List Events",
+        "description": "The events after `after`, in order, as the user may see each (`tenant.admin`): a booking's or a series' only if\nthe user may view it after the change (before it, for a deletion), without the private fields they may not see.\nLooks at up to `limit` events: fewer may come back while more follow, and `last_seq`, the last seq looked at, is\nthe next call's `after`; the reader has caught up when it comes back unchanged. Without `after`, it returns no\nevents and the log's `last_seq`, where a new reader starts. 410 `events.expired` when the events after `after`\naren't all kept any more, or `after` is past the log's end: start again without `after`.",
+        "operationId": "list_events",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`last_seq` of the previous call. Left out: no events, and the log's `last_seq`.",
+              "title": "After"
+            },
+            "description": "`last_seq` of the previous call. Left out: no events, and the log's `last_seq`."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Page size (1–1000).",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "Page size (1–1000)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
             "content": {
               "application/problem+json": {
                 "schema": {

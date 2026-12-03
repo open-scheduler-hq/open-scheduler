@@ -4,12 +4,13 @@ subject's numbers (`quota.view_private`), and that hides what they may not (spec
 is the risk this module answers).
 
 A `Visibility` lives for one operation. Its answers are kept in the operation's session, by record and version, so a
-booking is asked about once per operation, and again once it has changed. Without hooks, everything is shown and
-nothing is asked.
+booking is asked about once per operation, and again once it has changed. Reading the event log asks with each event's
+facts instead of the rows as they are now (M3 spec §5.3); those answers aren't kept, since a row's user or a type's
+privacy can change while a booking's version doesn't. Without hooks, everything is shown and nothing is asked.
 """
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -18,6 +19,7 @@ from sqlalchemy.orm import selectinload
 
 from ..engine.fields import FieldDef, Issue
 from ..errors import Forbidden
+from ..hooks import BookingFacts
 from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, ResourceOut, SeriesOut, UsageOut
 from ..storage import OSSession
 from ..storage.models import Booking, BookingSeries, BookingType
@@ -61,9 +63,10 @@ class Visibility:
         resource_ids = [a.resource_id for row in rows for a in row.allocations]
         self._ctx.prime_ids(self._s, resource_ids, [row.booking_type_id for row in rows])
 
-    def booking(self, target: BookingTarget) -> bool:
-        """Whether the user may see the booking, draft or series template at all (`booking.view`)."""
-        return self._ask("booking.view", target)
+    def booking(self, target: BookingTarget, *, facts: BookingFacts | None = None) -> bool:
+        """Whether the user may see the booking, draft or series template at all (`booking.view`). `facts`: what the
+        user is to it, given (an event's) instead of read from the rows."""
+        return self._ask("booking.view", target, facts)
 
     def require(self, target: BookingTarget) -> None:
         """403 unless the user may see the booking (M3 spec §4.2: nobody acts on what they can't see)."""
@@ -73,7 +76,22 @@ class Visibility:
     def booking_fields(self, target: BookingTarget, defs: Sequence[FieldDef]) -> bool:
         """Whether the user may see the booking's private fields (`booking.view_private`), asked only when its type
         has some."""
-        return not any(d.private for d in defs) or self._ask("booking.view_private", target)
+        return self.private_fields(target, [d.key for d in defs if d.private])
+
+    def private_fields(
+        self, target: BookingTarget, keys: Collection[str], *, facts: BookingFacts | None = None
+    ) -> bool:
+        """Whether the user may see the booking's private fields `keys` (`booking.view_private`), asked only when
+        there are some; `facts` as for `booking`."""
+        return not keys or self._ask("booking.view_private", target, facts)
+
+    def comments(self, target: BookingTarget, *, facts: BookingFacts | None = None) -> bool:
+        """Whether the user may see the comments of the booking's status changes: they're involved in it, or allowed
+        `booking.approve` on it (M3 spec §4.4); `facts` as for `booking`."""
+        if self._ctx.hooks is None:
+            return True
+        known = facts if facts is not None else self._ctx.facts(self._s, target)
+        return known.involved or self._ask("booking.approve", target, facts)
 
     def require_still_hidden(self, stored: BookingTarget, defs: Sequence[FieldDef], result: BookingTarget) -> None:
         """403 when a write would show the user private fields of the booking (or series template) that they may not
@@ -123,9 +141,14 @@ class Visibility:
     def redacted_resource(self, resource: ResourceOut, defs: Sequence[FieldDef]) -> ResourceOut:
         """The resource without its private fields' values, unless the user may see them (`resource.view_private`,
         asked only when its type has private fields)."""
-        if not any(d.private for d in defs) or self._ask("resource.view_private", resource):
+        if self.resource_fields(resource, [d.key for d in defs if d.private]):
             return resource
         return resource.model_copy(update={"fields": redact_fields(resource.fields, defs)})
+
+    def resource_fields(self, resource: ResourceOut, keys: Collection[str]) -> bool:
+        """Whether the user may see the resource's private fields `keys` (`resource.view_private`), asked only when
+        there are some."""
+        return not keys or self._ask("resource.view_private", resource)
 
     def quota_counts_private(self, quota: QuotaOut) -> bool:
         """Whether the quota counts a private booking type, so its numbers tell about private bookings (§4.5)."""
@@ -138,6 +161,13 @@ class Visibility:
         if self._ctx.hooks is None or not self.quota_counts_private(quota):
             return True
         return self._ask("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+
+    def quota_subject_then(self, quota: QuotaOut, subject: str, user_id: str | None, *, counted_private: bool) -> bool:
+        """`quota_subject` as an event knew it: whether the quota counted a private type then, and the user the subject
+        was (M3 spec §5.3). Not kept."""
+        if self._ctx.hooks is None or not counted_private:
+            return True
+        return self._ctx.allowed("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
 
     def publishes_quota(self, before: Sequence[uuid.UUID], after: Sequence[uuid.UUID]) -> bool:
         """Whether a quota that counts the booking types `before`, at least one of them private, would count none once
@@ -212,9 +242,11 @@ class Visibility:
                 other_workspaces += 1
         return SplitIds(listed, private, other_workspaces)
 
-    def _ask(self, action: str, target: object) -> bool:
+    def _ask(self, action: str, target: object, facts: BookingFacts | None = None) -> bool:
         if self._ctx.hooks is None:
             return True
+        if facts is not None:  # an event's, not kept
+            return self._ctx.allowed(action, target, booking=facts)
         key = _key(action, target)
         if key is None:
             return self._ctx.allowed(action, target)

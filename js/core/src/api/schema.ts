@@ -905,6 +905,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Events
+         * @description The events after `after`, in order, as the user may see each (`tenant.admin`): a booking's or a series' only if
+         *     the user may view it after the change (before it, for a deletion), without the private fields they may not see.
+         *     Looks at up to `limit` events: fewer may come back while more follow, and `last_seq`, the last seq looked at, is
+         *     the next call's `after`; the reader has caught up when it comes back unchanged. Without `after`, it returns no
+         *     events and the log's `last_seq`, where a new reader starts. 410 `events.expired` when the events after `after`
+         *     aren't all kept any more, or `after` is past the log's end: start again without `after`.
+         */
+        get: operations["list_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1611,6 +1636,65 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+        };
+        /**
+         * EventOut
+         * @description One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is
+         *     the subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,
+         *     each changed property with its previous value, null when the reader may not see the subject as it was; `comment`,
+         *     an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
+         *     `override_rules` let through.
+         */
+        EventOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Seq */
+            seq: number;
+            /** Type */
+            type: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Actor */
+            actor: string;
+            /** Workspace Id */
+            workspace_id: string | null;
+            /** Subject Kind */
+            subject_kind: string;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            } | null;
+            /** Comment */
+            comment: string | null;
+            /** Overridden */
+            overridden: string[];
+        };
+        /**
+         * EventPage
+         * @description The events after `after` that the reader may see, and `last_seq`, the last seq looked at: the next call's
+         *     `after`. Fewer than `limit` events may come back while more follow; the reader has caught up when `last_seq` comes
+         *     back as the `after` it sent (M3 spec §5.3).
+         */
+        EventPage: {
+            /** Items */
+            items: components["schemas"]["EventOut"][];
+            /** Last Seq */
+            last_seq: number;
         };
         /**
          * ExpiringOut
@@ -8758,6 +8842,76 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_events: {
+        parameters: {
+            query?: {
+                /** @description `last_seq` of the previous call. Left out: no events, and the log's `last_seq`. */
+                after?: number | null;
+                /** @description Page size (1–1000). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Gone */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

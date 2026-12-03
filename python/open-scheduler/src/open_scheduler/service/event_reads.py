@@ -1,0 +1,166 @@
+"""Reading the event log (M3 spec §5.3): the events after a seq, each as the reader may see it.
+
+Booking and series events are filtered by what the user was to the subject when the event happened, from the event's
+facts, never from the rows as they are now; their private fields leave `data` and `changes` as a read of the record
+would leave them out. Each event is decided on its own: what the reader may not see is skipped once, and `last_seq`
+says how far the call looked.
+"""
+
+from collections.abc import Collection, Mapping
+from typing import Any
+
+from sqlalchemy import select
+
+from ..errors import EventsExpired
+from ..hooks import BookingFacts
+from ..schemas import BookingOut, EventOut, EventPage, QuotaOut, ResourceOut, SeriesOut
+from ..storage.models import Event, EventCounter
+from . import access
+from .context import Context
+from .visibility import Visibility
+
+__all__ = ["Events"]
+
+_BOOKINGS: dict[str, type[BookingOut] | type[SeriesOut]] = {"booking": BookingOut, "series": SeriesOut}
+_SUBJECTS = frozenset({"quota_allowance", "quota_grant"})
+
+Shown = tuple[dict[str, Any], dict[str, Any] | None, str | None]  # data, changes, comment
+
+
+class Events:
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+
+    def list(self, *, after: int | None = None, limit: int = 100) -> EventPage:
+        """`tenant.admin`. Looks at up to `limit` events after `after`, in order, and returns those the user may see,
+        as they may see them, with `last_seq`: the last seq it looked at, which the next call passes as `after`. Without
+        `after`: no events, and the log's last seq, where a new reader starts. 410 `events.expired` for an `after` below
+        what pruning kept, or past the log's last seq (a restored database)."""
+        with self._ctx.read() as s:
+            self._ctx.authorize("tenant.admin", None)
+            counter = s.get(EventCounter, self._ctx.tenant_id)
+            last, pruned = (counter.last_seq, counter.pruned_through) if counter is not None else (0, 0)
+            if after is None:
+                return EventPage(items=[], last_seq=last)
+            if after < pruned or after > last:
+                raise EventsExpired(
+                    f"the log holds the events after {pruned} up to {last}: start again from now",
+                    params={"after": after},
+                )
+            rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
+            reader = _Reader(self._ctx, Visibility(self._ctx, s))
+            items = [shown for row in rows if (shown := reader.shown(row)) is not None]
+            return EventPage(items=items, last_seq=rows[-1].seq if rows else after)
+
+
+class _Reader:
+    def __init__(self, ctx: Context, visibility: Visibility) -> None:
+        self._user_id = ctx.user.id
+        self._visibility = visibility
+
+    def shown(self, row: Event) -> EventOut | None:
+        """The event as the user may see it, or None."""
+        kind = row.subject_kind
+        found: Shown | None = (row.data, row.changes, row.comment)
+        if kind in _BOOKINGS:
+            found = self._booking(row, _BOOKINGS[kind])
+        elif kind == "resource":
+            found = self._resource(row)
+        elif kind in _SUBJECTS and not self._quota_subject(row):
+            found = None
+        if found is None:
+            return None
+        data, changes, comment = found
+        if row.type.endswith(".updated") and changes == {}:
+            return None  # all that changed is hidden from the reader
+        return EventOut(
+            id=row.id,
+            seq=row.seq,
+            type=row.type,
+            occurred_at=row.occurred_at,
+            actor=row.actor,
+            workspace_id=row.workspace_id,
+            subject_kind=kind,
+            subject_id=row.subject_id,
+            data=data,
+            changes=changes,
+            comment=comment,
+            overridden=list(row.overridden),
+        )
+
+    def _booking(self, row: Event, model: type[BookingOut] | type[SeriesOut]) -> Shown | None:
+        """Shown only if the user may view the subject after the change (before it, for `deleted`); its `changes`
+        only if they may view it as it was too. Private fields leave both without `booking.view_private` on each
+        state that has some; the comment shows as history comments do."""
+        before_facts: Mapping[str, Any] | None = row.facts.get("before")
+        after_facts: Mapping[str, Any] | None = row.facts.get("after")
+        known = after_facts if after_facts is not None else before_facts
+        assert known is not None, f"event {row.seq} has no facts"
+        target = model.model_validate(row.data)
+        facts = self._facts(target, known)
+        visibility = self._visibility
+        if not visibility.booking(target, facts=facts):
+            return None
+        keys_now: list[str] = known["private_keys"]
+        hidden: set[str] = set() if visibility.private_fields(target, keys_now, facts=facts) else set(keys_now)
+        data = _without_fields(row.data, hidden)
+        changes = row.changes
+        if changes and before_facts is not None and after_facts is not None:
+            before = model.model_validate({**row.data, **changes})
+            then = self._facts(before, before_facts)
+            if not visibility.booking(before, facts=then):
+                changes = None  # the reader may not see the subject as it was
+            else:
+                keys_then: list[str] = before_facts["private_keys"]
+                if not visibility.private_fields(before, keys_then, facts=then):
+                    hidden = hidden | set(keys_then)
+                changes = _changed_fields(changes, data, hidden)
+        comment = row.comment if row.comment is None or visibility.comments(target, facts=facts) else None
+        return data, changes, comment
+
+    def _resource(self, row: Event) -> Shown:
+        """Private fields (of the type before and after the change) leave `data` and `changes` without
+        `resource.view_private`, asked with the resource as the event holds it."""
+        keys: list[str] = row.facts.get("private_keys", [])
+        if self._visibility.resource_fields(ResourceOut.model_validate(row.data), keys):
+            return row.data, row.changes, row.comment
+        data = _without_fields(row.data, set(keys))
+        changes = None if row.changes is None else _changed_fields(row.changes, data, set(keys))
+        return data, changes, row.comment
+
+    def _quota_subject(self, row: Event) -> bool:
+        """An allowance's or a grant's event shows only with `quota.view_private` when its quota counted a private
+        type, asked with the quota and the user its subject was (M3 spec §4.5)."""
+        known = row.facts
+        if not known.get("counts_private"):
+            return True
+        quota = QuotaOut.model_validate(known["quota"])
+        subject: str = row.data["subject"]
+        return self._visibility.quota_subject_then(quota, subject, known.get("user_id"), counted_private=True)
+
+    def _facts(self, target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> BookingFacts:
+        """What the user was to the booking or series, from an event's facts."""
+        users: Mapping[str, str] = known["users"]
+        listed = [users[id] for id in known["resources"] if id in users]
+        private = known["privacy"] == "private"
+        return access.booking_facts(
+            self._user_id, target.booked_for, target.created_by, list(dict.fromkeys(listed)), private=private
+        )
+
+
+def _without_fields(data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
+    """`data` without the values of the `hidden` fields."""
+    if not hidden or "fields" not in data:
+        return dict(data)
+    return {**data, "fields": {key: value for key, value in data["fields"].items() if key not in hidden}}
+
+
+def _changed_fields(changes: Mapping[str, Any], data: Mapping[str, Any], hidden: Collection[str]) -> dict[str, Any]:
+    """`changes` without the `hidden` fields' previous values; `fields` goes when the fields the reader may see didn't
+    change."""
+    if "fields" not in changes:
+        return dict(changes)
+    fields = {key: value for key, value in changes["fields"].items() if key not in hidden}
+    now = {key: value for key, value in data.get("fields", {}).items() if key not in hidden}
+    rest = {key: value for key, value in changes.items() if key != "fields"}
+    return rest if fields == now else {**rest, "fields": fields}

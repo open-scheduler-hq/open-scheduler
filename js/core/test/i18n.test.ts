@@ -25,6 +25,7 @@ const CODES = [
   'validation_failed',
   'series.rejected',
   'series.stale',
+  'events.expired',
   // validation items
   'value.invalid',
   'reference.not_found',

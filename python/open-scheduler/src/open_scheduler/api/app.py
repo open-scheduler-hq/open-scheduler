@@ -28,6 +28,7 @@ from .problems import Problem, install_problem_handlers
 from .routes.bookings import bookings
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
+from .routes.events import events
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
@@ -84,6 +85,7 @@ def create_app(
         quota_allowances,
         roles,
         role_assignments,
+        events,
     )
     for router in routers:
         v1.include_router(router)
