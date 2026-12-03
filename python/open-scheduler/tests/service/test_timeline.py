@@ -1,5 +1,7 @@
 """The timeline: one call with the tree, records and busy blocks from other workspaces (spec §5.3)."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from decimal import Decimal
 
 import pytest
@@ -7,8 +9,9 @@ import pytest
 from open_scheduler.engine import Blocks, OnConflict
 from open_scheduler.errors import NotFound, ValidationFailed
 from open_scheduler.ids import uuid7
-from open_scheduler.schemas import BlockedPeriodIn, BlockedPeriodOut, HolidayRegionIn, ResourceTypeIn
-from open_scheduler.service import SchedulerSession
+from open_scheduler.schemas import BlockedPeriodIn, BlockedPeriodOut, HolidayRegionIn, ResourceTypeIn, WorkspaceOut
+from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage import Database
 
 from .build import (
     OFFICE,
@@ -25,13 +28,23 @@ from .build import (
     week,
     workspace,
 )
+from .test_authorization import ALICE, Recorder
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 WARN = OnConflict.WARN
 
 
-def test_timeline_contents_and_busy_blocks(s: SchedulerSession) -> None:
+@contextmanager
+def outsider(db: Database, ws: WorkspaceOut) -> Generator[SchedulerSession]:
+    """A user who may view only the workspace's own bookings, so other workspaces' show as busy load (M3 spec §4.7)."""
+    hooks = Recorder()
+    hooks.allow = lambda check: check.action != "booking.view" or check.workspace_id == ws.id
+    with Scheduler(db, hooks, load_entry_points=False).session("acme", ALICE) as session:
+        yield session
+
+
+def test_timeline_contents_and_busy_blocks(s: SchedulerSession, db: Database) -> None:
     ws, teaching = workspace(s, "Lab"), workspace(s, "Teaching")
     device, person = resource_type(s, "Device"), resource_type(s, "Person")
     group = place(s, ws, "Room 1")
@@ -47,13 +60,17 @@ def test_timeline_contents_and_busy_blocks(s: SchedulerSession) -> None:
     shared = booking_type(s, teaching, "Course", on_conflict=WARN)
     local = booking_type(s, teaching, "Local", blocks=Blocks.WORKSPACE, on_conflict=WARN)
     everywhere = booking_type(s, teaching, "Service", blocks=Blocks.EVERYWHERE, on_conflict=WARN)
-    book(s, shared, at(9), at(11), alloc(scope, 1), description="secret", fields={})
-    book(s, shared, at(10), at(12), alloc(scope, Decimal("0.5")))
+    course = book(s, shared, at(9), at(11), alloc(scope, 1), description="secret", fields={})
+    half = book(s, shared, at(10), at(12), alloc(scope, Decimal("0.5")))
     book(s, local, at(8), at(18), alloc(scope, 2))  # blocks only its own workspace: never shown here
-    book(s, everywhere, at(12), at(13), alloc(scope, 1))
-    book(s, shared, at(13), at(15), alloc(scope, 1))
+    service = book(s, everywhere, at(12), at(13), alloc(scope, 1))
+    later = book(s, shared, at(13), at(15), alloc(scope, 1))
 
-    timeline = s.timeline(ws.id, start=at(8), end=at(14))
+    viewed = s.timeline(ws.id, start=at(8), end=at(14))  # without hooks, everything may be viewed: in detail
+    assert ([b.id for b in viewed.others], viewed.busy) == ([course.id, half.id, service.id, later.id], [])
+    with outsider(db, ws) as user:
+        timeline = user.timeline(ws.id, start=at(8), end=at(14))
+    assert timeline.others == []
     assert timeline.workspace.id == ws.id
     assert {n.label or str(n.resource_id) for n in timeline.nodes} == {"Room 1", str(scope.id)}
     assert [r.id for r in timeline.resources] == [scope.id]
@@ -71,13 +88,14 @@ def test_timeline_contents_and_busy_blocks(s: SchedulerSession) -> None:
         assert block.resource_id == scope.id
 
 
-def test_full_capacity_bookings_count_with_the_resource_capacity(s: SchedulerSession) -> None:
+def test_full_capacity_bookings_count_with_the_resource_capacity(s: SchedulerSession, db: Database) -> None:
     ws, other = workspace(s), workspace(s, "Other")
     room = resource(s, "Room", capacity=10)
     place(s, ws, room)
     place(s, other, room)
     book(s, booking_type(s, other), at(9), at(10), room)
-    [block] = s.timeline(ws.id, start=at(0), end=at(24)).busy
+    with outsider(db, ws) as user:
+        [block] = user.timeline(ws.id, start=at(0), end=at(24)).busy
     assert block.load == Decimal(10)
 
 

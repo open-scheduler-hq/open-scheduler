@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barHtml, markerLines } from '../src/bar';
+import { barHtml, isInert, markerLines, privateName, workspaceLine } from '../src/bar';
 
 const encode = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 const t = (code: string): string =>
@@ -28,5 +28,29 @@ describe('the tooltip’s marker lines', () => {
 
   it('encodes the messages', () => {
     expect(markerLines('requested', 's1', () => 'a < b', encode)).toEqual(['<em>a &lt; b</em>', '↻ a &lt; b']);
+  });
+});
+
+describe('bars that aren’t the workspace’s bookings (M3 spec §4.7)', () => {
+  const words = (code: string, params: Record<string, unknown> = {}): string =>
+    ({ 'ui.private': 'Private', 'ui.other_workspace': `Workspace: ${String(params.name)}` })[code] ?? code;
+
+  it('are inert: busy blocks, private blocks and other workspaces’ bookings', () => {
+    expect(isInert(true, undefined)).toBe(true);
+    expect(isInert(false, 'private')).toBe(true);
+    expect(isInert(false, 'other')).toBe(true);
+    expect(isInert(false, undefined)).toBe(false);
+    expect(isInert(undefined, null)).toBe(false);
+  });
+
+  it('name a private block by its label, or the word for "Private"', () => {
+    expect(privateName('Absent', words)).toBe('Absent');
+    expect(privateName('', words)).toBe('Private');
+    expect(privateName(undefined, words)).toBe('Private');
+  });
+
+  it('say in the tooltip which workspace another workspace’s booking is in, encoded', () => {
+    expect(workspaceLine('Lab <1>', words, encode)).toEqual(['Workspace: Lab &lt;1>']);
+    expect(workspaceLine(undefined, words, encode)).toEqual([]);
   });
 });

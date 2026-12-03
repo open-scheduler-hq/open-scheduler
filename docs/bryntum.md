@@ -175,12 +175,20 @@ but only *disables* Delete, and the bar gets the class `b-read-only`. `readOnly`
 still changes the record. A booking the user may not update (M3) is read-only this way, and our `processItems` also
 hides Delete without the `delete` permission.
 
+**Bars that are no booking of the user's (M3 part B):** busy blocks, private blocks (`cls: 'os-private'`) and other
+workspaces' bookings (`cls: 'os-other'`) carry `readOnly`, `draggable: false` and `resizable: false`, and our own
+`kind` field (`private` or `other`; busy blocks keep `busy`). On top of what `readOnly` does, our listeners refuse them
+everywhere: `beforeEventEdit` returns false (so no read-only editor either), `processItems` returns false (no menu),
+the drop, Delete and status handlers skip them. A private block's id is the server's name-based block id; another
+workspace's booking keeps its own id, and gets assignments only on this tree's rows, since Bryntum has no row for its
+other resources.
+
 **Per-event classes and our own fields:** an event's `cls` is a `DomClassList`; Bryntum copies it (`internalCls`) into
 each render, onto `.b-sch-event`. A booking that waits for approval has `cls: 'os-pending'`, and after it's approved
 `record.set({ cls: '' })` takes the class off again (checked end to end in `approvals.spec.ts`). Several classes go
 in one string, separated by spaces: a pending occurrence of a series has `cls: 'os-pending os-occurrence'`, and each
 lands on `.b-sch-event` (checked end to end in `series.spec.ts`). Fields the model
-doesn't define, such as `status`, `busy` or `bookingTypeId`, are stored by `set()` and read with `get()`.
+doesn't define, such as `status`, `busy`, `kind` or `bookingTypeId`, are stored by `set()` and read with `get()`.
 
 **The event tooltip after a drop:** `DragBase` turns `eventTooltip` off at the end of every drop, ours included after
 its async finalize, and back on 200 ms later. A pointer that stayed on the bar gets no tooltip until it leaves and

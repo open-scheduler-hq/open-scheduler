@@ -1849,6 +1849,39 @@ export interface components {
          */
         OnConflict: "reject" | "warn";
         /**
+         * OtherBookingTypeOut
+         * @description A booking type of another workspace, as the timeline names the bookings in `others` (M3 spec §4.7).
+         */
+        OtherBookingTypeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /** Name */
+            name: string;
+            /** Color */
+            color: string;
+        };
+        /**
+         * OtherWorkspaceOut
+         * @description Another workspace, as the timeline names it for the bookings in `others` (M3 spec §4.7).
+         */
+        OtherWorkspaceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * OverlapRuleIn
          * @description None of the booking's resources has another booking of these types (empty: this type) at the same time.
          */
@@ -1995,6 +2028,33 @@ export interface components {
             kind: "user" | "group" | "everyone";
             /** Id */
             id: string | null;
+        };
+        /**
+         * PrivateBookingOut
+         * @description A booking the user may not view, as the timeline shows it (M3 spec §4.7): where, when, and its type's
+         *     `private_label` (empty: the UI's word for "Private"). `id` is derived from the booking's id (a name-based UUID): the
+         *     same across changes, without telling when the booking was made.
+         */
+        PrivateBookingOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Resources */
+            resources: components["schemas"]["AllocationOut"][];
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Label */
+            label: string;
         };
         /**
          * QuotaAllowanceIn
@@ -2890,7 +2950,9 @@ export interface components {
         };
         /**
          * TimelineOut
-         * @description Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8).
+         * @description Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8). Each requested or
+         *     confirmed booking of the window shows once (M3 spec §4.7): in `bookings`, `private_bookings`, `others` or the load
+         *     of `busy`.
          */
         TimelineOut: {
             workspace: components["schemas"]["WorkspaceOut"];
@@ -2904,6 +2966,14 @@ export interface components {
             booking_types: components["schemas"]["BookingTypeOut"][];
             /** Bookings */
             bookings: components["schemas"]["BookingOut"][];
+            /** Private Bookings */
+            private_bookings: components["schemas"]["PrivateBookingOut"][];
+            /** Others */
+            others: components["schemas"]["BookingOut"][];
+            /** Other Booking Types */
+            other_booking_types: components["schemas"]["OtherBookingTypeOut"][];
+            /** Other Workspaces */
+            other_workspaces: components["schemas"]["OtherWorkspaceOut"][];
             /** Busy */
             busy: components["schemas"]["BusyBlock"][];
             /** Non Working */

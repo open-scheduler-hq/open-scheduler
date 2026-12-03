@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { isShown, toSchedulerData } from '../src/timeline/mapping';
 import { B1, blockedPeriod, booking, DEVICE, GROUP, R1, R2, R3, R4, resourceType, TYPE, timeline } from './fixtures';
 
+const P1 = '0193a0a0-0000-5000-8000-0000000000f1'; // private blocks' ids are name-based
+const P2 = '0193a0a0-0000-5000-8000-0000000000f2';
+const O1 = '0193a0a0-0000-7000-8000-0000000000f3';
+const OTHER_WS = '0193a0a0-0000-7000-8000-0000000000f4';
+const OTHER_TYPE = '0193a0a0-0000-7000-8000-0000000000f5';
+const OUTSIDE = '0193a0a0-0000-7000-8000-0000000000f6';
+
 describe('toSchedulerData', () => {
   it('builds the tree from the nodes in position order; groups are not bookable', () => {
     const { resources } = toSchedulerData(timeline());
@@ -106,6 +113,67 @@ describe('toSchedulerData', () => {
       resourceId: R3,
       amount: 50,
     });
+  });
+
+  it('turns private blocks into read-only events with their label (M3 spec §4.7)', () => {
+    const data = timeline();
+    const start = '2026-12-14T13:00:00Z';
+    const end = '2026-12-14T15:00:00Z';
+    data.private_bookings = [
+      { id: P1, resources: [{ resource_id: R3, amount: null }], start, end, label: 'Absent' },
+      { id: P2, resources: [{ resource_id: R4, amount: 25 }], start, end, label: '' },
+    ];
+    const { events, assignments } = toSchedulerData(data, { privateName: 'Private' });
+    expect(events.find((row) => row.id === P1)).toEqual({
+      id: P1,
+      name: 'Absent',
+      label: 'Absent',
+      startDate: new Date(start),
+      endDate: new Date(end),
+      draggable: false,
+      resizable: false,
+      readOnly: true,
+      cls: 'os-private',
+      busy: false,
+      kind: 'private',
+    });
+    expect(events.find((row) => row.id === P2)).toMatchObject({ name: 'Private', label: '' }); // the UI's word
+    expect(assignments.filter((row) => row.eventId === P1 || row.eventId === P2)).toEqual([
+      { id: `${P1}:${R3}`, eventId: P1, resourceId: R3, amount: null },
+      { id: `${P2}:${R4}`, eventId: P2, resourceId: R4, amount: 25 },
+    ]);
+  });
+
+  it('turns other workspaces’ bookings into read-only events named by their type and workspace', () => {
+    const data = timeline();
+    const resources = [
+      { resource_id: R3, amount: null },
+      { resource_id: OUTSIDE, amount: null }, // not a row of this tree
+    ];
+    data.others = [
+      booking({ id: O1, workspace_id: OTHER_WS, booking_type_id: OTHER_TYPE, resources, status: 'requested' }),
+    ];
+    data.other_booking_types = [{ id: OTHER_TYPE, workspace_id: OTHER_WS, name: 'Training', color: '#123456' }];
+    data.other_workspaces = [{ id: OTHER_WS, name: 'Teaching' }];
+    const { events, assignments } = toSchedulerData(data);
+    const event = events.find((row) => row.id === O1);
+    expect(event).toMatchObject({
+      name: 'Training',
+      eventColor: '#123456',
+      kind: 'other',
+      workspaceName: 'Teaching',
+      status: 'requested',
+      description: 'Calibration',
+      readOnly: true,
+      draggable: false,
+      resizable: false,
+      busy: false,
+      cls: 'os-other os-pending',
+    });
+    expect(event).not.toHaveProperty('allowed'); // the user does nothing with it here
+    expect(assignments.filter((row) => row.eventId === O1)).toEqual([
+      { id: `${O1}:${R3}`, eventId: O1, resourceId: R3, amount: null },
+    ]);
   });
 
   it('skips nodes whose resource is missing from the response', () => {

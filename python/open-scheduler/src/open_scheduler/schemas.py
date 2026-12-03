@@ -73,12 +73,15 @@ __all__ = [
     "NoticeRuleIn",
     "OccurrenceIssue",
     "OccurrenceProblem",
+    "OtherBookingTypeOut",
+    "OtherWorkspaceOut",
     "OverlapRuleIn",
     "Page",
     "PresetName",
     "Principal",
     "PrincipalKind",
     "PrincipalOut",
+    "PrivateBookingOut",
     "QuotaAllowanceIn",
     "QuotaAllowanceOut",
     "QuotaAllowancePatch",
@@ -1375,16 +1378,38 @@ class PrivateBookingOut(_Out):
     label: str
 
 
+class OtherBookingTypeOut(_Out):
+    """A booking type of another workspace, as the timeline names the bookings in `others` (M3 spec §4.7)."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    name: str
+    color: str
+
+
+class OtherWorkspaceOut(_Out):
+    """Another workspace, as the timeline names it for the bookings in `others` (M3 spec §4.7)."""
+
+    id: uuid.UUID
+    name: str
+
+
 class TimelineOut(_Out):
-    """Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8)."""
+    """Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8). Each requested or
+    confirmed booking of the window shows once (M3 spec §4.7): in `bookings`, `private_bookings`, `others` or the load
+    of `busy`."""
 
     workspace: WorkspaceOut
     nodes: list[NodeOut]
     resources: list[ResourceOut]
     resource_types: list[ResourceTypeOut]
     booking_types: list[BookingTypeOut]
-    bookings: list[BookingOut]
-    busy: list[BusyBlock]
+    bookings: list[BookingOut]  # the workspace's, that the user may view
+    private_bookings: list[PrivateBookingOut]  # the workspace's, that the user may not view
+    others: list[BookingOut]  # other workspaces' bookings that block this tree's resources, that the user may view
+    other_booking_types: list[OtherBookingTypeOut]  # the types of `others`
+    other_workspaces: list[OtherWorkspaceOut]  # the workspaces of `others`
+    busy: list[BusyBlock]  # the load of other workspaces' bookings that the user may not view
     non_working: list[NonWorkingOut]  # once per calendar a resource of the tree uses, clipped to the window
     blocked_periods: list[BlockedPeriodOut]  # the workspace's, overlapping the window
     actions: list[WorkspaceAction]  # what the host's hook allows in the workspace

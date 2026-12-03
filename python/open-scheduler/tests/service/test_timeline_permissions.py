@@ -48,6 +48,8 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
     asked = [(check.action, getattr(check.target, "id", None)) for check in hooks.checks]
     assert asked == [
         ("workspace.view", ws.id),
+        ("booking.view", confirmed.id),  # who sees what comes first (M3 spec §4.7)
+        ("booking.view", request.id),
         ("workspace.book", ws.id),
         ("workspace.admin", ws.id),
         *[(f"booking.{action}", confirmed.id) for action in EVERYTHING],
@@ -55,7 +57,8 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
     ]
     assert {check.workspace_id for check in hooks.checks} == {ws.id}
     mine = BookingFacts(own=True, involved=True)
-    assert [check.booking for check in hooks.checks[3:]] == [mine] * 8  # each with the booking's facts
+    per_booking = [check.booking for check in hooks.checks if check.action.startswith("booking.")]
+    assert per_booking == [mine] * 10  # each with the booking's facts
 
     hooks.allow = lambda check: check.action not in ("workspace.admin", "booking.delete", "booking.approve")
     view = s.timeline(ws.id, start=at(0), end=at(0, day=1))
@@ -65,7 +68,8 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
     )
     hooks.allow = lambda check: check.action == "workspace.view" or getattr(check.target, "id", None) == request.id
     view = s.timeline(ws.id, start=at(0), end=at(0, day=1))
-    assert (view.actions, view.allowed) == ([], {confirmed.id: [], request.id: EVERYTHING})
+    assert (view.actions, view.allowed) == ([], {request.id: EVERYTHING})  # the other one may not be viewed
+    assert [(b.start, b.end) for b in view.private_bookings] == [(confirmed.start, confirmed.end)]
 
 
 def test_an_empty_timeline_allows_nothing_per_booking(s: SchedulerSession) -> None:

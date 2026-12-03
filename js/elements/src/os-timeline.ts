@@ -54,7 +54,7 @@ import {
   type WorkspaceAction,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
-import { barHtml, markerLines } from './bar';
+import { barHtml, isInert, markerLines, privateName, workspaceLine } from './bar';
 import { askComment } from './comment';
 import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
 import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
@@ -130,6 +130,11 @@ type TipText = (date: Date, event: Event | undefined, resourceRecord: ResourceMo
 
 function isBusy(record: Model | undefined): boolean {
   return record?.get('busy') === true;
+}
+
+/** A busy block, a private block or another workspace's booking: never dragged, edited or offered a menu. */
+function isInertRecord(record: Model | undefined): boolean {
+  return isInert(record?.get('busy'), record?.get('kind'));
 }
 
 function isBookable(record: Model | undefined | null): boolean {
@@ -285,6 +290,9 @@ export class OsTimeline extends HTMLElement {
     await this.#requestLoad(this.#loaded === undefined ? 'reload' : 'range');
   }
 
+  /** `#t` as a function to hand on. */
+  #words = (code: string, params?: Record<string, unknown>): string => this.#t(code, params);
+
   #t(code: string, params?: Record<string, unknown>): string {
     return this.#translator.t(code, params);
   }
@@ -312,6 +320,7 @@ export class OsTimeline extends HTMLElement {
     if (column) column.text = this.#t('ui.name');
     scheduler.eventStore.forEach((record: Model) => {
       if (isBusy(record)) record.set('name', this.#t('ui.busy'));
+      else if (record.get('kind') === 'private') record.set('name', privateName(record.get('label'), this.#words));
     });
   }
 
@@ -395,7 +404,7 @@ export class OsTimeline extends HTMLElement {
       // here (docs/bryntum.md).
       beforeAutoCreate: ({ resourceRecord }: { resourceRecord?: ResourceModel }) =>
         this.#canBook && isBookable(resourceRecord),
-      beforeEventEdit: ({ eventRecord }: { eventRecord: EventModel }) => !isBusy(eventRecord),
+      beforeEventEdit: ({ eventRecord }: { eventRecord: EventModel }) => !isInertRecord(eventRecord),
       beforeEventEditShow: this.#onEditorShow,
       beforeEventSave: this.#onSave,
       beforeEventDelete: this.#onDelete,
@@ -429,11 +438,12 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Busy blocks get no menu. A booking's menu offers what its status allows and the user may do (M3 spec §3.8), in the
-   * element's language. Bryntum shows no menu when every item is hidden.
+   * Busy blocks, private blocks and other workspaces' bookings get no menu. A booking's menu offers what its status
+   * allows and the user may do (M3 spec §3.8), in the element's language. Bryntum shows no menu when every item is
+   * hidden.
    */
   #processMenu = ({ eventRecord, items }: { eventRecord: EventModel; items: Record<string, MenuItemEntry> }) => {
-    if (isBusy(eventRecord)) return false;
+    if (isInertRecord(eventRecord)) return false;
     const allowed = allowedOf(eventRecord.get('allowed'));
     const offered = statusItems(eventRecord.get('status'), allowed);
     for (const action of STATUS_ACTIONS) {
@@ -456,11 +466,13 @@ export class OsTimeline extends HTMLElement {
     if (create) create.disabled = !this.#canBook;
   }
 
+  /** A private block's tooltip says its label and times; another workspace's booking's also names its workspace. */
   #tooltip(record: EventModel): string {
     const encode = StringHelper.encodeHtml;
     if (isBusy(record)) return encode(this.#t('ui.busy_load', { load: record.get('load') }));
     const when = new Intl.DateTimeFormat(this.#translator.locale, { dateStyle: 'medium', timeStyle: 'short' });
     const lines = [`<strong>${encode(record.name ?? '')}</strong>`];
+    if (record.get('kind') === 'other') lines.push(...workspaceLine(record.get('workspaceName'), this.#words, encode));
     lines.push(...markerLines(record.get('status'), record.get('seriesId'), (code) => this.#t(code), encode));
     if (record.startDate instanceof Date && record.endDate instanceof Date) {
       // A day-based type's booking reads as the days it includes (M2 spec §10.4).
@@ -541,6 +553,8 @@ export class OsTimeline extends HTMLElement {
     }
     const events = data.events.map((event) => {
       if (event.busy) return { ...event, name: this.#t('ui.busy') };
+      if (event.kind === 'private') return { ...event, name: privateName(event.label, this.#words) };
+      if (event.kind === 'other') return event;
       const amounts = perEvent.get(event.id) ?? [];
       return { ...event, amount: amounts.length === 1 && Number.isFinite(amounts[0]) ? amounts[0] : null };
     });
@@ -553,8 +567,8 @@ export class OsTimeline extends HTMLElement {
     context.async = true;
     const record = context.eventRecord;
     const drag = this.#scheduler?.features.eventDrag as { mode?: string } | undefined;
-    if (isBusy(record) || drag?.mode === 'copy' || !isBookable(context.newResource)) {
-      context.finalize(false); // copies aren't supported yet; busy blocks and groups never move
+    if (isInertRecord(record) || drag?.mode === 'copy' || !isBookable(context.newResource)) {
+      context.finalize(false); // copies aren't supported yet; inert bars and groups never move
       return;
     }
     const from = context.resourceRecord?.id;
@@ -773,7 +787,7 @@ export class OsTimeline extends HTMLElement {
 
   #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
     const [record] = eventRecords;
-    if (eventRecords.length !== 1 || !record || isBusy(record)) return false;
+    if (eventRecords.length !== 1 || !record || isInertRecord(record)) return false;
     if (record.isCreating) return true; // still being drawn: not on the server yet
     const id = String(record.id);
     const controller = this.#controller;
@@ -796,7 +810,7 @@ export class OsTimeline extends HTMLElement {
    * way `os-booking-saved` tells the host the new status.
    */
   async #changeStatus(action: StatusAction, record: EventModel): Promise<void> {
-    if (isBusy(record) || record.isCreating) return;
+    if (isInertRecord(record) || record.isCreating) return;
     const id = String(record.id);
     const answer = await askComment(
       this.#root,

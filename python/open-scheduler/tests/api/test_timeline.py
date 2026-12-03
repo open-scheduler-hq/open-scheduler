@@ -23,12 +23,14 @@ def test_timeline_returns_everything_one_view_needs(client: TestClient) -> None:
     assert view["busy"] == []
 
 
-def test_busy_shows_only_the_load_from_other_workspaces(client: TestClient) -> None:
+def test_other_workspaces_bookings_show_in_detail_or_as_load(client: TestClient, hooks: HeaderHooks) -> None:
+    """In detail when the user may view them, with only their types' and workspaces' names and colours; else as load
+    (M3 spec §4.7)."""
     room = lab(client, capacity=100, on_conflict="warn")
     office = create(client, "/workspaces", {"name": "Office"})
     create(client, f"/workspaces/{office['id']}/nodes", {"resource_id": room.resource})
     away = create(client, "/booking-types", {"workspace_id": office["id"], "name": "Vacation", "blocks": "everywhere"})
-    create(
+    vacation = create(
         client,
         "/bookings",
         {
@@ -39,11 +41,32 @@ def test_busy_shows_only_the_load_from_other_workspaces(client: TestClient) -> N
             "description": "Private reason",
         },
     )
-    view = call(
-        client, "GET", f"/workspaces/{room.workspace}/timeline", status=200, params={"from": at(10), "to": at(23)}
-    )
-    assert view["bookings"] == []
+    path, window = f"/workspaces/{room.workspace}/timeline", {"from": at(10), "to": at(23)}
+    view = call(client, "GET", path, status=200, params=window)
+    assert ([b["id"] for b in view["others"]], view["busy"]) == ([vacation["id"]], [])
+    assert view["others"][0]["description"] == "Private reason"  # the user may view it
+    named = {"id": away["id"], "workspace_id": office["id"], "name": "Vacation", "color": away["color"]}
+    assert view["other_booking_types"] == [named]
+    assert view["other_workspaces"] == [{"id": office["id"], "name": "Office"}]
+    hooks.refuse = lambda check: check.action == "booking.view" and str(check.workspace_id) == office["id"]
+    view = call(client, "GET", path, status=200, params=window)
+    assert [view[key] for key in ("bookings", "others", "other_booking_types", "other_workspaces")] == [[]] * 4
     assert view["busy"] == [{"resource_id": room.resource, "start": at(10), "end": at(12), "load": 50}]
+
+
+def test_a_booking_the_user_may_not_view_is_a_private_block(client: TestClient, hooks: HeaderHooks) -> None:
+    room = lab(client)
+    booking = book(client, room, at(9), at(10))
+    hooks.refuse = lambda check: check.action == "booking.view"
+    view = call(
+        client, "GET", f"/workspaces/{room.workspace}/timeline", status=200, params={"from": at(0), "to": at(23)}
+    )
+    assert (view["bookings"], view["allowed"]) == ([], {})
+    [block] = view["private_bookings"]
+    assert set(block) == {"id", "resources", "start", "end", "label"}
+    assert (block["start"], block["end"], block["label"]) == (at(9), at(10), "")
+    assert block["resources"] == [{"resource_id": room.resource, "amount": None}]
+    assert block["id"] != booking["id"]
 
 
 def test_timeline_errors(client: TestClient) -> None:

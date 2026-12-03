@@ -2721,6 +2721,57 @@
         "title": "OnConflict",
         "description": "What happens when a booking would push a resource over its capacity (spec §3.3)."
       },
+      "OtherBookingTypeOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "color"
+        ],
+        "title": "OtherBookingTypeOut",
+        "description": "A booking type of another workspace, as the timeline names the bookings in `others` (M3 spec §4.7)."
+      },
+      "OtherWorkspaceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "OtherWorkspaceOut",
+        "description": "Another workspace, as the timeline names it for the bookings in `others` (M3 spec §4.7)."
+      },
       "OverlapRuleIn": {
         "properties": {
           "kind": {
@@ -3222,6 +3273,46 @@
           "id"
         ],
         "title": "PrincipalOut"
+      },
+      "PrivateBookingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationOut"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "resources",
+          "start",
+          "end",
+          "label"
+        ],
+        "title": "PrivateBookingOut",
+        "description": "A booking the user may not view, as the timeline shows it (M3 spec §4.7): where, when, and its type's\n`private_label` (empty: the UI's word for \"Private\"). `id` is derived from the booking's id (a name-based UUID): the\nsame across changes, without telling when the booking was made."
       },
       "QuotaAllowanceIn": {
         "properties": {
@@ -5732,6 +5823,34 @@
             "type": "array",
             "title": "Bookings"
           },
+          "private_bookings": {
+            "items": {
+              "$ref": "#/components/schemas/PrivateBookingOut"
+            },
+            "type": "array",
+            "title": "Private Bookings"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/BookingOut"
+            },
+            "type": "array",
+            "title": "Others"
+          },
+          "other_booking_types": {
+            "items": {
+              "$ref": "#/components/schemas/OtherBookingTypeOut"
+            },
+            "type": "array",
+            "title": "Other Booking Types"
+          },
+          "other_workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/OtherWorkspaceOut"
+            },
+            "type": "array",
+            "title": "Other Workspaces"
+          },
           "busy": {
             "items": {
               "$ref": "#/components/schemas/BusyBlock"
@@ -5792,6 +5911,10 @@
           "resource_types",
           "booking_types",
           "bookings",
+          "private_bookings",
+          "others",
+          "other_booking_types",
+          "other_workspaces",
           "busy",
           "non_working",
           "blocked_periods",
@@ -5799,7 +5922,7 @@
           "allowed"
         ],
         "title": "TimelineOut",
-        "description": "Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8)."
+        "description": "Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8). Each requested or\nconfirmed booking of the window shows once (M3 spec §4.7): in `bookings`, `private_bookings`, `others` or the load\nof `busy`."
       },
       "UsageOut": {
         "properties": {

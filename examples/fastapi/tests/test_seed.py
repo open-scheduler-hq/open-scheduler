@@ -241,13 +241,24 @@ def test_each_warning_case_shows_once(report: SeedReport) -> None:
     assert report.bookings["alice_zephyr"].warnings[0].params["load"] == 120
 
 
-def test_projects_shows_alices_vacation_as_busy(scheduler: Scheduler, report: SeedReport) -> None:
+def test_projects_shows_alices_vacation_in_detail_or_as_busy(scheduler: Scheduler, report: SeedReport) -> None:
+    """Who may view it sees it in detail; Dana, who looks at Projects but not at Vacation, sees only the load (M3 spec
+    §4.7)."""
     with open_session(scheduler) as s:
         alice = resource_ids(s)["Alice"]
-        timeline = s.timeline(report.workspaces["Projects"].id, start=berlin(day(7)), end=berlin(day(14)))
-    assert [(b.start, b.end, b.load) for b in timeline.busy if b.resource_id == alice] == [
+    hooked = Scheduler(scheduler.db, DemoHooks(), load_entry_points=False)
+    projects, window = report.workspaces["Projects"].id, {"start": berlin(day(7)), "end": berlin(day(14))}
+    with hooked.session(TENANT_ID, USERS["dana"]) as s:
+        dana = s.timeline(projects, **window)
+    assert [(b.start, b.end, b.load) for b in dana.busy if b.resource_id == alice] == [
         (berlin(day(7)), berlin(day(12)), 100)
     ]
+    assert dana.others == []
+    with hooked.session(TENANT_ID, USERS["alice"]) as s:
+        own = s.timeline(projects, **window)
+    assert [b.resource_id for b in own.busy] == []
+    assert [w.name for w in own.other_workspaces] == ["Vacation"]
+    assert {t.name for t in own.other_booking_types} == {"Vacation"}
 
 
 def test_a_microscopy_training_repeats_on_thursday_afternoons(scheduler: Scheduler, report: SeedReport) -> None:

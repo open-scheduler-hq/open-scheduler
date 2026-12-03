@@ -21,6 +21,9 @@ export type WorkingTime = Schemas['WorkingTimeOut'];
 export type NonWorking = Schemas['NonWorkingOut'];
 export type BlockedPeriod = Schemas['BlockedPeriodOut'];
 export type Timeline = Schemas['TimelineOut'];
+export type PrivateBooking = Schemas['PrivateBookingOut'];
+export type OtherBookingType = Schemas['OtherBookingTypeOut'];
+export type OtherWorkspace = Schemas['OtherWorkspaceOut'];
 /** What the user may do in a workspace (M3 spec §3.8). */
 export type WorkspaceAction = Timeline['actions'][number];
 /** What the user may do with a booking; `approve` covers declining (M3 spec §3.8). */

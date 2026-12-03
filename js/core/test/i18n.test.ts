@@ -86,6 +86,8 @@ const UI = [
   'ui.full_capacity',
   'ui.busy',
   'ui.busy_load',
+  'ui.private',
+  'ui.other_workspace',
   'ui.group_not_bookable',
   'ui.close',
   'ui.blocked',

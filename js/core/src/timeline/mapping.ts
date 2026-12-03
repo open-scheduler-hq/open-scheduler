@@ -10,13 +10,28 @@
  * - What the user may do (M3 spec §3.8): each event carries its booking's `allowed` actions, and without `update` it is
  *   read-only, so Bryntum neither drags nor resizes it and opens its editor only to show it. `actions` says what the
  *   user may do in the workspace.
- * - Busy blocks (load from other workspaces) become grey read-only events `busy:<n>`.
+ * - Who sees what (M3 spec §4.7): the workspace's bookings the user may not view come as private blocks, read-only
+ *   events `os-private` named by their type's label (or the UI's word for "Private"); other workspaces' bookings the
+ *   user may view, as read-only events `os-other` named by their type, with their workspace's name, on this tree's
+ *   rows only. Neither carries `allowed`.
+ * - Busy blocks (the load of other workspaces' bookings the user may not view) become grey read-only events
+ *   `busy:<n>`.
  * - Ranges (M2 spec §10.3): per resource row, its calendar's non-working time and the blocked periods over it.
  *
  * Every Date shows the display zone's wall clock in its local fields (M2 spec §10.2): Bryntum lays them out as they
  * are.
  */
-import type { Booking, BookingAction, BookingType, Timeline, TreeNode, WorkspaceAction } from '../api/types';
+import type {
+  Booking,
+  BookingAction,
+  BookingType,
+  OtherBookingType,
+  OtherWorkspace,
+  PrivateBooking,
+  Timeline,
+  TreeNode,
+  WorkspaceAction,
+} from '../api/types';
 import { wallClock } from '../time/zone';
 
 export interface ResourceRow {
@@ -50,6 +65,12 @@ export interface EventRow {
   load?: number;
   /** What the user may do with the booking. */
   allowed?: BookingAction[];
+  /** A bar that isn't one of the workspace's bookings the user may view (M3 spec §4.7). */
+  kind?: 'private' | 'other';
+  /** A private block's label; empty: the UI's word for "Private". */
+  label?: string;
+  /** The workspace of another workspace's booking. */
+  workspaceName?: string;
 }
 
 export interface AssignmentRow {
@@ -86,6 +107,8 @@ export interface BookingRows {
 export interface MappingOptions {
   /** The text on busy blocks, e.g. a translated "Busy". */
   busyName?: string;
+  /** The text on private blocks without a label, e.g. a translated "Private". */
+  privateName?: string;
   /** The display zone, an IANA name; default: the workspace's. */
   zone?: string;
 }
@@ -138,6 +161,71 @@ export function bookingRows(
       resourceId: allocation.resource_id,
       amount: allocation.amount ?? null,
     })),
+  };
+}
+
+/** A booking the user may not view (M3 spec §4.7): read-only, named by its type's label or `privateName`. */
+function privateRows(block: PrivateBooking, privateName: string, zone: string): BookingRows {
+  return {
+    event: {
+      id: block.id,
+      name: block.label || privateName,
+      label: block.label,
+      startDate: shown(block.start, zone),
+      endDate: shown(block.end, zone),
+      draggable: false,
+      resizable: false,
+      readOnly: true,
+      cls: 'os-private',
+      busy: false,
+      kind: 'private',
+    },
+    assignments: block.resources.map((allocation) => ({
+      id: assignmentId(block.id, allocation.resource_id),
+      eventId: block.id,
+      resourceId: allocation.resource_id,
+      amount: allocation.amount ?? null,
+    })),
+  };
+}
+
+/**
+ * Another workspace's booking the user may view (M3 spec §4.7): read-only, named and coloured by its type, with its
+ * workspace's name; only on `rows`, this tree's resources.
+ */
+function otherRows(
+  booking: Booking,
+  type: OtherBookingType | undefined,
+  workspace: OtherWorkspace | undefined,
+  rows: ReadonlySet<string>,
+  zone: string,
+): BookingRows {
+  return {
+    event: {
+      id: booking.id,
+      name: type?.name ?? '',
+      startDate: shown(booking.start, zone),
+      endDate: shown(booking.end, zone),
+      busy: false,
+      eventColor: type?.color,
+      status: booking.status,
+      seriesId: booking.series_id ?? null,
+      description: booking.description,
+      cls: ['os-other', classes(booking)].filter((name) => name !== '').join(' '),
+      readOnly: true,
+      draggable: false,
+      resizable: false,
+      kind: 'other',
+      workspaceName: workspace?.name ?? '',
+    },
+    assignments: booking.resources
+      .filter((allocation) => rows.has(allocation.resource_id))
+      .map((allocation) => ({
+        id: assignmentId(booking.id, allocation.resource_id),
+        eventId: booking.id,
+        resourceId: allocation.resource_id,
+        amount: allocation.amount ?? null,
+      })),
   };
 }
 
@@ -243,6 +331,20 @@ export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}
   for (const booking of timeline.bookings) {
     const allowed = timeline.allowed[booking.id] ?? []; // the server lists every booking it shows
     const rows = bookingRows(booking, types.get(booking.booking_type_id), allowed, zone);
+    events.push(rows.event);
+    assignments.push(...rows.assignments);
+  }
+  for (const block of timeline.private_bookings) {
+    const rows = privateRows(block, options.privateName ?? '', zone);
+    events.push(rows.event);
+    assignments.push(...rows.assignments);
+  }
+  const otherTypes = new Map(timeline.other_booking_types.map((type) => [type.id, type]));
+  const otherWorkspaces = new Map(timeline.other_workspaces.map((workspace) => [workspace.id, workspace]));
+  const treeResources = new Set(timeline.resources.map((resource) => resource.id));
+  for (const booking of timeline.others) {
+    const type = otherTypes.get(booking.booking_type_id);
+    const rows = otherRows(booking, type, otherWorkspaces.get(booking.workspace_id), treeResources, zone);
     events.push(rows.event);
     assignments.push(...rows.assignments);
   }

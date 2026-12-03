@@ -335,7 +335,7 @@ def test_a_request_holds_its_place_until_its_declined_or_cancelled(
     assert vacation(s, team).status == "requested"
 
 
-def test_closed_bookings_are_neither_on_the_timeline_nor_busy_elsewhere(s: SchedulerSession, team: Team) -> None:
+def test_closed_bookings_are_neither_on_the_timeline_nor_shown_elsewhere(s: SchedulerSession, team: Team) -> None:
     projects = workspace(s, "Projects")
     place(s, projects, team.alice)
     requested, confirmed = vacation(s, team), vacation(s, team, day=1, status="confirmed")
@@ -343,8 +343,8 @@ def test_closed_bookings_are_neither_on_the_timeline_nor_busy_elsewhere(s: Sched
     with_status(s, team, "cancelled", day=3)
     view = s.timeline(team.ws.id, start=at(0), end=at(0, 7))
     assert {b.id: b.status for b in view.bookings} == {requested.id: "requested", confirmed.id: "confirmed"}
-    busy = s.timeline(projects.id, start=at(0), end=at(0, 7)).busy
-    assert [(b.start, b.end) for b in busy] == [(at(9), at(17)), (at(9, 1), at(17, 1))]
+    elsewhere = s.timeline(projects.id, start=at(0), end=at(0, 7))  # without hooks, in detail (M3 spec §4.7)
+    assert ([b.id for b in elsewhere.others], elsewhere.busy) == ([requested.id, confirmed.id], [])
 
 
 def test_closed_bookings_dont_trigger_the_overlap_rule(s: SchedulerSession, team: Team) -> None:
