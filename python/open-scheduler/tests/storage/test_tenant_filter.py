@@ -19,8 +19,11 @@ from open_scheduler.storage.models import (
     BookingType,
     Event,
     EventCounter,
+    Job,
     Resource,
     ResourceType,
+    Webhook,
+    WebhookAttempt,
     Workspace,
     WorkspaceNode,
 )
@@ -186,6 +189,33 @@ def test_the_event_log_is_filtered_and_its_counter_is_not(db: Database) -> None:
     with db.session("a") as s:
         assert [e.tenant_id for e in s.scalars(select(Event))] == ["a"]
         assert sorted(c.tenant_id for c in s.scalars(select(EventCounter))) == ["a", "b"]
+
+
+def test_jobs_are_not_filtered_and_webhooks_are(db: Database) -> None:
+    """`os_job` is a system table (M3 spec §7.1): a worker claims every tenant's jobs through one session, and each
+    job runs in a session of its own tenant. Webhooks and their attempts belong to tenants like every other table."""
+    run_at = datetime(2026, 12, 3, 8, tzinfo=UTC)
+    for tenant in ("a", "b"):
+        with db.session(tenant) as s:
+            hook = Webhook(url=f"https://{tenant}.example.org/", secret="whsec_x")
+            s.add(hook)
+            s.flush()
+            s.add(
+                WebhookAttempt(
+                    webhook_id=hook.id,
+                    message_id=uuid7(),
+                    type="booking.created",
+                    attempt=1,
+                    attempted_at=run_at,
+                    duration_ms=1,
+                )
+            )
+            s.add(Job(tenant_id=tenant, kind="webhook.deliver", payload={}, run_at=run_at))
+            s.commit()
+    with db.session("a") as s:
+        assert [w.url for w in s.scalars(select(Webhook))] == ["https://a.example.org/"]
+        assert len(s.scalars(select(WebhookAttempt)).all()) == 1
+        assert sorted(j.tenant_id for j in s.scalars(select(Job))) == ["a", "b"]
 
 
 def test_flush_with_another_tenants_object_fails(db: Database) -> None:

@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     ForeignKeyConstraint,
@@ -23,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..ids import uuid7
-from .base import Base, MainEntity, Record, TenantScoped
+from .base import Base, MainEntity, Record, TenantScoped, utcnow
 from .types import DecimalType, JSONType, UTCDateTime
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "Calendar",
     "Event",
     "EventCounter",
+    "Job",
     "Quota",
     "QuotaAllowance",
     "QuotaGrant",
@@ -45,6 +47,8 @@ __all__ = [
     "ResourceType",
     "Role",
     "RoleAssignment",
+    "Webhook",
+    "WebhookAttempt",
     "Workspace",
     "WorkspaceNode",
 ]
@@ -526,3 +530,67 @@ class EventCounter(Base):
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     last_seq: Mapped[int] = mapped_column(BigInteger, default=0)
     pruned_through: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class Job(Base):
+    """Work for later, of any tenant (M3 spec §7.1). A system table, like the event counter: the tenant filter doesn't
+    touch it, so a worker claims every tenant's due jobs at once, and each job runs in a session of its own tenant.
+    Only queueing, the worker and pruning touch it. `attempts` counts the claims, and names the current one."""
+
+    __tablename__ = "os_job"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'done', 'failed')", name="status"),
+        Index("ix_os_job_due", "status", "run_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    run_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Webhook(MainEntity, Base):
+    """Where the tenant's events go (M3 spec §7.3): `events` are patterns (`*`, `booking.*`, `booking.approved`), and
+    `workspace_ids` empty means every event, also those of no workspace. `secret` signs the deliveries; no output
+    holds it."""
+
+    __tablename__ = "os_webhook"
+    __table_args__ = _keys(main=True)
+
+    url: Mapped[str] = mapped_column(String(2048))
+    events: Mapped[list[str]] = mapped_column(JSONType, default=lambda: ["*"])
+    workspace_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    include_private: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    secret: Mapped[str] = mapped_column(String(64))
+    secret_rotated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class WebhookAttempt(Record, Base):
+    """One try at delivering a message to a webhook (M3 spec §7.5): its time and duration, the status code or the error,
+    and the first 1 KiB of the answer. Kept 30 days; deleted with its webhook."""
+
+    __tablename__ = "os_webhook_attempt"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("webhook_id", "os_webhook"),
+        Index("ix_os_webhook_attempt_webhook", "tenant_id", "webhook_id", "attempted_at"),
+    )
+
+    webhook_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    message_id: Mapped[uuid.UUID] = mapped_column(Uuid)  # the event's id, or a ping's
+    type: Mapped[str] = mapped_column(String(64))
+    attempt: Mapped[int] = mapped_column(Integer)
+    attempted_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response: Mapped[str] = mapped_column(Text, default="")
+    succeeded: Mapped[bool] = mapped_column(Boolean, default=False)
