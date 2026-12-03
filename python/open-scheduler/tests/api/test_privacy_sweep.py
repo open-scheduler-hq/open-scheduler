@@ -19,6 +19,11 @@ subjects Frank may not see.
 A second marker, `whsec_`, starts every webhook secret: no answer holds it but the answers to creating a webhook and
 rotating its secret (M3 spec §7.4, §10). Tess administers the tenant without `booking.view_private`: the webhook
 probes ask as her too, since Frank may not reach webhooks at all.
+
+Webhooks are readers too (M3 spec §7.4): before anything else, the seed points two at a local receiver, one without
+`include_private`, whose deliveries must never carry the marker, and one with it, which shows the marker is there to
+leak. Each probe's deliveries are checked after it; the seed's, which are the same for every probe, once. The seed's
+own webhook goes to a host that never resolves, so no test reaches the network.
 """
 
 import json
@@ -31,15 +36,18 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
-from open_scheduler.api import scheduler_of
+from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.ids import uuid7
 from open_scheduler.permissions import decide
 from open_scheduler.service import Scheduler
-from open_scheduler.storage.models import WebhookAttempt
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Job, WebhookAttempt
 
+from ..service.receivers import Receiver, Resolver
 from .build import at, call, create
 from .conftest import HeaderHooks
 
@@ -85,13 +93,18 @@ class Seed:
     role: str
     assignment: str
     webhook: str  # Alice's, with private data, reaching every workspace
+    public_hook: str  # to the receiver's `/public`, without private data
+    private_hook: str  # to the receiver's `/private`, with private data
 
 
 def booking(kind: str, resource: str, start: str, end: str, **extra: Any) -> dict[str, Any]:
     return {"booking_type_id": kind, "start": start, "end": end, "resources": [{"resource_id": resource}], **extra}
 
 
-def seed(alice: TestClient) -> Seed:
+def seed(alice: TestClient, inbox: str) -> Seed:
+    """The tenant, after two webhooks to the receiver at `inbox`, which get every event of it."""
+    public_hook = create(alice, "/webhooks", {"url": f"{inbox}/public"})["id"]
+    private_hook = create(alice, "/webhooks", {"url": f"{inbox}/private", "include_private": True})["id"]
     calendar = create(alice, "/calendars", {"name": "Hours", "time_zone": "Europe/Berlin"})["id"]
     clinic = create(alice, "/workspaces", {"name": "Clinic"})["id"]
     lab = create(alice, "/workspaces", {"name": "Lab"})["id"]
@@ -193,6 +206,8 @@ def seed(alice: TestClient) -> Seed:
         role=role,
         assignment=assignment,
         webhook=webhook["id"],
+        public_hook=public_hook,
+        private_hook=private_hook,
     )
 
 
@@ -207,6 +222,42 @@ class Decided(HeaderHooks):
 @pytest.fixture
 def hooks() -> HeaderHooks:
     return Decided()
+
+
+@pytest.fixture
+def client(db: Database, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """The API, delivering to this machine (the receiver); the host of the seed's own webhook never resolves."""
+    Resolver(monkeypatch, {"hooks.example.com": []})
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False, webhooks_allow_private_networks=True)
+    with TestClient(app, headers={"X-User": "alice"}) as c:
+        yield c
+
+
+@pytest.fixture
+def receiver() -> Iterator[Receiver]:
+    found = Receiver()
+    yield found
+    found.close()
+
+
+def deliver(client: TestClient) -> None:
+    """Run the deliveries that are due."""
+    assert isinstance(client.app, FastAPI)
+    scheduler_of(client.app).run_due_jobs()
+
+
+def drop_deliveries(client: TestClient) -> None:
+    """Forget the deliveries queued so far."""
+    assert isinstance(client.app, FastAPI)
+    with scheduler_of(client.app).db.session("any") as session:
+        session.execute(delete(Job))
+        session.commit()
+
+
+def sent(receiver: Receiver, path: str) -> list[str]:
+    """The bodies the receiver got at `path`, checking that no delivery holds a webhook secret."""
+    assert not any(SECRET.encode() in got.body for got in receiver.received)
+    return [got.body.decode() for got in receiver.received if got.path == path]
 
 
 @pytest.fixture
@@ -822,7 +873,7 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("GET", "/webhooks")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/webhooks", status=403)
-    assert ids(ask(auditor(frank), "GET", "/webhooks", status=200)) == [s.webhook]
+    assert ids(ask(auditor(frank), "GET", "/webhooks", status=200)) == [s.public_hook, s.private_hook, s.webhook]
 
 
 @probe("POST", "/webhooks")
@@ -912,9 +963,9 @@ def test_every_route_has_a_probe(client: TestClient) -> None:
     assert PROBES.keys() - routes == set(), "these probes name routes that don't exist"
 
 
-def test_alice_finds_the_marker_where_frank_looks(client: TestClient) -> None:
+def test_alice_finds_the_marker_where_frank_looks(client: TestClient, receiver: Receiver) -> None:
     """The sweep proves something only if the marker is there to leak: Alice, who may see everything, finds it."""
-    s = seed(client)
+    s = seed(client, receiver.url)
     reads = [
         f"/bookings/{s.bobs_sick}",
         f"/bookings/{s.zeds_sick}",
@@ -934,8 +985,43 @@ def test_alice_finds_the_marker_where_frank_looks(client: TestClient) -> None:
     assert [b["fields"] for b in timeline["others"]] == [{"topic": MARKER}, {}]  # the training, the checkup
 
 
+def test_webhooks_get_private_values_only_with_include_private(client: TestClient, receiver: Receiver) -> None:
+    """The seed's deliveries: the webhook without `include_private` gets no private value and nothing of a private
+    booking, series, grant or allowance, while the one with it gets them all, so the sweep's check of each probe's
+    deliveries can't pass by missing its target. Then editing a private booking's note, cancelling it, and approving
+    another send the first nothing at all."""
+    s = seed(client, receiver.url)
+    leave = create(
+        client,
+        "/booking-types",
+        {"workspace_id": s.clinic, "name": "Leave", "privacy": "private", "approval": "required"},
+    )["id"]
+    request = create(client, "/bookings", booking(leave, s.bob, at(8, day=3), at(12, day=3), description=MARKER))["id"]
+    deliver(client)
+    public, private = sent(receiver, "/public"), sent(receiver, "/private")
+    assert len(public) > 30 and not [body for body in public if MARKER in body]
+    assert len([body for body in private if MARKER in body]) > 10
+    hidden = {s.bobs_sick, s.zeds_sick, s.private_series, s.zeds_grant, s.zeds_allowance, request}
+    assert {json.loads(body)["subject_id"] for body in public} & hidden == set()
+    assert hidden <= {json.loads(body)["subject_id"] for body in private}
+
+    receiver.received.clear()
+    call(client, "PATCH", f"/bookings/{s.bobs_sick}", {"fields": {"note": f"better-{MARKER}"}}, status=200)
+    call(client, "POST", f"/bookings/{s.bobs_sick}/cancel", {"comment": MARKER}, status=200)
+    call(client, "POST", f"/bookings/{request}/approve", {"comment": MARKER}, status=200)
+    deliver(client)
+    assert sent(receiver, "/public") == []
+    types = sorted(json.loads(body)["type"] for body in sent(receiver, "/private"))
+    assert types == ["booking.approved", "booking.cancelled", "booking.updated"]
+
+
 @pytest.mark.parametrize("route", sorted(PROBES), ids=lambda route: f"{route[0]} {route[1]}")
 def test_no_answer_to_frank_carries_a_private_value(
-    client: TestClient, frank: TestClient, route: tuple[str, str]
+    client: TestClient, frank: TestClient, receiver: Receiver, route: tuple[str, str]
 ) -> None:
-    PROBES[route](frank, seed(client))
+    s = seed(client, receiver.url)
+    drop_deliveries(client)  # the seed's: the same for every probe, checked once above
+    PROBES[route](frank, s)
+    deliver(client)
+    leaked = [body for body in sent(receiver, "/public") if MARKER in body]
+    assert leaked == [], f"{route}: a webhook without include_private got a private value"
