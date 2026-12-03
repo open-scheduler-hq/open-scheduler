@@ -1,6 +1,7 @@
 """Storage rows → output models. Custom field values are filtered to the keys still defined (spec §2.3)."""
 
 from collections.abc import Sequence
+from datetime import datetime
 
 from ..engine.fields import FieldDef, visible_values
 from ..schemas import (
@@ -17,6 +18,7 @@ from ..schemas import (
     QuotaOut,
     ResourceOut,
     ResourceTypeOut,
+    SeriesOut,
     StatusChangeOut,
     WeekPatternIn,
     WorkspaceOut,
@@ -24,6 +26,7 @@ from ..schemas import (
 from ..storage.models import (
     BlockedPeriod,
     Booking,
+    BookingSeries,
     BookingStatusChange,
     BookingType,
     Calendar,
@@ -48,6 +51,7 @@ __all__ = [
     "quota_out",
     "resource_out",
     "resource_type_out",
+    "series_out",
     "status_change_out",
     "workspace_out",
 ]
@@ -185,6 +189,32 @@ def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None) -> BookingOu
         version=b.version,
         created_at=b.created_at,
         updated_at=b.updated_at,
+        series_id=b.series_id,
+        recurrence_id=b.recurrence_id,
+    )
+
+
+def series_out(x: BookingSeries, defs: Sequence[FieldDef] | None = None) -> SeriesOut:
+    """`excluded` is stored as UTC ISO strings, in order."""
+    defs = field_defs(x.booking_type.field_defs) if defs is None else defs
+    return SeriesOut(
+        id=x.id,
+        workspace_id=x.workspace_id,
+        booking_type_id=x.booking_type_id,
+        rule=x.rule,
+        time_zone=x.time_zone,
+        start=x.start_at,
+        end=x.end_at,
+        resources=[AllocationOut(resource_id=a.resource_id, amount=a.amount) for a in x.allocations],
+        fields=visible_values(defs, x.fields),
+        description=x.description,
+        metadata=x.meta,
+        external_id=x.external_id,
+        created_by=x.created_by,
+        excluded=[datetime.fromisoformat(text) for text in x.excluded],
+        version=x.version,
+        created_at=x.created_at,
+        updated_at=x.updated_at,
     )
 
 

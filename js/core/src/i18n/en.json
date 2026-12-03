@@ -73,5 +73,9 @@
   "ui.approve_title": "Approve this booking?",
   "ui.decline_title": "Decline this booking?",
   "ui.cancel_title": "Cancel this booking?",
-  "ui.bookings_count": "{count, plural, one {# booking} other {# bookings}}"
+  "ui.bookings_count": "{count, plural, one {# booking} other {# bookings}}",
+  "series.invalid_rule": "The repeat rule isn’t valid: {reason, select, syntax {it can’t be read at “{part}”} unknown_part {“{part}” isn’t supported} duplicate_part {“{part}” appears twice} missing_part {{part, select, COUNT {it needs COUNT or UNTIL} other {“{part}” is missing}}} invalid_value {the value of “{part}” isn’t allowed} not_allowed {“{part}” can’t be used here} other {check “{part}”}}.",
+  "series.too_long": "A series can have at most {max_occurrences, number} occurrences, all within {max_years, number} years.",
+  "series.empty": "The repeat rule gives no date within {max_years, number} years of the start.",
+  "series.rejected": "{count, plural, one {One occurrence was} other {# occurrences were}} rejected, so nothing was saved."
 }

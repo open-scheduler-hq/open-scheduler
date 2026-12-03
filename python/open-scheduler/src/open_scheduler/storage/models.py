@@ -224,6 +224,9 @@ class BookingSeries(MainEntity, Base):
         lazy="selectin",
         order_by="BookingSeriesResource.id",
     )
+    booking_type: Mapped[BookingType] = relationship(
+        primaryjoin="BookingType.id == foreign(BookingSeries.booking_type_id)", lazy="select", viewonly=True
+    )
 
 
 class BookingSeriesResource(Record, Base):

@@ -73,5 +73,9 @@
   "ui.approve_title": "Diese Buchung genehmigen?",
   "ui.decline_title": "Diese Buchung ablehnen?",
   "ui.cancel_title": "Diese Buchung stornieren?",
-  "ui.bookings_count": "{count, plural, one {# Buchung} other {# Buchungen}}"
+  "ui.bookings_count": "{count, plural, one {# Buchung} other {# Buchungen}}",
+  "series.invalid_rule": "Die Wiederholungsregel ist ungültig: {reason, select, syntax {sie ist bei „{part}“ nicht lesbar} unknown_part {„{part}“ wird nicht unterstützt} duplicate_part {„{part}“ kommt doppelt vor} missing_part {{part, select, COUNT {sie braucht COUNT oder UNTIL} other {„{part}“ fehlt}}} invalid_value {der Wert von „{part}“ ist nicht erlaubt} not_allowed {„{part}“ ist hier nicht erlaubt} other {bitte „{part}“ prüfen}}.",
+  "series.too_long": "Eine Serie kann höchstens {max_occurrences, number} Termine haben, alle innerhalb von {max_years, number} Jahren.",
+  "series.empty": "Die Wiederholungsregel ergibt innerhalb von {max_years, number} Jahren nach dem Beginn keinen Termin.",
+  "series.rejected": "{count, plural, one {Ein Termin wurde} other {# Termine wurden}} abgelehnt, daher wurde nichts gespeichert."
 }

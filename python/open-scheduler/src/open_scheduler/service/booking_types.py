@@ -31,7 +31,7 @@ from ..schemas import (
     Page,
     RuleIn,
 )
-from ..storage.models import Booking, BookingType, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Workspace
 from ..storage.tenant import OSSession
 from .context import (
     Context,
@@ -143,6 +143,8 @@ class BookingTypes:
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             if s.scalar(select(Booking.id).where(Booking.booking_type_id == id).limit(1)) is not None:
                 raise InUse("bookings still use this booking type", code="booking_type.in_use")
+            if s.scalar(select(BookingSeries.id).where(BookingSeries.booking_type_id == id).limit(1)) is not None:
+                raise InUse("a series still uses this booking type", code="booking_type.in_use")
             s.delete(booking_type)
 
 

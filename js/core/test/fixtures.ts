@@ -31,6 +31,8 @@ export function booking(overrides: Partial<Booking> = {}): Booking {
     version: 3,
     created_at: STAMP,
     updated_at: STAMP,
+    series_id: null,
+    recurrence_id: null,
     ...overrides,
   };
 }

@@ -18,6 +18,7 @@ const CODES = [
   'booking.stale',
   'unsupported_media_type',
   'validation_failed',
+  'series.rejected',
   // validation items
   'value.invalid',
   'reference.not_found',
@@ -56,6 +57,9 @@ const CODES = [
   'booking.inactive',
   'booking.invalid_transition',
   'quota.exceeded',
+  'series.invalid_rule',
+  'series.too_long',
+  'series.empty',
   // warnings
   'booking.over_capacity',
   // the client's own
@@ -124,6 +128,9 @@ const SAMPLE_PARAMS = {
   available: 25,
   used: 26,
   count: 3,
+  reason: 'unknown_part',
+  max_occurrences: 500,
+  max_years: 3,
 };
 
 describe('labels', () => {
@@ -210,6 +217,37 @@ describe('status messages', () => {
     );
     expect(de.t('booking.invalid_transition', { from: 'confirmed', to: 'declined' })).toBe(
       'Diese Buchung ist bestätigt und kann daher nicht abgelehnt werden.',
+    );
+  });
+});
+
+describe('series messages', () => {
+  it('say what is wrong with a repeat rule, in each language', () => {
+    const en = createTranslator('en');
+    const de = createTranslator('de');
+    expect(en.t('series.invalid_rule', { reason: 'missing_part', part: 'COUNT' })).toBe(
+      'The repeat rule isn’t valid: it needs COUNT or UNTIL.',
+    );
+    expect(en.t('series.invalid_rule', { reason: 'unknown_part', part: 'BYHOUR' })).toBe(
+      'The repeat rule isn’t valid: “BYHOUR” isn’t supported.',
+    );
+    expect(de.t('series.invalid_rule', { reason: 'invalid_value', part: 'FREQ' })).toBe(
+      'Die Wiederholungsregel ist ungültig: der Wert von „FREQ“ ist nicht erlaubt.',
+    );
+    expect(en.t('series.too_long', { max_occurrences: 500, max_years: 3 })).toBe(
+      'A series can have at most 500 occurrences, all within 3 years.',
+    );
+    expect(de.t('series.empty', { max_years: 3 })).toBe(
+      'Die Wiederholungsregel ergibt innerhalb von 3 Jahren nach dem Beginn keinen Termin.',
+    );
+  });
+
+  it('count the rejected occurrences, in each language', () => {
+    expect(createTranslator('en').t('series.rejected', { count: 1 })).toBe(
+      'One occurrence was rejected, so nothing was saved.',
+    );
+    expect(createTranslator('de').t('series.rejected', { count: 3 })).toBe(
+      '3 Termine wurden abgelehnt, daher wurde nichts gespeichert.',
     );
   });
 });

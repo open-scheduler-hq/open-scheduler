@@ -27,6 +27,7 @@ from .nodes import Nodes
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
+from .series import Series
 from .timeline import build_timeline
 from .workspaces import Workspaces
 
@@ -45,6 +46,7 @@ class SchedulerSession:
         self.nodes = Nodes(ctx)
         self.booking_types = BookingTypes(ctx)
         self.bookings = Bookings(ctx)
+        self.series = Series(ctx)
         self.blocked_periods = BlockedPeriods(ctx)
         self.quotas = Quotas(ctx)
         self.quota_grants = QuotaGrants(ctx)

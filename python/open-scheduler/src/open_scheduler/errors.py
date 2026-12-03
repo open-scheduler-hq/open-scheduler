@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from .engine.fields import Issue
+from .schemas import RejectedOccurrence
 
 __all__ = [
     "Conflict",
@@ -14,6 +15,7 @@ __all__ = [
     "Issue",
     "NotFound",
     "SchedulerError",
+    "SeriesRejected",
     "Stale",
     "Unauthenticated",
     "UnsupportedMediaType",
@@ -78,6 +80,18 @@ class InvalidState(SchedulerError):
     deleted) or `booking.invalid_transition` (an action from a status it doesn't start from) (M2 spec §5.2)."""
 
     status = 409
+
+
+class SeriesRejected(SchedulerError):
+    """A series write saved nothing because occurrences were rejected (M2 spec §7.3): with `fail`, any of them; with
+    `skip`, all of them. `occurrences` lists each with the problem a single booking would have got."""
+
+    status = 409
+    default_code = "series.rejected"
+
+    def __init__(self, detail: str, occurrences: Sequence[RejectedOccurrence]) -> None:
+        super().__init__(detail, params={"count": len(occurrences)})
+        self.occurrences = list(occurrences)
 
 
 class ExternalIdTaken(SchedulerError):

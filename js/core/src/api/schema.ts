@@ -940,6 +940,10 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Series Id */
+            series_id: string | null;
+            /** Recurrence Id */
+            recurrence_id: string | null;
         };
         /** BookingPatch */
         BookingPatch: {
@@ -1164,6 +1168,10 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Series Id */
+            series_id: string | null;
+            /** Recurrence Id */
+            recurrence_id: string | null;
             /** Warnings */
             warnings?: components["schemas"]["WarningOut"][];
             /** Usage */

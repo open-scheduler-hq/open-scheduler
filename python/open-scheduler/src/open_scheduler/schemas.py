@@ -70,6 +70,8 @@ __all__ = [
     "NodePatch",
     "NonWorkingOut",
     "NoticeRuleIn",
+    "OccurrenceIssue",
+    "OccurrenceProblem",
     "OverlapRuleIn",
     "Page",
     "QuotaAllowanceIn",
@@ -87,6 +89,7 @@ __all__ = [
     "QuotaRecomputeIn",
     "QuotaRecomputeOut",
     "QuotaUnitName",
+    "RejectedOccurrence",
     "ResourceIn",
     "ResourceOut",
     "ResourcePatch",
@@ -94,6 +97,11 @@ __all__ = [
     "ResourceTypeOut",
     "ResourceTypePatch",
     "RuleIn",
+    "RuleText",
+    "SeriesConflictMode",
+    "SeriesIn",
+    "SeriesOut",
+    "SeriesWrite",
     "StatusChangeIn",
     "StatusChangeOut",
     "TimeZoneName",
@@ -1037,6 +1045,8 @@ class BookingOut(_Out):
     version: int
     created_at: datetime
     updated_at: datetime
+    series_id: uuid.UUID | None  # an occurrence's series (M2 spec §7.1)
+    recurrence_id: datetime | None  # an occurrence's start as the rule produced it
 
 
 class WarningOut(_Out):
@@ -1079,6 +1089,88 @@ class StatusChangeOut(_Out):
     comment: str | None
     user_id: str | None
     created_at: datetime
+
+
+# --- series (M2 spec §7) ------------------------------------------------------------------------------------------
+
+SeriesConflictMode = Literal["fail", "skip"]
+# An RFC 5545 RRULE value without the `RRULE:` prefix, such as `FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10` (M2 spec §7.2). The
+# service reads it: a rule it can't read is `series.invalid_rule`.
+RuleText = Annotated[str, Field(min_length=1, max_length=500, examples=["FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10"])]
+
+
+class SeriesIn(_In):
+    """A booking that repeats: a booking's template plus `rule` and `time_zone` (default: the workspace's). `start`
+    and `end` are the first occurrence's; their local times set the pattern. `on_conflict` is how the request treats
+    rejected occurrences: `fail` saves nothing, `skip` leaves them out (M2 spec §7.3)."""
+
+    booking_type_id: uuid.UUID
+    start: UtcDateTime
+    end: UtcDateTime
+    resources: list[AllocationIn]
+    fields: Fields = Field(default_factory=dict)
+    description: Description | None = None
+    metadata: Metadata = Field(default_factory=dict)
+    external_id: ExternalId | None = None  # the series'; its occurrences have none
+    status: ChosenStatus | None = None  # for every occurrence, as on a booking
+    rule: RuleText
+    time_zone: TimeZoneName | None = None
+    on_conflict: SeriesConflictMode = "fail"
+
+
+class SeriesOut(_Out):
+    """`start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    booking_type_id: uuid.UUID
+    rule: str
+    time_zone: str
+    start: datetime
+    end: datetime
+    resources: list[AllocationOut]
+    fields: dict[str, Any]
+    description: str | None
+    metadata: dict[str, Any]
+    external_id: str | None
+    created_by: str | None
+    excluded: list[datetime]
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class OccurrenceIssue(_Out):
+    code: str
+    path: list[str | int]
+    params: dict[str, Any]
+
+
+class OccurrenceProblem(_Out):
+    """What a single booking at the occurrence's times would have got: a 422 with `errors`, or a 409 with
+    `conflicts`."""
+
+    status: int
+    code: str
+    detail: str
+    params: dict[str, Any]
+    errors: list[OccurrenceIssue] | None = None
+    conflicts: list[dict[str, Any]] | None = None
+
+
+class RejectedOccurrence(_Out):
+    recurrence_id: datetime
+    start: datetime
+    end: datetime
+    problem: OccurrenceProblem
+
+
+class SeriesWrite(SeriesOut):
+    """The response to a series write: the series, the occurrences it saved (each with its warnings) and, with
+    `skip`, the ones it left out."""
+
+    bookings: list[BookingWrite]
+    skipped: list[RejectedOccurrence]
 
 
 # --- timeline -----------------------------------------------------------------------------------------------------

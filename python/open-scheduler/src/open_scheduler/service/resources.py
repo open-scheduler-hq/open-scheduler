@@ -10,6 +10,7 @@ from ..errors import InUse
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
 from ..storage.models import (
     BookingResource,
+    BookingSeriesResource,
     Calendar,
     Quota,
     QuotaAllowance,
@@ -158,6 +159,9 @@ class Resources:
             self._ctx.db.lock_resources(s, [id])
             if s.scalar(select(BookingResource.id).where(BookingResource.resource_id == id).limit(1)) is not None:
                 raise InUse("bookings still use this resource", code="resource.in_use")
+            series = select(BookingSeriesResource.id).where(BookingSeriesResource.resource_id == id)
+            if s.scalar(series.limit(1)) is not None:
+                raise InUse("a series still uses this resource", code="resource.in_use")
             later = [n.workspace_id for n in s.scalars(nodes) if n.workspace_id not in trees]
             self._ctx.db.lock_workspaces(s, later)
             for node in list(s.scalars(nodes.execution_options(populate_existing=True))):

@@ -703,6 +703,30 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "recurrence_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence Id"
           }
         },
         "type": "object",
@@ -721,7 +745,9 @@
           "status",
           "version",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "series_id",
+          "recurrence_id"
         ],
         "title": "BookingOut"
       },
@@ -1446,6 +1472,30 @@
             "format": "date-time",
             "title": "Updated At"
           },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "recurrence_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence Id"
+          },
           "warnings": {
             "items": {
               "$ref": "#/components/schemas/WarningOut"
@@ -1484,7 +1534,9 @@
           "status",
           "version",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "series_id",
+          "recurrence_id"
         ],
         "title": "BookingWrite",
         "description": "The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`). A dry run\nadds `usage`: what the booking would use of each quota (M2 spec §8.5)."

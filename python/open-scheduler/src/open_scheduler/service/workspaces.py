@@ -10,6 +10,8 @@ from ..storage.models import (
     BlockedPeriod,
     Booking,
     BookingResource,
+    BookingSeries,
+    BookingSeriesResource,
     BookingType,
     Quota,
     QuotaAllowance,
@@ -96,6 +98,13 @@ class Workspaces:
                 delete(BookingResource).where(BookingResource.booking_id.in_(bookings)).execution_options(**no_sync)
             )
             s.execute(delete(Booking).where(Booking.workspace_id == id).execution_options(**no_sync))
+            series = select(BookingSeries.id).where(BookingSeries.workspace_id == id)
+            s.execute(
+                delete(BookingSeriesResource)
+                .where(BookingSeriesResource.series_id.in_(series))
+                .execution_options(**no_sync)
+            )
+            s.execute(delete(BookingSeries).where(BookingSeries.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(BookingType).where(BookingType.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(WorkspaceNode).where(WorkspaceNode.workspace_id == id).execution_options(**no_sync))
             s.execute(delete(BlockedPeriod).where(BlockedPeriod.workspace_id == id).execution_options(**no_sync))
