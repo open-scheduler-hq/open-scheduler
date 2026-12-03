@@ -21,7 +21,7 @@ from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 from ..storage.models import QuotaGrant
-from . import access, events
+from . import access, events, jobs
 
 __all__ = ["EARLIEST_CALENDAR_TIME", "LATEST_CALENDAR_TIME", "MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
 
@@ -93,10 +93,12 @@ class Context:
 
         `dry_run`: everything runs, including the database's own checks at the flush, then the transaction rolls back
         (M2 spec §8.5). The events the write recorded are numbered and stored right before the commit, as its last
-        step; after a commit with events, the database tells its listeners (M3 spec §5.1, §6.4).
+        step; after a commit with events, the database tells its listeners (M3 spec §5.1, §6.4), and after one that
+        queued jobs, this process's worker (§7.2).
         """
         s = self.db.session(self.tenant_id)
         token = _operation.set(s)
+        queued = False
         try:
             self.db.begin_write(s)
             yield s
@@ -106,6 +108,7 @@ class Context:
                 appended = 0
             else:
                 appended = events.append_pending(s, self.tenant_id, self.user.id, self.now())
+                queued = jobs.queued(s)
                 s.commit()
         except IntegrityError as error:
             s.rollback()
@@ -120,6 +123,8 @@ class Context:
             s.close()
         if appended:
             self.db.events_committed(self.tenant_id)
+        if queued:
+            self.db.jobs_queued()
 
     # --- authorization ------------------------------------------------------------------------------------------
 

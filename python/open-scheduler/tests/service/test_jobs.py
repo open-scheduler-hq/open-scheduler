@@ -1,0 +1,352 @@
+"""Jobs (M3 spec §7.1): queued in the write that causes them, claimed with a lease, run in a session of their own
+tenant, tried again on their kind's schedule, and pruned. A fixed clock drives every time."""
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import event as sqlalchemy_event
+from sqlalchemy import select
+
+from open_scheduler.hooks import User
+from open_scheduler.service import JobsRun, Scheduler, jobs
+from open_scheduler.service.context import Context
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Job, Workspace
+
+from .build import workspace
+
+T0 = datetime(2026, 12, 3, 9, tzinfo=UTC)
+ALICE = User(id="alice")
+KIND = "test.record"
+MINUTE = timedelta(minutes=1)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, by: timedelta) -> None:
+        self.now += by
+
+
+@dataclass(frozen=True)
+class Run:
+    tenant: str
+    payload: dict[str, Any]
+    attempt: int
+    workspaces: list[str]
+    actor: str
+
+
+class Recorder:
+    """The test kind: records each run, with the workspaces its context sees, then raises the next of `outcomes`
+    (None: succeeds)."""
+
+    def __init__(self) -> None:
+        self.runs: list[Run] = []
+        self.outcomes: list[Exception | None] = []
+
+    def __call__(self, running: jobs.Running) -> None:
+        with running.ctx.read() as s:
+            names = sorted(w.name for w in s.scalars(select(Workspace)))
+        job = running.job
+        self.runs.append(Run(job.tenant_id, job.payload, job.attempt, names, running.ctx.user.id))
+        outcome = self.outcomes.pop(0) if self.outcomes else None
+        if outcome is not None:
+            raise outcome
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def scheduler(db: Database, clock: Clock) -> Scheduler:
+    return Scheduler(db, load_entry_points=False, clock=clock)
+
+
+@pytest.fixture
+def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
+    recorder = Recorder()
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, retries=(MINUTE, 10 * MINUTE)))
+    return recorder
+
+
+def context(scheduler: Scheduler, tenant: str = "acme") -> Context:
+    return Context(scheduler.db, tenant, ALICE, None, scheduler.plugins, scheduler.clock)
+
+
+def queue(
+    scheduler: Scheduler,
+    tenant: str = "acme",
+    payload: dict[str, Any] | None = None,
+    *,
+    kind: str = KIND,
+    run_at: datetime | None = None,
+) -> None:
+    ctx = context(scheduler, tenant)
+    with ctx.write() as s:
+        jobs.queue(s, kind, payload or {}, now=ctx.now(), run_at=run_at)
+
+
+def stored(db: Database) -> list[Job]:
+    """Every tenant's jobs: `os_job` is a system table, which a session of any tenant reads whole."""
+    with db.session("any") as s:
+        return list(s.scalars(select(Job).order_by(Job.run_at, Job.created_at)))
+
+
+def test_a_job_is_queued_with_the_write_that_causes_it(scheduler: Scheduler, recorder: Recorder) -> None:
+    ctx = context(scheduler)
+    with pytest.raises(RuntimeError), ctx.write() as s:
+        jobs.queue(s, KIND, {"n": 1}, now=ctx.now())
+        raise RuntimeError("the write fails")
+    with ctx.write(dry_run=True) as s:
+        jobs.queue(s, KIND, {"n": 2}, now=ctx.now())
+    assert stored(scheduler.db) == []
+    with ctx.write() as s:
+        jobs.queue(s, KIND, {"n": 3}, now=ctx.now(), run_at=T0 + timedelta(hours=1))
+    [job] = stored(scheduler.db)
+    assert (job.tenant_id, job.kind, job.payload, job.status, job.attempts) == ("acme", KIND, {"n": 3}, "queued", 0)
+    assert (job.run_at, job.created_at) == (T0 + timedelta(hours=1), T0)
+    assert (job.locked_until, job.finished_at, job.last_error) == (None, None, None)
+
+
+def test_a_job_of_a_kind_nobody_runs_cant_be_queued(scheduler: Scheduler) -> None:
+    ctx = context(scheduler)
+    with pytest.raises(ValueError, match=r"unknown job kind 'no\.such'"), ctx.write() as s:
+        jobs.queue(s, "no.such", {}, now=ctx.now())
+    assert stored(scheduler.db) == []
+
+
+def test_a_commit_that_queued_jobs_wakes_the_jobs_listeners(
+    scheduler: Scheduler, recorder: Recorder, caplog: pytest.LogCaptureFixture
+) -> None:
+    woken: list[str] = []
+    remove = scheduler.db.add_jobs_listener(lambda: woken.append("first"))
+
+    def broken() -> None:
+        raise RuntimeError("listener broke")
+
+    remove_broken = scheduler.db.add_jobs_listener(broken)
+    scheduler.db.add_jobs_listener(lambda: woken.append("last"))
+    ctx = context(scheduler)
+    with ctx.write() as s:
+        jobs.queue(s, KIND, {"n": 1}, now=ctx.now())
+        jobs.queue(s, KIND, {"n": 2}, now=ctx.now())
+    assert woken == ["first", "last"]  # once per commit; one that raises is logged, and the others still run
+    assert "a jobs listener failed" in caplog.text
+    assert len(stored(scheduler.db)) == 2
+    with ctx.write() as s:
+        s.add(Workspace(name="Lab"))  # a write that queues nothing
+    with ctx.write(dry_run=True) as s:
+        jobs.queue(s, KIND, {}, now=ctx.now())
+    with pytest.raises(RuntimeError), ctx.write() as s:
+        jobs.queue(s, KIND, {}, now=ctx.now())
+        raise RuntimeError("the write fails")
+    assert woken == ["first", "last"]
+    remove()
+    remove_broken()
+    queue(scheduler)
+    assert woken == ["first", "last", "last"]
+
+
+def test_a_job_runs_in_a_session_of_its_own_tenant(scheduler: Scheduler, recorder: Recorder) -> None:
+    for tenant, name in (("acme", "Lab"), ("other", "Workshop")):
+        with scheduler.session(tenant, ALICE) as s:
+            workspace(s, name)
+        queue(scheduler, tenant, {"for": tenant})
+    assert scheduler.run_due_jobs() == JobsRun(done=2, retried=0, failed=0)
+    assert sorted((r.tenant, r.payload["for"], r.workspaces, r.actor, r.attempt) for r in recorder.runs) == [
+        ("acme", "acme", ["Lab"], "open-scheduler", 1),
+        ("other", "other", ["Workshop"], "open-scheduler", 1),
+    ]
+    assert [(j.status, j.attempts, j.finished_at, j.locked_until) for j in stored(scheduler.db)] == [
+        ("done", 1, T0, None)
+    ] * 2
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
+
+
+def test_a_job_waits_until_its_run_at(scheduler: Scheduler, recorder: Recorder, clock: Clock) -> None:
+    queue(scheduler, run_at=T0 + 30 * MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
+    clock.advance(30 * MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+
+
+def test_a_failing_job_runs_again_on_its_kinds_schedule_then_fails(
+    scheduler: Scheduler, recorder: Recorder, clock: Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    recorder.outcomes = [RuntimeError("boom 1"), RuntimeError("boom 2"), RuntimeError("boom 3")]
+    queue(scheduler)
+    with caplog.at_level(logging.ERROR):
+        assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    assert "boom 1" in caplog.text  # with its traceback
+    [job] = stored(scheduler.db)
+    assert (job.status, job.attempts, job.run_at, job.last_error) == ("queued", 1, T0 + MINUTE, "RuntimeError: boom 1")
+    assert job.locked_until is None
+    clock.advance(MINUTE - timedelta(seconds=1))
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
+    clock.advance(timedelta(seconds=1))
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    [job] = stored(scheduler.db)
+    assert (job.attempts, job.run_at, job.last_error) == (2, clock.now + 10 * MINUTE, "RuntimeError: boom 2")
+    clock.advance(10 * MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=1)
+    [job] = stored(scheduler.db)
+    assert (job.status, job.attempts, job.last_error) == ("failed", 3, "RuntimeError: boom 3")
+    assert (job.finished_at, job.locked_until) == (clock.now, None)
+    assert [r.attempt for r in recorder.runs] == [1, 2, 3]
+    clock.advance(timedelta(days=1))
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
+
+
+def test_retry_can_ask_for_a_later_time_and_give_up_fails_at_once(
+    scheduler: Scheduler, recorder: Recorder, clock: Clock
+) -> None:
+    hour = timedelta(hours=1)
+    recorder.outcomes = [
+        jobs.Retry("busy", not_before=T0 + hour),  # later than the schedule's minute: waits for it
+        jobs.Retry("busy again", not_before=T0 + hour),  # earlier than the schedule's 10 minutes: the schedule wins
+        None,
+    ]
+    queue(scheduler)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    [job] = stored(scheduler.db)
+    assert (job.run_at, job.last_error) == (T0 + hour, "busy")
+    clock.advance(hour)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    [job] = stored(scheduler.db)
+    assert (job.run_at, job.last_error) == (T0 + hour + 10 * MINUTE, "busy again")
+    clock.advance(10 * MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+
+    recorder.outcomes = [jobs.GiveUp("event 9 is gone")]
+    queue(scheduler, payload={"n": 2})
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=1)
+    gave_up = next(j for j in stored(scheduler.db) if j.payload == {"n": 2})
+    assert (gave_up.status, gave_up.attempts, gave_up.last_error) == ("failed", 1, "event 9 is gone")
+
+
+def test_a_wait_is_up_to_its_jitter_longer(scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(running: jobs.Running) -> None:
+        raise RuntimeError("down")
+
+    monkeypatch.setitem(jobs.KINDS, "test.jitter", jobs.Kind(down, retries=(10 * MINUTE,), jitter=0.1))
+    for n in range(20):
+        queue(scheduler, payload={"n": n}, kind="test.jitter")
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=20, failed=0)
+    waits = {job.run_at - T0 for job in stored(scheduler.db)}
+    assert all(10 * MINUTE <= wait <= 11 * MINUTE for wait in waits)
+    assert len(waits) > 1
+
+
+def test_a_job_whose_kind_is_gone_fails(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue(scheduler)
+    monkeypatch.delitem(jobs.KINDS, KIND)  # e.g. a plugin that queued it was uninstalled
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=1)
+    [job] = stored(scheduler.db)
+    assert (job.status, job.attempts, job.last_error) == ("failed", 1, "unknown job kind 'test.record'")
+    assert recorder.runs == []
+
+
+def test_a_lease_that_ran_out_is_claimed_again_and_the_late_outcome_is_dropped(
+    scheduler: Scheduler, recorder: Recorder, clock: Clock
+) -> None:
+    db = scheduler.db
+    queue(scheduler, payload={"n": 1})
+    [first] = jobs.claim(db, clock(), limit=10, lease=jobs.LEASE)
+    assert (first.tenant_id, first.kind, first.payload, first.attempt) == ("acme", KIND, {"n": 1}, 1)
+    [job] = stored(db)
+    assert (job.status, job.attempts, job.locked_until) == ("running", 1, T0 + jobs.LEASE)
+    clock.advance(jobs.LEASE - timedelta(seconds=1))
+    assert jobs.claim(db, clock(), limit=10, lease=jobs.LEASE) == []  # never twice at the same time
+    clock.advance(timedelta(seconds=1))
+    [second] = jobs.claim(db, clock(), limit=10, lease=jobs.LEASE)  # its worker crashed: the job runs again
+    assert (second.id, second.attempt) == (first.id, 2)
+    assert not jobs.finish(db, first, clock())
+    assert not jobs.retry(db, first, clock() + MINUTE, "late")
+    assert not jobs.fail(db, first, "late", clock())
+    [job] = stored(db)
+    assert (job.status, job.attempts, job.last_error) == ("running", 2, None)
+    assert jobs.finish(db, second, clock())
+    [job] = stored(db)
+    assert (job.status, job.finished_at, job.locked_until) == ("done", clock.now, None)
+    assert not jobs.finish(db, second, clock())  # an outcome is recorded once
+
+
+def test_a_claim_takes_at_most_its_limit_of_due_jobs_the_earliest_first(
+    scheduler: Scheduler, recorder: Recorder
+) -> None:
+    db = scheduler.db
+    for n, run_at in ((1, T0 - MINUTE), (2, T0 - 3 * MINUTE), (3, T0 - 2 * MINUTE), (4, T0 + MINUTE)):
+        queue(scheduler, payload={"n": n}, run_at=run_at)
+    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=2, lease=jobs.LEASE)] == [2, 3]
+    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=10, lease=jobs.LEASE)] == [1]
+    assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []
+
+
+def test_prune_deletes_done_jobs_after_7_days_and_failed_ones_after_30(
+    scheduler: Scheduler, recorder: Recorder
+) -> None:
+    db = scheduler.db
+    day = timedelta(days=1)
+    second = timedelta(seconds=1)
+    rows = [
+        ("done", T0 - 7 * day - second),  # deleted
+        ("done", T0 - 7 * day),
+        ("failed", T0 - 30 * day - second),  # deleted
+        ("failed", T0 - 29 * day),
+        ("queued", None),
+        ("running", None),
+    ]
+    with db.session("acme") as s:
+        for n, (status, finished_at) in enumerate(rows):
+            s.add(
+                Job(
+                    tenant_id="acme",
+                    kind=KIND,
+                    payload={"n": n},
+                    run_at=T0 - 40 * day,
+                    status=status,
+                    finished_at=finished_at,
+                )
+            )
+        s.commit()
+    assert jobs.prune(db, T0) == 2
+    assert sorted(job.payload["n"] for job in stored(db)) == [1, 3, 4, 5]
+    assert jobs.prune(db, T0) == 0
+
+
+def test_claiming_and_settling_on_sqlite_need_no_returning(scheduler: Scheduler, recorder: Recorder) -> None:
+    """SQLite has RETURNING only since 3.35 (part C review, I6): a claim selects the due jobs, updates them and reads
+    them back, in one BEGIN IMMEDIATE transaction."""
+    db = scheduler.db
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only")
+    queue(scheduler, payload={"n": 1})
+    queue(scheduler, payload={"n": 2})
+    statements: list[str] = []
+
+    def seen(conn: object, cursor: object, statement: str, *rest: object) -> None:
+        statements.append(statement)
+
+    sqlalchemy_event.listen(db.engine, "before_cursor_execute", seen)
+    try:
+        claimed = jobs.claim(db, T0, limit=10, lease=jobs.LEASE)
+        assert [(c.payload["n"], c.attempt) for c in claimed] == [(1, 1), (2, 1)]
+        assert jobs.finish(db, claimed[0], T0)
+        assert jobs.retry(db, claimed[1], T0 + MINUTE, "again")
+        assert jobs.prune(db, T0) == 0
+    finally:
+        sqlalchemy_event.remove(db.engine, "before_cursor_execute", seen)
+    assert statements
+    assert not [s for s in statements if "RETURNING" in s.upper()]

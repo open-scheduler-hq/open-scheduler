@@ -8,6 +8,7 @@ Without hooks, `authorize` always allows (scripts and tests). With hooks, every 
 """
 
 import uuid
+from collections import Counter
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -18,7 +19,7 @@ from ..hooks import Hooks, User
 from ..plugins import Plugins
 from ..schemas import TimelineOut
 from ..storage import Database
-from . import events
+from . import events, jobs
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
@@ -26,6 +27,7 @@ from .calendars import Calendars
 from .context import Context, system_clock
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
+from .jobs import JobsRun
 from .live import Live
 from .nodes import Nodes
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
@@ -37,7 +39,7 @@ from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .timeline import build_timeline
 from .workspaces import Workspaces
 
-__all__ = ["LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
+__all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
 
 
 class SchedulerSession:
@@ -139,6 +141,16 @@ class Scheduler:
             if gone:
                 deleted, tenants = deleted + gone, tenants + 1
         return PruneResult(deleted=deleted, tenants=tenants, before=before)
+
+    def run_due_jobs(self) -> JobsRun:
+        """Run the jobs that are due by the scheduler's clock, one after another in this thread, until none is due, and
+        say how they went (M3 spec §7.2); a job that comes due meanwhile, such as one a job queued, runs too. Tests and
+        the demo use it; hosts run a worker. Claims are as a worker's, so it can run beside workers."""
+        outcomes = Counter[jobs.Outcome]()
+        while claimed := jobs.claim(self.db, self.clock(), limit=1):
+            for job in claimed:
+                outcomes[jobs.run(self, job)] += 1
+        return JobsRun(done=outcomes["done"], retried=outcomes["retried"], failed=outcomes["failed"])
 
     def bootstrap_owner(self, tenant_id: str, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
         """Make `user_id` owner of the tenant without asking any hook (M3 spec §3.4); running it again changes nothing.

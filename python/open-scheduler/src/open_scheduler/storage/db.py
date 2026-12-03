@@ -1,14 +1,15 @@
 """`Database`: our sessions, the write transaction, row locks (spec §3.5, §4.4), and who hears of new events (M3 spec
-§6.4)."""
+§6.4) and of queued jobs (§7.2)."""
 
 import logging
 import sqlite3
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from typing import Any, Final, cast
 
-from sqlalchemy import Engine, create_engine, event, select, text
+from sqlalchemy import Connection, Engine, create_engine, event, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
@@ -45,6 +46,7 @@ class Database:
             raise ValueError(f"unsupported database {self.dialect_name!r}; use SQLite or PostgreSQL")
         self._sessions = sessionmaker(bind=self.engine, class_=OSSession, expire_on_commit=False)
         self._listeners: list[Callable[[str], None]] = []
+        self._job_listeners: list[Callable[[], None]] = []
         self._listeners_lock = threading.Lock()
 
     def add_commit_listener(self, listener: Callable[[str], None]) -> Callable[[], None]:
@@ -74,6 +76,45 @@ class Database:
                 _log.exception("an event listener failed")
         if self.dialect_name == "postgresql":
             self._announce(tenant_id)
+
+    def add_jobs_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call `listener()` after each commit through this `Database` that queued jobs, in the writer's thread: a
+        worker wakes at once for the jobs of its own process (M3 spec §7.2). Returns a function that removes it. A
+        listener that raises is logged; the write has committed, and the other listeners still run."""
+        with self._listeners_lock:
+            self._job_listeners.append(listener)
+
+        def remove() -> None:
+            with self._listeners_lock:
+                if listener in self._job_listeners:
+                    self._job_listeners.remove(listener)
+
+        return remove
+
+    def jobs_queued(self) -> None:
+        """Tell the jobs listeners that a commit queued jobs; called after the commit, and never fails the write."""
+        with self._listeners_lock:
+            listeners = list(self._job_listeners)
+        for listener in listeners:
+            try:
+                listener()
+            except Exception:
+                _log.exception("a jobs listener failed")
+
+    @contextmanager
+    def system_write(self) -> Generator[Connection]:
+        """A write transaction on the engine, outside any tenant, for the system tables (`os_job`, M3 spec §7.1):
+        READ COMMITTED on PostgreSQL, BEGIN IMMEDIATE on SQLite, as `begin_write`. Commits when the block ends, rolls
+        back if it raises."""
+        with self.engine.connect() as connection:
+            if self.dialect_name == "postgresql":
+                connection.execution_options(isolation_level="READ COMMITTED")
+            with connection.begin():
+                if self.dialect_name == "sqlite":
+                    dbapi = cast(sqlite3.Connection, connection.connection.dbapi_connection)
+                    if not dbapi.in_transaction:
+                        dbapi.execute("BEGIN IMMEDIATE")
+                yield connection
 
     def _announce(self, tenant_id: str) -> None:
         """`NOTIFY` in a transaction of its own, outside the write's, on a connection of the engine's pool."""
