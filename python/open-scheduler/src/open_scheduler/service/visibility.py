@@ -17,9 +17,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from ..engine.fields import FieldDef
+from ..errors import Forbidden
 from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, ResourceOut, SeriesOut
 from ..storage import OSSession
-from ..storage.models import Booking, BookingType
+from ..storage.models import Booking, BookingSeries, BookingType
 from .context import BookingTarget, Context, field_defs
 from .convert import booking_out
 
@@ -54,9 +55,19 @@ class Visibility:
         each, before asking about each of them."""
         self._ctx.prime_facts(self._s, targets)
 
+    def prime_rows(self, rows: Sequence[Booking] | Sequence[BookingSeries]) -> None:
+        """`prime` from stored bookings or series, as a list reads them (their allocations are loaded with them)."""
+        resource_ids = [a.resource_id for row in rows for a in row.allocations]
+        self._ctx.prime_ids(self._s, resource_ids, [row.booking_type_id for row in rows])
+
     def booking(self, target: BookingTarget) -> bool:
         """Whether the user may see the booking, draft or series template at all (`booking.view`)."""
         return self._ask("booking.view", target)
+
+    def require(self, target: BookingTarget) -> None:
+        """403 unless the user may see the booking (M3 spec §4.2: nobody acts on what they can't see)."""
+        if not self.booking(target):
+            raise Forbidden("booking.view is not allowed")
 
     def booking_fields(self, target: BookingTarget, defs: Sequence[FieldDef]) -> bool:
         """Whether the user may see the booking's private fields (`booking.view_private`), asked only when its type

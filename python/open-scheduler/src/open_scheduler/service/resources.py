@@ -33,6 +33,7 @@ from .context import (
     raise_issues,
 )
 from .convert import resource_out
+from .visibility import Visibility
 
 __all__ = ["Resources", "remove_node_keep_children"]
 
@@ -113,11 +114,13 @@ class Resources:
                 base = base.where(Resource.user_id == user_id)
             if q:
                 base = base.where(Resource.name.ilike(f"%{_like_escape(q)}%", escape="\\"))
-            return paginate(s, base, Resource, limit=limit, cursor=cursor, convert=resource_out)
+            visibility = Visibility(self._ctx, s)
+            return paginate(s, base, Resource, limit=limit, cursor=cursor, convert=lambda r: _shown(visibility, r))
 
     def get(self, id: uuid.UUID) -> ResourceOut:
+        """Private fields show only to users allowed `resource.view_private` (M3 spec §4.1)."""
         with self._ctx.read() as s:
-            return resource_out(get_or_404(s, Resource, id))
+            return _shown(Visibility(self._ctx, s), get_or_404(s, Resource, id))
 
     def create(self, data: ResourceIn) -> ResourceOut:
         with self._ctx.write() as s:
@@ -145,7 +148,7 @@ class Resources:
             )
             s.add(resource)
             _flush(s, data.user_id)
-            return resource_out(resource, defs)
+            return Visibility(self._ctx, s).redacted_resource(resource_out(resource, defs), defs)
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
         with self._ctx.write() as s:
@@ -176,7 +179,7 @@ class Resources:
                 setattr(resource, "meta" if name == "metadata" else name, value)
             _flush(s, changes.get("user_id"))
             s.expire(resource, ["resource_type"])
-            return resource_out(resource, defs)
+            return Visibility(self._ctx, s).redacted_resource(resource_out(resource, defs), defs)
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
@@ -205,3 +208,9 @@ class Resources:
                     .execution_options(synchronize_session=False)
                 )
             s.delete(resource)
+
+
+def _shown(visibility: Visibility, resource: Resource) -> ResourceOut:
+    """The resource as the user may see it: without private fields' values unless they may see them."""
+    defs = field_defs(resource.resource_type.field_defs)
+    return visibility.redacted_resource(resource_out(resource, defs), defs)

@@ -177,6 +177,21 @@ def test_booking_permissions(client: TestClient, hooks: HeaderHooks) -> None:
     problem(client.get(f"/v1/bookings/{booking['id']}"), 403, "forbidden")
 
 
+def test_a_booking_the_user_may_not_view_is_403_and_left_out_of_lists(client: TestClient, hooks: HeaderHooks) -> None:
+    """M3 spec §4.2, §4.4: reading one needs `booking.view`, and lists leave out what the user may not view."""
+    room = lab(client)
+    booking = book(client, room, at(9), at(10))
+    hooks.deny = {"booking.view"}
+    problem(client.get(f"/v1/bookings/{booking['id']}"), 403, "forbidden")
+    problem(client.get(f"/v1/bookings/{booking['id']}/history"), 403, "forbidden")
+    listed = call(
+        client, "GET", "/bookings", status=200, params={"workspace_id": room.workspace, "from": at(0), "to": at(23)}
+    )
+    assert listed == {"items": [], "next_cursor": None}
+    hooks.deny = set()
+    assert call(client, "GET", f"/bookings/{booking['id']}", status=200)["id"] == booking["id"]
+
+
 def test_list_by_window_by_external_id_and_by_page(client: TestClient) -> None:
     room = lab(client)
     ids = [book(client, room, at(h), at(h + 1), external_id=f"b{h}")["id"] for h in (8, 10, 12)]

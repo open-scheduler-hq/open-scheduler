@@ -47,6 +47,7 @@ from .context import (
 )
 from .convert import booking_out, status_change_out, workspace_out
 from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, usage_out, write_usage
+from .visibility import Visibility
 
 __all__ = ["Bookings"]
 
@@ -58,11 +59,16 @@ class Bookings:
     # --- reading ------------------------------------------------------------------------------------------------
 
     def get(self, id: uuid.UUID) -> BookingOut:
+        """`workspace.view`, then `booking.view` (403); private fields only with `booking.view_private` (M3 §4.4)."""
         with self._ctx.read() as s:
             booking = get_or_404(s, Booking, id)
             workspace = get_or_404(s, Workspace, booking.workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
-            return booking_out(booking)
+            defs = field_defs(booking.booking_type.field_defs)
+            shown = booking_out(booking, defs)
+            visibility = Visibility(self._ctx, s)
+            visibility.require(shown)
+            return visibility.redacted(shown, defs)
 
     # --- writing ------------------------------------------------------------------------------------------------
 
@@ -272,14 +278,19 @@ class Bookings:
             return booking_out(booking)
 
     def history(self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None) -> Page[StatusChangeOut]:
-        """Every status the booking has had, oldest first (`workspace.view`). Comments show only to the booking's
-        creator and to users allowed `booking.approve` on it (M2 spec §5.3)."""
+        """Every status the booking has had, oldest first (`workspace.view`, then `booking.view`). Comments show only
+        to users involved in the booking and to users allowed `booking.approve` on it (M3 spec §4.4)."""
         with self._ctx.read() as s:
             booking = get_or_404(s, Booking, id)
             workspace = get_or_404(s, Workspace, booking.workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
-            mine = booking.created_by is not None and booking.created_by == self._ctx.user.id
-            show = mine or self._ctx.allowed("booking.approve", booking_out(booking))
+            shown = booking_out(booking)
+            Visibility(self._ctx, s).require(shown)
+            show = (
+                self._ctx.hooks is None
+                or self._ctx.facts(s, shown).involved
+                or self._ctx.allowed("booking.approve", shown)
+            )
             base = select(BookingStatusChange).where(BookingStatusChange.booking_id == id)
             return paginate(
                 s,
@@ -370,9 +381,19 @@ class Bookings:
                 base = base.where(Booking.start_at < end, Booking.end_at > start)
             types = s.scalars(select(BookingType).where(BookingType.workspace_id == workspace_id))
             defs = {t.id: field_defs(t.field_defs) for t in types}
-            return paginate(
-                s, base, Booking, limit=limit, cursor=cursor, convert=lambda b: booking_out(b, defs[b.booking_type_id])
+            visibility = Visibility(self._ctx, s)
+            page = paginate(
+                s,
+                base,
+                Booking,
+                limit=limit,
+                cursor=cursor,
+                convert=lambda b: booking_out(b, defs[b.booking_type_id]),
+                keep=visibility.booking,
+                prime=visibility.prime_rows,
             )
+            items = [visibility.redacted(b, defs[b.booking_type_id]) for b in page.items]
+            return Page[BookingOut](items=items, next_cursor=page.next_cursor)
 
 
 def _booked_for(

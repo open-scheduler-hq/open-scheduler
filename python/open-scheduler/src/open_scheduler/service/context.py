@@ -160,10 +160,16 @@ class Context:
         """Read which users the resources of all these bookings are, and whether their types are private, in one
         query each, before asking about each of them (a timeline or a list asks about every booking it shows).
         Without hooks no check needs facts, so nothing is read."""
+        listed = list(targets)
+        self.prime_ids(
+            s, [a.resource_id for target in listed for a in target.resources], [t.booking_type_id for t in listed]
+        )
+
+    def prime_ids(self, s: OSSession, resource_ids: Sequence[uuid.UUID], type_ids: Sequence[uuid.UUID]) -> None:
+        """`prime_facts` from the ids alone: the resources' users and the types' privacy, in one query each."""
         if self.hooks is not None:
-            listed = list(targets)
-            self._resource_users(s, [a.resource_id for target in listed for a in target.resources])
-            self.private_types(s, [target.booking_type_id for target in listed])
+            self._resource_users(s, resource_ids)
+            self.private_types(s, type_ids)
 
     def _resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
         """The user each resource is, or None, for at least `ids`: each resource is read once per session."""
@@ -292,8 +298,10 @@ def paginate(
     cursor: str | None,
     convert: Callable[[M], Out],
     keep: Callable[[Out], bool] | None = None,
+    prime: Callable[[Sequence[M]], None] | None = None,
 ) -> Page[Out]:
-    """Items in id order after `cursor`. With `keep`, rows are scanned until `limit` items pass the filter."""
+    """Items in id order after `cursor`. With `keep`, rows are scanned until `limit` items pass the filter. `prime`
+    gets each batch of rows read before its rows are converted and kept (to read what `keep` needs in one query)."""
     check_limit(limit)
     after = decode_cursor(cursor)
     items: list[Out] = []
@@ -307,6 +315,8 @@ def paginate(
             if last is not None:
                 statement = statement.where(model.id > last)
             batch = list(s.scalars(statement))
+            if prime is not None and batch:
+                prime(batch)
             yield from batch
             if len(batch) < limit + 1:
                 return

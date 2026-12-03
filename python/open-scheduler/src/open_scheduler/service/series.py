@@ -71,6 +71,7 @@ from .context import (
 )
 from .convert import booking_out, series_out, workspace_out
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
+from .visibility import Visibility
 
 __all__ = ["Series"]
 
@@ -85,11 +86,17 @@ class Series:
     # --- reading ------------------------------------------------------------------------------------------------
 
     def get(self, id: uuid.UUID) -> SeriesOut:
+        """`workspace.view`, then `booking.view` of the template (403); private fields only with
+        `booking.view_private` (M3 spec §4.4)."""
         with self._ctx.read() as s:
             series = get_or_404(s, BookingSeries, id)
             workspace = get_or_404(s, Workspace, series.workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
-            return series_out(series)
+            defs = field_defs(series.booking_type.field_defs)
+            shown = series_out(series, defs)
+            visibility = Visibility(self._ctx, s)
+            visibility.require(shown)
+            return visibility.redacted(shown, defs)
 
     # --- writing ------------------------------------------------------------------------------------------------
 
@@ -500,14 +507,19 @@ class Series:
                 base = base.where(BookingSeries.external_id == external_id)
             types = s.scalars(select(BookingType).where(BookingType.workspace_id == workspace_id))
             defs = {t.id: field_defs(t.field_defs) for t in types}
-            return paginate(
+            visibility = Visibility(self._ctx, s)
+            page = paginate(
                 s,
                 base,
                 BookingSeries,
                 limit=limit,
                 cursor=cursor,
                 convert=lambda x: series_out(x, defs[x.booking_type_id]),
+                keep=visibility.booking,
+                prime=visibility.prime_rows,
             )
+            items = [visibility.redacted(x, defs[x.booking_type_id]) for x in page.items]
+            return Page[SeriesOut](items=items, next_cursor=page.next_cursor)
 
 
 # --- the template ---------------------------------------------------------------------------------------------------

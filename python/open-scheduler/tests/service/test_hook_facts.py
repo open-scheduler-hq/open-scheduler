@@ -115,7 +115,14 @@ def test_every_booking_check_carries_facts(s: SchedulerSession, hooks: Recorder,
     s.series.delete(again.id)
     checks = booking_checks(hooks)
     actions = {c.action for c in checks}
-    assert actions == {"booking.create", "booking.update", "booking.delete", "booking.approve", "booking.cancel"}
+    assert actions == {
+        "booking.create",
+        "booking.update",
+        "booking.delete",
+        "booking.approve",
+        "booking.cancel",
+        "booking.view",  # reading the history (M3 part B)
+    }
     assert all(c.booking is not None for c in checks), [c.action for c in checks if c.booking is None]
 
 
@@ -202,6 +209,7 @@ def test_workspace_id_comes_from_the_target(s: SchedulerSession, hooks: Recorder
     assert kinds == {
         ("booking.create", "BookingDraft", team.ws.id),
         ("workspace.view", "WorkspaceOut", team.ws.id),
+        ("booking.view", "BookingOut", team.ws.id),  # reading it (M3 part B)
         ("tenant.admin", "NoneType", None),
     }
 

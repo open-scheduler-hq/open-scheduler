@@ -47,6 +47,18 @@ def test_create_read_and_list_a_series(client: TestClient) -> None:
     assert [b["id"] for b in occurrences_of(client, place, made["id"])] == [b["id"] for b in made["bookings"]]
 
 
+def test_a_series_the_user_may_not_view_is_403_and_left_out_of_lists(client: TestClient, hooks: HeaderHooks) -> None:
+    """M3 spec §4.4: for a series, the template is the target of `booking.view`."""
+    place = lab(client)
+    made = create(client, "/series", series_body(place, when(7), when(7, 11)))
+    hooks.deny = {"booking.view"}
+    problem(client.get(f"/v1/series/{made['id']}"), 403, "forbidden")
+    assert call(client, "GET", "/series", status=200, params={"workspace_id": place.workspace})["items"] == []
+    assert occurrences_of(client, place, made["id"]) == []
+    hooks.deny = set()
+    assert call(client, "GET", f"/series/{made['id']}", status=200)["id"] == made["id"]
+
+
 def test_the_series_starts_at_its_first_occurrence(client: TestClient) -> None:
     place = lab(client)
     made = create(client, "/series", series_body(place, when(7), when(7, 11), rule="FREQ=WEEKLY;BYDAY=WE;COUNT=2"))
