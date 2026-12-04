@@ -1,10 +1,12 @@
 """The library's test plugin `notes` (M4 spec, part A): notes on bookings, in a tenant table whose key to `os_booking`
-cascades, and notes shared by link, in a system table. Every test database is migrated with it."""
+cascades, and notes shared by link, in a system table; routes for both; and the job kind `notes.remind`. Every test
+database is migrated with it."""
 
 from pathlib import Path
 
-from open_scheduler.plugins import PluginRoutes, hookimpl
+from open_scheduler.plugins import JobKind, PluginRoutes, hookimpl
 
+from .jobs import REMIND
 from .models import Note, Share
 from .routes import public, signed_in
 
@@ -22,6 +24,10 @@ class NotesPlugin:
     @hookimpl
     def api_routes(self) -> PluginRoutes:
         return PluginRoutes(router=signed_in, public=public)
+
+    @hookimpl
+    def job_kinds(self) -> list[JobKind]:
+        return [REMIND]
 
 
 NOTES = NotesPlugin()

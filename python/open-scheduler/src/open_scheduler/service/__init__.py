@@ -11,8 +11,8 @@ A plugin's handlers use the same session: the services, `authorize`, and `read()
 
 import threading
 import uuid
-from collections import Counter
-from collections.abc import Callable, Collection, Generator, Sequence
+from collections import ChainMap, Counter
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -230,22 +230,34 @@ class Scheduler:
         return PruneResult(deleted=deleted, tenants=tenants, before=before)
 
     @property
+    def kinds(self) -> Mapping[str, jobs.Kind]:
+        """The job kinds this scheduler runs: the core's (`jobs.KINDS`) and its plugins' (M4 spec §4.1). Its worker
+        and `run_due_jobs` claim only these; another process's scheduler, with other plugins, runs its own."""
+        return ChainMap(self.plugins.job_kinds, jobs.KINDS)
+
+    @property
     def worker_running(self) -> bool:
         """Whether this scheduler's worker runs: started by `start_worker`, `run_worker` or `create_app`'s first
-        request, and not stopped."""
-        return self._worker is not None
+        request, not stopped, and its claiming loop not ended (by `SystemExit`, for one; M4 spec §4.3)."""
+        worker = self._worker
+        return worker is not None and not worker.ended
 
     def start_worker(self, *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY) -> None:
         """Start a worker in this process, in threads of its own (M3 spec §7.2): `threads` (4) run the jobs of every
         tenant, as soon as a write through this scheduler queues them, and those of other processes when it checks,
         every `poll_every` (5 seconds); it prunes events and jobs at start, then daily. A host whose jobs should run
         right after a restart calls it at startup; `create_app` calls it at the first request. Starting it again does
-        nothing. Its threads end with the process: a job cut short runs again once its lease runs out (5 minutes)."""
+        nothing, unless its claiming loop ended: then a new worker replaces it. Its threads end with the process: a job
+        cut short runs again once its lease runs out (5 minutes)."""
         with self._worker_lock:
-            if self._worker is None:
-                worker = Worker(self, threads=threads, poll_every=poll_every)
-                worker.start()
-                self._worker = worker
+            ended = self._worker
+            if ended is not None and not ended.ended:
+                return
+            worker = Worker(self, threads=threads, poll_every=poll_every)
+            worker.start()
+            self._worker = worker
+        if ended is not None:
+            ended.stop(0)  # its pool threads end after the jobs they run
 
     def stop_worker(self, timeout: float | None = 30.0) -> bool:
         """Stop this scheduler's worker: it claims nothing more, and this waits up to `timeout` seconds (None: as long
@@ -263,9 +275,12 @@ class Scheduler:
         whether they finished. `open-scheduler worker` runs it. Raises `RuntimeError` if this scheduler's worker
         already runs."""
         with self._worker_lock:
-            if self._worker is not None:
+            ended = self._worker
+            if ended is not None and not ended.ended:
                 raise RuntimeError("this scheduler's worker already runs")
             worker = self._worker = Worker(self, threads=threads, poll_every=poll_every)
+        if ended is not None:
+            ended.stop(0)
         try:
             return worker.run(drain=drain)
         finally:
@@ -278,7 +293,7 @@ class Scheduler:
         say how they went (M3 spec §7.2); a job that comes due meanwhile, such as one a job queued, runs too. Tests and
         the demo use it; hosts run a worker. Claims are as a worker's, so it can run beside workers."""
         outcomes = Counter[jobs.Outcome]()
-        while claimed := jobs.claim(self.db, self.clock(), limit=1):
+        while claimed := jobs.claim(self.db, self.clock(), limit=1, kinds=self.kinds):
             for job in claimed:
                 outcomes[jobs.run(self, job)] += 1
         return JobsRun(done=outcomes["done"], retried=outcomes["retried"], failed=outcomes["failed"])

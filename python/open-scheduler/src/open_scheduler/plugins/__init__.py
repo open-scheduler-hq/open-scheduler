@@ -25,7 +25,8 @@ from .spec import BookingCheck, Finding, hookimpl
 
 if TYPE_CHECKING:
     from ..api.plugin_routes import Public, Session, public_router, router
-    from ..service.jobs import GiveUp, Retry
+    from ..service.jobs import GiveUp, Retry, Running
+    from ..service.plugin_jobs import queue
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -45,10 +46,12 @@ __all__ = [
     "Plugins",
     "Public",
     "Retry",
+    "Running",
     "Session",
     "SystemTable",
     "hookimpl",
     "public_router",
+    "queue",
     "router",
 ]
 
@@ -56,8 +59,10 @@ _LAZY: dict[str, str] = {
     "GiveUp": "open_scheduler.service.jobs",
     "Public": "open_scheduler.api.plugin_routes",
     "Retry": "open_scheduler.service.jobs",
+    "Running": "open_scheduler.service.jobs",
     "Session": "open_scheduler.api.plugin_routes",
     "public_router": "open_scheduler.api.plugin_routes",
+    "queue": "open_scheduler.service.plugin_jobs",
     "router": "open_scheduler.api.plugin_routes",
 }
 

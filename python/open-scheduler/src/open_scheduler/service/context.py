@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypeVar
+from typing import Any, Final, TypeVar
 
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
@@ -23,7 +23,16 @@ from ..storage.base import MainEntity, Record
 from ..storage.models import QuotaGrant
 from . import access, events, jobs
 
-__all__ = ["EARLIEST_CALENDAR_TIME", "LATEST_CALENDAR_TIME", "MAX_LIMIT", "MAX_WINDOW", "Context", "system_clock"]
+__all__ = [
+    "CONTEXT_KEY",
+    "EARLIEST_CALENDAR_TIME",
+    "LATEST_CALENDAR_TIME",
+    "MAX_LIMIT",
+    "MAX_WINDOW",
+    "WRITE_KEY",
+    "Context",
+    "system_clock",
+]
 
 MAX_LIMIT = 1000
 MAX_WINDOW = timedelta(days=400)
@@ -39,7 +48,8 @@ Out = TypeVar("Out")
 # The session of the operation that is running, so authorization can read the user's role assignments and the users
 # of a booking's resources in it (M3 spec §3): once per operation, cached in the session's `info`.
 _operation: ContextVar[OSSession | None] = ContextVar("open_scheduler_operation", default=None)
-_OWNER = "open_scheduler.context"  # the context whose operation a session is
+CONTEXT_KEY: Final = "open_scheduler.context"  # in an operation's session `info`: the context whose operation it is
+WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
@@ -81,12 +91,13 @@ class Context:
     @contextmanager
     def read(self) -> Generator[OSSession]:
         s = self.db.session(self.tenant_id)
-        s.info[_OWNER] = self
+        s.info[CONTEXT_KEY] = self
         token = _operation.set(s)
         try:
             yield s
         finally:
             _operation.reset(token)
+            del s.info[CONTEXT_KEY]
             s.close()
 
     @contextmanager
@@ -99,7 +110,8 @@ class Context:
         queued jobs, this process's worker (§7.2).
         """
         s = self.db.session(self.tenant_id)
-        s.info[_OWNER] = self
+        s.info[CONTEXT_KEY] = self
+        s.info[WRITE_KEY] = True
         token = _operation.set(s)
         queued = False
         try:
@@ -123,6 +135,7 @@ class Context:
             raise
         finally:
             _operation.reset(token)
+            del s.info[CONTEXT_KEY], s.info[WRITE_KEY]
             s.close()
         if last_seq:
             self.db.events_committed(self.tenant_id, last_seq)
@@ -135,7 +148,7 @@ class Context:
         `session.authorize` asks (M4 spec §3). Another context's operation is never borrowed: its cached role
         assignments are another user's."""
         s = _operation.get()
-        if s is not None and s.info.get(_OWNER) is self:
+        if s is not None and s.info.get(CONTEXT_KEY) is self:
             yield s
             return
         with self.read() as s:

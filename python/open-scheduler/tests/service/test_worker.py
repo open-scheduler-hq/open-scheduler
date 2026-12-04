@@ -16,7 +16,7 @@ from open_scheduler.hooks import User
 from open_scheduler.ids import uuid7
 from open_scheduler.plugins import Plugins
 from open_scheduler.schemas import WebhookIn, WorkspaceIn
-from open_scheduler.service import Scheduler, jobs
+from open_scheduler.service import Scheduler, jobs, worker
 from open_scheduler.service.context import Context
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, WebhookAttempt
@@ -122,6 +122,102 @@ def test_the_worker_outlives_a_database_that_is_briefly_gone(
     scheduler.start_worker(poll_every=timedelta(milliseconds=50))
     eventually(lambda: kind.ran == [{"n": 1}])
     assert caplog.text.count("could not claim jobs") == 1  # the first failure in a row; the rest go to debug
+
+
+def test_a_job_raising_system_exit_fails_its_attempt_and_the_worker_goes_on(
+    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M4 spec §4.3 (M3 minor M1): SystemExit from a job costs an attempt, never a pool thread."""
+    attempts: list[int] = []
+
+    def exits_once(running: jobs.Running) -> None:
+        attempts.append(running.job.attempt)
+        if running.job.attempt == 1:
+            raise SystemExit(3)
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(exits_once, retries=(timedelta(0),)))
+    scheduler.start_worker(threads=1, poll_every=timedelta(milliseconds=50))
+    queue(scheduler.db, n=1)
+    eventually(lambda: statuses(scheduler.db) == ["done"])
+    assert attempts == [1, 2]
+    queue(scheduler.db, n=2)  # the one pool thread still runs jobs
+    eventually(lambda: statuses(scheduler.db) == ["done", "done"])
+    assert scheduler.worker_running
+
+
+def test_the_claiming_loop_outlives_an_error_in_a_cycle(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """M3 minor M9: an unexpected error in a cycle is logged, and the loop goes on after `RECOVER_AFTER`."""
+    monkeypatch.setattr(worker, "RECOVER_AFTER", timedelta(milliseconds=50))
+    claim = worker.Worker._claim  # pyright: ignore[reportPrivateUsage]
+    failures = [RuntimeError("a bug in the cycle")]
+
+    def flaky(self: worker.Worker) -> None:
+        if failures:
+            raise failures.pop()
+        claim(self)
+
+    monkeypatch.setattr(worker.Worker, "_claim", flaky)
+    queue(scheduler.db, n=1)
+    scheduler.start_worker(poll_every=LONG)
+    eventually(lambda: kind.ran == [{"n": 1}])
+    assert "a bug in the cycle" in caplog.text
+    assert scheduler.worker_running
+
+
+def test_a_base_exception_ends_the_claiming_loop_and_a_new_worker_can_start(
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`worker_running` is True only while the loop runs (M4 spec §4.3), and the end is logged (a thread's SystemExit
+    is otherwise silent); `start_worker` replaces a worker whose loop ended."""
+    claim = worker.Worker._claim  # pyright: ignore[reportPrivateUsage]
+    exits = [SystemExit(1)]
+
+    def exit_once(self: worker.Worker) -> None:
+        if exits:
+            raise exits.pop()
+        claim(self)
+
+    monkeypatch.setattr(worker.Worker, "_claim", exit_once)
+    scheduler.start_worker(poll_every=LONG)
+    eventually(lambda: not scheduler.worker_running)
+    assert "the worker stopped claiming jobs" in caplog.text
+    scheduler.start_worker(poll_every=timedelta(milliseconds=50))
+    assert scheduler.worker_running
+    queue(scheduler.db, n=1)
+    eventually(lambda: kind.ran == [{"n": 1}])
+
+
+def test_maintenance_fails_the_jobs_no_worker_has_known_for_30_days(db: Database, kind: Kind) -> None:
+    """M4 spec §4.3: a kind no worker knows fails after 30 days due; a known kind's old job runs."""
+    now = datetime(2026, 12, 3, 9, tzinfo=UTC)
+    with db.session("any") as s:
+        for job_kind, age in (("ghost.x", 31), ("ghost.y", 29), (KIND, 31)):
+            s.add(
+                Job(
+                    tenant_id="acme",
+                    kind=job_kind,
+                    payload={"age": age},
+                    run_at=now - timedelta(days=age),
+                    status="queued",
+                    attempts=0,
+                    created_at=now - timedelta(days=age),
+                )
+            )
+        s.commit()
+    scheduler = Scheduler(db, load_entry_points=False, clock=lambda: now)
+    try:
+        scheduler.start_worker(poll_every=LONG)
+        eventually(lambda: kind.ran == [{"age": 31}])
+
+        def settled() -> dict[str, str]:
+            with db.session("any") as s:
+                return {job.kind: job.status for job in s.scalars(select(Job))}
+
+        eventually(lambda: settled() == {"ghost.x": "failed", "ghost.y": "queued", KIND: "done"})
+    finally:
+        scheduler.stop_worker()
 
 
 def test_stop_waits_for_the_running_jobs_and_claims_nothing_more(scheduler: Scheduler, kind: Kind) -> None:

@@ -79,7 +79,7 @@ def test_claims_at_once_never_share_a_job(db: Database, other: Database, ran: li
 
     def claimer(database: Database) -> Callable[[], None]:
         def claim() -> None:
-            while got := jobs.claim(database, T0, limit=5, lease=jobs.LEASE):
+            while got := jobs.claim(database, T0, limit=5, kinds=jobs.KINDS, lease=jobs.LEASE):
                 with lock:
                     claimed.extend(job.id for job in got)
 

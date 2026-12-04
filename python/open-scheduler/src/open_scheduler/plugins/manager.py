@@ -13,11 +13,13 @@ startup with a `PluginError` that names the plugin.
 """
 
 import logging
+import math
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import TYPE_CHECKING, TypeVar, cast
 
 import pluggy
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -40,6 +42,9 @@ from .declarations import (
     PluginRoutes,
 )
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
+
+if TYPE_CHECKING:
+    from ..service.jobs import Kind
 
 __all__ = ["ENTRY_POINT_GROUP", "ActivePlugin", "IncompatiblePluginError", "Plugins"]
 
@@ -147,6 +152,23 @@ def _check_callable(plugin: str, declaration: object, attribute: str, *, optiona
         return
     name = getattr(declaration, "name", "?")
     raise PluginError(f"plugin {plugin!r}: {attribute} of {name!r} must be a function, not {value!r}")
+
+
+def _check_schedule(plugin: str, declaration: JobKind | EventHandler) -> None:
+    """A job kind's or handler's retries are waits (timedeltas of zero or more), and its jitter a finite number of zero
+    or more: a bad schedule would otherwise surface at the first failed attempt, as a job that can't settle."""
+    retries = cast(object, declaration.retries)  # what an untyped plugin passed
+    waits = list(cast(Sequence[object], retries)) if isinstance(retries, (tuple, list)) else None
+    if waits is None or not all(isinstance(wait, timedelta) and wait >= timedelta(0) for wait in waits):
+        raise PluginError(
+            f"plugin {plugin!r}: the retries of {declaration.name!r} must be a tuple of timedeltas of zero or more, "
+            f"not {retries!r}"
+        )
+    jitter = cast(object, declaration.jitter)
+    if isinstance(jitter, bool) or not isinstance(jitter, (int, float)) or not math.isfinite(jitter) or jitter < 0:
+        raise PluginError(
+            f"plugin {plugin!r}: the jitter of {declaration.name!r} must be a number of zero or more, not {jitter!r}"
+        )
 
 
 class Plugins:
@@ -296,9 +318,16 @@ class Plugins:
         for plugin, job_kind in self.job_kind_declarations:
             _check_callable(plugin, job_kind, "run")
             _check_callable(plugin, job_kind, "lane", optional=True)
+            _check_schedule(plugin, job_kind)
         for plugin, handler in self.handler_declarations:
             _check_callable(plugin, handler, "run")
+            _check_schedule(plugin, handler)
         _check_unique([*self.job_kind_declarations, *self.handler_declarations], "job kind or event handler")
+        from ..service.plugin_jobs import kinds_of  # the service package imports this one
+
+        self.job_kinds: dict[str, Kind] = kinds_of(self.job_kind_declarations)
+        """The plugins' job kinds as the worker runs them, by name (M4 spec §4.1)."""
+        self.handler_names: frozenset[str] = frozenset(handler.name for _, handler in self.handler_declarations)
 
         self.permission_declarations: tuple[tuple[str, Permission], ...] = tuple(
             self._declared("permissions", Permission, "permission")

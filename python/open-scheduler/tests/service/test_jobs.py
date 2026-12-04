@@ -247,15 +247,84 @@ def test_a_wait_is_up_to_its_jitter_longer(scheduler: Scheduler, monkeypatch: py
     assert len(waits) > 1
 
 
-def test_a_job_whose_kind_is_gone_fails(
+def test_a_job_whose_kind_this_process_doesnt_know_waits(
     scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """M4 spec §4.3: a process without the plugin that queued a job never claims it (a rolling deploy, an API process
+    without the plugin); a worker that knows the kind runs it, or maintenance fails it after 30 days."""
     queue(scheduler)
-    monkeypatch.delitem(jobs.KINDS, KIND)  # e.g. a plugin that queued it was uninstalled
-    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=1)
+    monkeypatch.delitem(jobs.KINDS, KIND)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
+    [job] = stored(scheduler.db)
+    assert (job.status, job.attempts) == ("queued", 0)
+    assert recorder.runs == []
+
+
+def test_a_claimed_job_whose_kind_is_gone_fails(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kind gone between the claim and the run (a scheduler's kinds changed under it) fails the job."""
+    queue(scheduler)
+    [claimed] = jobs.claim(scheduler.db, T0, limit=1, kinds={KIND})
+    monkeypatch.delitem(jobs.KINDS, KIND)
+    assert jobs.run(scheduler, claimed) == "failed"
     [job] = stored(scheduler.db)
     assert (job.status, job.attempts, job.last_error) == ("failed", 1, "unknown job kind 'test.record'")
     assert recorder.runs == []
+
+
+def test_a_claim_takes_only_the_kinds_it_is_given(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(jobs.KINDS, "test.other", jobs.Kind(recorder))
+    queue(scheduler, payload={"n": 1})
+    queue(scheduler, payload={"n": 2}, kind="test.other")
+    assert jobs.claim(scheduler.db, T0, limit=10, kinds=()) == []
+    [first] = jobs.claim(scheduler.db, T0, limit=10, kinds={"test.other", "test.unrelated"})
+    assert (first.kind, first.payload) == ("test.other", {"n": 2})
+    [second] = jobs.claim(scheduler.db, T0, limit=10, kinds=jobs.KINDS)
+    assert (second.kind, second.payload) == (KIND, {"n": 1})
+
+
+def test_fail_unknown_fails_the_jobs_no_worker_has_known_for_30_days(scheduler: Scheduler, recorder: Recorder) -> None:
+    """The worker's daily maintenance (M4 spec §4.3): a job of a kind it doesn't know fails once it has been due for
+    more than 30 days, queued (`run_at`) or claimed by a worker that's gone (`locked_until`)."""
+    day = timedelta(days=1)
+
+    def job(kind: str, status: str, *, run_at: datetime, locked_until: datetime | None = None) -> Job:
+        return Job(
+            tenant_id="acme", kind=kind, payload={}, run_at=run_at, status=status, attempts=0, locked_until=locked_until
+        )
+
+    with scheduler.db.session("any") as s:
+        s.add_all(
+            [
+                job("ghost.queued", "queued", run_at=T0 - 31 * day),
+                job("ghost.running", "running", run_at=T0 - 40 * day, locked_until=T0 - 31 * day),
+                job("ghost.recent", "queued", run_at=T0 - 29 * day),
+                job("ghost.leased", "running", run_at=T0 - 40 * day, locked_until=T0 - 29 * day),
+                job("ghost.done", "done", run_at=T0 - 40 * day),
+                job(KIND, "queued", run_at=T0 - 31 * day),
+            ]
+        )
+        s.commit()
+    assert jobs.fail_unknown(scheduler.db, T0, jobs.KINDS) == 2
+    by_kind = {job.kind: job for job in stored(scheduler.db)}
+    for kind in ("ghost.queued", "ghost.running"):
+        found = by_kind[kind]
+        assert (found.status, found.last_error, found.finished_at, found.locked_until) == (
+            "failed",
+            "no worker knows this job's kind",
+            T0,
+            None,
+        )
+    assert {kind: job.status for kind, job in by_kind.items() if kind not in ("ghost.queued", "ghost.running")} == {
+        "ghost.recent": "queued",
+        "ghost.leased": "running",
+        "ghost.done": "done",
+        KIND: "queued",
+    }
+    assert jobs.fail_unknown(scheduler.db, T0, jobs.KINDS) == 0
 
 
 def test_a_lease_that_ran_out_is_claimed_again_and_the_late_outcome_is_dropped(
@@ -263,14 +332,15 @@ def test_a_lease_that_ran_out_is_claimed_again_and_the_late_outcome_is_dropped(
 ) -> None:
     db = scheduler.db
     queue(scheduler, payload={"n": 1})
-    [first] = jobs.claim(db, clock(), limit=10, lease=jobs.LEASE)
+    [first] = jobs.claim(db, clock(), limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)
     assert (first.tenant_id, first.kind, first.payload, first.attempt) == ("acme", KIND, {"n": 1}, 1)
     [job] = stored(db)
     assert (job.status, job.attempts, job.locked_until) == ("running", 1, T0 + jobs.LEASE)
     clock.advance(jobs.LEASE - timedelta(seconds=1))
-    assert jobs.claim(db, clock(), limit=10, lease=jobs.LEASE) == []  # never twice at the same time
+    assert jobs.claim(db, clock(), limit=10, kinds=jobs.KINDS, lease=jobs.LEASE) == []  # never twice at the same time
     clock.advance(timedelta(seconds=1))
-    [second] = jobs.claim(db, clock(), limit=10, lease=jobs.LEASE)  # its worker crashed: the job runs again
+    # its worker crashed: the job runs again
+    [second] = jobs.claim(db, clock(), limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)
     assert (second.id, second.attempt) == (first.id, 2)
     assert not jobs.finish(db, first, clock())
     assert not jobs.retry(db, first, clock() + MINUTE, "late")
@@ -289,9 +359,9 @@ def test_a_claim_takes_at_most_its_limit_of_due_jobs_the_earliest_first(
     db = scheduler.db
     for n, run_at in ((1, T0 - MINUTE), (2, T0 - 3 * MINUTE), (3, T0 - 2 * MINUTE), (4, T0 + MINUTE)):
         queue(scheduler, payload={"n": n}, run_at=run_at)
-    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=2, lease=jobs.LEASE)] == [2, 3]
-    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=10, lease=jobs.LEASE)] == [1]
-    assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []
+    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=2, kinds=jobs.KINDS, lease=jobs.LEASE)] == [2, 3]
+    assert [c.payload["n"] for c in jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)] == [1]
+    assert jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE) == []
 
 
 def test_a_tenants_jobs_in_one_lane_run_one_at_a_time_the_earliest_due_first(
@@ -312,18 +382,19 @@ def test_a_tenants_jobs_in_one_lane_run_one_at_a_time_the_earliest_due_first(
     ):
         queue(scheduler, tenant, {"n": n, "lane": lane}, run_at=T0 - minutes * MINUTE)
     assert {job.payload["n"]: job.lane for job in stored(db)} == {1: "a", 2: "a", 3: "a", 4: "b", 5: "a", 6: None}
-    first = {c.payload["n"]: c for c in jobs.claim(db, T0, limit=10, lease=jobs.LEASE)}
+    first = {c.payload["n"]: c for c in jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)}
     assert sorted(first) == [3, 4, 5, 6]
-    assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []  # acme's lane "a" runs 3: 2 and 1 wait
+    # acme's lane "a" runs 3: 2 and 1 wait
+    assert jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE) == []
     for n in (4, 5, 6):
         assert jobs.finish(db, first[n], T0)
-    assert jobs.claim(db, T0, limit=10, lease=jobs.LEASE) == []
+    assert jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE) == []
     assert jobs.retry(db, first[3], T0 + MINUTE, "failed")  # 3 comes due again after the lane's other jobs
-    [two] = jobs.claim(db, T0, limit=10, lease=jobs.LEASE)
+    [two] = jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)
     assert two.payload["n"] == 2
     # 2's worker crashed: the lane waits until its lease runs out, then 2 runs again, before 1 and 3
-    assert jobs.claim(db, T0 + jobs.LEASE - timedelta(seconds=1), limit=10, lease=jobs.LEASE) == []
-    [again] = jobs.claim(db, T0 + jobs.LEASE, limit=10, lease=jobs.LEASE)
+    assert jobs.claim(db, T0 + jobs.LEASE - timedelta(seconds=1), limit=10, kinds=jobs.KINDS, lease=jobs.LEASE) == []
+    [again] = jobs.claim(db, T0 + jobs.LEASE, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)
     assert (again.id, again.attempt) == (two.id, 2)
 
 
@@ -385,7 +456,7 @@ def test_claiming_and_settling_on_sqlite_need_no_returning(scheduler: Scheduler,
 
     sqlalchemy_event.listen(db.engine, "before_cursor_execute", seen)
     try:
-        claimed = jobs.claim(db, T0, limit=10, lease=jobs.LEASE)
+        claimed = jobs.claim(db, T0, limit=10, kinds=jobs.KINDS, lease=jobs.LEASE)
         assert [(c.payload["n"], c.attempt) for c in claimed] == [(1, 1), (2, 1)]
         assert jobs.finish(db, claimed[0], T0)
         assert jobs.retry(db, claimed[1], T0 + MINUTE, "again")

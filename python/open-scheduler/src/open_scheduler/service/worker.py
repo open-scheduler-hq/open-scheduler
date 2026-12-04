@@ -1,9 +1,11 @@
 """The worker (M3 spec §7.2): runs the due jobs of every tenant on a small pool of threads.
 
-One thread claims jobs, at most as many as the pool has free threads, and hands them to the pool, which runs each with
-`jobs.run`. It claims again when a job ends, when a commit through its scheduler's database queued jobs, and at least
-every `poll_every` (5 seconds), which finds the jobs other processes queue and those whose time came. When it starts,
-then every 24 hours, it prunes events and jobs.
+One thread claims jobs of its scheduler's kinds, at most as many as the pool has free threads, and hands them to the
+pool, which runs each with `jobs.run`. It claims again when a job ends, when a commit through its scheduler's database
+queued jobs, and at least every `poll_every` (5 seconds), which finds the jobs other processes queue and those whose
+time came. When it starts, then every 24 hours, it prunes events and jobs, and fails the jobs whose kind no worker has
+known for 30 days (M4 spec §4.3). An unexpected error in a cycle is logged, and the loop goes on `RECOVER_AFTER` later;
+a `BaseException` (`SystemExit`, `KeyboardInterrupt`) ends it.
 
 Its threads are daemon threads, since a mounted app gets no shutdown event: they end with the process, and a job cut
 short keeps its claim until the lease runs out, then runs again (at least once, §7.1).
@@ -21,11 +23,12 @@ from . import delivery, jobs
 if TYPE_CHECKING:
     from . import Scheduler
 
-__all__ = ["MAINTAIN_EVERY", "POLL_EVERY", "THREADS", "Worker"]
+__all__ = ["MAINTAIN_EVERY", "POLL_EVERY", "RECOVER_AFTER", "THREADS", "Worker"]
 
 THREADS: Final = 4
 POLL_EVERY: Final = timedelta(seconds=5)
 MAINTAIN_EVERY: Final = timedelta(days=1)
+RECOVER_AFTER = timedelta(seconds=5)  # the wait after an unexpected error in a cycle; tests make it short
 
 _log = logging.getLogger(__name__)
 
@@ -53,10 +56,21 @@ class Worker:
         self._maintain_at = 0.0  # `time.monotonic()` of the next pruning: at once
         self._failing: set[str] = set()
 
+    @property
+    def ended(self) -> bool:
+        """Whether the claiming loop ended: stopped, interrupted, or ended by a `BaseException` such as `SystemExit`."""
+        return self._ended.is_set()
+
     def start(self) -> None:
         """Claim in a thread of its own."""
-        self._thread = threading.Thread(target=self._loop, name="open-scheduler-worker", daemon=True)
+        self._thread = threading.Thread(target=self._loop_in_thread, name="open-scheduler-worker", daemon=True)
         self._thread.start()
+
+    def _loop_in_thread(self) -> None:
+        try:
+            self._loop()
+        except BaseException:  # SystemExit and the like: a thread has no one to raise them to, and Python ignores them
+            _log.critical("the worker stopped claiming jobs: its loop ended", exc_info=True)
 
     def run(self, *, drain: float | None) -> bool:
         """Claim in the calling thread until `stop()` (from another thread) or KeyboardInterrupt, then wait up to
@@ -86,8 +100,14 @@ class Worker:
                 self._pool.append(thread)
             while not self._stopping.is_set():
                 self._wake.clear()
-                self._maintain()
-                self._claim()
+                try:
+                    self._maintain()
+                    self._claim()
+                except Exception:  # a bug, or worse than a database that's gone: log it, wait, go on (M4 spec §4.3)
+                    wait = RECOVER_AFTER.total_seconds()
+                    _log.exception("the worker's cycle failed; it goes on in %g seconds", wait)
+                    self._stopping.wait(wait)
+                    continue
                 self._wake.wait(self._poll)
         finally:
             remove()
@@ -100,7 +120,7 @@ class Worker:
             return
         scheduler = self._scheduler
         try:
-            claimed = jobs.claim(scheduler.db, scheduler.clock(), limit=free)
+            claimed = jobs.claim(scheduler.db, scheduler.clock(), limit=free, kinds=scheduler.kinds)
         except Exception:
             self._trouble("could not claim jobs")
             return
@@ -111,8 +131,8 @@ class Worker:
             self._todo.put(job)
 
     def _maintain(self) -> None:
-        """Prune events (M3 spec §5.4), jobs (§7.1) and webhook attempts (§7.5) when it's time: at start, then
-        daily."""
+        """Prune events (M3 spec §5.4), jobs (§7.1) and webhook attempts (§7.5), and fail the jobs no worker has known
+        for 30 days (M4 spec §4.3), when it's time: at start, then daily."""
         if time.monotonic() < self._maintain_at:
             return
         scheduler = self._scheduler
@@ -120,18 +140,21 @@ class Worker:
             events = scheduler.prune_events()
             pruned_jobs = jobs.prune(scheduler.db, scheduler.clock())
             attempts = delivery.prune_attempts(scheduler.db, scheduler.clock())
+            unknown = jobs.fail_unknown(scheduler.db, scheduler.clock(), scheduler.kinds)
         except Exception:
             self._trouble("could not prune")
             return
         self._fine("could not prune")
         self._maintain_at = time.monotonic() + MAINTAIN_EVERY.total_seconds()
         _log.info("the worker pruned %d events, %d jobs and %d webhook attempts", events.deleted, pruned_jobs, attempts)
+        if unknown:
+            _log.warning("the worker failed %d jobs whose kind no worker has known for 30 days", unknown)
 
     def _work(self) -> None:
         while (job := self._todo.get()) is not None:
             try:
                 jobs.run(self._scheduler, job)
-            except Exception:  # the outcome couldn't be recorded: the claim holds until its lease runs out
+            except (Exception, SystemExit):  # the outcome wasn't recorded: the claim holds until its lease runs out
                 _log.exception("the worker could not record how job %s went; it runs again after its lease", job.id)
             finally:
                 with self._idle:

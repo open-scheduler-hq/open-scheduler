@@ -3,6 +3,7 @@ they're imported, replacing a built-in plugin, versions, `unavailable`, and the 
 
 import json
 import logging
+import math
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -314,6 +315,32 @@ def test_job_kinds_and_handlers_share_their_names() -> None:
                 "notes", job_kinds=[JobKind("notes.audit", _run)], event_handlers=[EventHandler("notes.audit", _run)]
             )
         )
+
+
+SCHEDULES: dict[str, dict[str, object]] = {
+    "a wait that isn't a timedelta": {"retries": (5,)},
+    "a negative wait": {"retries": (timedelta(minutes=1), -timedelta(seconds=1))},
+    "waits that aren't a sequence": {"retries": timedelta(minutes=1)},
+    "a negative jitter": {"jitter": -0.5},
+    "a jitter that isn't a number": {"jitter": "a lot"},
+    "an infinite jitter": {"jitter": math.inf},
+    "a jitter that is a bool": {"jitter": True},
+}
+
+
+@pytest.mark.parametrize("hook", ["job_kinds", "event_handlers"])
+@pytest.mark.parametrize("case", sorted(SCHEDULES))
+def test_a_retry_schedule_is_waits_and_a_jitter(hook: str, case: str) -> None:
+    """A bad schedule stops startup, instead of a job that can't settle at its first failed attempt."""
+    make = JobKind if hook == "job_kinds" else EventHandler
+    declared = make("notes.x", _run, **SCHEDULES[case])  # pyright: ignore[reportArgumentType]
+    with pytest.raises(PluginError, match=r"plugin 'notes': the (retries|jitter) of 'notes\.x'"):
+        load(plugin("notes", **{hook: [declared]}))
+
+
+def test_a_retry_schedule_may_be_a_list_with_waits_of_zero() -> None:
+    kind = JobKind("notes.x", _run, retries=[timedelta(0), timedelta(minutes=5)], jitter=1)  # pyright: ignore[reportArgumentType]
+    assert load(plugin("notes", job_kinds=[kind])).names == ["notes"]
 
 
 def test_a_permission_and_an_action_may_share_a_name() -> None:

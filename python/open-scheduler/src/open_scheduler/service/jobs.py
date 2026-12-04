@@ -10,15 +10,18 @@ is `failed`. Done jobs are deleted after 7 days, failed ones after 30 (`prune`).
 
 Each kind of job registers in `KINDS`: the function that runs one attempt, its retry schedule, and the lane its jobs run
 in, if any. A tenant's jobs in one lane run one at a time, the earliest due first: a webhook's deliveries share a lane,
-so a receiver that doesn't answer holds one of the worker's threads, not all of them.
+so a receiver that doesn't answer holds one of the worker's threads, not all of them. Plugins' kinds belong to the
+scheduler that has the plugin (`Scheduler.kinds`, M4 spec §4.1): a worker claims only the kinds its scheduler knows, so
+a process without a plugin leaves that plugin's jobs to one with it (§4.3).
 """
 
 import logging
 import random
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import ColumnElement, and_, delete, or_, select, update
@@ -31,7 +34,7 @@ from ..storage.models import Job
 from ..storage.tenant import session_tenant
 
 if TYPE_CHECKING:
-    from . import Scheduler
+    from . import Scheduler, SchedulerSession
     from .context import Context
 
 __all__ = [
@@ -40,6 +43,8 @@ __all__ = [
     "KINDS",
     "LEASE",
     "SYSTEM_USER",
+    "UNKNOWN_AFTER",
+    "UNKNOWN_KIND",
     "Claimed",
     "GiveUp",
     "JobsRun",
@@ -49,6 +54,7 @@ __all__ = [
     "Running",
     "claim",
     "fail",
+    "fail_unknown",
     "finish",
     "next_run",
     "prune",
@@ -61,6 +67,8 @@ __all__ = [
 LEASE: Final = timedelta(minutes=5)
 KEEP_DONE: Final = timedelta(days=7)
 KEEP_FAILED: Final = timedelta(days=30)
+UNKNOWN_AFTER: Final = timedelta(days=30)  # how long a job no worker knows waits before maintenance fails it
+UNKNOWN_KIND: Final = "no worker knows this job's kind"  # its `last_error` then
 SYSTEM_USER: Final = User(id=SYSTEM_USER_ID, display_name="Open Scheduler")  # the actor of what jobs write
 
 _QUEUED: Final = "open_scheduler.jobs_queued"  # in a write session's `info`: the write queued jobs
@@ -87,12 +95,21 @@ class Claimed:
 
 @dataclass(frozen=True)
 class Running:
-    """What a kind's run function gets: the claimed job; a context of the job's tenant, acting as `SYSTEM_USER` without
-    hooks (it may see and do everything in that tenant, and nothing in another); and the scheduler, for its settings."""
+    """What a kind's run function gets: the claimed job; a context of the job's tenant, acting as `SYSTEM_USER` (a
+    plugin's kind: as `plugin:<name>`) without hooks, so it may see and do everything in that tenant, and nothing in
+    another; and the scheduler, for its settings."""
 
     job: Claimed
     ctx: "Context"
     scheduler: "Scheduler"
+
+    @cached_property
+    def session(self) -> "SchedulerSession":
+        """The job's `SchedulerSession` (M4 spec §4.1): the services, `read()`, `write()` and `authorize`, acting as the
+        context's user. What it writes records that user as the actor of its events."""
+        from . import SchedulerSession  # the package imports this module
+
+        return SchedulerSession(self.ctx, self.scheduler.hub)
 
 
 @dataclass(frozen=True)
@@ -103,12 +120,15 @@ class Kind:
 
     `lane`, given a job's payload, names the lane the job runs in (None: none), 1 to 255 characters: a tenant's jobs in
     one lane run one at a time, the earliest due first, so jobs that hang hold one of the worker's threads, not all of
-    them. A job that fails comes due again after the lane's jobs due before it."""
+    them. A job that fails comes due again after the lane's jobs due before it.
+
+    `plugin`: the plugin whose kind it is (None: the core's). Its jobs act as `plugin:<name>`."""
 
     run: Callable[[Running], None]
     retries: tuple[timedelta, ...] = ()
     jitter: float = 0.0
     lane: Callable[[dict[str, Any]], str | None] | None = None
+    plugin: str | None = None
 
 
 KINDS: dict[str, Kind] = {}  # each kind's module registers it
@@ -139,9 +159,14 @@ class JobsRun:
 def queue(s: Session, kind: str, payload: dict[str, Any], *, now: datetime, run_at: datetime | None = None) -> Job:
     """Queue a job of the session's tenant in the session's write, due at `run_at` (default: `now`, the scheduler's
     time). A write that rolls back queues nothing (M3 spec §7.1); after its commit, `Context.write` wakes this
-    process's worker. Raises `ValueError` for a kind not in `KINDS`, or a lane its kind names that isn't 1 to 255
-    characters."""
+    process's worker. The kind is the core's (`KINDS`) or one of the plugins of the scheduler whose write this is.
+    Raises `ValueError` for any other kind, or a lane its kind names that isn't 1 to 255 characters."""
+    from .context import CONTEXT_KEY  # context.py imports this module
+
     found = KINDS.get(kind)
+    ctx: Context | None = s.info.get(CONTEXT_KEY)
+    if found is None and ctx is not None:
+        found = ctx.plugins.job_kinds.get(kind)
     if found is None:
         raise ValueError(f"unknown job kind {kind!r}")
     lane = found.lane(payload) if found.lane is not None else None
@@ -200,16 +225,24 @@ def _first_in_lane(now: datetime) -> ColumnElement[bool]:
     return or_(Job.lane.is_(None), ~ahead)
 
 
-def claim(db: Database, now: datetime, *, limit: int, lease: timedelta = LEASE) -> list[Claimed]:
-    """Claim up to `limit` due jobs of any tenant, the earliest first: `queued` ones whose `run_at` has come, and
-    `running` ones whose lease ran out; of a lane, only its earliest due job, while none of its jobs runs. Each becomes
-    `running` with one more attempt, held until `now + lease`. Claims at the same time never take the same job: on
+def claim(
+    db: Database, now: datetime, *, limit: int, kinds: Collection[str], lease: timedelta = LEASE
+) -> list[Claimed]:
+    """Claim up to `limit` due jobs of `kinds` (a scheduler's, M4 spec §4.3), of any tenant, the earliest first:
+    `queued` ones whose `run_at` has come, and `running` ones whose lease ran out; of a lane, only its earliest due job,
+    while none of its jobs runs. Each becomes `running` with one more attempt, held until `now + lease`. Jobs of other
+    kinds wait for a process that knows them. Claims at the same time never take the same job: on
     PostgreSQL a claim skips the rows another one locked (FOR UPDATE SKIP LOCKED); on SQLite, which has RETURNING only
     since 3.35, claims run one at a time (BEGIN IMMEDIATE), selecting the due jobs, updating them, then reading them
     back."""
     values = {"status": "running", "attempts": Job.attempts + 1, "locked_until": now + lease}
     columns = (Job.id, Job.tenant_id, Job.kind, Job.payload, Job.attempts, Job.run_at)
-    due = select(Job.id).where(_due(Job, now), _first_in_lane(now)).order_by(Job.run_at, Job.id).limit(limit)
+    due = (
+        select(Job.id)
+        .where(_due(Job, now), Job.kind.in_(sorted(kinds)), _first_in_lane(now))
+        .order_by(Job.run_at, Job.id)
+        .limit(limit)
+    )
     with db.system_write() as connection:
         if db.dialect_name == "postgresql":
             locked = due.with_for_update(skip_locked=True).cte("due")
@@ -272,6 +305,27 @@ def prune(db: Database, now: datetime) -> int:
         return result.rowcount
 
 
+def fail_unknown(db: Database, now: datetime, kinds: Collection[str]) -> int:
+    """Fail the jobs of kinds not in `kinds` that have been due for more than 30 days (M4 spec §4.3): queued ones whose
+    `run_at`, and running ones whose lease, ended more than 30 days before `now`. Nothing that ran in that time claimed
+    them: no worker knows their kind (a plugin was removed, or its processes don't run). Their `last_error` says so.
+    Returns how many. The worker runs it daily, with its scheduler's kinds."""
+    before = now - UNKNOWN_AFTER
+    with db.system_write() as connection:
+        result = connection.execute(
+            update(Job)
+            .where(
+                Job.kind.not_in(sorted(kinds)),
+                or_(
+                    and_(Job.status == "queued", Job.run_at < before),
+                    and_(Job.status == "running", Job.locked_until < before),
+                ),
+            )
+            .values(status="failed", last_error=UNKNOWN_KIND, finished_at=now, locked_until=None)
+        )
+        return result.rowcount
+
+
 def next_run(kind: Kind, attempt: int, now: datetime, not_before: datetime | None = None) -> datetime | None:
     """When a job of `kind` runs again after its attempt number `attempt` failed at `now`: the schedule's wait, up to
     the kind's jitter longer, or `not_before` if later. None when that attempt was the schedule's last."""
@@ -285,14 +339,16 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     """Run a claimed job with its kind, then record the outcome while the claim holds ("lost" when it no longer does:
     the lease ran out and another claim took the job over). The worker and `Scheduler.run_due_jobs` run jobs here.
 
-    The job runs with a context of its own tenant, acting as `SYSTEM_USER` without hooks. Anything it raises fails the
-    attempt and is logged, so a bug in a kind, or a database that's briefly gone, costs a retry, never the worker;
-    `GiveUp` fails the job at once. A job of a kind nobody registered fails."""
+    The job runs with a context of its own tenant, acting as `SYSTEM_USER` (a plugin's kind: as `plugin:<name>`) without
+    hooks. Anything it raises fails the attempt and is logged, `SystemExit` included, so a bug in a kind, or a database
+    that's briefly gone, costs a retry, never the worker; `GiveUp` fails the job at once; `KeyboardInterrupt` ends the
+    call. A job of a kind the scheduler doesn't know (it was claimed, then the kind went away) fails."""
     from .context import Context  # context.py imports this module (`queued`)
 
     db = scheduler.db
-    ctx = Context(db, job.tenant_id, SYSTEM_USER, None, scheduler.plugins, scheduler.clock)
-    kind = KINDS.get(job.kind)
+    kind = scheduler.kinds.get(job.kind)
+    user = SYSTEM_USER if kind is None or kind.plugin is None else User(id=f"plugin:{kind.plugin}")
+    ctx = Context(db, job.tenant_id, user, None, scheduler.plugins, scheduler.clock)
     if kind is None:
         _log.error("job %s of tenant %r has an unknown kind %r", job.id, job.tenant_id, job.kind)
         return _failed(db, job, f"unknown job kind {job.kind!r}", ctx.now())
@@ -304,7 +360,7 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     except Retry as error:
         _log.info("job %s (%s) of tenant %r runs again: %s", job.id, job.kind, job.tenant_id, error)
         return _again(db, kind, job, str(error), ctx.now(), error.not_before)
-    except Exception as error:
+    except (Exception, SystemExit) as error:  # SystemExit from a job ends the attempt, not the worker's thread
         _log.exception("job %s (%s) of tenant %r failed on attempt %d", job.id, job.kind, job.tenant_id, job.attempt)
         return _again(db, kind, job, f"{type(error).__name__}: {error}", ctx.now(), None)
     return "done" if finish(db, job, ctx.now()) else "lost"
