@@ -143,8 +143,12 @@ async def test_a_stream_hears_of_another_instances_write_at_once(
 ) -> None:
     await until(lambda: here.hub.listening)
     assert len(listeners(db)) == 1
-    if isinstance(db.engine.pool, QueuePool):
-        assert db.engine.pool.checkedout() == 0  # the listener's connection isn't one of the host's
+    pool = db.engine.pool
+    if isinstance(pool, QueuePool):
+        # The listener's connection isn't one of the host's: the host's pool empties while it listens. Not at once:
+        # the look the listener asked for as it started reads with one of them a moment.
+        await until(lambda: pool.checkedout() == 0)
+        assert here.hub.listening
     made = write(there, world)
     assert booked(await asyncio.wait_for(stream, SOON)) == [made]
 
