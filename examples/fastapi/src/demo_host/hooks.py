@@ -3,7 +3,7 @@ ready-made permission model, `decide()`, over the roles the sample data assigns 
 group `staff`; Dana is new in M3, and only looks.
 
 NOT SECURE: the login is a list to pick from, without a password. It's for trying Open Scheduler on your own machine.
-A real host answers these three questions from its own login and permissions.
+A real host answers these questions from its own login and permissions, and `get_user` from its user directory.
 """
 
 from open_scheduler.hooks import AuthCheck, User
@@ -35,3 +35,7 @@ class DemoHooks:
 
     def authorize(self, check: AuthCheck) -> bool:
         return decide(check)  # the user's permissions come with the check, from their role assignments
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        """For calendar feeds, which read as their owner (M4 spec §12.4)."""
+        return USERS.get(user_id) if tenant_id == TENANT_ID else None

@@ -9,16 +9,18 @@ A plugin's handlers use the same session: the services, `authorize`, and `read()
 (M4 spec §3).
 """
 
+import logging
 import threading
 import uuid
 from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy import Engine
 
-from ..hooks import ACTIONS, Hooks, User, reserved_user_id
+from ..hooks import ACTIONS, AllowAll, Hooks, User, UserLookup, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins
 from ..schemas import PluginOut, TimelineOut
@@ -47,6 +49,8 @@ from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
 
 __all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
+
+_log = logging.getLogger(__name__)
 
 
 class SchedulerSession:
@@ -202,6 +206,36 @@ class Scheduler:
     @property
     def stream_max_age(self) -> timedelta:
         return self.hub.max_age
+
+    @property
+    def users_known(self) -> bool:
+        """Whether `get_user` can answer: the hooks have the method (`hooks.UserLookup`), or there are none, which works
+        as `AllowAll` does."""
+        return self.hooks is None or isinstance(self.hooks, UserLookup)
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        """The host's user `user_id` of the tenant as they are now, from the hooks' `get_user` (M4 spec §12.4), or None:
+        for a user the host doesn't know, and for the library's own ids (`hooks.reserved_user_id`), without asking. An
+        answer that isn't that user counts as none, logged as the host's error. Without hooks, any id is a user, as with
+        `AllowAll`. `RuntimeError` when the hooks have no `get_user` (`users_known`)."""
+        hooks = self.hooks
+        lookup: UserLookup
+        if hooks is None:
+            lookup = AllowAll()
+        elif isinstance(hooks, UserLookup):
+            lookup = hooks
+        else:
+            raise RuntimeError("the host's hooks have no get_user method")
+        if reserved_user_id(user_id):
+            return None
+        user = cast(object, lookup.get_user(tenant_id, user_id))  # the host's answer, checked whatever it says it is
+        if user is None:
+            return None
+        if not isinstance(user, User) or user.id != user_id:
+            got = f"the user {user.id!r}" if isinstance(user, User) else f"a {type(user).__name__}"
+            _log.error("the host's get_user(%r, %r) answered %s; the user counts as unknown", tenant_id, user_id, got)
+            return None
+        return user
 
     @contextmanager
     def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:

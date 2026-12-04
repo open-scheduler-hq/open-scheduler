@@ -8,7 +8,17 @@ from typing import Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
-__all__ = ["ACTIONS", "SYSTEM_USER_ID", "AllowAll", "AuthCheck", "BookingFacts", "Hooks", "User", "reserved_user_id"]
+__all__ = [
+    "ACTIONS",
+    "SYSTEM_USER_ID",
+    "AllowAll",
+    "AuthCheck",
+    "BookingFacts",
+    "Hooks",
+    "User",
+    "UserLookup",
+    "reserved_user_id",
+]
 
 # The actions the service asks about, and their targets (spec §4.7, M2 spec §5, M3 spec §3.1):
 # - `tenant.admin`: None. Creating workspaces; resource types, resources and calendars; reading every assignment.
@@ -115,6 +125,15 @@ class Hooks(Protocol):
     def authorize(self, check: AuthCheck) -> bool: ...
 
 
+@runtime_checkable
+class UserLookup(Protocol):
+    """An optional host method (M4 spec §12.4): the user `user_id` of the tenant as they are now, with their groups,
+    or None for one the host doesn't know (any more). Calendar feeds read as their owner through it, since nobody is
+    signed in when a calendar app fetches one; without it, the `ics` plugin leaves itself out."""
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None: ...
+
+
 class AllowAll:
     """Used when no hooks are given (scripts and tests): every check passes. The API needs real hooks."""
 
@@ -126,3 +145,7 @@ class AllowAll:
 
     def authorize(self, check: AuthCheck) -> bool:
         return True
+
+    def get_user(self, tenant_id: str, user_id: str) -> User:
+        """Any id is a user, without groups (`UserLookup`)."""
+        return User(id=user_id)
