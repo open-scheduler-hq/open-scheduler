@@ -5,7 +5,7 @@
  * merging), with no change here.
  */
 import type { ApiClient } from '../api/client';
-import type { Booking, BookingType, Workspace } from '../api/types';
+import type { Booking, BookingAction, BookingType, Workspace, WorkspaceAction } from '../api/types';
 import type { Translator } from '../i18n';
 
 export interface Contribution {
@@ -78,6 +78,8 @@ export interface ViewContext {
   readonly workspaceId: string;
   /** The workspace as the timeline last loaded it; undefined before the first load. */
   readonly workspace: Workspace | undefined;
+  /** What the user may do in the workspace, from the last load (M3 spec §3.8): `book`, `admin`. */
+  readonly actions: readonly WorkspaceAction[];
   readonly range: { readonly start: Date; readonly end: Date };
   readonly client: ApiClient;
   readonly translator: Translator;
@@ -90,10 +92,15 @@ export interface ViewContext {
   reload(): Promise<void>;
 }
 
-/** What a contribution about a booking gets: the booking as the component last saw it, and its type. */
+/**
+ * What a contribution about a booking gets: the booking as the component last saw it (a copy: changing it changes
+ * nothing), its type, and what the user may do with it.
+ */
 export interface BookingContext extends ViewContext {
   readonly booking: Booking;
   readonly type: BookingType | undefined;
+  /** What the user may do with the booking (M3 spec §3.8): `update`, `delete`, `cancel`, `approve`. */
+  readonly allowed: readonly BookingAction[];
 }
 
 export interface UiPlugin {

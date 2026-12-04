@@ -19,6 +19,10 @@
  * `off`): bookings others make, move or remove show as they happen, and a small "offline" mark shows while the stream
  * is down. A bar the user drags, resizes, edits or changes keeps what the user sees until they're done, and loads
  * wait for them too.
+ *
+ * UI plugins (M4 spec §10) add to it through its `registry` (`defaultRegistry` unless set): a second line on bars,
+ * tooltip lines, items in the booking menu, and buttons in a toolbar of our own above the timeline, which shows only
+ * when it has buttons. Their texts, and the server plugins' (`GET /v1/plugins`), join the element's messages.
  */
 import { LocaleManager, type MenuItemEntry, type Model, Store, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
@@ -38,10 +42,13 @@ import '@bryntum/scheduler-community/lib/Scheduler/localization/De.js';
 import {
   type AssignmentRow,
   type Booking,
+  type BookingContext,
   type BookingRows,
   type BookingType,
   createApiClient,
   createTranslator,
+  type DialogOptions,
+  defaultRegistry,
   type EditResult,
   type Failure,
   finestGrid,
@@ -49,23 +56,31 @@ import {
   isZone,
   type LiveChange,
   type Locale,
+  loadServerPlugins,
   localProblem,
+  NO_SERVER_PLUGINS,
   type Problem,
   ProblemError,
+  pluginMessages,
   type RangeRow,
+  type Registry,
   type ResourceRow,
   type SchedulerData,
+  type ServerPlugins,
   type StatusAction,
   subscribe,
   TimelineController,
   type Translator,
+  type ViewContext,
   type Warning,
   type WorkspaceAction,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
 import { barHtml, isInert, markerLines, privateName, workspaceLine } from './bar';
 import { askComment } from './comment';
+import { barLine, runAction, tooltipLines, visibleActions } from './contributions';
 import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
+import { openDialog } from './dialog';
 import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
 import { emit, type OsTimelineEventMap } from './events';
 import { endingProblem, Throttle } from './live';
@@ -75,7 +90,8 @@ import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, BRYNTUM_ITEMS, dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
 import { storeEvent } from './store';
 import { putTimes } from './times';
-import { Toasts } from './toast';
+import { type ToastKind, Toasts } from './toast';
+import { Toolbar } from './toolbar';
 
 export type HeaderSource = () => Record<string, string> | Promise<Record<string, string>>;
 
@@ -91,6 +107,8 @@ const RANGE_DEBOUNCE_MS = 200;
 const CLOCK_MS = 60_000;
 /** Live changes that ask for it load the timeline again, at most once a second (M3 spec §6.6). */
 const RELOAD_EVERY_MS = 1000;
+/** Plugins' items in the booking menu come after the core's: Bryntum's Delete sits at 500 (docs/bryntum.md). */
+const PLUGIN_MENU_WEIGHT = 600;
 
 /** What Bryntum's async finalize hooks hand us (the typings call some of these `object`). */
 interface FinalizeContext {
@@ -179,6 +197,20 @@ export class OsTimeline extends HTMLElement {
   readonly #root: ShadowRoot;
   readonly #container: HTMLDivElement;
   readonly #toasts: Toasts;
+  readonly #toolbar: Toolbar;
+  /** The UI registry whose contributions show (M4 spec §10), and how to stop listening to it. */
+  #registry: Registry = defaultRegistry;
+  #unsubscribe: (() => void) | undefined;
+  /** The server's plugins and their texts in the element's locale (spec §10.3); a newer request wins. */
+  #serverPlugins: ServerPlugins = NO_SERVER_PLUGINS;
+  #pluginsToken = 0;
+  /** Bumped when plugins' texts may have changed; the translator holds those of `#translatorTexts`. */
+  #textsVersion = 0;
+  #translatorTexts = -1;
+  #textsPending = false;
+  #repaintPending = false;
+  /** What the user may do in the workspace, from the last load (M3 spec §3.8). */
+  #workspaceActions: readonly WorkspaceAction[] = [];
   /** The booking types of the workspace, for the editor's type field. */
   readonly #types = new Store({ data: [] });
   #translator: Translator = createTranslator('en');
@@ -227,6 +259,7 @@ export class OsTimeline extends HTMLElement {
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';
     this.#root.append(this.#container);
+    this.#toolbar = new Toolbar(this.#root, this.#container);
     this.#offline = this.ownerDocument.createElement('div');
     this.#offline.className = 'os-offline';
     this.#offline.setAttribute('role', 'status');
@@ -246,14 +279,47 @@ export class OsTimeline extends HTMLElement {
     this.#schedule();
   }
 
+  /** The UI registry whose contributions the timeline shows (M4 spec §10.3); `defaultRegistry` unless set. */
+  get registry(): Registry {
+    return this.#registry;
+  }
+
+  set registry(value: Registry | null | undefined) {
+    const registry = value ?? defaultRegistry;
+    if (registry === this.#registry) return;
+    this.#registry = registry;
+    if (!this.isConnected) return;
+    this.#unsubscribe?.();
+    this.#unsubscribe = registry.subscribe(this.#onRegistryChange);
+    this.#onRegistryChange();
+  }
+
+  /** Opens a modal dialog in the element (M4 spec §10.3): answers the id of the action that closed it, or null. */
+  dialog(options: DialogOptions): Promise<string | null> {
+    return openDialog(this.#root, options);
+  }
+
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
+    this.#unsubscribe?.();
+    this.#unsubscribe = this.#registry.subscribe(this.#onRegistryChange);
+    this.#textsVersion++; // the registry may have changed while the element was off the page
+    this.#upgrade('registry');
+    this.#upgrade('getHeaders');
     this.#schedule();
   }
 
   disconnectedCallback(): void {
     this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+    this.#pluginsToken++;
+    this.#serverPlugins = NO_SERVER_PLUGINS;
+    this.#workspaceActions = [];
+    // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
+    for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
+    this.#toolbar.render([], this.#t('ui.toolbar'));
     this.#loadToken++;
     this.#stopLive();
     this.#reloadSoon.cancel();
@@ -283,6 +349,15 @@ export class OsTimeline extends HTMLElement {
   /** Loads the timeline again, e.g. after the host changed bookings through the API. */
   async reload(): Promise<void> {
     await this.#requestLoad('reload');
+  }
+
+  /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */
+  #upgrade(name: 'registry' | 'getHeaders'): void {
+    if (!Object.hasOwn(this, name)) return;
+    const own = this as unknown as Record<string, unknown>;
+    const value = own[name];
+    delete own[name];
+    own[name] = value;
   }
 
   /** Several attribute changes in one task apply together. */
@@ -324,6 +399,9 @@ export class OsTimeline extends HTMLElement {
         timeZone: options.timeZone,
       });
       this.#loaded = undefined;
+      void this.#loadPlugins(options.locale);
+    } else if (before?.locale !== options.locale) {
+      void this.#loadPlugins(options.locale); // their texts in the new language
     }
     if (options.live) this.#startLive();
     else this.#stopLive();
@@ -357,17 +435,29 @@ export class OsTimeline extends HTMLElement {
     console.warn(`<os-timeline> doesn't know the time zone "${zone}"; it shows the workspace's.`);
   }
 
-  /** Our messages follow the element's locale, and show times in the display zone once it's known. */
+  /**
+   * Our messages follow the element's locale, with the plugins' texts (M4 spec §9.3), and show times in the display
+   * zone once it's known.
+   */
   #syncTranslator(locale: Locale): void {
     const zone = this.#controller?.zone;
-    if (this.#translator.locale === locale && this.#translator.timeZone === zone) return;
-    this.#translator = createTranslator(locale, zone === undefined ? {} : { timeZone: zone });
+    const current = this.#translator;
+    if (current.locale === locale && current.timeZone === zone && this.#translatorTexts === this.#textsVersion) return;
+    this.#translatorTexts = this.#textsVersion;
+    const messages = pluginMessages(this.#registry, this.#serverPlugins, locale);
+    this.#translator = createTranslator(locale, { ...(zone === undefined ? {} : { timeZone: zone }), messages });
   }
 
   #applyLocale(locale: Locale): void {
     this.#syncTranslator(locale);
-    if (!this.#offline.hidden) this.#showOffline(true);
     void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    this.#retext();
+  }
+
+  /** Our texts on screen, again in the translator's words: the offline mark, the toolbar, the name column, blocks. */
+  #retext(): void {
+    if (!this.#offline.hidden) this.#showOffline(true);
+    this.#renderToolbar();
     const scheduler = this.#scheduler;
     if (!scheduler) return;
     const column = (scheduler.columns as ColumnStore).first as unknown as { text: string } | undefined;
@@ -399,7 +489,8 @@ export class OsTimeline extends HTMLElement {
       },
       columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: 220, editable: false }],
       eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
-        barHtml(eventRecord.name ?? '', eventRecord.get('seriesId'), StringHelper.encodeHtml),
+        barHtml(eventRecord.name ?? '', eventRecord.get('seriesId'), StringHelper.encodeHtml) +
+        this.#barExtra(eventRecord),
       features: {
         tree: true,
         cellEdit: false,
@@ -520,11 +611,30 @@ export class OsTimeline extends HTMLElement {
       const item = items[id];
       if (typeof item === 'object' && item !== null && !allowed.includes(action)) item.hidden = true;
     }
+    this.#addPluginItems(eventRecord, items);
     return true;
   };
 
+  /** The booking actions plugins offer for this booking, after the core's items (M4 spec §10.2). */
+  #addPluginItems(record: EventModel, items: Record<string, MenuItemEntry>): void {
+    const actions = this.#registry.list('bookingActions', this.#serverPlugins.names);
+    if (actions.length === 0) return;
+    const ctx = this.#bookingContext(record);
+    if (!ctx) return;
+    visibleActions(this.#registry, actions, ctx).forEach((action, index) => {
+      // A string `text` is encoded by Bryntum (docs/bryntum.md).
+      items[`osPlugin${index}`] = {
+        text: this.#t(action.label),
+        weight: PLUGIN_MENU_WEIGHT + index,
+        separator: index === 0,
+        onItem: () => void runAction(this.#registry, action, ctx, this.#actionFailed),
+      };
+    });
+  }
+
   /** Drawing a booking and double-click creating need `book` (M3 spec §3.8). */
   #applyActions(scheduler: Scheduler, actions: readonly WorkspaceAction[]): void {
+    this.#workspaceActions = actions;
     this.#canBook = actions.includes('book');
     const create = scheduler.features.eventDragCreate as { disabled: boolean } | undefined;
     if (create) create.disabled = !this.#canBook;
@@ -549,15 +659,146 @@ export class OsTimeline extends HTMLElement {
     }
     const description = record.get('description');
     if (typeof description === 'string' && description !== '') lines.push(encode(description));
+    lines.push(...this.#pluginLines(record));
     return lines.join('<br>');
   }
+
+  // --- UI plugins (M4 spec §10) ------------------------------------------------------------------------------
+
+  /** The server's plugins and their texts in `locale`; then what shows from them follows. */
+  async #loadPlugins(locale: Locale): Promise<void> {
+    const controller = this.#controller;
+    if (!controller) return;
+    const token = ++this.#pluginsToken;
+    const plugins = await loadServerPlugins(controller.client, locale);
+    if (token !== this.#pluginsToken) return;
+    this.#serverPlugins = plugins;
+    this.#textsChanged();
+  }
+
+  /** The registry changed: what shows from it follows, once however many contributions changed together. */
+  #onRegistryChange = (): void => {
+    if (this.#textsPending) return;
+    this.#textsPending = true;
+    queueMicrotask(() => {
+      this.#textsPending = false;
+      this.#textsChanged();
+    });
+  };
+
+  /** Plugins' contributions or texts changed: the translator takes the texts again, and the timeline shows them. */
+  #textsChanged(): void {
+    this.#textsVersion++;
+    const options = this.#options;
+    if (!options) return;
+    this.#syncTranslator(options.locale);
+    this.#retext();
+    this.#repaintBars();
+  }
+
+  /** Renders the bars again, for their plugin lines; while the user is busy with one, once they're done. */
+  #repaintBars(): void {
+    if (!this.#scheduler || this.#repaintPending) return;
+    if (!this.#busy()) {
+      this.#scheduler.refreshRows();
+      return;
+    }
+    this.#repaintPending = true;
+    this.#idleWaiters.push(() => {
+      this.#repaintPending = false;
+      this.#scheduler?.refreshRows();
+    });
+  }
+
+  /** What a contribution about the view gets (spec §10.2); undefined until a workspace shows. */
+  #viewContext(): ViewContext | undefined {
+    const controller = this.#controller;
+    const visible = this.#visible;
+    if (!controller || !visible) return undefined;
+    return {
+      workspaceId: controller.workspaceId,
+      workspace: structuredClone(controller.workspace),
+      actions: [...this.#workspaceActions],
+      range: { start: new Date(visible.start), end: new Date(visible.end) },
+      client: controller.client,
+      translator: this.#translator,
+      t: (code, params) => this.#translator.t(code, params),
+      toast: (message, kind) => this.#toast(message, kind),
+      dialog: (options) => this.dialog(options),
+      reload: () => this.reload(),
+    };
+  }
+
+  /**
+   * What a contribution about a booking gets: copies of the booking as the timeline last saw it and of its type, and
+   * what the user may do with it. None for a bar that isn't one of the workspace's bookings, or not yet saved.
+   */
+  #bookingContext(record: EventModel): BookingContext | undefined {
+    if (isInertRecord(record) || record.isCreating) return undefined;
+    const booking = this.#controller?.known(String(record.id));
+    const view = this.#viewContext();
+    if (!booking || !view) return undefined;
+    const type = this.#typeOf(booking.booking_type_id);
+    return {
+      ...view,
+      booking: structuredClone(booking),
+      type: type && structuredClone(type),
+      allowed: allowedOf(record.get('allowed')),
+    };
+  }
+
+  /** A plugin's second line on a booking's bar, or ''. */
+  #barExtra(record: EventModel): string {
+    const active = this.#serverPlugins.names;
+    if (this.#registry.list('barText', active).length === 0) return '';
+    const ctx = this.#bookingContext(record);
+    return ctx ? barLine(this.#registry, active, ctx, StringHelper.encodeHtml) : '';
+  }
+
+  /** Plugins' lines in a booking's tooltip. */
+  #pluginLines(record: EventModel): string[] {
+    const active = this.#serverPlugins.names;
+    if (this.#registry.list('tooltipLines', active).length === 0) return [];
+    const ctx = this.#bookingContext(record);
+    return ctx ? tooltipLines(this.#registry, active, ctx, StringHelper.encodeHtml) : [];
+  }
+
+  /** The toolbar's buttons: the toolbar actions visible now, in the element's language (spec §10.3). */
+  #renderToolbar(): void {
+    const ctx = this.#viewContext();
+    const actions = this.#registry.list('toolbarActions', this.#serverPlugins.names);
+    const shown = ctx && actions.length > 0 ? visibleActions(this.#registry, actions, ctx) : [];
+    const items = shown.map((action) => ({
+      id: action.id,
+      text: this.#t(action.label),
+      run: () => {
+        const now = this.#viewContext();
+        if (now) void runAction(this.#registry, action, now, this.#actionFailed);
+      },
+    }));
+    this.#toolbar.render(items, this.#t('ui.toolbar'));
+  }
+
+  /** A plugin's toast; a kind it doesn't know is `info`. */
+  #toast(message: unknown, kind: unknown): void {
+    const shown: ToastKind = kind === 'warning' || kind === 'error' ? kind : 'info';
+    this.#toasts.show(String(message), { kind: shown, closeLabel: this.#t('ui.close') });
+  }
+
+  /** A plugin's action failed (it's logged): the user is told something went wrong. */
+  #actionFailed = (): void => {
+    this.#toast(this.#t('unknown'), 'error');
+  };
 
   // --- Loading -------------------------------------------------------------------------------------------------
 
   #onRange = ({ new: range }: { new: { startDate: Date; endDate: Date } }): void => {
     this.#visible = { start: range.startDate, end: range.endDate };
     clearTimeout(this.#rangeTimer);
-    this.#rangeTimer = setTimeout(() => void this.#requestLoad('range'), RANGE_DEBOUNCE_MS);
+    this.#rangeTimer = setTimeout(() => {
+      this.#renderToolbar(); // `visible` may depend on the range
+      void this.#requestLoad('range');
+    }, RANGE_DEBOUNCE_MS);
   };
 
   /**
@@ -594,6 +835,7 @@ export class OsTimeline extends HTMLElement {
       this.#snapToFinest();
       this.#repaintRanges();
       this.#startLive();
+      this.#renderToolbar();
       return true;
     } catch (error) {
       if (token !== this.#loadToken) return false;
