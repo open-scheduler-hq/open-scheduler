@@ -1,0 +1,175 @@
+/**
+ * UI plugins (M4 spec §10): contributions to named points, which components such as `<os-timeline>` read. A UI plugin
+ * is `{name, register(registry)}`; `registry.use(plugin)` lets it add its contributions. A contribution that requires
+ * a server plugin shows only when `GET /v1/plugins` lists that plugin. New points extend `Points` (declaration
+ * merging), with no change here.
+ */
+import type { ApiClient } from '../api/client';
+import type { Booking, BookingType } from '../api/types';
+import type { Translator } from '../i18n';
+
+export interface Contribution {
+  /** Unique per point: adding the same id again replaces the contribution in its place. */
+  readonly id: string;
+  /** The UI plugin that added it. */
+  readonly plugin: string;
+  /** A server plugin's name: the contribution shows only when `GET /v1/plugins` lists it. */
+  readonly requires?: string;
+}
+
+/** Texts for a locale (`en`, `de`), keyed by message code; ICU messages like the core's. */
+export interface MessagesContribution extends Contribution {
+  readonly locale: string;
+  readonly entries: Readonly<Record<string, string>>;
+}
+
+/** A second line on a booking's bar: plain text, which the component escapes; the first that returns text wins. */
+export interface BarTextContribution extends Contribution {
+  render(ctx: BookingContext): string | null | undefined;
+}
+
+/** A tooltip line: a label and a value, both plain text. */
+export type TooltipLine = readonly [label: string, value: string];
+
+export interface TooltipLinesContribution extends Contribution {
+  render(ctx: BookingContext): readonly TooltipLine[];
+}
+
+/** An item in a menu or a button: `label` is a message key, so the text follows the locale. */
+export interface ActionContribution<C> extends Contribution {
+  readonly label: string;
+  /** Whether to offer the action here; without it, always. */
+  visible?(ctx: C): boolean;
+  run(ctx: C): void | Promise<void>;
+}
+
+/** The points in M4 (spec §10.2), each with its contribution's shape. */
+export interface Points {
+  messages: MessagesContribution;
+  barText: BarTextContribution;
+  tooltipLines: TooltipLinesContribution;
+  bookingActions: ActionContribution<BookingContext>;
+  toolbarActions: ActionContribution<ViewContext>;
+}
+
+export type Point = keyof Points;
+
+export interface DialogAction {
+  /** What the dialog answers when this button closes it. */
+  readonly id: string;
+  /** The button's text, already in the user's language (e.g. from `ctx.t`). */
+  readonly text: string;
+  /** The form's submit button, which Enter presses. */
+  readonly primary?: boolean;
+}
+
+export interface DialogOptions {
+  /** Plain text. */
+  readonly title: string;
+  /** Strings go in as text; nodes, which the plugin built, as they are. */
+  readonly body?: string | Node | readonly (string | Node)[];
+  readonly actions: readonly DialogAction[];
+}
+
+export type ToastKind = 'info' | 'warning' | 'error';
+
+/** What a contribution about the view gets: the workspace, the visible range, and the component's helpers. */
+export interface ViewContext {
+  readonly workspaceId: string;
+  readonly range: { readonly start: Date; readonly end: Date };
+  readonly client: ApiClient;
+  readonly translator: Translator;
+  /** The translator's `t`: a message in the component's language. */
+  t(code: string, params?: Readonly<Record<string, unknown>>): string;
+  toast(message: string, kind?: ToastKind): void;
+  /** A modal dialog; answers the id of the action that closed it, or null when the user dismissed it. */
+  dialog(options: DialogOptions): Promise<string | null>;
+  /** Loads the bookings again. */
+  reload(): Promise<void>;
+}
+
+/** What a contribution about a booking gets: the booking as the component last saw it, and its type. */
+export interface BookingContext extends ViewContext {
+  readonly booking: Booking;
+  readonly type: BookingType | undefined;
+}
+
+export interface UiPlugin {
+  readonly name: string;
+  register(registry: Registry): void;
+}
+
+export interface Registry {
+  /** Lets `plugin` add its contributions. */
+  use(plugin: UiPlugin): void;
+  /** Adds (or, with an id already there, replaces) a contribution; answers a function that removes it. */
+  add<P extends Point>(point: P, contribution: Points[P]): () => void;
+  /** The point's contributions in order, without those that require a server plugin `active` lacks. */
+  list<P extends Point>(point: P, active?: ReadonlySet<string>): Points[P][];
+  /** Calls `callback` after every change; answers a function that stops it. */
+  subscribe(callback: () => void): () => void;
+  /** `run()`'s answer, or undefined when it throws: then the contribution is logged, once (spec §10.2). */
+  attempt<T>(contribution: Contribution, run: () => T): T | undefined;
+}
+
+export function createRegistry(): Registry {
+  const points = new Map<string, Map<string, Contribution>>();
+  const subscribers = new Set<() => void>();
+  const failed = new WeakSet<Contribution>();
+
+  function changed(): void {
+    for (const callback of [...subscribers]) {
+      try {
+        callback();
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  const registry: Registry = {
+    use(plugin) {
+      plugin.register(registry);
+    },
+    add(point, contribution) {
+      let entries = points.get(point);
+      if (!entries) {
+        entries = new Map();
+        points.set(point, entries);
+      }
+      const added: Map<string, Contribution> = entries;
+      added.set(contribution.id, contribution); // a Map keeps a replaced key in its place
+      changed();
+      return () => {
+        if (added.get(contribution.id) !== contribution) return;
+        added.delete(contribution.id);
+        changed();
+      };
+    },
+    list<P extends Point>(point: P, active?: ReadonlySet<string>): Points[P][] {
+      const entries = [...(points.get(point)?.values() ?? [])] as Points[P][];
+      return entries.filter((c) => c.requires === undefined || active?.has(c.requires) === true);
+    },
+    subscribe(callback) {
+      subscribers.add(callback);
+      return () => {
+        subscribers.delete(callback);
+      };
+    },
+    attempt(contribution, run) {
+      try {
+        return run();
+      } catch (error) {
+        if (!failed.has(contribution)) {
+          failed.add(contribution);
+          console.error(`UI plugin ${contribution.plugin}: ${contribution.id} failed`, error);
+        }
+        return undefined;
+      }
+    },
+  };
+  return registry;
+}
+
+/** The registry `<os-timeline>` reads unless it's given another. */
+export const defaultRegistry: Registry = createRegistry();

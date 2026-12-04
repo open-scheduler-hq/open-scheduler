@@ -22,6 +22,25 @@ export {
   type SubscribeOptions,
   subscribe,
 } from './live/subscribe';
+export {
+  type ActionContribution,
+  type BarTextContribution,
+  type BookingContext,
+  type Contribution,
+  createRegistry,
+  type DialogAction,
+  type DialogOptions,
+  defaultRegistry,
+  type MessagesContribution,
+  type Point,
+  type Points,
+  type Registry,
+  type ToastKind,
+  type TooltipLine,
+  type TooltipLinesContribution,
+  type UiPlugin,
+  type ViewContext,
+} from './registry';
 export { alignEdit, finestGrid, type Grid, gridOf, onGrid, roundToGrid } from './time/grid';
 export { browserZone, displayZone, fromWallClock, isZone, wallClock } from './time/zone';
 export {
