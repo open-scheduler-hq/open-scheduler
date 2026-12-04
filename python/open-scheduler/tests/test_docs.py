@@ -17,10 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 19, (
+    assert len(blocks) == 21, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "webhooks, and the three on plugins"
+        "webhooks, the three on plugins, and the two on exporting"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -97,3 +97,21 @@ def test_the_guide_tells_ui_plugin_authors_what_the_m4_spec_asks_it_to() -> None
     assert "asks again when it reloads" in guide  # a failed `GET /v1/plugins` keeps what the element had
     assert "never answer the dialog" in guide  # buttons a plugin puts in a dialog's body
     assert "never in place of a text the core has in that language" in guide  # English rewordings of core texts
+
+
+def test_the_guide_tells_hosts_about_exporting_what_the_m4_spec_asks_it_to() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "## 14. Exporting" in guide
+    for route in ("/v1/plugins/csv/bookings", "/v1/plugins/csv/resources", "/v1/plugins/csv/balances"):
+        assert route in guide  # M4 spec §11.1
+    for option in ("`locale`", "`headers=keys`", "`delimiter=semicolon`", "`decimal`", "`guard`", "`time_zone`"):
+        assert option in guide  # §11.1
+    assert "run as a formula" in guide and "`csv.too_many_rows`" in guide  # §11.2, §11.5
+    assert "shown once" in guide and "stored hashed" in guide and "busy/free" in guide  # §12.2, §12.5
+    assert "`include_private`" in guide and "`allow_private=True`" in guide and "`workspace.view_private`" in guide
+    assert "`get_user(tenant_id, user_id)`" in guide and "`AllowAll`" in guide  # §12.6
+    assert "let `/v1/plugins/ics/f/` through" in guide  # §17: a host that wraps the mount in its own sign-in
+    assert "keep your access logs private" in guide and "every few hours" in guide  # §18
+    assert "`private_block_id(booking_id)`" in guide  # a plugin names a private block as the timeline does
+    assert "`csv.export`" in guide and "`ics.subscribe`" in guide  # replacing the built-in buttons
+    assert "Access-Control-Expose-Headers" in guide  # the file's name, from an API on another origin

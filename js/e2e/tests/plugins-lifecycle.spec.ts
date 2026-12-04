@@ -98,6 +98,7 @@ test('a server without GET /v1/plugins (404) has none: nothing of them shows, an
   await target.click({ button: 'right' });
   await expect(page.locator('os-timeline .b-menu')).toBeVisible();
   await expect(menuItem(page, 'Comments…')).toHaveCount(0);
+  await expect(page.locator('os-timeline .os-toolbar')).toBeHidden(); // the built-ins need the server's csv and ics
   expect(warned.filter((text) => text.includes('plugins'))).toEqual([]);
 });
 
@@ -142,6 +143,7 @@ test('when the element moves to another API, the former one’s plugins go, even
   await failed;
   await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
   await expect(ticketLines(page)).toHaveCount(0);
+  await expect(page.locator('os-timeline .os-toolbar')).toBeHidden();
 });
 
 test('a contribution that requires a plugin the server lacks doesn’t show; one whose plugin is there does', async ({
@@ -229,11 +231,11 @@ test('off the page, the element lets go of its registry and an open dialog answe
   await expect(page.locator('os-timeline dialog')).toHaveCount(0);
   expect(await listeners()).toBe(1);
 
-  // Back to the default registry, which holds nothing here: the test registry's contributions go.
+  // Back to the default registry, which holds only the built-in buttons here: the test registry's contributions go.
   await page.evaluate(() => {
     (document.querySelector('os-timeline') as unknown as { registry: unknown }).registry = null;
   });
-  await expect(page.locator('os-timeline .os-toolbar')).toBeHidden();
+  await expect(page.locator('os-timeline .os-toolbar').getByRole('button')).toHaveText(['Export CSV', 'Subscribe']);
   await expect(ticketLines(page)).toHaveCount(0);
   expect(await listeners()).toBe(0);
 });
@@ -270,7 +272,7 @@ for (const display of ['block', 'inline-block', 'grid', 'flex'] as const) {
       registry.add('toolbarActions', { id: 'export', plugin: 'test', label: 'test.export', run: () => undefined });
     }, BUNDLE);
     const toolbar = page.locator('os-timeline .os-toolbar');
-    await expect(toolbar.getByRole('button', { name: 'Export' })).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
     await settle(page);
     const [element, bar_, timeline] = [
       await box(page.locator('os-timeline')),

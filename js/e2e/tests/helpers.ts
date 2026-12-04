@@ -81,13 +81,14 @@ export async function bar(page: Page, booking: Booking, resource: string): Promi
   return page.locator(`os-timeline .b-sch-event-wrap[data-event-id="${booking.id}"][data-resource-id="${resourceId}"]`);
 }
 
-async function items<T>(page: Page, path: string): Promise<T[]> {
+/** The first page of a list read, as the user signed in on `page`; `path` follows `/scheduler/v1/`. */
+export async function items<T>(page: Page, path: string): Promise<T[]> {
   const response = await page.request.get(`/scheduler/v1/${path}`);
   expect(response.status(), path).toBe(200);
   return ((await response.json()) as { items: T[] }).items;
 }
 
-async function workspaceId(page: Page, name: string): Promise<string> {
+export async function workspaceId(page: Page, name: string): Promise<string> {
   const found = (await items<{ id: string; name: string }>(page, 'workspaces?limit=100')).find(
     (item) => item.name === name,
   );

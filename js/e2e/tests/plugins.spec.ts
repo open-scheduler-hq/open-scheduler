@@ -22,6 +22,8 @@ import {
 } from './helpers';
 
 const WITHOUT_UI = 'ui-plugins=off';
+/** The toolbar's buttons that ship with the elements, shown since the demo host has the csv and ics plugins. */
+const BUILT_IN = ['Export CSV', 'Subscribe'];
 const PROJECTS_ROWS = ['Alice', 'Bob', 'Chris'];
 /** Bob's On-call shift: Saturday 2026-12-19 into Monday, Berlin time. */
 const BOBS_SHIFT = '2026-12-18T23:00:00Z';
@@ -144,7 +146,7 @@ test('a viewer reads the comments, and adding one is refused with the server’s
   await expect(toast(page)).toHaveText('You don’t have permission to do that.');
 });
 
-test('without the UI plugin the timeline looks as before: no ticket line, no “Comments…”, no toolbar', async ({
+test('without the UI plugin the timeline looks as before: no ticket line, no “Comments…”, built-in buttons only', async ({
   page,
 }) => {
   await open(page, `${THIS_WEEK}&${WITHOUT_UI}`);
@@ -152,18 +154,18 @@ test('without the UI plugin the timeline looks as before: no ticket line, no “
   const target = await bar(page, await booking(page, 'Projects', 'Project Apollo'), 'Alice');
   await expect(target).toContainText('Allocation');
   await expect(page.locator('os-timeline .os-bar-extra')).toHaveCount(0);
-  await expect(page.locator('os-timeline .os-toolbar')).toBeHidden();
+  await expect(page.locator('os-timeline .os-toolbar').getByRole('button')).toHaveText(BUILT_IN);
   await target.click({ button: 'right' });
   await expect(page.locator('os-timeline .b-menu')).toBeVisible();
   await expect(menuItem(page, 'Comments…')).toHaveCount(0);
 });
 
-test('a toolbar action a page registers is a button that runs it, above the timeline; removed, the toolbar goes', async ({
+test('a toolbar action a page registers is a button that runs it, after the built-ins; removed, it goes', async ({
   page,
 }) => {
   await open(page, `${THIS_WEEK}&${WITHOUT_UI}`);
   const toolbar = page.locator('os-timeline .os-toolbar');
-  await expect(toolbar).toBeHidden();
+  await expect(toolbar.getByRole('button')).toHaveText(BUILT_IN);
   await page.evaluate(async (bundle) => {
     const { defaultRegistry: registry } = await import(bundle);
     registry.add('messages', { id: 'test.en', plugin: 'test', locale: 'en', entries: { 'test.hello': 'Say hello' } });
@@ -177,7 +179,7 @@ test('a toolbar action a page registers is a button that runs it, above the time
     (window as unknown as { removeHello: () => void }).removeHello = remove;
   }, BUNDLE);
   const button = toolbar.getByRole('button', { name: 'Say hello' });
-  await expect(button).toBeVisible();
+  await expect(toolbar.getByRole('button')).toHaveText([...BUILT_IN, 'Say hello']);
   await expect(toolbar).toHaveAttribute('aria-label', 'Actions');
   // The timeline makes room for the toolbar: both stay inside the element.
   const [element, timeline] = [await box(page.locator('os-timeline')), await box(page.locator('os-timeline .os-root'))];
@@ -186,7 +188,7 @@ test('a toolbar action a page registers is a button that runs it, above the time
   await button.click();
   await expect(toast(page)).toHaveText('Hello from Lab equipment; may book: true');
   await page.evaluate(() => (window as unknown as { removeHello: () => void }).removeHello());
-  await expect(toolbar).toBeHidden();
+  await expect(toolbar.getByRole('button')).toHaveText(BUILT_IN);
 });
 
 test('plugins’ texts show as text, and a contribution that throws is skipped and logged once', async ({ page }) => {

@@ -186,7 +186,23 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 - **The UI plugin:** in Projects, each allocation's ticket shows under its name and in its tooltip. Right-click a
   booking and pick "Comments…": a dialog lists its comments and adds one. Chris, a viewer there, reads them, but adding
   one is refused with the server's reason. Open the page with `?ui-plugins=off` to see the timeline without it: no
-  tickets and no "Comments…", but the plugin rule's text still shows, since it comes from the server.
+  tickets and no "Comments…", but the plugin rule's text still shows, since it comes from the server. The toolbar's
+  "Export CSV" and "Subscribe" stay too: they come with the elements, and show because the server has the built-in
+  plugins `csv` and `ics`.
+- **Export CSV:** "Export CSV", above the timeline, saves the bookings of the range on screen: one row per booking and
+  resource, the workspace's custom fields as columns, the times as the timeline shows them, in the page's language (in
+  German with semicolons, which German spreadsheets read). Signed in as Chris, the Vacation workspace's export for
+  December leaves out Bob's sick leave, which he may not see; Alice's has it, with its note. Over HTTP,
+  `GET /scheduler/v1/plugins/csv/bookings?workspace_id=…&from=…&to=…` gives the same file, and `…/csv/resources` and
+  `…/csv/balances?quota_id=…` give the resources and a quota's balances.
+- **Calendar feeds:** "Subscribe" makes a calendar feed of the workspace, with a name, "Only my bookings" and "Show
+  details" (off, every booking just says "Busy"). Its address is shown once, with "Copy" and a link that opens a
+  calendar app. Anyone with the address reads the feed without signing in, so keep it secret. A calendar service on
+  the internet can't reach 127.0.0.1, so read it with `curl` here. Signed in with `curl`,
+  `GET /scheduler/v1/plugins/ics/feeds` lists your feeds; `PATCH …/feeds/{id}` changes one;
+  `POST …/feeds/{id}/rotate` gives it a new address, after which the old one is 404; `DELETE` removes it. Alice, a
+  tenant admin, lists everyone's with `?all=true`. A private booking shows as a busy block (or its label, with
+  details): the demo host doesn't let feeds carry private data (`IcsPlugin(allow_private=True)` would).
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 
