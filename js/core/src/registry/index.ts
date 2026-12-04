@@ -5,7 +5,7 @@
  * merging), with no change here.
  */
 import type { ApiClient } from '../api/client';
-import type { Booking, BookingType } from '../api/types';
+import type { Booking, BookingType, Workspace } from '../api/types';
 import type { Translator } from '../i18n';
 
 export interface Contribution {
@@ -76,6 +76,8 @@ export type ToastKind = 'info' | 'warning' | 'error';
 /** What a contribution about the view gets: the workspace, the visible range, and the component's helpers. */
 export interface ViewContext {
   readonly workspaceId: string;
+  /** The workspace as the timeline last loaded it; undefined before the first load. */
+  readonly workspace: Workspace | undefined;
   readonly range: { readonly start: Date; readonly end: Date };
   readonly client: ApiClient;
   readonly translator: Translator;

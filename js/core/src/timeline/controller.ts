@@ -24,6 +24,7 @@ import type {
   Problem,
   Timeline,
   Warning,
+  Workspace,
 } from '../api/types';
 import { alignEdit, gridOf } from '../time/grid';
 import { displayZone, fromWallClock, isZone, wallClock } from '../time/zone';
@@ -152,6 +153,7 @@ export class TimelineController {
   readonly #mapping: Omit<MappingOptions, 'zone'>;
   readonly #timeZone: string | null;
   #workspaceZone: string | undefined;
+  #workspace: Workspace | undefined;
   #bookings = new Map<string, Booking>();
   #types = new Map<string, BookingType>();
   #allowed = new Map<string, readonly BookingAction[]>();
@@ -186,6 +188,11 @@ export class TimelineController {
     if (this.#workspaceZone !== undefined) return displayZone(this.#timeZone, this.#workspaceZone);
     const wanted = this.#timeZone?.trim() ?? '';
     return wanted.toLowerCase() === 'local' || isZone(wanted) ? displayZone(wanted, 'UTC') : undefined;
+  }
+
+  /** The workspace as the last load gave it; undefined before the first. */
+  get workspace(): Workspace | undefined {
+    return this.#workspace;
   }
 
   /** The workspace's zone, from the last load: the zone of its booking types' grids. */
@@ -252,6 +259,7 @@ export class TimelineController {
     this.#bookings = new Map(timeline.bookings.map((booking) => [booking.id, booking]));
     this.#types = new Map(timeline.booking_types.map((type) => [type.id, type]));
     this.#allowed = new Map(timeline.bookings.map((booking) => [booking.id, timeline.allowed[booking.id] ?? []]));
+    this.#workspace = timeline.workspace;
     this.#workspaceZone = timeline.workspace.time_zone;
     this.#privates = new Map(timeline.private_bookings.map((block) => [block.id, block]));
     const types = new Map(timeline.other_booking_types.map((type) => [type.id, type]));

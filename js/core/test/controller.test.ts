@@ -31,6 +31,15 @@ describe('TimelineController', () => {
     expect(controller.known(B1)?.version).toBe(3);
   });
 
+  it('knows the workspace as the last load gave it', async () => {
+    const server = fakeFetch(() => jsonResponse(timeline()));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    expect(controller.workspace).toBeUndefined();
+    await controller.load(FROM, TO);
+    expect([controller.workspace?.id, controller.workspace?.name]).toEqual([WS, 'Lab']);
+  });
+
   it("asks for holiday names in the language it's given, and else leaves the language to the server", async () => {
     const server = fakeFetch(() => jsonResponse(timeline()));
     const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });

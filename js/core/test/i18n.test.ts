@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator, LOCALES, messages } from '../src/i18n';
 import { problem } from './fixtures';
 
@@ -395,5 +395,92 @@ describe('formatProblem', () => {
     const de = createTranslator('de');
     expect(() => de.t('booking.conflict', {})).not.toThrow();
     expect(de.t('booking.conflict', {})).not.toMatch(/[{}]/);
+  });
+});
+
+describe('plugins’ texts', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('format a plugin’s code; a code without a text reads as unknown', () => {
+    const plain = createTranslator('en');
+    expect(plain.t('lab.count', { n: 2 })).toBe(plain.t('unknown'));
+    const en = createTranslator('en', { messages: [{ 'lab.count': 'Counted {n}' }] });
+    expect(en.t('lab.count', { n: 2 })).toBe('Counted 2');
+    const item = { code: 'lab.count', path: ['start'], params: { n: 3 } };
+    expect(en.formatProblem(problem(422, 'validation_failed', { errors: [item] }))).toBe('Counted 3');
+    expect(en.formatProblem(problem(409, 'lab.count', { params: { n: 4 } }))).toBe('Counted 4');
+  });
+
+  it('let a later catalog win over an earlier one and over the built-in texts', () => {
+    const en = createTranslator('en', { messages: [{ 'lab.x': 'First', unknown: 'Oops.' }, { 'lab.x': 'Second' }] });
+    expect(en.t('lab.x')).toBe('Second');
+    expect(en.t('lab.nothing')).toBe('Oops.');
+    expect(createTranslator('en').t('lab.nothing')).toBe('Something went wrong.'); // nothing leaks between translators
+  });
+
+  it('skip a text that isn’t an ICU message or isn’t text, and warn about each once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const layers: Record<string, string>[] = [
+      { 'lab.x': 'Good' },
+      { 'lab.x': 'Broken {', 'booking.conflict': 'Also {broken', 'lab.y': 42 as unknown as string },
+    ];
+    const en = createTranslator('en', { messages: layers });
+    expect(en.t('lab.x')).toBe('Good');
+    expect(en.t('booking.conflict', SAMPLE_PARAMS)).toBe(createTranslator('en').t('booking.conflict', SAMPLE_PARAMS));
+    expect(en.t('lab.y')).toBe(en.t('unknown'));
+    createTranslator('en', { messages: layers });
+    expect(warn).toHaveBeenCalledTimes(3); // the three texts left out, however many translators read them
+  });
+
+  it('fall back to the built-in text when a reworded “unknown” needs params', () => {
+    const en = createTranslator('en', { messages: [{ unknown: 'Failed: {reason}' }] });
+    expect(en.t('lab.nothing')).toBe('Something went wrong.');
+  });
+
+  it('take any key as a code, even one a plain object has', () => {
+    const layer = JSON.parse('{"__proto__": "Proto", "lab.x": "X"}') as Record<string, string>;
+    const en = createTranslator('en', { messages: [layer] });
+    expect([en.t('__proto__'), en.t('lab.x')]).toEqual(['Proto', 'X']);
+    expect([en.t('constructor'), en.t('toString')]).toEqual([en.t('unknown'), en.t('unknown')]);
+  });
+});
+
+describe('list params', () => {
+  const WEEKDAYS_EN = {
+    'demo.weekdays.outside': 'On-call shifts only on {days}',
+    'demo.weekdays.outside.days.sat': 'Saturday',
+    'demo.weekdays.outside.days.sun': 'Sunday',
+  };
+  const WEEKDAYS_DE = {
+    'demo.weekdays.outside': 'Bereitschaft nur am {days}',
+    'demo.weekdays.outside.days.sat': 'Samstag',
+    'demo.weekdays.outside.days.sun': 'Sonntag',
+  };
+
+  it('read each item as its text, <code>.<param>.<item>, joined as words', () => {
+    const en = createTranslator('en', { messages: [WEEKDAYS_EN] });
+    const de = createTranslator('de', { messages: [WEEKDAYS_DE] });
+    expect(en.t('demo.weekdays.outside', { days: ['sat', 'sun'] })).toBe('On-call shifts only on Saturday and Sunday');
+    expect(de.t('demo.weekdays.outside', { days: ['sat', 'sun'] })).toBe('Bereitschaft nur am Samstag und Sonntag');
+    expect(en.t('demo.weekdays.outside', { days: ['sat'] })).toBe('On-call shifts only on Saturday');
+  });
+
+  it('show an item without a text as it is, and numbers in the locale’s digits', () => {
+    const en = createTranslator('en', { messages: [WEEKDAYS_EN] });
+    expect(en.t('demo.weekdays.outside', { days: ['sat', 'xyz'] })).toBe('On-call shifts only on Saturday and xyz');
+    const de = createTranslator('de', { messages: [{ 'lab.sizes': 'Größen: {sizes}' }] });
+    expect(de.t('lab.sizes', { sizes: [1.5, 2] })).toBe('Größen: 1,5 und 2');
+  });
+
+  it('offer a field’s options as alternatives', () => {
+    const params = { options: ['a', 'b', 'c'] };
+    expect(createTranslator('en').t('field.invalid_option', params, ['fields', 'size'])).toBe(
+      '“size” must be one of: a, b, or c.',
+    );
+    expect(createTranslator('de').t('field.invalid_option', params, ['fields', 'size'])).toBe(
+      '„size“ muss einer dieser Werte sein: a, b oder c.',
+    );
   });
 });

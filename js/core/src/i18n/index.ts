@@ -20,6 +20,11 @@ export type Path = readonly (string | number)[];
 export interface TranslatorOptions {
   /** The IANA zone times show in, e.g. a timeline's display zone; default: the browser's. */
   timeZone?: string;
+  /**
+   * More texts over the built-in ones, later catalogs winning (M4 spec §9.3): the server plugins', then the UI
+   * registry's. A text that isn't an ICU message, or isn't text, is left out with a warning.
+   */
+  messages?: readonly Messages[];
 }
 
 export interface Translator {
@@ -51,6 +56,8 @@ const AMOUNT_UNITS = new Map([
   ['hours', 'hour'],
   ['working_hours', 'hour'],
 ]);
+/** The param of each code whose list offers alternatives, "a, b or c"; any other list reads "a, b and c". */
+const ALTERNATIVES = new Map([['field.invalid_option', 'options']]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DURATION = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second'] as const;
@@ -79,6 +86,22 @@ interface Context {
   timeZone: string | undefined;
   /** "3 bookings": `ui.bookings_count` for `count`. */
   bookings(count: number): string;
+  /** The text of `code` when the catalog has one. */
+  text(code: string): string | undefined;
+}
+
+/**
+ * A list param in words, e.g. "Saturday and Sunday": each item as the text of `<code>.<param>.<item>` when there is
+ * one, else as it is; numbers in the locale's digits.
+ */
+function listText(code: string, key: string, items: readonly unknown[], context: Context): string {
+  const words = items.map((item) => {
+    if (typeof item === 'number') return new Intl.NumberFormat(context.locale).format(item);
+    const word = typeof item === 'string' ? item : (JSON.stringify(item) ?? String(item));
+    return context.text(`${code}.${key}.${word}`) ?? word;
+  });
+  const type = ALTERNATIVES.get(code) === key ? 'disjunction' : 'conjunction';
+  return new Intl.ListFormat(context.locale, { style: 'long', type }).format(words);
 }
 
 /** An amount in a quota's unit, such as "2.5 days", "1 Stunde" or "3 bookings"; a unit it doesn't know, as a number. */
@@ -114,35 +137,79 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     else if (typeof value === 'string' && TIMESTAMP.test(value)) {
       // ICU formats a Date in the browser's zone, so another zone's times go in as its wall clock.
       values[key] = timeZone === undefined ? new Date(value) : wallClock(new Date(value), timeZone);
-    } else if (Array.isArray(value)) values[key] = value.map(String).join(', ');
+    } else if (Array.isArray(value)) values[key] = listText(code, key, value, context);
     else if (value === null || value === undefined) values[key] = '';
     else values[key] = value;
   }
   return values;
 }
 
+/** Texts already warned about: a broken text warns once, however many translators read it. */
+const warned = new Set<string>();
+
+/** `text` as an ICU message, or undefined, with a warning, when it isn't one. */
+function parse(code: string, text: unknown, locale: Locale): IntlMessageFormat | undefined {
+  let problem: unknown = 'not text';
+  if (typeof text === 'string') {
+    try {
+      return new IntlMessageFormat(text, locale);
+    } catch (error) {
+      problem = error;
+    }
+  }
+  const key = `${locale}\u0000${code}\u0000${String(text)}`;
+  if (!warned.has(key)) {
+    warned.add(key);
+    console.warn(`The text of ${code} isn't an ICU message, so it's left out:`, problem);
+  }
+  return undefined;
+}
+
 export function createTranslator(locale: Locale, options: TranslatorOptions = {}): Translator {
   const { timeZone } = options;
-  const catalog = messages[locale];
+  // A Map, so that any key is a code, even one a plain object has (`__proto__`, `constructor`).
+  const catalog = new Map<string, string>(Object.entries(messages[locale]));
   const compiled = new Map<string, IntlMessageFormat>();
+  for (const layer of options.messages ?? []) {
+    for (const [code, text] of Object.entries(layer)) {
+      const format = parse(code, text, locale);
+      if (!format) continue;
+      catalog.set(code, text);
+      compiled.set(code, format);
+    }
+  }
 
   function compile(code: string): IntlMessageFormat {
     let format = compiled.get(code);
     if (!format) {
-      format = new IntlMessageFormat(catalog[code] ?? catalog.unknown ?? code, locale);
+      format = new IntlMessageFormat(catalog.get(code) ?? catalog.get('unknown') ?? code, locale);
       compiled.set(code, format);
     }
     return format;
   }
 
-  const context: Context = { locale, timeZone, bookings: (count) => t('ui.bookings_count', { count }) };
+  const context: Context = {
+    locale,
+    timeZone,
+    bookings: (count) => t('ui.bookings_count', { count }),
+    text: (code) => (catalog.has(code) ? t(code) : undefined),
+  };
 
   function t(code: string, params: Params = {}, path: Path = []): string {
-    const known = Object.hasOwn(catalog, code) ? code : 'unknown';
+    const known = catalog.has(code) ? code : 'unknown';
     try {
       return String(compile(known).format(prepare(known, params, path, context)));
     } catch {
-      return String(compile('unknown').format({})); // a param the message needs is missing
+      return unknown(); // a param the message needs is missing
+    }
+  }
+
+  /** The text for "unknown", or the built-in one when a plugin's rewording needs params. */
+  function unknown(): string {
+    try {
+      return String(compile('unknown').format({}));
+    } catch {
+      return String(new IntlMessageFormat(messages[locale].unknown ?? 'unknown', locale).format({}));
     }
   }
 
@@ -150,7 +217,7 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
     if (problem.errors?.length) {
       return problem.errors.map((item) => t(item.code, item.params ?? {}, item.path)).join('\n');
     }
-    if (Object.hasOwn(catalog, problem.code)) return t(problem.code, problem.params ?? {});
+    if (catalog.has(problem.code)) return t(problem.code, problem.params ?? {});
     return problem.detail || t('unknown');
   }
 
