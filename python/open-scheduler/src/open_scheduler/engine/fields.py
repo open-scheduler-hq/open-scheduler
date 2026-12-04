@@ -1,42 +1,56 @@
-"""Custom fields on resource types and booking types (spec §2.3).
+"""Custom fields on resource types and booking types (spec §2.3), of the core's types or plugins' (M4 spec §7).
 
 Definitions (`field_defs`) are checked with `validate_field_defs`; values (`fields`) with `validate_values`. Both
-return a list of `Issue`s instead of raising, so callers can report every problem at once.
+return a list of `Issue`s instead of raising, so callers can report every problem at once. Both take the active
+plugins' types: a field whose type no active plugin has, or whose settings its model now refuses, is unavailable. Its
+definition and value stay, and `kept_values` keeps its value through writes.
 """
 
+import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from enum import StrEnum
-from typing import Any
+from enum import Enum, StrEnum
+from typing import Annotated, Any, Final, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from pydantic_core import ErrorDetails, PydanticCustomError
 
 __all__ = [
+    "CORE_TYPES",
+    "MAX_SETTINGS_BYTES",
     "MAX_TEXT_LENGTH",
     "CustomFieldType",
     "FieldDef",
     "FieldOption",
     "FieldType",
     "Issue",
+    "kept_values",
+    "model_issues",
     "validate_field_defs",
     "validate_values",
     "visible_values",
 ]
 
 MAX_TEXT_LENGTH = 10_000
+MAX_SETTINGS_BYTES: Final = 4 * 1024
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 class FieldType(StrEnum):
+    """The core's field types."""
+
     TEXT = "text"
     NUMBER = "number"
     BOOLEAN = "boolean"
     DATE = "date"
     SELECT = "select"
+
+
+CORE_TYPES: Final = frozenset(t.value for t in FieldType)
 
 
 @dataclass(frozen=True)
@@ -68,20 +82,99 @@ class FieldOption(BaseModel):
     label: str = Field(min_length=1, max_length=200)
 
 
+def _json_object_size(value: dict[str, Any]) -> dict[str, Any]:
+    try:
+        size = len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode())
+    except (TypeError, ValueError) as error:
+        raise PydanticCustomError("value.invalid", "settings must be JSON") from error
+    if size > MAX_SETTINGS_BYTES:
+        raise PydanticCustomError(
+            "value.invalid", "settings are larger than {max_bytes} bytes", {"max_bytes": MAX_SETTINGS_BYTES}
+        )
+    return value
+
+
 class FieldDef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     label: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
-    type: FieldType
+    type: str = Field(
+        pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$",
+        max_length=100,
+        description="A core type (`text`, `number`, `boolean`, `date`, `select`) or an active plugin's "
+        "(`<plugin>.<type>`, listed by `GET /v1/plugins`).",
+    )
     required: bool = False
     options: list[FieldOption] | None = None
     private: bool = False  # shown only to users allowed to see private data (M3 spec §4.1)
+    settings: Annotated[dict[str, Any], AfterValidator(_json_object_size)] | None = Field(
+        default=None,
+        description="The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.",
+    )
 
 
-def validate_field_defs(defs: Sequence[FieldDef]) -> list[Issue]:
-    """Rules a single `FieldDef` can't check alone: unique keys, and options only (and always) on `select`."""
+class _Unavailable(Enum):
+    TYPE = "unavailable"
+
+
+_UNAVAILABLE: Final = _Unavailable.TYPE
+
+
+def _custom(
+    definition: FieldDef, types: Mapping[str, CustomFieldType]
+) -> "tuple[CustomFieldType, Any] | _Unavailable | None":
+    """The definition's plugin type with its settings as the type's model parses them; None for a core type;
+    `_UNAVAILABLE` for a type no active plugin has, or settings the type now refuses (a model's error, or settings
+    on a type that takes none)."""
+    if definition.type in CORE_TYPES:
+        return None
+    custom = types.get(definition.type)
+    if custom is None:
+        return _UNAVAILABLE
+    if custom.settings is None:
+        return _UNAVAILABLE if definition.settings else (custom, None)
+    try:
+        return custom, custom.settings.model_validate(definition.settings or {})
+    except ValidationError:
+        return _UNAVAILABLE
+
+
+def model_issues(model: type[BaseModel], data: object, path: tuple[str | int, ...]) -> list[Issue]:
+    """`data` checked against a plugin's `model` (a field type's settings, a rule kind's params): each error is an
+    `Issue` under `path`, coded as request bodies are (`value.invalid`, with the error's type as `reason`)."""
+    try:
+        model.model_validate(data)
+    except ValidationError as error:
+        return [_model_issue(item, path) for item in error.errors()]
+    return []
+
+
+def _model_issue(error: ErrorDetails, path: tuple[str | int, ...]) -> Issue:
+    kind = error["type"]
+    params: dict[str, object] = {} if kind == "value.invalid" else {"reason": kind}
+    context: Mapping[str, Any] = error.get("ctx") or {}
+    params.update({key: _plain(value) for key, value in context.items() if key != "error"})
+    return Issue("value.invalid", (*path, *error["loc"]), params)
+
+
+def _plain(value: object) -> object:
+    if value is None or isinstance(value, str | int | float | bool | Decimal):
+        return value
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in cast(Sequence[object], value)]
+    return str(value)
+
+
+def validate_field_defs(
+    defs: Sequence[FieldDef], types: Mapping[str, CustomFieldType] | None = None, stored: Sequence[FieldDef] = ()
+) -> list[Issue]:
+    """Rules a single `FieldDef` can't check alone: unique keys; options only (and always) on `select`; a type that's
+    the core's or an active plugin's (`types`); settings only for a type that takes some, checked against its model.
+    A definition equal to one of `stored` passes the type and settings checks: a type that's no longer available
+    doesn't stop the type's other changes (M4 spec §7)."""
+    active = types or {}
     issues: list[Issue] = []
     seen: set[str] = set()
     for index, definition in enumerate(defs):
@@ -96,7 +189,22 @@ def validate_field_defs(defs: Sequence[FieldDef]) -> list[Issue]:
             issues.append(Issue("value.invalid", path, {"reason": "options_required"}))
         elif len({o.value for o in definition.options}) != len(definition.options):
             issues.append(Issue("value.invalid", path, {"reason": "duplicate_option"}))
+        if definition not in stored:
+            issues.extend(_type_issues(definition, active, index))
     return issues
+
+
+def _type_issues(definition: FieldDef, types: Mapping[str, CustomFieldType], index: int) -> list[Issue]:
+    settings_path = ("field_defs", index, "settings")
+    refused = Issue("value.invalid", settings_path, {"reason": "settings_not_allowed"})
+    if definition.type in CORE_TYPES:
+        return [refused] if definition.settings else []
+    custom = types.get(definition.type)
+    if custom is None:
+        return [Issue("field.unknown_type", ("field_defs", index, "type"), {"type": definition.type})]
+    if custom.settings is None:
+        return [refused] if definition.settings else []
+    return model_issues(custom.settings, definition.settings or {}, settings_path)
 
 
 def _is_number(value: object) -> bool:
@@ -144,24 +252,62 @@ def _check_value(definition: FieldDef, value: object) -> Issue | None:
             options = [o.value for o in definition.options or ()]
             if value not in options:
                 return Issue("field.invalid_option", path, {"options": options})
+        case _:  # a plugin's type: its check decides
+            pass
     return None
 
 
-def validate_values(defs: Sequence[FieldDef], values: Mapping[str, object]) -> list[Issue]:
-    """Check `fields` against `field_defs`. `None` and a missing key both mean "no value"."""
+def validate_values(
+    defs: Sequence[FieldDef], values: Mapping[str, object], types: Mapping[str, CustomFieldType] | None = None
+) -> list[Issue]:
+    """Check `fields` against `field_defs`. `None` and a missing key both mean "no value". A plugin type's value goes
+    to its check; an unavailable field is neither required nor checked (`kept_values` keeps its value)."""
+    active = types or {}
     issues: list[Issue] = []
     defined = {d.key for d in defs}
     for definition in defs:
+        custom = _custom(definition, active)
+        if custom is _UNAVAILABLE:
+            continue
         value = values.get(definition.key)
         if value is None:
             if definition.required:
                 issues.append(Issue("field.required", ("fields", definition.key)))
             continue
-        issue = _check_value(definition, value)
+        if custom is None:
+            issue = _check_value(definition, value)
+        else:
+            field_type, settings = custom
+            found = field_type.check(value, settings)
+            issue = None if found is None else Issue(found[0], ("fields", definition.key), dict(found[1]))
         if issue is not None:
             issues.append(issue)
     issues.extend(Issue("field.unknown", ("fields", key)) for key in values if key not in defined)
     return issues
+
+
+def kept_values(
+    defs: Sequence[FieldDef],
+    types: Mapping[str, CustomFieldType] | None,
+    stored: Mapping[str, object],
+    sent: Mapping[str, object],
+) -> tuple[dict[str, object], list[Issue]]:
+    """The values a write saves, given the `stored` ones and those `sent` (M4 spec §7): an unavailable field keeps its
+    stored value whether `sent` leaves it out or sends it unchanged (no value and None alike), and sending a different
+    value is `field.type_unavailable`. Every other value is `sent`'s, for the write's checks to decide."""
+    active = types or {}
+    values = dict(sent)
+    issues: list[Issue] = []
+    for definition in defs:
+        if _custom(definition, active) is not _UNAVAILABLE:
+            continue
+        key = definition.key
+        if key in sent and sent[key] != stored.get(key):
+            issues.append(Issue("field.type_unavailable", ("fields", key), {"type": definition.type}))
+        values.pop(key, None)
+        if key in stored:
+            values[key] = stored[key]
+    return values, issues
 
 
 def visible_values(defs: Sequence[FieldDef], values: Mapping[str, object]) -> dict[str, object]:

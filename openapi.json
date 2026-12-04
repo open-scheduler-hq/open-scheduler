@@ -2309,7 +2309,11 @@
             "title": "Description"
           },
           "type": {
-            "$ref": "#/components/schemas/FieldType"
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+            "title": "Type",
+            "description": "A core type (`text`, `number`, `boolean`, `date`, `select`) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`)."
           },
           "required": {
             "type": "boolean",
@@ -2334,6 +2338,19 @@
             "type": "boolean",
             "title": "Private",
             "default": false
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings",
+            "description": "The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB."
           }
         },
         "additionalProperties": false,
@@ -2367,17 +2384,6 @@
           "label"
         ],
         "title": "FieldOption"
-      },
-      "FieldType": {
-        "type": "string",
-        "enum": [
-          "text",
-          "number",
-          "boolean",
-          "date",
-          "select"
-        ],
-        "title": "FieldType"
       },
       "HolidayRegionIn": {
         "properties": {

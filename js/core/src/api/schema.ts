@@ -1898,7 +1898,11 @@ export interface components {
             label: string;
             /** Description */
             description?: string | null;
-            type: components["schemas"]["FieldType"];
+            /**
+             * Type
+             * @description A core type (`text`, `number`, `boolean`, `date`, `select`) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
+             */
+            type: string;
             /**
              * Required
              * @default false
@@ -1911,6 +1915,13 @@ export interface components {
              * @default false
              */
             private?: boolean;
+            /**
+             * Settings
+             * @description The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.
+             */
+            settings?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** FieldOption */
         FieldOption: {
@@ -1919,11 +1930,6 @@ export interface components {
             /** Label */
             label: string;
         };
-        /**
-         * FieldType
-         * @enum {string}
-         */
-        FieldType: "text" | "number" | "boolean" | "date" | "select";
         /**
          * HolidayRegionIn
          * @description Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library.

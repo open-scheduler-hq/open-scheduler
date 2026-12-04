@@ -27,6 +27,8 @@
   "field.invalid_type": "„{field}“ hat einen Wert der falschen Art.",
   "field.invalid_option": "„{field}“ muss einer dieser Werte sein: {options}.",
   "field.private": "„{field}“ ist privat, deshalb können Sie es nicht ändern.",
+  "field.unknown_type": "„{type}“ ist kein Feldtyp, den dieser Server kennt.",
+  "field.type_unavailable": "„{field}“ kann nicht geändert werden: Sein Typ {type} ist auf diesem Server nicht mehr verfügbar.",
   "booking.end_before_start": "Das Ende muss nach dem Beginn liegen.",
   "booking.no_resources": "Wählen Sie mindestens eine Ressource.",
   "booking.duplicate_resource": "Diese Buchung enthält diese Ressource bereits.",

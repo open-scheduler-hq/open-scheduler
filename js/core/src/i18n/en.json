@@ -27,6 +27,8 @@
   "field.invalid_type": "“{field}” has the wrong kind of value.",
   "field.invalid_option": "“{field}” must be one of: {options}.",
   "field.private": "“{field}” is private, so you can’t change it.",
+  "field.unknown_type": "“{type}” isn’t a field type this server has.",
+  "field.type_unavailable": "“{field}” can’t be changed: its type, {type}, isn’t available on this server any more.",
   "booking.end_before_start": "The end must be after the start.",
   "booking.no_resources": "Choose at least one resource.",
   "booking.duplicate_resource": "This booking already includes that resource.",

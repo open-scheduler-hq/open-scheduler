@@ -37,6 +37,8 @@ const CODES = [
   'field.invalid_type',
   'field.invalid_option',
   'field.private',
+  'field.unknown_type',
+  'field.type_unavailable',
   'webhook.url_invalid',
   'booking.end_before_start',
   'booking.no_resources',
@@ -110,6 +112,7 @@ const UI = [
 ];
 
 const SAMPLE_PARAMS = {
+  type: 'kinds.code',
   resource_id: 'r1',
   resource_name: 'Microscope',
   start: '2026-12-14T09:00:00Z',

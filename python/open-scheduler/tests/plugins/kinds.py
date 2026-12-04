@@ -24,7 +24,10 @@ class CodeSettings(BaseModel):
     @field_validator("pattern")
     @classmethod
     def _compiles(cls, value: str) -> str:
-        re.compile(value)  # re.error is a ValueError: a validation error
+        try:
+            re.compile(value)
+        except re.error as error:  # not a ValueError: Pydantic would let it through
+            raise ValueError(f"not a regular expression: {error}") from None
         return value
 
 
