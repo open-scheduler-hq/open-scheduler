@@ -13,15 +13,17 @@ from ..storage.base import SystemTable
 from .declarations import (
     RESERVED,
     Action,
+    CustomFieldType,
     EventHandler,
     Handling,
     JobKind,
     Permission,
     PluginError,
     PluginRoutes,
+    RuleKind,
 )
 from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins
-from .spec import BookingCheck, Finding, hookimpl
+from .spec import BookingCheck, Finding, RuleCheck, RuleViolation, hookimpl
 
 if TYPE_CHECKING:
     from ..api.plugin_routes import Public, Session, public_router, router
@@ -34,6 +36,7 @@ __all__ = [
     "Action",
     "ActivePlugin",
     "BookingCheck",
+    "CustomFieldType",
     "EventHandler",
     "Finding",
     "GiveUp",
@@ -46,6 +49,9 @@ __all__ = [
     "Plugins",
     "Public",
     "Retry",
+    "RuleCheck",
+    "RuleKind",
+    "RuleViolation",
     "Running",
     "Session",
     "SystemTable",

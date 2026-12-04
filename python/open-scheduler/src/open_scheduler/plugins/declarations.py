@@ -5,13 +5,15 @@ the registry checks them once at startup, and the library keeps them.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 
+from ..engine.fields import CustomFieldType
 from ..hooks import AuthCheck
 from ..retries import WEBHOOK_RETRIES
 
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
     from ..schemas import EventOut
     from ..service import SchedulerSession
     from ..service.jobs import Running
+    from .spec import RuleCheck, RuleViolation
 
 __all__ = [
     "MAX_CONTRIBUTION",
@@ -26,12 +29,14 @@ __all__ = [
     "RESERVED",
     "THING",
     "Action",
+    "CustomFieldType",
     "EventHandler",
     "Handling",
     "JobKind",
     "Permission",
     "PluginError",
     "PluginRoutes",
+    "RuleKind",
 ]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9]{1,31}")
@@ -39,11 +44,11 @@ NAME: Final = re.compile(r"[a-z][a-z0-9]{1,31}")
 starts one plugin's tables only, whichever others are installed, and `<name>_` its operation ids."""
 
 THING: Final = re.compile(r"[a-z][a-z0-9_]*")
-"""What follows `<plugin>.` in the name of a permission, action, job kind or event handler."""
+"""What follows `<plugin>.` in the name of a permission, action, job kind, event handler, field type or rule kind."""
 
 MAX_CONTRIBUTION: Final = 64
-"""The longest name of a permission, action, job kind or event handler: a role's permissions and `os_job.kind` hold
-64 characters."""
+"""The longest name of a permission, action, job kind, event handler, field type or rule kind: a role's permissions
+and `os_job.kind` hold 64 characters."""
 
 RESERVED: Final = frozenset(
     {
@@ -179,3 +184,16 @@ class Action:
 
     name: str
     decide: Callable[[AuthCheck], bool]
+
+
+@dataclass(frozen=True)
+class RuleKind:
+    """A plugin's kind of booking-type rule (M4 spec §8). A type's `rules` use it as `{"kind": "plugin", "type":
+    <name>, "params": {...}, "on_violation": "reject" | "warn"}`; `params` is the Pydantic model a rule's params are
+    checked against. `check` gets a `RuleCheck` for each booking of the type that's checked, and returns what the
+    booking breaks (nothing: it passes). What it finds rejects or warns as the rule's `on_violation` says, and is
+    overridable, like the built-in kinds' findings."""
+
+    name: str
+    params: type[BaseModel]
+    check: "Callable[[RuleCheck], Sequence[RuleViolation]]"

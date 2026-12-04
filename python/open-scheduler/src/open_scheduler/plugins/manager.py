@@ -14,16 +14,18 @@ startup with a `PluginError` that names the plugin.
 
 import logging
 import math
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import TYPE_CHECKING, Final, Protocol, TypeVar, cast
 
 import pluggy
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
+from pydantic import BaseModel
 
 from .. import __version__
 from ..hooks import Hooks
@@ -36,11 +38,13 @@ from .declarations import (
     RESERVED,
     THING,
     Action,
+    CustomFieldType,
     EventHandler,
     JobKind,
     Permission,
     PluginError,
     PluginRoutes,
+    RuleKind,
 )
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
@@ -56,7 +60,18 @@ VERSION_ATTRIBUTE = "OPEN_SCHEDULER_VERSION"
 
 _log = logging.getLogger(__name__)
 
-D = TypeVar("D", JobKind, EventHandler, Permission, Action)
+D = TypeVar("D", JobKind, EventHandler, Permission, Action, CustomFieldType, RuleKind)
+
+LOCALE: Final = re.compile(r"[a-z]{2,3}(-[a-z0-9]{1,8})*")
+"""A locale as plugins' messages are keyed, lowercased: a language (`de`), then subtags (`de-at`)."""
+
+MAX_MESSAGE: Final = 2000
+"""The longest text of a plugin's message."""
+
+
+class _Named(Protocol):
+    @property
+    def name(self) -> str: ...
 
 
 class IncompatiblePluginError(PluginError):
@@ -150,7 +165,7 @@ def _check_name(plugin: str, what: str, name: object) -> None:
         )
 
 
-def _check_unique(declarations: Sequence[tuple[str, JobKind | EventHandler | Permission | Action]], what: str) -> None:
+def _check_unique(declarations: Sequence[tuple[str, _Named]], what: str) -> None:
     seen: set[str] = set()
     for plugin, declaration in declarations:
         if declaration.name in seen:
@@ -164,6 +179,61 @@ def _check_callable(plugin: str, declaration: object, attribute: str, *, optiona
         return
     name = getattr(declaration, "name", "?")
     raise PluginError(f"plugin {plugin!r}: {attribute} of {name!r} must be a function, not {value!r}")
+
+
+def _check_model(plugin: str, declaration: _Named, attribute: str, what: str, *, optional: bool = False) -> None:
+    """The declaration's `attribute` is a Pydantic model (a subclass of `BaseModel`), or None if `optional`."""
+    value = getattr(declaration, attribute)
+    if (value is None and optional) or (isinstance(value, type) and issubclass(value, BaseModel)):
+        return
+    raise PluginError(
+        f"plugin {plugin!r}: the {what} {declaration.name!r} needs a Pydantic model as {attribute}, not {value!r}"
+    )
+
+
+def _checked_messages(plugin: str, value: object) -> dict[str, dict[str, str]]:
+    """What a plugin's `messages()` returns, checked (M4 spec §9.2): locales (kept lowercased) to texts, each key in the
+    plugin's namespace, each text a string of at most `MAX_MESSAGE` characters, and every key in English, the
+    fallback."""
+    if not isinstance(value, dict):
+        raise PluginError(
+            f"plugin {plugin!r}: messages() must return a dict of locales to dicts of texts, not {value!r}"
+        )
+    key_form = re.compile(rf"{re.escape(plugin)}(\.[a-z0-9_]+)+")
+    checked: dict[str, dict[str, str]] = {}
+    for locale, texts in cast(dict[object, object], value).items():
+        if not isinstance(locale, str) or LOCALE.fullmatch(locale.lower()) is None:
+            raise PluginError(
+                f"plugin {plugin!r}: the locale {locale!r} isn't one: a language like 'en' or 'de', then subtags like "
+                "'de-at'"
+            )
+        if locale.lower() in checked:
+            raise PluginError(f"plugin {plugin!r}: the locale {locale!r} comes twice")
+        if not isinstance(texts, dict):
+            raise PluginError(f"plugin {plugin!r}: the messages in {locale!r} must be a dict of keys to texts")
+        own: dict[str, str] = {}
+        for key, text in cast(dict[object, object], texts).items():
+            if not isinstance(key, str) or key_form.fullmatch(key) is None:
+                raise PluginError(
+                    f"plugin {plugin!r}: the message key {key!r} must start with {plugin}. and go on in lowercase "
+                    "letters, digits, underscores and dots"
+                )
+            if not isinstance(text, str) or len(text) > MAX_MESSAGE:
+                raise PluginError(
+                    f"plugin {plugin!r}: the message {key!r} in {locale!r} must be a string of at most {MAX_MESSAGE} "
+                    "characters"
+                )
+            own[key] = text
+        checked[locale.lower()] = own
+    english = checked.get("en", {})
+    for locale, texts in checked.items():
+        for key in texts:
+            if key not in english:
+                raise PluginError(
+                    f"plugin {plugin!r}: the message {key!r} in {locale!r} has no English text: English is the "
+                    "fallback, so every key needs one"
+                )
+    return checked
 
 
 def _check_schedule(plugin: str, declaration: JobKind | EventHandler) -> None:
@@ -379,6 +449,31 @@ class Plugins:
         for plugin, action in self.action_declarations:
             _check_callable(plugin, action, "decide")
         self.actions: dict[str, Action] = {action.name: action for _, action in self.action_declarations}
+
+        self.field_type_declarations: tuple[tuple[str, CustomFieldType], ...] = tuple(
+            self._declared("field_types", CustomFieldType, "field type")
+        )
+        _check_unique(self.field_type_declarations, "field type")
+        for plugin, field_type in self.field_type_declarations:
+            _check_callable(plugin, field_type, "check")
+            _check_model(plugin, field_type, "settings", "field type", optional=True)
+        self.field_types: dict[str, CustomFieldType] = {t.name: t for _, t in self.field_type_declarations}
+        """The active plugins' field types, by name (M4 spec §7)."""
+
+        self.rule_kind_declarations: tuple[tuple[str, RuleKind], ...] = tuple(
+            self._declared("rule_kinds", RuleKind, "rule kind")
+        )
+        _check_unique(self.rule_kind_declarations, "rule kind")
+        for plugin, rule_kind in self.rule_kind_declarations:
+            _check_callable(plugin, rule_kind, "check")
+            _check_model(plugin, rule_kind, "params", "rule kind")
+        self.rule_kinds: dict[str, RuleKind] = {k.name: k for _, k in self.rule_kind_declarations}
+        """The active plugins' rule kinds, by name (M4 spec §8)."""
+
+        self.messages: dict[str, dict[str, dict[str, str]]] = {
+            plugin: _checked_messages(plugin, value) for plugin, value in self._results("messages")
+        }
+        """Each active plugin's texts that has any: plugin → locale (lowercased) → key → ICU text (M4 spec §9.2)."""
 
         self.migrations: dict[str, Path] = {}
         for plugin, value in self._results("migrations"):

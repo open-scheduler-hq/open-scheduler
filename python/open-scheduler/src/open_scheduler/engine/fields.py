@@ -6,16 +6,18 @@ return a list of `Issue`s instead of raising, so callers can report every proble
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "MAX_TEXT_LENGTH",
+    "CustomFieldType",
     "FieldDef",
     "FieldOption",
     "FieldType",
@@ -35,6 +37,19 @@ class FieldType(StrEnum):
     BOOLEAN = "boolean"
     DATE = "date"
     SELECT = "select"
+
+
+@dataclass(frozen=True)
+class CustomFieldType:
+    """A plugin's field type (M4 spec §7), for `FieldDef.type`: `name` is `<plugin>.<type>`; `settings`, an optional
+    Pydantic model that a field definition's `settings` are checked against. `check(value, settings)` gets a value that
+    isn't None and the definition's settings as the model parsed them (None for a type without a model), and returns
+    None, or `(code, params)`: an error code in the plugin's namespace (or a core `field.*` code) and values for its
+    message. A value is stored as given."""
+
+    name: str
+    check: Callable[[object, Any], tuple[str, Mapping[str, object]] | None]
+    settings: type[BaseModel] | None = None
 
 
 @dataclass(frozen=True, slots=True)

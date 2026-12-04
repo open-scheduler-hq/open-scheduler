@@ -8,18 +8,19 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pluggy
 
 from ..engine import BookingSpec
 from ..engine.calendars import Calendar
+from ..engine.fields import CustomFieldType
 from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
 from ..hooks import Hooks, User
-from .declarations import Action, EventHandler, JobKind, Permission, PluginRoutes
+from .declarations import Action, EventHandler, JobKind, Permission, PluginRoutes, RuleKind
 
-__all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "hookimpl", "hookspec"]
+__all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "RuleCheck", "RuleViolation", "hookimpl", "hookspec"]
 
 PROJECT = "open_scheduler"
 hookspec = pluggy.HookspecMarker(PROJECT)
@@ -74,6 +75,29 @@ class BookingCheck:
     quotas: Sequence[QuotaCheck] = ()
 
 
+@dataclass(frozen=True)
+class RuleViolation:
+    """What a plugin's rule kind finds (M4 spec §8): an error code in the plugin's namespace (or a core `booking.*` code
+    the kind reuses), values for its message, and where in the booking it is (`("start",)`, `("resources", 0)`, …).
+    Whether it rejects is the rule's `on_violation`; it's always overridable, like the built-in kinds' findings."""
+
+    code: str
+    params: Mapping[str, object] = field(default_factory=dict[str, object])
+    path: tuple[str | int, ...] = ()
+
+
+@dataclass(frozen=True)
+class RuleCheck:
+    """What a plugin's rule kind checks (M4 spec §8): the booking check (`candidate`, and `stored` on an update, so a
+    kind can skip what the change doesn't move, as the built-in kinds do), the rule's `params` as the kind's model
+    parsed them, whether the rule rejects (or only warns), and its index in the type's rules."""
+
+    booking: BookingCheck
+    params: Any
+    rejects: bool
+    index: int
+
+
 class HookSpec:
     @hookspec
     def validate_booking(self, check: BookingCheck) -> list[Finding]:  # pyright: ignore[reportUnusedParameter]
@@ -114,4 +138,20 @@ class HookSpec:
     @hookspec
     def migrations(self) -> Path:
         """The directory of the plugin's migration revisions, its own history (M4 spec §6)."""
+        raise NotImplementedError
+
+    @hookspec
+    def field_types(self) -> list[CustomFieldType]:
+        """The plugin's field types (M4 spec §7)."""
+        raise NotImplementedError
+
+    @hookspec
+    def rule_kinds(self) -> list[RuleKind]:
+        """The plugin's rule kinds (M4 spec §8)."""
+        raise NotImplementedError
+
+    @hookspec
+    def messages(self) -> dict[str, dict[str, str]]:
+        """The plugin's texts, `{locale: {key: ICU text}}`, keys in its namespace, every key in English, the fallback
+        (M4 spec §9.2). `GET /v1/plugins` hands them to UIs."""
         raise NotImplementedError
