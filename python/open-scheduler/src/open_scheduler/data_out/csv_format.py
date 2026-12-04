@@ -1,0 +1,108 @@
+"""Writing CSV (M4 spec §11.2): RFC 4180 with CRLF and a UTF-8 byte-order mark, numbers with the decimal mark asked
+for, times as `YYYY-MM-DD HH:MM`, and the formula guard on text, so that a spreadsheet reads data and never runs it."""
+
+import csv
+import io
+import re
+import unicodedata
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal, TypeAlias
+from urllib.parse import quote
+
+__all__ = ["CHUNK_ROWS", "Cell", "CsvOptions", "attachment", "cell_text", "csv_options", "encode_rows", "guarded"]
+
+Cell: TypeAlias = str | bool | int | Decimal | date | datetime | None
+"""A cell: text, a number, a date, a time (already in the zone it's shown in), or nothing."""
+
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+CHUNK_ROWS = 500
+_NOT_IN_NAMES = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
+
+
+@dataclass(frozen=True, slots=True)
+class CsvOptions:
+    """How a file is written: `delimiter`; `decimal`, the decimal mark; `guard`, the formula guard on text; `labels`,
+    column titles and statuses in the user's language rather than stable keys."""
+
+    delimiter: str = ","
+    decimal: str = "."
+    guard: bool = True
+    labels: bool = True
+
+
+def csv_options(
+    *,
+    headers: Literal["labels", "keys"] = "labels",
+    delimiter: Literal["comma", "semicolon"] = "comma",
+    decimal: Literal["point", "comma"] | None = None,
+    guard: bool | None = None,
+) -> CsvOptions:
+    """The options a request asks for (spec §11.1). Unless asked, `decimal` is `comma` with semicolons, as German
+    spreadsheets expect, and `point` with commas; the guard is on with labels and off with keys, for programs."""
+    labels = headers == "labels"
+    mark = decimal or ("comma" if delimiter == "semicolon" else "point")
+    return CsvOptions(
+        delimiter=";" if delimiter == "semicolon" else ",",
+        decimal="," if mark == "comma" else ".",
+        guard=labels if guard is None else guard,
+        labels=labels,
+    )
+
+
+def guarded(text: str, options: CsvOptions) -> str:
+    """`text` with a leading `'` when the guard is on and a spreadsheet would read it as a formula."""
+    return f"'{text}" if options.guard and text.startswith(FORMULA_STARTS) else text
+
+
+def cell_text(value: Cell, options: CsvOptions) -> str:
+    """A cell as text: numbers with the decimal mark and never an exponent, times to the minute, dates as
+    `YYYY-MM-DD`, and text guarded. Numbers, dates and times need no guard."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):  # an int to Python, but not a number in a sheet
+        return "true" if value else "false"
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None).isoformat(sep=" ", timespec="minutes")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, Decimal):
+        return format(value, "f").replace(".", options.decimal)
+    return guarded(value, options)
+
+
+def encode_rows(header: Sequence[str], rows: Iterable[Sequence[Cell]], options: CsvOptions) -> Iterator[bytes]:
+    """The file in UTF-8: a byte-order mark, the column titles (text, so guarded too), then the rows, with CRLF and
+    quotes where RFC 4180 needs them, in chunks of `CHUNK_ROWS` rows."""
+    buffer = io.StringIO()
+    buffer.write("﻿")
+    writer = csv.writer(buffer, delimiter=options.delimiter, lineterminator="\r\n")
+    writer.writerow([guarded(title, options) for title in header])
+    pending = 0
+    for row in rows:
+        writer.writerow([cell_text(cell, options) for cell in row])
+        pending += 1
+        if pending == CHUNK_ROWS:
+            yield _take(buffer)
+            pending = 0
+    if pending or buffer.tell():
+        yield _take(buffer)
+
+
+def attachment(filename: str) -> str:
+    """`Content-Disposition` for a download (RFC 6266): `filename` in ASCII for clients that know no more, and
+    `filename*` with the whole name. Characters a file name or a header can't hold become `_`."""
+    name = _NOT_IN_NAMES.sub("_", filename)
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+def _take(buffer: io.StringIO) -> bytes:
+    data = buffer.getvalue().encode()
+    buffer.seek(0)
+    buffer.truncate()
+    return data
