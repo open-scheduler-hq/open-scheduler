@@ -1,13 +1,13 @@
 """Builders for booking-rule tests: bookings in Berlin local time, rule lists and a check with defaults."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
 from open_scheduler.engine import Allocation, Blocks, BookingSpec, OnConflict
 from open_scheduler.engine.calendars import Calendar, resolve
 from open_scheduler.engine.durations import Duration, parse_duration
 from open_scheduler.engine.localtime import to_utc, zone
-from open_scheduler.engine.rules import Granularity, Rule, TypeRules, Violation, check_type_rules
+from open_scheduler.engine.rules import Granularity, PluginRule, Rule, TypeRules, Violation, check_type_rules
 
 from .calendar_helpers import OFFICE, FakeHolidays, level
 
@@ -51,6 +51,7 @@ def check(
     now: datetime | None = None,
     calendars: Mapping[str, Calendar | None] | None = None,
     existing: Sequence[BookingSpec] = (),
+    plugin_rule: Callable[[int, PluginRule], Sequence[Violation]] | None = None,
 ) -> list[Violation]:
     return check_type_rules(
         candidate,
@@ -61,6 +62,7 @@ def check(
         calendars=calendars if calendars is not None else {"r1": OFFICE_CALENDAR, "r2": None},
         existing=existing,
         holidays=NO_HOLIDAYS,
+        plugin_rule=plugin_rule,
     )
 
 

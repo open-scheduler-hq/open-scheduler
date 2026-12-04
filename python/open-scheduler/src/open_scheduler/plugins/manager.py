@@ -290,7 +290,8 @@ class Plugins:
         # The core's rule checks run first (`tryfirst`): capacity, type rules, blocked periods, quotas, then plugins'.
         self._register_check(builtin_quotas, "open_scheduler.quotas")
         self._register_check(builtin_blocked, "open_scheduler.blocked_periods")
-        self._register_check(builtin_rules, "open_scheduler.rules")
+        self._rules = builtin_rules.TypeRulesCheck()  # this manager's: the kinds below are
+        self._register_check(self._rules, "open_scheduler.rules")
         self._register_check(builtin_capacity, "open_scheduler.capacity")
 
         found = self._find(extra, load_entry_points, switched_off)
@@ -311,6 +312,7 @@ class Plugins:
             for item in sorted(by_name.values(), key=lambda item: item.name)
         )
         self._collect()
+        self._rules.kinds = self.rule_kinds
         from ..storage.model_checks import check_models  # storage loads models: not while this package loads
 
         check_models(self.names)

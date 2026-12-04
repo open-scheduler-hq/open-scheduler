@@ -55,6 +55,8 @@
   "booking.outside_working_time": "{scope, select, endpoints {Buchungen von {resource_name} müssen innerhalb der Arbeitszeit beginnen und enden.} other {{resource_name} ist von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short} nicht verfügbar.}}",
   "booking.overlap": "{resource_name} hat von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short} bereits eine Buchung dieser Art.",
   "booking.blocked": "„{name}“ sperrt Buchungen von {start, date, medium} {start, time, short} bis {end, date, medium} {end, time, short}.",
+  "rule.unknown_kind": "„{name}“ ist keine Regelart, die dieser Server kennt.",
+  "rule.unavailable": "Die Regel „{name}“ kann auf diesem Server nicht geprüft werden.",
   "network.error": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "http.error": "Der Server hat mit einem Fehler geantwortet ({status}).",
   "unknown": "Etwas ist schiefgelaufen.",

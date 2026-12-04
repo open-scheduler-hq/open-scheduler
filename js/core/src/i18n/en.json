@@ -55,6 +55,8 @@
   "booking.outside_working_time": "{scope, select, endpoints {Bookings of {resource_name} must start and end within its working hours.} other {{resource_name} isn’t available from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.}}",
   "booking.overlap": "{resource_name} already has a booking of this kind from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.",
   "booking.blocked": "“{name}” blocks bookings from {start, date, medium} {start, time, short} to {end, date, medium} {end, time, short}.",
+  "rule.unknown_kind": "“{name}” isn’t a rule kind this server has.",
+  "rule.unavailable": "The rule “{name}” can’t be checked on this server.",
   "network.error": "The server can’t be reached. Check your connection and try again.",
   "http.error": "The server answered with an error ({status}).",
   "unknown": "Something went wrong.",

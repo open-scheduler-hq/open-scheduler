@@ -65,6 +65,8 @@ const CODES = [
   'booking.outside_working_time',
   'booking.overlap',
   'booking.blocked',
+  'rule.unknown_kind',
+  'rule.unavailable',
   'booking.inactive',
   'booking.invalid_transition',
   'quota.exceeded',

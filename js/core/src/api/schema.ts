@@ -1461,7 +1461,7 @@ export interface components {
              */
             minute_step?: number;
             /** Rules */
-            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[];
+            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["PluginRuleIn"])[];
             /**
              * Approval
              * @default none
@@ -1518,7 +1518,7 @@ export interface components {
             /** Minute Step */
             minute_step: number;
             /** Rules */
-            rules: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[];
+            rules: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["PluginRuleIn"])[];
             /**
              * Approval
              * @enum {string}
@@ -1567,7 +1567,7 @@ export interface components {
             /** Minute Step */
             minute_step?: number | null;
             /** Rules */
-            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"])[] | null;
+            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["PluginRuleIn"])[] | null;
             /** Approval */
             approval?: ("none" | "required") | null;
             /** Privacy */
@@ -2442,6 +2442,35 @@ export interface components {
             /** Messages */
             messages: {
                 [key: string]: string;
+            };
+        };
+        /**
+         * PluginRuleIn
+         * @description A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`
+         *     lists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as
+         *     the model gives them. Without the plugin, a type keeps its plugin rules: they read as stored, sending one back
+         *     unchanged keeps it, and its bookings get `rule.unavailable`, which `override_rules` can override.
+         */
+        PluginRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "plugin";
+            /** Name */
+            name: string;
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
+            /**
+             * Params
+             * @description A JSON object of at most 4 KiB.
+             */
+            params?: {
+                [key: string]: unknown;
             };
         };
         /**

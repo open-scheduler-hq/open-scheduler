@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import Enum, StrEnum
-from typing import Annotated, Any, Final, cast
+from typing import Annotated, Any, Final, LiteralString, cast
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails, PydanticCustomError
@@ -28,6 +28,7 @@ __all__ = [
     "FieldOption",
     "FieldType",
     "Issue",
+    "json_object_check",
     "kept_values",
     "model_issues",
     "validate_field_defs",
@@ -82,16 +83,22 @@ class FieldOption(BaseModel):
     label: str = Field(min_length=1, max_length=200)
 
 
-def _json_object_size(value: dict[str, Any]) -> dict[str, Any]:
-    try:
-        size = len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode())
-    except (TypeError, ValueError) as error:
-        raise PydanticCustomError("value.invalid", "settings must be JSON") from error
-    if size > MAX_SETTINGS_BYTES:
-        raise PydanticCustomError(
-            "value.invalid", "settings are larger than {max_bytes} bytes", {"max_bytes": MAX_SETTINGS_BYTES}
-        )
-    return value
+def json_object_check(what: LiteralString) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """A validator for a JSON object (no NaN or infinities) of at most `MAX_SETTINGS_BYTES`: a field type's `settings`,
+    a plugin rule's `params`. `what` names it in the error."""
+
+    def check(value: dict[str, Any]) -> dict[str, Any]:
+        try:
+            size = len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode())
+        except (TypeError, ValueError) as error:
+            raise PydanticCustomError("value.invalid", f"{what} must be JSON") from error
+        if size > MAX_SETTINGS_BYTES:
+            raise PydanticCustomError(
+                "value.invalid", f"{what} are larger than {{max_bytes}} bytes", {"max_bytes": MAX_SETTINGS_BYTES}
+            )
+        return value
+
+    return check
 
 
 class FieldDef(BaseModel):
@@ -109,7 +116,7 @@ class FieldDef(BaseModel):
     required: bool = False
     options: list[FieldOption] | None = None
     private: bool = False  # shown only to users allowed to see private data (M3 spec §4.1)
-    settings: Annotated[dict[str, Any], AfterValidator(_json_object_size)] | None = Field(
+    settings: Annotated[dict[str, Any], AfterValidator(json_object_check("settings"))] | None = Field(
         default=None,
         description="The type's own settings, for a plugin's type that takes some: a JSON object of at most 4 KiB.",
     )

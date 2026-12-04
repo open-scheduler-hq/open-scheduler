@@ -999,6 +999,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/OverlapRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/PluginRuleIn"
                 }
               ],
               "discriminator": {
@@ -1007,6 +1010,7 @@
                   "duration": "#/components/schemas/DurationRuleIn",
                   "notice": "#/components/schemas/NoticeRuleIn",
                   "overlap": "#/components/schemas/OverlapRuleIn",
+                  "plugin": "#/components/schemas/PluginRuleIn",
                   "working_time": "#/components/schemas/WorkingTimeRuleIn"
                 }
               }
@@ -1153,6 +1157,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/OverlapRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/PluginRuleIn"
                 }
               ],
               "discriminator": {
@@ -1161,6 +1168,7 @@
                   "duration": "#/components/schemas/DurationRuleIn",
                   "notice": "#/components/schemas/NoticeRuleIn",
                   "overlap": "#/components/schemas/OverlapRuleIn",
+                  "plugin": "#/components/schemas/PluginRuleIn",
                   "working_time": "#/components/schemas/WorkingTimeRuleIn"
                 }
               }
@@ -1370,6 +1378,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/OverlapRuleIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginRuleIn"
                     }
                   ],
                   "discriminator": {
@@ -1378,6 +1389,7 @@
                       "duration": "#/components/schemas/DurationRuleIn",
                       "notice": "#/components/schemas/NoticeRuleIn",
                       "overlap": "#/components/schemas/OverlapRuleIn",
+                      "plugin": "#/components/schemas/PluginRuleIn",
                       "working_time": "#/components/schemas/WorkingTimeRuleIn"
                     }
                   }
@@ -3714,6 +3726,44 @@
         ],
         "title": "PluginOut",
         "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code."
+      },
+      "PluginRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "plugin",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9]{1,31}\\.[a-z][a-z0-9_]*$",
+            "title": "Name"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params",
+            "description": "A JSON object of at most 4 KiB."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "PluginRuleIn",
+        "description": "A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`\nlists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as\nthe model gives them. Without the plugin, a type keeps its plugin rules: they read as stored, sending one back\nunchanged keeps it, and its bookings get `rule.unavailable`, which `override_rules` can override."
       },
       "PresetRoleOut": {
         "properties": {

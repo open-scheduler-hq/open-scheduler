@@ -5,7 +5,7 @@ create) and looks only at what the change moves or adds (spec §4.3): the endpoi
 it adds. A booking that already breaks a rule can still be edited, as long as the edit doesn't add to the problem.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -26,6 +26,7 @@ __all__ = [
     "NoticeRule",
     "OnViolation",
     "OverlapRule",
+    "PluginRule",
     "Rule",
     "Scope",
     "TypeRules",
@@ -35,6 +36,7 @@ __all__ = [
     "check_blocked",
     "check_type_rules",
     "on_grid",
+    "unavailable_rule",
 ]
 
 _GAP_SEARCH = timedelta(hours=3)  # longer than any DST jump
@@ -97,7 +99,17 @@ class OverlapRule:
     on_violation: OnViolation = OnViolation.REJECT
 
 
-Rule = DurationRule | NoticeRule | WorkingTimeRule | OverlapRule
+@dataclass(frozen=True, slots=True)
+class PluginRule:
+    """A rule of a plugin's kind (M4 spec §8): the kind's name and its params as stored. The plugins' rules check runs
+    the kind's check; without the kind, the rule is `rule.unavailable`."""
+
+    name: str
+    params: Mapping[str, object]
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+Rule = DurationRule | NoticeRule | WorkingTimeRule | OverlapRule | PluginRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,12 +139,14 @@ class BlockedPeriodSpec:
 
 @dataclass(frozen=True, slots=True)
 class Violation:
-    """A broken rule: its code, whether it rejects the booking, values for the message, and where it is."""
+    """A broken rule: its code, whether it rejects the booking, values for the message, and where it is.
+    `overridable`: whether `override_rules` can save the booking anyway; None leaves it to the code (M3 spec §3.7)."""
 
     code: str
     reject: bool
     params: Mapping[str, object]
     path: tuple[str | int, ...]
+    overridable: bool | None = None
 
 
 def on_grid(t: datetime, granularity: Granularity, minute_step: int, tz: ZoneInfo) -> bool:
@@ -184,8 +198,11 @@ def check_type_rules(
     calendars: Mapping[str, Calendar | None],
     existing: Sequence[BookingSpec],
     holidays: HolidayLookup = holiday_names,
+    plugin_rule: Callable[[int, PluginRule], Sequence[Violation]] | None = None,
 ) -> list[Violation]:
-    """The type's granularity and rules, for what the change moves or adds (spec §4.1–4.3)."""
+    """The type's granularity and rules, for what the change moves or adds (spec §4.1–4.3), in the type's list order.
+    `plugin_rule(index, rule)` gives a plugin rule's violations (M4 spec §8); without it, plugin rules are
+    unavailable."""
     fresh = stored is None or stored.booking_type_id != candidate.booking_type_id
     start_moved = fresh or stored is None or candidate.start != stored.start
     end_moved = fresh or stored is None or candidate.end != stored.end
@@ -196,7 +213,7 @@ def check_type_rules(
             found.append(Violation("booking.misaligned", True, dict(grid), (name,)))
     added = added_time(candidate, stored)
     known: set[str] = set() if fresh or stored is None else {a.resource_id for a in stored.allocations}
-    for rule in rules.rules:
+    for index, rule in enumerate(rules.rules):
         reject = rule.on_violation is OnViolation.REJECT
         match rule:
             case DurationRule():
@@ -221,7 +238,23 @@ def check_type_rules(
                         found.append(Violation("booking.outside_working_time", reject, params, ("resources", index)))
             case OverlapRule():
                 found.extend(_overlap(rule, candidate, added, existing, reject))
+            case PluginRule():
+                if plugin_rule is not None:
+                    found.extend(plugin_rule(index, rule))
+                else:
+                    found.extend(unavailable_rule(rule, candidate, stored))
     return found
+
+
+def unavailable_rule(rule: PluginRule, candidate: BookingSpec, stored: BookingSpec | None) -> list[Violation]:
+    """A plugin rule that can't be checked — no active plugin has its kind, or the kind refuses its params — is
+    `rule.unavailable`: it rejects or warns as the rule says, and `override_rules` can override it (M4 spec §8).
+    A change that leaves the booking as every rule sees it (a new description, other field values) passes: no rule
+    could find anything new in it (M2 spec §4.3)."""
+    if stored is not None and candidate == stored:
+        return []
+    reject = rule.on_violation is OnViolation.REJECT
+    return [Violation("rule.unavailable", reject, {"name": rule.name}, (), overridable=True)]
 
 
 def check_blocked(

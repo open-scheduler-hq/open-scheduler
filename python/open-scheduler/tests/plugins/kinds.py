@@ -11,9 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from open_scheduler.plugins import CustomFieldType, RuleCheck, RuleKind, RuleViolation, hookimpl
 
-__all__ = ["CODE", "DAYS", "KINDS", "MESSAGES", "WEEKDAYS", "CodeSettings", "KindsPlugin", "WeekdayParams"]
+__all__ = ["CODE", "DAYS", "KINDS", "MESSAGES", "WEEKDAYS", "CodeSettings", "Day", "KindsPlugin", "WeekdayParams"]
 
-DAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+DAYS: tuple[Day, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
 class CodeSettings(BaseModel):
@@ -39,9 +40,16 @@ def check_code(value: object, settings: CodeSettings) -> tuple[str, dict[str, ob
 
 
 class WeekdayParams(BaseModel):
+    """`days`, kept in week order without repeats: a type stores its params as this model gives them."""
+
     model_config = ConfigDict(extra="forbid")
 
-    days: list[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]] = Field(min_length=1, max_length=7)
+    days: list[Day] = Field(min_length=1, max_length=7)
+
+    @field_validator("days")
+    @classmethod
+    def _in_week_order(cls, value: list[Day]) -> list[Day]:
+        return sorted(set(value), key=DAYS.index)
 
 
 def check_weekdays(rule: RuleCheck) -> list[RuleViolation]:

@@ -1,13 +1,15 @@
 """Booking type operations (spec §2.2, M2 spec §4.1-4.2). Changes need `workspace.admin` on the type's workspace."""
 
+import contextlib
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import or_, select
 
 from ..engine.durations import Duration, not_longer, parse_duration
-from ..engine.fields import Issue, validate_field_defs
+from ..engine.fields import Issue, model_issues, validate_field_defs
 from ..engine.localtime import MINUTES_PER_DAY
 from ..engine.rules import (
     DurationRule,
@@ -15,12 +17,14 @@ from ..engine.rules import (
     NoticeRule,
     OnViolation,
     OverlapRule,
+    PluginRule,
     Rule,
     Scope,
     TypeRules,
     WorkingTimeRule,
 )
 from ..errors import InUse
+from ..plugins.declarations import RuleKind
 from ..schemas import (
     BookingTypeIn,
     BookingTypeOut,
@@ -29,6 +33,7 @@ from ..schemas import (
     NoticeRuleIn,
     OverlapRuleIn,
     Page,
+    PluginRuleIn,
     RuleIn,
 )
 from ..storage.models import Booking, BookingSeries, BookingType, Quota, Workspace
@@ -90,7 +95,7 @@ class BookingTypes:
                 [
                     *validate_field_defs(data.field_defs, self._ctx.plugins.field_types),
                     *_step_issues(data.minute_step),
-                    *_rule_issues(s, workspace.id, data.rules),
+                    *_rule_issues(s, workspace.id, data.rules, self._ctx.plugins.rule_kinds),
                 ]
             )
             ensure_external_id_free(s, BookingType, data.external_id)
@@ -104,7 +109,7 @@ class BookingTypes:
                 on_conflict=data.on_conflict.value,
                 granularity=data.granularity,
                 minute_step=data.minute_step,
-                rules=_dump_rules(data.rules),
+                rules=_dump_rules(data.rules, self._ctx.plugins.rule_kinds),
                 approval=data.approval,
                 privacy=data.privacy,
                 private_label=data.private_label,
@@ -135,8 +140,9 @@ class BookingTypes:
             if patch.minute_step is not None:
                 issues.extend(_step_issues(patch.minute_step))
             if patch.rules is not None:
-                issues.extend(_rule_issues(s, booking_type.workspace_id, patch.rules))
-                changes["rules"] = _dump_rules(patch.rules)
+                kinds = self._ctx.plugins.rule_kinds
+                issues.extend(_rule_issues(s, booking_type.workspace_id, patch.rules, kinds, booking_type.rules))
+                changes["rules"] = _dump_rules(patch.rules, kinds)
             raise_issues(issues)
             if "external_id" in changes:
                 ensure_external_id_free(s, BookingType, changes["external_id"], booking_type.id)
@@ -220,6 +226,8 @@ def _rule(item: Mapping[str, Any]) -> Rule | None:
             return WorkingTimeRule(Scope(item.get("scope", "entire")), on_violation)
         case "overlap":
             return OverlapRule(frozenset(str(id) for id in item.get("booking_type_ids") or ()), on_violation)
+        case "plugin":
+            return PluginRule(str(item.get("name", "")), item.get("params") or {}, on_violation)
         case _:
             return None
 
@@ -228,8 +236,19 @@ def _duration(text: str | None) -> Duration | None:
     return None if text is None else parse_duration(text)
 
 
-def _dump_rules(rules: Sequence[RuleIn]) -> list[dict[str, Any]]:
-    return [rule.model_dump(mode="json") for rule in rules]
+def _dump_rules(rules: Sequence[RuleIn], kinds: Mapping[str, RuleKind]) -> list[dict[str, Any]]:
+    return [_dump_rule(rule, kinds) for rule in rules]
+
+
+def _dump_rule(rule: RuleIn, kinds: Mapping[str, RuleKind]) -> dict[str, Any]:
+    """The rule as stored: a plugin rule's params as its kind's model gives them (M4 spec §8). Without the kind, or with
+    params it now refuses, the rule was sent back as stored (`_rule_issues`) and stays as it is."""
+    item = rule.model_dump(mode="json")
+    kind = kinds.get(rule.name) if isinstance(rule, PluginRuleIn) else None
+    if kind is not None:
+        with contextlib.suppress(ValidationError):
+            item["params"] = kind.params.model_validate(item["params"]).model_dump(mode="json")
+    return item
 
 
 def _step_issues(minute_step: int) -> list[Issue]:
@@ -238,8 +257,16 @@ def _step_issues(minute_step: int) -> list[Issue]:
     return []
 
 
-def _rule_issues(s: OSSession, workspace_id: uuid.UUID, rules: Sequence[RuleIn]) -> list[Issue]:
-    """Durations and notices need `min` or `max`, `min` not longer than `max`; overlap types are of this workspace."""
+def _rule_issues(
+    s: OSSession,
+    workspace_id: uuid.UUID,
+    rules: Sequence[RuleIn],
+    kinds: Mapping[str, RuleKind],
+    stored: Sequence[Mapping[str, Any]] = (),
+) -> list[Issue]:
+    """Durations and notices need `min` or `max`, `min` not longer than `max`; overlap types are of this workspace;
+    plugin rules are of an active kind, with params its model takes (M4 spec §8). A plugin rule sent back as stored
+    passes as it is, so a type whose plugin is gone can still be edited."""
     issues: list[Issue] = []
     named = {id for rule in rules if isinstance(rule, OverlapRuleIn) for id in rule.booking_type_ids}
     found: set[uuid.UUID] = set()
@@ -263,4 +290,15 @@ def _rule_issues(s: OSSession, workspace_id: uuid.UUID, rules: Sequence[RuleIn])
                 for position, id in enumerate(rule.booking_type_ids)
                 if id not in found
             )
+        elif isinstance(rule, PluginRuleIn) and rule.model_dump(mode="json") not in stored:
+            issues.extend(_plugin_rule_issues(rule, index, kinds))
     return issues
+
+
+def _plugin_rule_issues(rule: PluginRuleIn, index: int, kinds: Mapping[str, RuleKind]) -> list[Issue]:
+    kind = kinds.get(rule.name)
+    if kind is None:
+        return [Issue("rule.unknown_kind", ("rules", index, "name"), {"name": rule.name})]
+    found = model_issues(kind.params, rule.params, ("rules", index, "params"))
+    # As stored, the rule must still be one: the model's params as JSON of at most 4 KiB, read back by every response.
+    return found or model_issues(PluginRuleIn, _dump_rule(rule, kinds), ("rules", index))

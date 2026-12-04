@@ -29,7 +29,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from .engine.durations import parse_duration
-from .engine.fields import FieldDef
+from .engine.fields import FieldDef, json_object_check
 from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
 from .engine.types import Blocks, OnConflict
 
@@ -92,6 +92,7 @@ __all__ = [
     "Page",
     "PermissionOut",
     "PluginOut",
+    "PluginRuleIn",
     "PresetName",
     "PresetRoleOut",
     "Principal",
@@ -727,7 +728,23 @@ class OverlapRuleIn(_In):
     on_violation: OnViolation = "reject"
 
 
-RuleIn = Annotated[DurationRuleIn | NoticeRuleIn | WorkingTimeRuleIn | OverlapRuleIn, Field(discriminator="kind")]
+class PluginRuleIn(_In):
+    """A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`
+    lists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as
+    the model gives them. Without the plugin, a type keeps its plugin rules: they read as stored, sending one back
+    unchanged keeps it, and its bookings get `rule.unavailable`, which `override_rules` can override."""
+
+    kind: Literal["plugin"]
+    name: str = Field(pattern=r"^[a-z][a-z0-9]{1,31}\.[a-z][a-z0-9_]*$", max_length=64)
+    on_violation: OnViolation = "reject"
+    params: Annotated[dict[str, Any], AfterValidator(json_object_check("params"))] = Field(
+        default_factory=dict[str, Any], description="A JSON object of at most 4 KiB."
+    )
+
+
+RuleIn = Annotated[
+    DurationRuleIn | NoticeRuleIn | WorkingTimeRuleIn | OverlapRuleIn | PluginRuleIn, Field(discriminator="kind")
+]
 Rules = Annotated[list[RuleIn], Field(max_length=20)]
 MinuteStep = Annotated[int, Field(ge=1, le=1440)]
 
