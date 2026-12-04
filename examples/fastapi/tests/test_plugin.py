@@ -1,6 +1,7 @@
-"""The demo's plugin (M4 spec §1.4, part A, done when 1 to 4): comments on bookings, the permission and the action
+"""The demo's plugin (M4 spec §1.4). Part A, done when 1 to 4: comments on bookings, the permission and the action
 that adding one asks, a handler that comments on approvals and refusals, its own table and history, and the commands
-that load it."""
+that load it. Part B, done when 5 and 6: the field type `demo.ticket`, the rule kind `demo.weekdays`, and their
+texts in English and German."""
 
 import os
 import queue
@@ -10,9 +11,10 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
+from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
@@ -24,13 +26,14 @@ from open_scheduler.service import JobsRun, Scheduler
 from open_scheduler.storage import Database
 from open_scheduler.storage.migrate import schema_diff
 from open_scheduler.storage.models import Job
+from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect, select
 
 from demo_host import app as demo_app
 from demo_host.app import create_host
 from demo_host.hooks import TENANT_ID, USERS, DemoHooks
-from demo_host.plugin import Comment, plugin
-from demo_host.seed import SeedReport, seed
+from demo_host.plugin import Comment, TicketSettings, check_ticket, plugin
+from demo_host.seed import TIME_ZONE, SeedReport, berlin, seed
 from demo_host.seed import main as seed_main
 
 from .conftest import scheduler_of
@@ -291,3 +294,97 @@ def test_the_demo_host_migrates_with_the_plugin(
     path = tmp_path / "new.db"
     assert demo_app.main(["--db", str(path)]) == 0
     assert "osp_demo_comment" in tables_of(path)
+
+
+# --- part B: a field type and a rule kind -----------------------------------------------------------------------------
+
+
+def test_done_when_5_the_allocation_ticket(host: TestClient, report: SeedReport) -> None:
+    """Allocation's `ticket` is the demo's field type. Alice, who plans Projects (nobody else may book there), saves
+    `OPS-12` and is refused `12`."""
+    apollo = report.bookings["bob_apollo"]
+    third_monday = report.monday + timedelta(days=14)
+    body = {
+        "booking_type_id": str(apollo.booking_type_id),
+        "start": berlin(third_monday).isoformat(),
+        "end": berlin(third_monday + timedelta(days=1)).isoformat(),
+        "resources": [{"resource_id": str(apollo.resources[0].resource_id)}],
+    }
+    alice = as_user(host, "alice")
+    saved = alice.post(f"{API}/bookings", json={**body, "fields": {"ticket": "OPS-12"}})
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["fields"] == {"ticket": "OPS-12"}
+    refused = alice.post(f"{API}/bookings", json={**body, "fields": {"ticket": "12"}})
+    assert refused.status_code == 422
+    assert [(e["code"], e["path"]) for e in refused.json()["errors"]] == [("demo.ticket.invalid", ["fields", "ticket"])]
+    assert {b.description: b.fields for b in report.bookings.values() if b.fields.get("ticket")} == {
+        "Project Apollo": {"ticket": "APO-7"},
+        "Project Zephyr": {"ticket": "ZEP-3"},
+        "Website redesign": {"ticket": "WEB-42"},
+    }
+
+
+def test_done_when_6_on_call_only_on_weekends(host: TestClient, report: SeedReport) -> None:
+    """On-call's rule takes Saturdays and Sundays. Bob's shift moved to a Tuesday is refused; Alice, who may override
+    the type's rules, saves it, marked."""
+    shift = report.bookings["bob_on_call"]
+    tuesday = report.monday + timedelta(days=8)
+    moved = {"start": berlin(tuesday, 17).isoformat(), "end": berlin(tuesday + timedelta(days=1), 9).isoformat()}
+    refused = as_user(host, "bob").patch(f"{API}/bookings/{shift.id}", json=moved)
+    assert refused.status_code == 422, refused.text
+    assert [(e["code"], e["path"], e["params"]) for e in refused.json()["errors"]] == [
+        ("demo.weekdays.outside", ["start"], {"days": ["sat", "sun"]})
+    ]
+    saved = as_user(host, "alice").patch(f"{API}/bookings/{shift.id}", json={**moved, "override_rules": True})
+    assert saved.status_code == 200, saved.text
+    assert [(w["code"], w["overridden"]) for w in saved.json()["warnings"]] == [("demo.weekdays.outside", True)]
+
+
+def test_every_seeded_on_call_shift_lies_on_a_weekend(report: SeedReport) -> None:
+    """The seed never overrides: each shift runs from a Saturday into the Monday, Berlin time, ending at midnight."""
+    for key in ("bob_on_call", "alice_on_call"):
+        shift = report.bookings[key]
+        assert shift.warnings == [] or [w.overridden for w in shift.warnings] == [False]
+        start = shift.start.astimezone(ZoneInfo(TIME_ZONE))
+        assert (start.weekday(), (shift.end - shift.start).days) == (5, 2)
+
+
+def test_the_plugin_lists_its_types_kinds_and_texts(host: TestClient) -> None:
+    dana = as_user(host, "dana")
+    english = {p["name"]: p for p in dana.get(f"{API}/plugins").json()}["demo"]
+    assert (english["field_types"], english["rule_kinds"]) == (["demo.ticket"], ["demo.weekdays"])
+    assert english["messages"] == {
+        "demo.ticket.invalid": "A ticket looks like ABC-123",
+        "demo.weekdays.outside": "On-call shifts only on {days}",
+    }
+    german = {p["name"]: p for p in dana.get(f"{API}/plugins", params={"locale": "de"}).json()}["demo"]
+    assert german["messages"] == {
+        "demo.ticket.invalid": "Ein Ticket sieht so aus: ABC-123",
+        "demo.weekdays.outside": "Bereitschaft nur am {days}",
+    }
+
+
+def test_a_slow_pattern_refuses_the_ticket_rather_than_hold_the_server() -> None:
+    """An admin writes the pattern: one that backtracks for ages gives up after a moment (Python's `re` would hang)."""
+    slow = TicketSettings(pattern=r"(a|aa)+\1$")
+    start = time.perf_counter()
+    assert check_ticket("a" * 99 + "b", slow) == ("demo.ticket.invalid", {"pattern": slow.pattern})
+    assert time.perf_counter() - start < 1
+    assert check_ticket("OPS-12", TicketSettings()) is None
+    assert check_ticket("OPS-12" + "1" * 95, TicketSettings()) is not None  # longer than 100 characters
+    with pytest.raises(ValidationError, match="not a regular expression"):
+        TicketSettings(pattern="(")
+
+
+def test_without_the_plugin_the_sample_has_no_tickets_and_no_weekdays_rule(database_url: str) -> None:
+    """As for a tenant seeded before the plugin was installed."""
+    before = Scheduler(database_url, load_entry_points=False)
+    try:
+        report = seed(before, today=TODAY)
+        with before.session(TENANT_ID, USERS["alice"]) as s:
+            allocation = s.booking_types.get(report.bookings["bob_apollo"].booking_type_id)
+            on_call = s.booking_types.get(report.bookings["bob_on_call"].booking_type_id)
+    finally:
+        before.db.engine.dispose()
+    assert (allocation.field_defs, on_call.rules) == ([], [])
+    assert all(b.fields == {} for key, b in report.bookings.items() if key != "bob_sick")

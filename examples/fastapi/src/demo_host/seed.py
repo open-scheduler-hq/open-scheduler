@@ -13,15 +13,16 @@ spec §4):
   last 30 minutes to 8 hours and lie within the lab's hours. A microscopy training repeats on Thursday afternoons for
   10 weeks, a series (M2 spec §7): the weeks when the lab is closed then are skipped.
 - Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %.
-  Allocations are whole days.
-- Vacation: Alice's vacation over her project allocation (a warning; the Projects timeline shows it to those who may
-  view Vacation, and her load to others); Chris's, which ends at noon. Vacations are half days, one person's never
+  Allocations are whole days, each with its project's ticket, a field of the demo plugin's type `demo.ticket`.
+- Vacation: Alice's week of vacation over her project allocation (a warning; the Projects timeline shows it to those who
+  may view Vacation, and her load to others); Chris's, which ends at noon. Vacations are half days, one person's never
   overlap, and the year-end closing warns about them. They need approval, which only Alice may give; the sample's own
   are confirmed. Bob asks for a week off three weeks on, a request that waits for her. "Annual leave" allows 25 days a
   year per person: Chris, part-time, gets 15, and Alice carries 3 days over into the next year, to take by the end of
-  March (M2 spec §11). "Sick leave" is private (M3 spec §4), labelled "Absent", with a private note: Bob is off sick
-  on Thursday, which Chris sees only as an "Absent" block, and Projects as Bob's load.
-- On-call: Bob's weekend, and Alice's, which starts while she's still on vacation (a warning).
+  March (M2 spec §11). "Sick leave" is private (M3 spec §4), labelled "Absent", with a private note: Bob is off sick on
+  Thursday, which Chris sees only as an "Absent" block, and Projects as Bob's load.
+- On-call: shifts only on Saturdays and Sundays, the demo plugin's rule kind `demo.weekdays`: Bob's weekend, and
+  Alice's, in the middle of her vacation (a warning).
 - Permissions (M3 spec §9): the preset roles. Alice is `owner`, tenant-wide. The group `staff` (Bob and Chris) is
   `member` in Vacation; Bob is `member` in Lab equipment and On-call; Chris and Dana are `viewer` in Lab equipment and
   Projects; everyone is `viewer` in On-call. Alice's, Bob's and Chris's rows are linked to their users, so a booking on
@@ -66,6 +67,7 @@ from open_scheduler.schemas import (
     HoursIn,
     NodeIn,
     OverlapRuleIn,
+    PluginRuleIn,
     Principal,
     PrincipalKind,
     Privacy,
@@ -140,7 +142,8 @@ def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> 
     with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
         if s.workspaces.list(limit=1).items:
             raise AlreadySeeded("the database already has workspaces")
-        sample = _Seed(s, monday=today - timedelta(days=today.weekday()))
+        demo = "demo" in {active.name for active in s.plugins()}
+        sample = _Seed(s, monday=today - timedelta(days=today.weekday()), plugin=demo)
         report = sample.run()
         if inbox_url is not None:
             s.webhooks.create(WebhookIn(url=inbox_url, description="The demo host's inbox"))
@@ -158,10 +161,17 @@ def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> 
     return replace(report, requests={"bob_vacation": request})
 
 
+# The demo plugin's (M4 spec part B). A tenant seeded without it, as before it was installed, has no tickets and no
+# weekdays rule.
+TICKET_FIELD = FieldDef(key="ticket", label="Ticket", type="demo.ticket")
+WEEKENDS = PluginRuleIn(kind="plugin", name="demo.weekdays", params={"days": ["sat", "sun"]})
+
+
 @dataclass
 class _Seed:
     s: SchedulerSession
     monday: date
+    plugin: bool = True  # the demo plugin is active
     calendars: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     resources: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     workspaces: dict[str, WorkspaceOut] = field(default_factory=dict[str, WorkspaceOut])
@@ -222,12 +232,30 @@ class _Seed:
         self.workspace(
             "Projects",
             ["Alice", "Bob", "Chris"],
-            [BookingTypeDef("Allocation", "#7c3aed", Blocks.SHARED, OnConflict.WARN, Decimal(50), granularity="day")],
+            [
+                BookingTypeDef(
+                    "Allocation",
+                    "#7c3aed",
+                    Blocks.SHARED,
+                    OnConflict.WARN,
+                    Decimal(50),
+                    granularity="day",
+                    field_defs=(TICKET_FIELD,) if self.plugin else (),
+                )
+            ],
         )
         self.workspace(
             "On-call",
             ["Alice", "Bob"],
-            [BookingTypeDef("On-call", "#ea580c", Blocks.WORKSPACE, OnConflict.WARN)],
+            [
+                BookingTypeDef(
+                    "On-call",
+                    "#ea580c",
+                    Blocks.WORKSPACE,
+                    OnConflict.WARN,
+                    rules=(WEEKENDS,) if self.plugin else (),
+                )
+            ],
         )
         self.permissions()
         self.year_end_closing()
@@ -493,17 +521,22 @@ class _Seed:
         book("laptop_loan_1", "Booking", ["Laptops"], at(8, 9), at(8, 17), "Laptop loan")
         book("laptop_loan_2", "Booking", ["Laptops"], at(8, 13), at(8, 17), "Laptop loan")
         # Projects first, so the vacation below meets Alice's allocation.
-        book("alice_apollo", "Allocation", [("Alice", 60)], at(0), at(12), "Project Apollo")
-        book("alice_zephyr", "Allocation", [("Alice", 60)], at(2), at(5), "Project Zephyr")  # Alice at 120 %
-        book("bob_apollo", "Allocation", ["Bob"], at(0), at(12), "Project Apollo")  # the type's default, 50 %
-        book("chris_redesign", "Allocation", [("Chris", 80)], at(0), at(3), "Website redesign")
+        apollo, zephyr, redesign = (self.ticket(code) for code in ("APO-7", "ZEP-3", "WEB-42"))
+        book("alice_apollo", "Allocation", [("Alice", 60)], at(0), at(12), "Project Apollo", apollo)
+        book("alice_zephyr", "Allocation", [("Alice", 60)], at(2), at(5), "Project Zephyr", zephyr)  # Alice at 120 %
+        book("bob_apollo", "Allocation", ["Bob"], at(0), at(12), "Project Apollo", apollo)  # the type's default, 50 %
+        book("chris_redesign", "Allocation", [("Chris", 80)], at(0), at(3), "Website redesign", redesign)
         # Vacation: Chris's fits, and ends at noon; Alice's lies over her Project Apollo allocation.
         book("chris_vacation", "Vacation", ["Chris"], at(7), at(9, 12), "Moving house")
-        book("alice_vacation", "Vacation", ["Alice"], at(7), at(12), "Family visit")
+        book("alice_vacation", "Vacation", ["Alice"], at(7), at(14), "Family visit")  # Monday to Sunday
         book("bob_sick", "Sick leave", ["Bob"], at(3), at(4), "Flu", {"note": "Doctor's note on file"})  # private
-        # On-call counts only in its own workspace, but vacations count everywhere.
-        book("bob_on_call", "On-call", ["Bob"], at(4, 17), at(7, 9))
-        book("alice_on_call", "On-call", ["Alice"], at(11, 17), at(14, 9))
+        # On-call counts only in its own workspace, but vacations count everywhere. Shifts lie on weekends (the
+        # type's rule), from Saturday to Monday midnight.
+        book("bob_on_call", "On-call", ["Bob"], at(5), at(7))
+        book("alice_on_call", "On-call", ["Alice"], at(12), at(14))
+
+    def ticket(self, code: str) -> dict[str, Any]:
+        return {"ticket": code} if self.plugin else {}
 
     def microscopy_training(self) -> None:
         """Every Thursday from 14:00 to 16:00 for 10 weeks, from the sample's first. A week when the lab closes early

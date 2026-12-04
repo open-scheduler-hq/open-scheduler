@@ -109,6 +109,7 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
     duration = {"kind": "duration", "min": "PT30M", "max": "PT8H", "on_violation": "reject"}
     working_time = {"kind": "working_time", "scope": "entire", "on_violation": "reject"}
     overlap = {"kind": "overlap", "booking_type_ids": [], "on_violation": "reject"}
+    weekends = {"kind": "plugin", "name": "demo.weekdays", "on_violation": "reject", "params": {"days": ["sat", "sun"]}}
     assert types == {
         "Lab equipment": [
             ("Booking", "shared", "reject", Decimal(1), "minute", 30, [duration, working_time]),
@@ -119,7 +120,7 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
             ("Sick leave", "everywhere", "warn", None, "day", 1, []),
         ],
         "Projects": [("Allocation", "shared", "warn", Decimal(50), "day", 1, [])],
-        "On-call": [("On-call", "workspace", "warn", None, "any", 1, [])],
+        "On-call": [("On-call", "workspace", "warn", None, "any", 1, [weekends])],
     }
 
 
@@ -242,7 +243,7 @@ def test_each_warning_case_shows_once(report: SeedReport) -> None:
     assert warned == {
         "alice_zephyr": ["booking.over_capacity"],  # staffing: Alice at 120 %
         "alice_vacation": ["booking.over_capacity"],  # a vacation over her project allocation
-        "alice_on_call": ["booking.over_capacity"],  # on call while still on vacation
+        "alice_on_call": ["booking.over_capacity"],  # on call in the middle of her vacation
         "bob_sick": ["booking.over_capacity"],  # a private sick day over his allocation
     }
     assert report.bookings["alice_zephyr"].warnings[0].params["load"] == 120
@@ -258,7 +259,7 @@ def test_projects_shows_alices_vacation_in_detail_or_as_busy(scheduler: Schedule
     with hooked.session(TENANT_ID, USERS["dana"]) as s:
         dana = s.timeline(projects, start=start, end=end)
     assert [(b.start, b.end, b.load) for b in dana.busy if b.resource_id == alice] == [
-        (berlin(day(7)), berlin(day(12)), 100)
+        (berlin(day(7)), berlin(day(14)), 100)
     ]
     assert dana.others == []
     with hooked.session(TENANT_ID, USERS["alice"]) as s:

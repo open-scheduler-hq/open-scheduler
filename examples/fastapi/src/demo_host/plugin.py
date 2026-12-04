@@ -1,4 +1,5 @@
-"""The demo's plugin (M4 spec, part A): comments on bookings, as a plugin of your own would add them.
+"""The demo's plugin (M4 spec): comments on bookings (part A), and a field type and a rule kind (part B), as a plugin of
+your own would add them.
 
 - **A table** of its own, `osp_demo_comment`, in a migration history of its own (`plugin_migrations/`). Its key to
   the booking cascades, so the database deletes a booking's comments with the booking.
@@ -9,6 +10,11 @@
 - **An action**, `demo.comment`: the user holds the permission and may see the booking.
 - **An event handler**, `demo.decisions`, run by the worker: it comments on a booking when someone approves or
   declines it. It hears each event at least once, so it keeps the event's id and comments once.
+- **A field type**, `demo.ticket`: a ticket such as `ABC-123`. Each field's `pattern` setting says what a ticket looks
+  like; an admin writes it, so it's matched with a time limit. Projects' Allocation type has a `ticket` field.
+- **A rule kind**, `demo.weekdays`: bookings only on some weekdays (`days`), in the workspace's zone. Like the core's
+  rules, it looks only at what a change moves. On-call's shifts lie on Saturdays and Sundays.
+- **Texts** for its codes, in English and German, which `GET /v1/plugins?locale=` gives clients.
 
 The demo host and `demo-seed` run it. A worker of its own, and the migrations, name it:
 
@@ -16,21 +22,49 @@ The demo host and `demo-seed` run it. A worker of its own, and the migrations, n
     uv run open-scheduler worker --plugin demo_host.plugin:plugin
 """
 
+import contextlib
 import uuid
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo
 
+import regex
 from open_scheduler.errors import NotFound
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.permissions import decide
-from open_scheduler.plugins import Action, EventHandler, Handling, Permission, PluginRoutes, Session, hookimpl, router
+from open_scheduler.plugins import (
+    Action,
+    CustomFieldType,
+    EventHandler,
+    Handling,
+    Permission,
+    PluginRoutes,
+    RuleCheck,
+    RuleKind,
+    RuleViolation,
+    Session,
+    hookimpl,
+    router,
+)
 from open_scheduler.storage import Base, Record
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import ForeignKeyConstraint, Index, String, Text, UniqueConstraint, Uuid, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-__all__ = ["Comment", "CommentIn", "CommentOut", "DemoPlugin", "plugin"]
+__all__ = [
+    "MESSAGES",
+    "TICKET",
+    "WEEKDAYS",
+    "Comment",
+    "CommentIn",
+    "CommentOut",
+    "DemoPlugin",
+    "TicketSettings",
+    "WeekdayParams",
+    "plugin",
+]
 
 
 class Comment(Record, Base):
@@ -130,6 +164,102 @@ def _comment_on_decision(handling: Handling) -> None:
 DECISIONS = EventHandler("demo.decisions", _comment_on_decision, events=("booking.approved", "booking.declined"))
 
 
+# --- part B: a field type, a rule kind, and their texts ---------------------------------------------------------------
+
+MAX_TICKET = 100  # characters
+MATCH_SECONDS = 0.05  # a pattern slower than this on a ticket refuses it, rather than hold the server
+
+
+class TicketSettings(BaseModel):
+    """A ticket field's settings: `pattern`, a regular expression that a whole ticket matches."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pattern: str = Field(default=r"[A-Z][A-Z0-9]*-[0-9]+", min_length=1, max_length=200)
+
+    @field_validator("pattern")
+    @classmethod
+    def _compiles(cls, value: str) -> str:
+        try:
+            regex.compile(value)
+        except regex.error as error:  # not a ValueError, which is what Pydantic answers with a 422
+            raise ValueError(f"not a regular expression: {error}") from None
+        return value
+
+
+def check_ticket(value: object, settings: TicketSettings) -> tuple[str, dict[str, object]] | None:
+    """A string of at most 100 characters that the pattern matches as a whole. An admin writes the pattern, and some
+    take forever on some text, so it's matched with a time limit (`re` has none): too slow, and the ticket is
+    refused."""
+    if isinstance(value, str) and len(value) <= MAX_TICKET:
+        with contextlib.suppress(TimeoutError):
+            # The stubs type `timeout` with `_typeshed.FloatInt`, which pyright's typeshed doesn't have yet (pyright
+            # 1.1.414): drop the ignore once it does.
+            if regex.fullmatch(settings.pattern, value, timeout=MATCH_SECONDS) is not None:  # pyright: ignore[reportUnknownMemberType]
+                return None
+    return "demo.ticket.invalid", {"pattern": settings.pattern}
+
+
+TICKET = CustomFieldType("demo.ticket", check_ticket, TicketSettings)
+
+Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+DAYS: tuple[Day, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+class WeekdayParams(BaseModel):
+    """A weekdays rule's params: `days`, the weekdays its bookings may touch, kept in week order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: list[Day] = Field(min_length=1, max_length=7)
+
+    @field_validator("days")
+    @classmethod
+    def _in_week_order(cls, value: list[Day]) -> list[Day]:
+        return sorted(set(value), key=DAYS.index)
+
+
+def check_weekdays(rule: RuleCheck) -> list[RuleViolation]:
+    """Every day the booking touches, in the workspace's zone, is one of `days`. Like the core's rules, it looks only
+    at what the change moves: an update that keeps the type and the times passes, so a booking made before the rule,
+    or saved with `override_rules`, can still get a new description."""
+    check = rule.booking
+    candidate, stored = check.candidate, check.stored
+    if (
+        stored is not None
+        and stored.booking_type_id == candidate.booking_type_id
+        and (stored.start, stored.end) == (candidate.start, candidate.end)
+    ):
+        return []
+    params: WeekdayParams = rule.params
+    zone = ZoneInfo(check.time_zone)
+    day = candidate.start.astimezone(zone).date()
+    last = (candidate.end - timedelta(microseconds=1)).astimezone(zone).date()
+    allowed = {DAYS.index(name) for name in params.days}
+    for _ in range(7):  # a week touches every weekday
+        if day.weekday() not in allowed:
+            return [RuleViolation("demo.weekdays.outside", {"days": list(params.days)}, ("start",))]
+        if day >= last:
+            break
+        day += timedelta(days=1)
+    return []
+
+
+WEEKDAYS = RuleKind("demo.weekdays", WeekdayParams, check_weekdays)
+
+# Every code the plugin answers with, in English (which every locale falls back to) and German.
+MESSAGES: dict[str, dict[str, str]] = {
+    "en": {
+        "demo.ticket.invalid": "A ticket looks like ABC-123",
+        "demo.weekdays.outside": "On-call shifts only on {days}",
+    },
+    "de": {
+        "demo.ticket.invalid": "Ein Ticket sieht so aus: ABC-123",
+        "demo.weekdays.outside": "Bereitschaft nur am {days}",
+    },
+}
+
+
 class DemoPlugin:
     OPEN_SCHEDULER_NAME = "demo"
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it works with
@@ -154,6 +284,18 @@ class DemoPlugin:
     @hookimpl
     def event_handlers(self) -> list[EventHandler]:
         return [DECISIONS]
+
+    @hookimpl
+    def field_types(self) -> list[CustomFieldType]:
+        return [TICKET]
+
+    @hookimpl
+    def rule_kinds(self) -> list[RuleKind]:
+        return [WEEKDAYS]
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        return MESSAGES
 
 
 plugin = DemoPlugin()

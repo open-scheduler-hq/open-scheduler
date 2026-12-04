@@ -49,9 +49,9 @@ uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:p
 | [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user with their groups, and `authorize` with the ready-made permission model, `decide()` |
 | [`src/demo_host/app.py`](src/demo_host/app.py) | mount the API at `/scheduler` next to the host's own routes and session cookie; run the worker from the host's start; receive webhooks at `/demo/inbox` |
 | [`src/demo_host/inbox.py`](src/demo_host/inbox.py) | check a webhook's signature with `hmac` (Standard Webhooks), refusing old timestamps |
-| [`src/demo_host/plugin.py`](src/demo_host/plugin.py) | write a plugin: a table with a key to the booking that cascades, routes under `/v1/plugins/demo/`, a permission in the presets, an action with its rule, and an event handler that the worker runs |
+| [`src/demo_host/plugin.py`](src/demo_host/plugin.py) | write a plugin: a table with a key to the booking that cascades, routes under `/v1/plugins/demo/`, a permission in the presets, an action with its rule, an event handler that the worker runs, a type of custom field with settings, a kind of booking rule, and English and German texts for its codes |
 | [`src/demo_host/plugin_migrations/`](src/demo_host/plugin_migrations/) | the plugin's own migration history, in the library's Alembic environment |
-| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; and make a request in Bob's name, with a webhook to the inbox just before it |
+| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules and fields (the plugin's among them, when it's active), a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; and make a request in Bob's name, with a webhook to the inbox just before it |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
 
@@ -63,8 +63,8 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 |---|---|---|
 | Lab equipment | Erlangen → Lab A → Microscope 1, Microscope 2; Erlangen → Laptops (capacity 10) | Booking (`shared`, amount 1, `reject`; 30-minute steps, 30 minutes to 8 hours, within working time); Maintenance (`everywhere`, `reject`) |
 | Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person; needs approval); Sick leave (`everywhere`, `warn`; whole days; private, labelled "Absent", with a private note) |
-| Projects | Alice, Bob, Chris | Allocation (`shared`, amount 50 %, `warn`; whole days) |
-| On-call | Alice, Bob | On-call (`workspace`, `warn`) |
+| Projects | Alice, Bob, Chris | Allocation (`shared`, amount 50 %, `warn`; whole days; a Ticket field of the plugin's type `demo.ticket`) |
+| On-call | Alice, Bob | On-call (`workspace`, `warn`; Saturday and Sunday only, the plugin's rule `demo.weekdays`) |
 
 | Calendar | Hours | Used by |
 |---|---|---|
@@ -106,8 +106,11 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   Vacation, and as a grey busy block to Dana, who sees that Alice is away, not why.
 - **Vacation:** vacations move in half days. Drop Chris's vacation on Alice's row: she's on vacation already, so it
   snaps back. Drag one into the year-end closing: it's saved, with a warning.
-- **On-call:** an on-call shift doesn't use anyone's project capacity, but Alice's next weekend starts while she's
-  still on vacation, which was saved with a warning.
+- **On-call:** shifts run from Saturday to Monday midnight. An on-call shift doesn't use anyone's project capacity,
+  but Alice's next weekend falls in her week of vacation, which was saved with a warning. The plugin's rule allows
+  shifts on Saturday and Sunday only: signed in as Bob, drag his shift onto a Tuesday, and it snaps back. The timeline
+  doesn't know plugins' texts yet, so it says "Something went wrong."; the plugin's text is in
+  `GET /scheduler/v1/plugins`.
 - **Approvals:** in the Vacation workspace, go three weeks on. Bob's request is hatched, and its tooltip says it's
   waiting for approval. Signed in as Alice, right-click it and pick Approve or Decline, with a comment if you like:
   approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, the menu offers no Approve or Decline:
@@ -171,6 +174,12 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   decline Bob's request: within seconds the plugin comments on it, "alice approved this booking". Not with her
   comment: everyone who may see the booking reads the plugin's comments, and the core shows a decision's comment only
   to those involved and to approvers, in the booking's history. Deleting a booking deletes its comments.
+
+  The plugin also adds a type of custom field and a kind of booking rule, with texts for their codes in English and
+  German: `GET /scheduler/v1/plugins?locale=de` lists them. Each allocation in Projects has its project's ticket, such
+  as `APO-7`, in a field of the type `demo.ticket`: the API shows it, the timeline doesn't yet. The field's pattern is
+  a setting, a regular expression an admin writes, which the plugin matches with a time limit. Signed in as Alice,
+  saving `12` as an allocation's ticket answers 422 with the plugin's code, `demo.ticket.invalid`, at `fields.ticket`.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

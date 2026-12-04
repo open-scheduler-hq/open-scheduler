@@ -1068,11 +1068,12 @@ older than `event_retention`, done jobs after 7 days, failed ones and webhook at
 
 ## 13. Plugins
 
-A plugin adds features from outside the library: routes of its own, permissions and actions, jobs, handlers that act
-on events, and tables. It's an object (or a module) with a name, the core versions it supports, and any of the hooks.
-`open_scheduler.plugins` holds what a plugin uses, besides `open_scheduler.errors`, `schemas` and `hooks`. Pass
-plugins to `create_app()` and `Scheduler()` in `plugins=[...]`, or install them as packages that register in the
-`open_scheduler.plugins` entry-point group, under the plugin's name.
+A plugin adds features from outside the library: routes of its own, permissions and actions, jobs, handlers that act on
+events, tables, types of custom fields, kinds of booking rules, and texts for its codes. It's an object (or a module)
+with a name, the core versions it supports, and any of the hooks. `open_scheduler.plugins` holds what a plugin uses,
+besides `open_scheduler.errors`, `schemas` and `hooks`. Pass plugins to `create_app()` and `Scheduler()` in
+`plugins=[...]`, or install them as packages that register in the `open_scheduler.plugins` entry-point group, under the
+plugin's name.
 
 This one posts to a team chat. A route shares a booking there, for those who hold a permission the plugin adds and may
 view the booking, and an event handler tells the chat about decisions. The chat is a list here, and the hooks take the
@@ -1154,10 +1155,10 @@ print(chat_messages)  # ['bob shared a booking: Skiing']
 
 Bob's first try is refused because Team's preset roles predate the plugin; Dana's because she's a viewer.
 
-**Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters or digits,
-without underscores) is its namespace. Its permissions, actions, job kinds and handlers are named `<name>.<thing>`, its
-tables `osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI document under the
-tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, are taken
+**Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters or digits, without
+underscores) is its namespace. Its permissions, actions, job kinds, handlers, field types and rule kinds are named
+`<name>.<thing>`, its tables `osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI
+document under the tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, are taken
 (`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and so does anything a plugin
 adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the active plugins to any
 signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's distribution version)
@@ -1235,6 +1236,148 @@ deletes a booking's comments with the booking, also when deleting a workspace de
 make the core's deletes fail. On SQLite, keys need foreign keys on: the library turns them on in the engines it
 creates, and section 1 shows how for your own (`PRAGMA foreign_keys`). A plugin without keys cleans up in handlers,
 which must hear the record's `deleted` event and `workspace.deleted`: deleting a workspace appends only its own event.
+
+**Field types.** `field_types()` returns `CustomFieldType(name, check, settings)`. A field definition names the type,
+and its `settings`, a JSON object of at most 4 KiB, are checked against the type's Pydantic model (422, paths under
+`field_defs.<i>.settings`); a type without a model takes none. Writes run `check(value, settings)` on each value that
+isn't None, after the core's checks for unknown keys and required values, and answer its `(code, params)` with 422 at
+`fields.<key>`. Settings come from an admin, so treat them as input: a regular expression from an admin can run for
+ages on some text, which is why the ticket type below takes a project's key, and the demo's `demo.ticket`, which takes
+a pattern, matches it with a time limit.
+
+**Rule kinds.** `rule_kinds()` returns `RuleKind(name, params, check)`. A booking type's `rules` take
+`{"kind": "plugin", "name": …, "on_violation": …, "params": {…}}` next to the core's; the params, at most 4 KiB, are
+checked against the kind's model and stored as it gives them. `check` gets a `RuleCheck`: the `BookingCheck`
+(`rule.booking`), the parsed `params`, whether the rule rejects, and its index in the list. It runs with the type's
+other rules, in list order, on every check of a booking of the type: creates, updates, dry runs and each occurrence of
+a series. So use `stored` to look only at what the change moves, as the core's rules do, and a booking made before the
+rule, or saved with `override_rules`, stays editable. Its findings are rule findings: they reject or warn as the rule
+says, and `override_rules` can override them.
+
+**Messages.** `messages()` returns texts for the plugin's own codes, by locale: keys in its namespace, each with an
+English text, in ICU message syntax filled in from the params. A check may also return a core code, such as
+`field.invalid_type` or `booking.too_long`, which has the core's text. `GET /v1/plugins?locale=de-AT` gives each
+plugin's texts for a locale, falling back key by key to `de`, then to English. Continuing the example:
+
+```python
+import re
+from datetime import timedelta
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from open_scheduler.plugins import CustomFieldType, RuleCheck, RuleKind, RuleViolation
+from open_scheduler.schemas import BookingPatch, PluginRuleIn
+
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+class TicketSettings(BaseModel):  # what an admin may set on a ticket field
+    model_config = ConfigDict(extra="forbid")
+
+    project: str = Field(default="OPS", pattern=r"^[A-Z]{2,10}$")
+
+
+def check_ticket(value: object, settings: TicketSettings) -> tuple[str, dict[str, object]] | None:
+    if isinstance(value, str) and re.fullmatch(f"{settings.project}-[0-9]{{1,9}}", value):
+        return None
+    return "tickets.ticket.invalid", {"project": settings.project}
+
+
+class StartDays(BaseModel):  # a rule's params
+    model_config = ConfigDict(extra="forbid")
+
+    days: list[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]] = Field(min_length=1, max_length=7)
+
+
+def starts_on(rule: RuleCheck) -> list[RuleViolation]:
+    check = rule.booking
+    new, old = check.candidate, check.stored
+    if old is not None and (old.booking_type_id, old.start) == (new.booking_type_id, new.start):
+        return []  # the change doesn't move the start
+    if WEEKDAYS[new.start.astimezone(ZoneInfo(check.time_zone)).weekday()] in rule.params.days:
+        return []
+    return [RuleViolation("tickets.starts_on.outside", {"days": rule.params.days}, ("start",))]
+
+
+class TicketsPlugin:
+    OPEN_SCHEDULER_NAME = "tickets"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def field_types(self) -> list[CustomFieldType]:
+        return [CustomFieldType("tickets.ticket", check_ticket, TicketSettings)]
+
+    @hookimpl
+    def rule_kinds(self) -> list[RuleKind]:
+        return [RuleKind("tickets.starts_on", StartDays, starts_on)]
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        return {
+            "en": {
+                "tickets.ticket.invalid": "A ticket looks like {project}-123",
+                "tickets.starts_on.outside": "Starts only on {days}",
+            },
+            "de": {"tickets.ticket.invalid": "Ein Ticket sieht so aus: {project}-123"},
+        }
+
+
+tickets = TicketsPlugin()
+ticketing = Scheduler("sqlite:///scheduler.db", ModelHooks(), plugins=[chat, tickets])
+friday = datetime(2027, 6, 4, 17, tzinfo=BERLIN)
+
+with ticketing.session(tenant_id="default", user=alice) as s:
+    on_call = s.booking_types.create(
+        BookingTypeIn(
+            workspace_id=team.id,
+            name="On call",
+            field_defs=[FieldDef(key="ticket", label="Ticket", type="tickets.ticket", settings={"project": "OPS"})],
+            rules=[PluginRuleIn(kind="plugin", name="tickets.starts_on", params={"days": ["fri"]})],
+        )
+    )
+    shift = s.bookings.create(
+        BookingIn(
+            booking_type_id=on_call.id,
+            start=friday,
+            end=friday + timedelta(days=2, hours=16),  # Monday morning
+            resources=[AllocationIn(resource_id=bob_row.id)],
+            fields={"ticket": "OPS-12"},
+        )
+    )
+    try:
+        s.bookings.update(shift.id, BookingPatch(fields={"ticket": "12"}))
+    except ValidationFailed as error:
+        print([(i.code, i.path) for i in error.issues])  # [('tickets.ticket.invalid', ('fields', 'ticket'))]
+    try:
+        s.bookings.update(shift.id, BookingPatch(start=friday + timedelta(days=1)))  # a Saturday
+    except ValidationFailed as error:
+        print([(i.code, dict(i.params)) for i in error.issues])  # [('tickets.starts_on.outside', {'days': ['fri']})]
+    print(s.bookings.update(shift.id, BookingPatch(description="Handover at 9")).warnings)  # []
+
+ticket_api = create_app("sqlite:///scheduler.db", HeaderHooks(), plugins=[chat, tickets], run_jobs=False)
+with TestClient(ticket_api) as client:
+    listed = client.get("/v1/plugins?locale=de-AT", headers=as_dana).json()
+    german = {plugin["name"]: plugin["messages"] for plugin in listed}["tickets"]
+    print(german["tickets.ticket.invalid"])  # Ein Ticket sieht so aus: {project}-123
+    print(german["tickets.starts_on.outside"])  # Starts only on {days}
+
+with model.session(tenant_id="default", user=alice) as s:  # a process without the plugin
+    print(s.bookings.get(shift.id).fields)  # {'ticket': 'OPS-12'}
+    try:
+        s.bookings.update(shift.id, BookingPatch(end=friday + timedelta(days=3)))
+    except ValidationFailed as error:
+        print([(i.code, dict(i.params)) for i in error.issues])  # [('rule.unavailable', {'name': 'tickets.starts_on'})]
+```
+
+**When a plugin is gone,** or its new version refuses settings or params it took before, what it added stays and reads
+as before. Its fields keep their definitions and values but are read-only: a write keeps the stored value, sending
+another is 422 `field.type_unavailable`, and `required` isn't enforced. Its rules stay on their types, and a change a
+rule can see (times, resources, the type, whom it's for or its status) is `rule.unavailable`, rejecting or warning as
+the rule says, which `override_rules` can override; a change no rule sees, such as a new description, passes. An admin
+can still edit such a type: a field definition or rule sent back as stored passes, while a new one naming the type or
+kind is `field.unknown_type` or `rule.unknown_kind`. The demo host's plugin adds the field type `demo.ticket` and the
+rule kind `demo.weekdays`, with English and German texts, in [`plugin.py`](../examples/fastapi/src/demo_host/plugin.py).
 
 **Every process.** A write queues jobs only for the handlers its process knows, and a worker claims only the kinds of
 job it knows. A process started without a plugin silently queues no jobs for its handlers, and a job that no worker

@@ -17,10 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 18, (
+    assert len(blocks) == 19, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "webhooks, and the two on plugins"
+        "webhooks, and the three on plugins"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -59,3 +59,15 @@ def test_the_guide_tells_plugin_authors_what_the_m4_spec_asks_it_to() -> None:
     assert "db downgrade --plugin <name> base" in guide  # M4 spec §6: before uninstalling
     assert "plugin_migrations/0001_comments.py" in guide  # the demo plugin's files, linked
     assert "experimental during 0.x" in guide  # M4 spec §2.2
+
+
+def test_the_guide_tells_plugin_authors_about_field_types_rule_kinds_and_texts() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "**Field types.**" in guide and "**Rule kinds.**" in guide and "**Messages.**" in guide  # M4 spec part B
+    assert guide.count("at most 4 KiB") >= 2  # M4 spec §7 and §8: settings and params
+    assert "field.type_unavailable" in guide and "rule.unavailable" in guide  # M4 spec §7, §8: a plugin that's gone
+    assert "field.unknown_type" in guide and "rule.unknown_kind" in guide  # and editing its types
+    assert "use `stored` to look only at what the change moves" in guide  # the plan's ruling 7
+    assert "falling back key by key" in guide  # M4 spec §9.2
+    assert "matches it with a time limit" in guide  # settings are an admin's input
+    assert "`demo.ticket`" in guide and "`demo.weekdays`" in guide  # the demo plugin's, linked
