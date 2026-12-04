@@ -616,8 +616,10 @@ RFC 5545, with RFC 7986's names:
   - With details: `SUMMARY` is `<type>: <resource names>`. `DESCRIPTION` holds the description, then one line per
     custom field the owner may see. `CATEGORIES` is the type's name. A booking the owner may not view in detail shows
     as a private block: its label ("Absent") and nothing more, as on the timeline.
-  - **Private data stays home by default:** without `include_private`, a booking of a private type shows as its
-    private block even when the owner may see more, and private fields are left out. A feed's data goes to a third
+  - **Private data stays home by default:** without `include_private`, a booking of a private type shows with
+    details as its private block even when the owner may see more (its label, with the booking's stamp and version),
+    and private fields are left out. Busy only, a booking of a private type the owner may view is written as any
+    other booking they may view, so that nothing in the event tells its type. A feed's data goes to a third
     party (the subscriber's calendar provider), and sick leave is health data under GDPR.
 - Text is escaped (`\\`, `\;`, `\,`, `\n`), lines are folded at 75 octets without splitting a character, and lines end
   with CRLF.

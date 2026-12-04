@@ -1442,13 +1442,14 @@ skipped and logged once with `console.error`; so is an action whose `run` throws
 "Something went wrong."
 
 The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), what the user may do there (`actions`:
-`book`, `admin`), the dates shown (`range`), the element's API `client` (openapi-fetch, signed in as the element is), the
-`translator` and `t(code, params)`, `toast(text, kind)`, `dialog({ title, body, actions })`, which answers the id of the
-button that closed it or null, and `reload()`. A booking's `ctx` also holds the `booking`, its `type`, and what the user
-may do with it (`allowed`: `update`, `delete`, `cancel`, `approve`). The booking, the type and the workspace are copies:
-changing them changes nothing. A dialog's `body` is text, which shows as paragraphs, or nodes the plugin builds, such as
-a text box it reads once the dialog answers. Buttons among those nodes run the plugin's handlers and never answer the
-dialog; Enter in a one-line field answers it with its primary action.
+`book`, `admin`), the range shown (`range`, as the instants it starts and ends at), the element's API `client`
+(openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
+`dialog({ title, body, actions })`, which answers the id of the button that closed it or null, and `reload()`. A
+booking's `ctx` also holds the `booking`, its `type`, and what the user may do with it (`allowed`: `update`, `delete`,
+`cancel`, `approve`). The booking, the type and the workspace are copies: changing them changes nothing. A dialog's
+`body` is text, which shows as paragraphs, or nodes the plugin builds, such as a text box it reads once the dialog
+answers. Buttons among those nodes run the plugin's handlers and never answer the dialog; Enter in a one-line field
+answers it with its primary action.
 
 The texts come from the server plugins (`GET /v1/plugins?locale=`), then from the registry, and a key in the registry
 wins. The registry's English texts also stand in where the language has none, but never in place of a text the core has

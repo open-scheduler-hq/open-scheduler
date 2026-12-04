@@ -63,8 +63,9 @@ def test_the_walk_resolves_relative_imports() -> None:
 
 def test_the_data_out_modules_import_only_what_a_plugin_may() -> None:
     folder = Path(open_scheduler.data_out.__file__).parent
-    modules = sorted(folder.glob("*.py"))
-    assert {"csv_format.py", "csv_plugin.py"} <= {path.name for path in modules}
+    modules = sorted(folder.rglob("*.py"))  # the migrations too (review I4)
+    assert {"csv_format.py", "csv_plugin.py", "0001_feeds.py"} <= {path.name for path in modules}
     for path in modules:
-        refused = sorted(m for m in imported(path.read_text(encoding="utf-8")) if not allowed(m))
-        assert refused == [], f"{path.name} imports {refused}"
+        package = ".".join([PACKAGE, *path.parent.relative_to(folder).parts])
+        refused = sorted(m for m in imported(path.read_text(encoding="utf-8"), package) if not allowed(m))
+        assert refused == [], f"{path.relative_to(folder)} imports {refused}"

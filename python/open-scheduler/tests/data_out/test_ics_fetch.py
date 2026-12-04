@@ -141,6 +141,24 @@ def test_busy_only_a_feed_tells_when_and_nothing_more(client: TestClient) -> Non
     }  # nothing else describes it
 
 
+def test_busy_only_a_private_types_booking_looks_like_any_other(client: TestClient) -> None:
+    """Without details, nothing in an event tells a private type's booking the owner may view from another (review
+    I2): its own UID, status, stamp and sequence, as every such booking has; the type stays home all the same."""
+    w = week(client)
+    _, leave = sick_leave(client, w)
+    response = fetch(client, subscribe(client, mine=False))
+    early, _, sick = events(response)
+    assert (sick.summary, sick.uid, sick.status, sick.sequence) == (
+        "Busy",
+        f"{leave['id']}@open-scheduler",
+        "CONFIRMED",
+        leave["version"],
+    )
+    assert sick.DTSTAMP == sick.LAST_MODIFIED == second(leave["updated_at"])
+    assert {name for name in sick} == {name for name in early}
+    assert "Absent" not in response.text and "Sick" not in response.text and "flu" not in response.text
+
+
 def test_busy_is_said_in_the_feeds_language(client: TestClient) -> None:
     week(client)
     assert [e.summary for e in events(fetch(client, subscribe(client, locale="de-AT")))] == ["Belegt", "Belegt"]
@@ -212,7 +230,8 @@ def test_without_include_private_private_data_stays_home(client: TestClient) -> 
         None,
         "",
     )
-    assert (sick.DTSTAMP, sick.sequence) == (utc(14, 16), 0)
+    # Its own stamp and version, which the owner may know: a calendar app sees the block change (review M3).
+    assert (sick.DTSTAMP, sick.LAST_MODIFIED, sick.sequence) == (second(leave["updated_at"]),) * 2 + (leave["version"],)
     assert "Note" not in str(allocation.description) and "secret" not in response.text and "flu" not in response.text
     assert early.summary == "Booking: Microscope"
 

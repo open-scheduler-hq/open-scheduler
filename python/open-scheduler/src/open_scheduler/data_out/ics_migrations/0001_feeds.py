@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-import open_scheduler.storage.types
+import open_scheduler.storage
 
 revision: str = "0001"
 down_revision: str | None = None
@@ -31,7 +31,7 @@ def _json() -> sa.JSON:
 
 
 def _time(name: str, *, nullable: bool = False) -> sa.Column[object]:
-    return sa.Column(name, open_scheduler.storage.types.UTCDateTime(), nullable=nullable)
+    return sa.Column(name, open_scheduler.storage.UTCDateTime(), nullable=nullable)
 
 
 def upgrade() -> None:

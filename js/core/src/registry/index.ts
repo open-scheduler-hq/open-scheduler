@@ -80,6 +80,10 @@ export interface ViewContext {
   readonly workspace: Workspace | undefined;
   /** What the user may do in the workspace, from the last load (M3 spec §3.8): `book`, `admin`. */
   readonly actions: readonly WorkspaceAction[];
+  /**
+   * The range on screen, as the instants it starts and ends at: December in a Berlin workspace starts at Berlin's
+   * midnight whatever the browser's zone, so `toISOString()` gives what the API expects.
+   */
   readonly range: { readonly start: Date; readonly end: Date };
   readonly client: ApiClient;
   readonly translator: Translator;

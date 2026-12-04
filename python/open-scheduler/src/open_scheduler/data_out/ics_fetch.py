@@ -174,11 +174,11 @@ class _Workspace:
                 continue
             if booking.status not in feed.statuses:
                 continue
-            if kind.privacy == "private" and not self._private:  # it stays home: its private block
-                yield (
-                    booking.start,
-                    self._block(private_block_id(booking.id), booking.start, booking.end, kind.private_label),
-                )
+            if kind.privacy == "private" and not self._private and self._feed.details:
+                # It stays home: its private block, with the stamp and version the owner may know of it. Busy only, it
+                # is written as any booking the owner may view, so that nothing in it tells its type (review I2).
+                block = self._block(private_block_id(booking.id), booking.start, booking.end, kind.private_label)
+                yield booking.start, replace(block, stamp=booking.updated_at, sequence=booking.version)
             else:
                 yield booking.start, self._booking(booking, kind)
         if kinds or set(feed.statuses) != set(STATUSES):
@@ -244,8 +244,9 @@ class _Workspace:
         )
 
     def _block(self, block_id: uuid.UUID, start: datetime, end: datetime, label: str) -> IcsEvent:
-        """A private block (M3 spec §4.7): when, and its label with details. It has no `updated_at` or version: stamped
-        with its start and sequence 0, it tells nothing new; whole days when both ends are midnights, its type being
+        """A private block (M3 spec §4.7): when, and its label with details. One the owner may not view has no
+        `updated_at` or version they may know: stamped with its start and sequence 0, it tells nothing new (a booking
+        of a private type they may view gets its own); whole days when both ends are midnights, its type being
         unknown."""
         first, last = self._span(start, end, whole_days=True)
         summary = (label or self._text.private) if self._feed.details else self._text.busy

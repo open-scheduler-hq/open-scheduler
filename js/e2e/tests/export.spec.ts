@@ -131,7 +131,12 @@ test('“Export CSV” saves the visible range: a row per booking and resource, 
   await open(page, DECEMBER);
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const file = await exportCsv(page);
-  expect(file.name).toMatch(/^Vacation bookings \d{4}-\d{2}-\d{2} \d{4}-\d{2}-\d{2}\.csv$/);
+  // December as the timeline shows it, in Berlin, though the tests' browser is in UTC (review I1).
+  expect([file.query.get('from'), file.query.get('to')]).toEqual([
+    '2026-11-30T23:00:00.000Z',
+    '2026-12-31T23:00:00.000Z',
+  ]);
+  expect(file.name).toBe('Vacation bookings 2026-12-01 2026-12-31.csv');
   expect(file.header).toEqual(
     expect.arrayContaining(['Booking ID', 'Booking type', 'Status', 'Start', 'End', 'Resource', 'Note']),
   );

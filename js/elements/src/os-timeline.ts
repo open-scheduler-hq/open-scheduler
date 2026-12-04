@@ -745,7 +745,8 @@ export class OsTimeline extends HTMLElement {
       workspaceId: controller.workspaceId,
       workspace: structuredClone(controller.workspace),
       actions: [...this.#workspaceActions],
-      range: { start: new Date(visible.start), end: new Date(visible.end) },
+      // Bryntum's dates show the display zone's wall clock; a contribution gets the instants they mean (review I1).
+      range: { start: controller.fromDisplay(visible.start), end: controller.fromDisplay(visible.end) },
       client: controller.client,
       translator: this.#translator,
       t: (code, params) => this.#translator.t(code, params),
