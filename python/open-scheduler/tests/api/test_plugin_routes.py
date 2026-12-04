@@ -345,7 +345,16 @@ def test_a_switched_off_plugin_serves_nothing_and_is_not_listed(db: Database, ho
 def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient, hooks: HeaderHooks) -> None:
     hooks.deny = {"tenant.admin", "workspace.view"}
     assert call(alice, "GET", "/plugins", status=200) == [
-        {"name": "notes", "version": None, "builtin": False, "routes": True, "permissions": ["notes.add"]}
+        {
+            "name": "notes",
+            "version": None,
+            "builtin": False,
+            "routes": True,
+            "permissions": ["notes.add"],
+            "field_types": [],
+            "rule_kinds": [],
+            "messages": {},
+        }
     ]
     problem(alice.get("/v1/plugins", headers={"X-User": ""}), 401, "unauthenticated")
 

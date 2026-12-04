@@ -1,0 +1,7 @@
+{
+  "feed.busy": "Belegt",
+  "status.cancelled": "Storniert",
+  "status.confirmed": "Bestätigt",
+  "status.declined": "Abgelehnt",
+  "status.requested": "Angefragt"
+}

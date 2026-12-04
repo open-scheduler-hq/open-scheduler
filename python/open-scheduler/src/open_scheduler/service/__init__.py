@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Engine
 
 from ..hooks import ACTIONS, Hooks, User, reserved_user_id
+from ..i18n import pick
 from ..plugins import Plugins
 from ..schemas import PluginOut, TimelineOut
 from ..storage import Database, OSSession
@@ -124,12 +125,19 @@ class SchedulerSession:
         with self._ctx.operation():
             self._ctx.authorize(action, target, workspace_id=workspace_id)
 
-    def plugins(self) -> list[PluginOut]:
-        """The active plugins, in name order, for any signed-in user (M4 spec §2.4)."""
+    def plugins(self, locale: str = "en") -> list[PluginOut]:
+        """The active plugins, in name order, for any signed-in user (M4 spec §2.4), with their messages in `locale`,
+        falling back key by key to English (§9.2)."""
         registry = self._ctx.plugins
         permissions: dict[str, list[str]] = {}
         for plugin, permission in registry.permission_declarations:
             permissions.setdefault(plugin, []).append(permission.name)
+        field_types: dict[str, list[str]] = {}
+        for plugin, field_type in registry.field_type_declarations:
+            field_types.setdefault(plugin, []).append(field_type.name)
+        rule_kinds: dict[str, list[str]] = {}
+        for plugin, rule_kind in registry.rule_kind_declarations:
+            rule_kinds.setdefault(plugin, []).append(rule_kind.name)
         listed: list[PluginOut] = []
         for active in registry.active:
             routes = registry.routes.get(active.name)
@@ -141,6 +149,9 @@ class SchedulerSession:
                     builtin=active.builtin,
                     routes=serves,
                     permissions=permissions.get(active.name, []),
+                    field_types=field_types.get(active.name, []),
+                    rule_kinds=rule_kinds.get(active.name, []),
+                    messages=pick(registry.messages.get(active.name, {}), locale),
                 )
             )
         return listed

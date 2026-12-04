@@ -1,0 +1,7 @@
+{
+  "feed.busy": "Busy",
+  "status.cancelled": "Cancelled",
+  "status.confirmed": "Confirmed",
+  "status.declined": "Declined",
+  "status.requested": "Requested"
+}

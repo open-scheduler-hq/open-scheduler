@@ -2414,7 +2414,9 @@ export interface components {
          * PluginOut
          * @description An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the
          *     library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the
-         *     role model.
+         *     role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the
+         *     plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
+         *     without loading any of its code.
          */
         PluginOut: {
             /** Name */
@@ -2427,6 +2429,14 @@ export interface components {
             routes: boolean;
             /** Permissions */
             permissions: string[];
+            /** Field Types */
+            field_types: string[];
+            /** Rule Kinds */
+            rule_kinds: string[];
+            /** Messages */
+            messages: {
+                [key: string]: string;
+            };
         };
         /**
          * PresetRoleOut
@@ -10151,7 +10161,10 @@ export interface operations {
     };
     list_plugins: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The locale of the plugins' messages, like `de` or `de-AT`; they fall back key by key to the language's, then to English. */
+                locale?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

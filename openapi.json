@@ -3672,6 +3672,27 @@
             },
             "type": "array",
             "title": "Permissions"
+          },
+          "field_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Field Types"
+          },
+          "rule_kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rule Kinds"
+          },
+          "messages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Messages"
           }
         },
         "type": "object",
@@ -3680,10 +3701,13 @@
           "version",
           "builtin",
           "routes",
-          "permissions"
+          "permissions",
+          "field_types",
+          "rule_kinds",
+          "messages"
         ],
         "title": "PluginOut",
-        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model."
+        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code."
       },
       "PresetRoleOut": {
         "properties": {
@@ -16511,16 +16535,33 @@
         "summary": "List Plugins",
         "description": "The active plugins, in name order, for any signed-in user. A plugin's own routes are under\n`/v1/plugins/<name>/`.",
         "operationId": "list_plugins",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$",
+              "description": "The locale of the plugins' messages, like `de` or `de-AT`; they fall back key by key to the language's, then to English.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The locale of the plugins' messages, like `de` or `de-AT`; they fall back key by key to the language's, then to English."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/PluginOut"
                   },
-                  "type": "array",
                   "title": "Response List Plugins"
                 }
               }

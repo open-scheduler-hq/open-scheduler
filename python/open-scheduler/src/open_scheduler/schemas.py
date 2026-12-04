@@ -1712,10 +1712,15 @@ class WebhookAttemptOut(_Out):
 class PluginOut(_Out):
     """An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the
     library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the
-    role model."""
+    role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the
+    plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
+    without loading any of its code."""
 
     name: str
     version: str | None
     builtin: bool
     routes: bool
     permissions: list[str]
+    field_types: list[str]
+    rule_kinds: list[str]
+    messages: dict[str, str]
