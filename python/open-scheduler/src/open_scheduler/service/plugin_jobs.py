@@ -1,23 +1,33 @@
-"""Plugins' jobs (M4 spec §4.1): their job kinds as the worker runs them, and `queue()`, with which a plugin queues one
-of them in its own write.
+"""Plugins' jobs (M4 spec §4.1) and event handlers (§4.2): their job kinds as the worker runs them; `queue()`, with
+which a plugin queues a job in its own write; and `queue_handlers()`, with which the write that appends events queues
+the handlers' jobs.
 
 A plugin's kind is the M3 `Kind` with the plugin's name on it: its jobs act as `plugin:<name>`, and a lane its `lane`
-function names becomes `<plugin>:<lane>`, so it never meets the core's lanes (`webhook:<id>`) or another plugin's.
+function names becomes `<plugin>:<lane>`, so it never meets the core's lanes (`webhook:<id>`) or another plugin's. A
+handler is a kind of its own, whose jobs carry an event's id; its lane is its name, which has no colon, so a tenant's
+events reach it one at a time.
 """
 
 import json
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
-from ..plugins.declarations import JobKind
+from ..plugins.declarations import EventHandler, Handling, JobKind
+from ..schemas import event_patterns_match
+from ..storage.models import Event
 from . import jobs
 from .context import CONTEXT_KEY, WRITE_KEY, Context
+from .event_reads import event_out
+from .webhook_rules import private_subject
 
-__all__ = ["kinds_of", "queue"]
+if TYPE_CHECKING:
+    from ..plugins.manager import ActiveHandler
+
+__all__ = ["handler_kinds_of", "handler_runner", "kinds_of", "queue", "queue_handlers"]
 
 
 def _in_lane_of(plugin: str, lane: Callable[[dict[str, Any]], str | None]) -> Callable[[dict[str, Any]], str | None]:
@@ -40,6 +50,62 @@ def kinds_of(declarations: Iterable[tuple[str, JobKind]]) -> dict[str, jobs.Kind
         )
         for plugin, declared in declarations
     }
+
+
+def _named(lane: str) -> Callable[[dict[str, Any]], str]:
+    return lambda payload: lane
+
+
+def handler_runner(declaration: EventHandler) -> Callable[[jobs.Running], None]:
+    """The run of a handler's job: it reads the job's event in its tenant, complete, and hands it to the handler with
+    the job's session and attempt. An event pruned from the log in the meantime fails the job (`GiveUp`) without
+    running the handler."""
+
+    def run(running: jobs.Running) -> None:
+        event_id = uuid.UUID(running.job.payload["event_id"])
+        with running.ctx.read() as s:
+            row = s.get(Event, event_id)
+            if row is None:
+                raise jobs.GiveUp(f"event {event_id} was pruned from the log before the handler ran")
+            event = event_out(row, row.data, row.changes, row.comment)
+        declaration.run(Handling(event, running.session, running.job.attempt))
+
+    return run
+
+
+def handler_kinds_of(declarations: Iterable[tuple[str, EventHandler]]) -> dict[str, jobs.Kind]:
+    """The worker's kinds for plugins' event handlers, `(plugin, declaration)` pairs, by name: each runs its handler for
+    the event in its payload, in a lane named after the handler."""
+    return {
+        declared.name: jobs.Kind(
+            run=handler_runner(declared),
+            retries=tuple(declared.retries),
+            jitter=declared.jitter,
+            lane=_named(declared.name),
+            plugin=plugin,
+        )
+        for plugin, declared in declarations
+    }
+
+
+def queue_handlers(
+    s: Session, rows: Sequence[Event], actor: str, now: datetime, handlers: Sequence["ActiveHandler"]
+) -> int:
+    """Queue one job per event and handler that hears it, in the write that appends the events (M4 spec §4.2), event
+    by event in the log's order; returns how many. A handler hears an event when one of its patterns names the event's
+    type; when it has `include_private`, or the event isn't about something private (as for webhooks); and when the
+    write's `actor` isn't its plugin, which doesn't hear its own writes. The events must have their ids."""
+    queued = 0
+    for row in rows:
+        for handler in handlers:
+            if (
+                actor != f"plugin:{handler.plugin}"
+                and event_patterns_match(handler.events, row.type)
+                and (handler.include_private or not private_subject(row.subject_kind, row.facts))
+            ):
+                jobs.queue(s, handler.name, {"event_id": str(row.id)}, now=now)
+                queued += 1
+    return queued
 
 
 def _json(payload: object) -> None:

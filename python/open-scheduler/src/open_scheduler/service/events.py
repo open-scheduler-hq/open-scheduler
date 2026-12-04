@@ -12,10 +12,10 @@ left out of the log's pages and ends streams with `restart`; it never stops them
 """
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel
 from sqlalchemy import CursorResult, Engine, case, delete, func, select, update
@@ -24,6 +24,9 @@ from sqlalchemy.dialects import postgresql, sqlite
 from ..storage.models import Event, EventCounter
 from ..storage.tenant import OSSession
 from . import webhook_rules
+
+if TYPE_CHECKING:
+    from ..plugins.manager import ActiveHandler
 
 __all__ = [
     "DEFAULT_RETENTION",
@@ -139,9 +142,12 @@ def deleted(
     _record(s, f"{kind}.deleted", kind, before, workspace_id, data=_dump(before), facts=facts)
 
 
-def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> int:
-    """Number the write's recorded events and add them to the log, right before the commit; returns the log's last seq,
-    or 0 when the write recorded none.
+def append_pending(
+    s: OSSession, tenant_id: str, actor: str, now: datetime, handlers: Sequence["ActiveHandler"] = ()
+) -> int:
+    """Number the write's recorded events and add them to the log, right before the commit, queuing the webhook
+    deliveries and the jobs of the plugins' event `handlers` they make; returns the log's last seq, or 0 when the write
+    recorded none.
 
     Everything else the write does is flushed first. Then one statement raises the tenant's `last_seq` by the number
     of events (`INSERT … ON CONFLICT DO UPDATE`), taking the counter's row until the commit. PostgreSQL answers the new
@@ -173,6 +179,10 @@ def append_pending(s: OSSession, tenant_id: str, actor: str, now: datetime) -> i
     s.add_all(rows)
     s.flush()
     webhook_rules.queue_deliveries(s, rows, now)  # in the same transaction (M3 spec §7.3)
+    if handlers:
+        from .plugin_jobs import queue_handlers  # it imports the context, which imports this module
+
+        queue_handlers(s, rows, actor, now, handlers)  # as deliveries are (M4 spec §4.2)
     return last
 
 

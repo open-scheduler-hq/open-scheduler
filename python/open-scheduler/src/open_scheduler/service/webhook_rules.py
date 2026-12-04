@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 
 from ..engine.fields import Issue
-from ..schemas import EVENT_ACTIONS
+from ..schemas import event_patterns_match, is_event_pattern
 from ..storage.models import Event, Webhook
 from ..storage.tenant import OSSession
 from . import jobs
@@ -21,7 +21,6 @@ __all__ = [
     "DELIVERY",
     "PING",
     "delivered",
-    "is_pattern",
     "matches",
     "pattern_issues",
     "private_subject",
@@ -64,21 +63,12 @@ def _url_problem(url: str) -> str | None:
     return None
 
 
-def is_pattern(pattern: str) -> bool:
-    """`*`, `<kind>.*` or `<kind>.<action>`, with a kind and an action of the event log (M3 spec §5.2)."""
-    if pattern == "*":
-        return True
-    kind, dot, action = pattern.partition(".")
-    actions = EVENT_ACTIONS.get(kind)
-    return bool(dot) and actions is not None and (action == "*" or action in actions)
-
-
 def pattern_issues(patterns: Sequence[str]) -> list[Issue]:
     """`value.invalid` at `events/<index>` for each pattern that isn't one, or comes again."""
     issues: list[Issue] = []
     seen: set[str] = set()
     for index, pattern in enumerate(patterns):
-        if not is_pattern(pattern):
+        if not is_event_pattern(pattern):
             issues.append(Issue("value.invalid", ("events", index), {"reason": "unknown_pattern"}))
         elif pattern in seen:
             issues.append(Issue("value.invalid", ("events", index), {"reason": "duplicate"}))
@@ -94,8 +84,7 @@ def matches(webhook: Webhook, event_type: str, workspace_id: uuid.UUID | None) -
         return False
     if webhook.workspace_ids and (workspace_id is None or str(workspace_id) not in webhook.workspace_ids):
         return False
-    kind = event_type.partition(".")[0]
-    return any(pattern in ("*", event_type, f"{kind}.*") for pattern in webhook.events)
+    return event_patterns_match(webhook.events, event_type)
 
 
 def private_subject(subject_kind: str, facts: Mapping[str, Any]) -> bool:

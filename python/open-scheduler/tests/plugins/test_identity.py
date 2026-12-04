@@ -343,6 +343,30 @@ def test_a_retry_schedule_may_be_a_list_with_waits_of_zero() -> None:
     assert load(plugin("notes", job_kinds=[kind])).names == ["notes"]
 
 
+HEARING: dict[str, dict[str, object]] = {
+    "a kind that doesn't exist": {"events": ("bookings.created",)},
+    "an action that doesn't exist": {"events": ("booking.flown",)},
+    "a kind without an action": {"events": ("booking",)},
+    "no pattern": {"events": ()},
+    "a string, not a tuple": {"events": "booking.*"},
+    "a pattern that isn't a string": {"events": (5,)},
+    "include_private that isn't a bool": {"include_private": "yes"},
+}
+
+
+@pytest.mark.parametrize("case", sorted(HEARING))
+def test_a_handler_hears_patterns_of_the_event_log(case: str) -> None:
+    """M4 spec §4.2: patterns as webhooks take them, checked at startup against the core's event kinds."""
+    handler = EventHandler("notes.hear", _run, **HEARING[case])  # pyright: ignore[reportArgumentType]
+    with pytest.raises(PluginError, match=r"plugin 'notes': the (events|include_private) of 'notes\.hear'"):
+        load(plugin("notes", event_handlers=[handler]))
+
+
+def test_a_handler_takes_a_list_of_patterns() -> None:
+    handler = EventHandler("notes.hear", _run, events=["booking.*", "workspace.created", "*"])  # pyright: ignore[reportArgumentType]
+    assert load(plugin("notes", event_handlers=[handler])).names == ["notes"]
+
+
 def test_a_permission_and_an_action_may_share_a_name() -> None:
     plugins = load(plugin("notes", permissions=[Permission("notes.add")], actions=[Action("notes.add", _decide)]))
     assert plugins.names == ["notes"]

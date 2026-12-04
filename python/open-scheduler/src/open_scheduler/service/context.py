@@ -122,7 +122,7 @@ class Context:
                 s.rollback()
                 last_seq = 0
             else:
-                last_seq = events.append_pending(s, self.tenant_id, self.user.id, self.now())
+                last_seq = events.append_pending(s, self.tenant_id, self.user.id, self.now(), self.plugins.handlers)
                 queued = jobs.queued(s)
                 s.commit()
         except IntegrityError as error:

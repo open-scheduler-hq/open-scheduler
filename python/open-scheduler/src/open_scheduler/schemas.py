@@ -10,6 +10,7 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Generic, Literal, TypeVar, cast
@@ -149,6 +150,8 @@ __all__ = [
     "WorkspaceIn",
     "WorkspaceOut",
     "WorkspacePatch",
+    "event_patterns_match",
+    "is_event_pattern",
     "to_json_value",
 ]
 
@@ -1573,7 +1576,24 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
     "series": _CHANGED + _DECIDED,
 }
 """The kinds of the event log, each with the actions its writes append (M3 spec §5.2): an event's type is
-`<kind>.<action>`, and a webhook's patterns name them."""
+`<kind>.<action>`, and the patterns of webhooks and of plugins' event handlers name them."""
+
+
+def is_event_pattern(pattern: str) -> bool:
+    """`*`, `<kind>.*` or `<kind>.<action>`, with a kind and an action of the event log: the patterns webhooks (M3 spec
+    §5.2) and plugins' event handlers (M4 spec §4.2) take."""
+    if pattern == "*":
+        return True
+    kind, dot, action = pattern.partition(".")
+    actions = EVENT_ACTIONS.get(kind)
+    return bool(dot) and actions is not None and (action == "*" or action in actions)
+
+
+def event_patterns_match(patterns: Iterable[str], event_type: str) -> bool:
+    """Whether one of the patterns names events of the type: `*`, the type's kind with `.*`, or the type itself."""
+    kind = event_type.partition(".")[0]
+    return any(pattern in ("*", event_type, f"{kind}.*") for pattern in patterns)
+
 
 WebhookUrl = Annotated[str, Field(min_length=1, max_length=2048)]  # `http` or `https`, checked by the service
 EventPattern = Annotated[str, Field(max_length=64)]  # `*`, `<kind>.*` or `<kind>.<action>`, checked by the service

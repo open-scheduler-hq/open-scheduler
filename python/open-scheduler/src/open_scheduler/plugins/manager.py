@@ -28,6 +28,7 @@ from packaging.version import Version
 from .. import __version__
 from ..hooks import Hooks
 from ..permissions import PRESETS
+from ..schemas import is_event_pattern
 from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
 from .declarations import (
     MAX_CONTRIBUTION,
@@ -46,7 +47,7 @@ from .spec import PROJECT, BookingCheck, Finding, HookSpec
 if TYPE_CHECKING:
     from ..service.jobs import Kind
 
-__all__ = ["ENTRY_POINT_GROUP", "ActivePlugin", "IncompatiblePluginError", "Plugins"]
+__all__ = ["ENTRY_POINT_GROUP", "ActiveHandler", "ActivePlugin", "IncompatiblePluginError", "Plugins"]
 
 ENTRY_POINT_GROUP = "open_scheduler.plugins"
 NAME_ATTRIBUTE = "OPEN_SCHEDULER_NAME"
@@ -71,6 +72,17 @@ class ActivePlugin:
     version: str | None
     builtin: bool
     plugin: object
+
+
+@dataclass(frozen=True)
+class ActiveHandler:
+    """An active plugin's event handler as writes queue its jobs (M4 spec §4.2): its name (also its job kind and its
+    lane), its plugin, its patterns and whether private events reach it."""
+
+    name: str
+    plugin: str
+    events: tuple[str, ...]
+    include_private: bool
 
 
 @dataclass(frozen=True)
@@ -168,6 +180,23 @@ def _check_schedule(plugin: str, declaration: JobKind | EventHandler) -> None:
     if isinstance(jitter, bool) or not isinstance(jitter, (int, float)) or not math.isfinite(jitter) or jitter < 0:
         raise PluginError(
             f"plugin {plugin!r}: the jitter of {declaration.name!r} must be a number of zero or more, not {jitter!r}"
+        )
+
+
+def _check_hearing(plugin: str, handler: EventHandler) -> None:
+    """A handler's events are one or more patterns of the event log, as webhooks take them, checked against the core's
+    event kinds (M4 spec §4.2); its include_private is True or False."""
+    events = cast(object, handler.events)  # what an untyped plugin passed
+    patterns = list(cast(Sequence[object], events)) if isinstance(events, (tuple, list)) else None
+    if not patterns or not all(isinstance(pattern, str) and is_event_pattern(pattern) for pattern in patterns):
+        raise PluginError(
+            f"plugin {plugin!r}: the events of {handler.name!r} must be a tuple of one or more patterns of the event "
+            f"log (*, <kind>.* or <kind>.<action>, such as booking.approved), not {events!r}"
+        )
+    include_private = cast(object, handler.include_private)
+    if not isinstance(include_private, bool):
+        raise PluginError(
+            f"plugin {plugin!r}: the include_private of {handler.name!r} must be True or False, not {include_private!r}"
         )
 
 
@@ -322,12 +351,22 @@ class Plugins:
         for plugin, handler in self.handler_declarations:
             _check_callable(plugin, handler, "run")
             _check_schedule(plugin, handler)
+            _check_hearing(plugin, handler)
         _check_unique([*self.job_kind_declarations, *self.handler_declarations], "job kind or event handler")
-        from ..service.plugin_jobs import kinds_of  # the service package imports this one
+        from ..service.plugin_jobs import handler_kinds_of, kinds_of  # the service package imports this one
 
-        self.job_kinds: dict[str, Kind] = kinds_of(self.job_kind_declarations)
-        """The plugins' job kinds as the worker runs them, by name (M4 spec §4.1)."""
+        self.job_kinds: dict[str, Kind] = {
+            **kinds_of(self.job_kind_declarations),
+            **handler_kinds_of(self.handler_declarations),
+        }
+        """The plugins' job kinds as the worker runs them, by name (M4 spec §4.1), with one per event handler, which
+        runs it for one event (§4.2)."""
         self.handler_names: frozenset[str] = frozenset(handler.name for _, handler in self.handler_declarations)
+        self.handlers: tuple[ActiveHandler, ...] = tuple(
+            ActiveHandler(handler.name, plugin, tuple(handler.events), handler.include_private)
+            for plugin, handler in self.handler_declarations
+        )
+        """The event handlers, as the writes that append events queue their jobs (M4 spec §4.2)."""
 
         self.permission_declarations: tuple[tuple[str, Permission], ...] = tuple(
             self._declared("permissions", Permission, "permission")
