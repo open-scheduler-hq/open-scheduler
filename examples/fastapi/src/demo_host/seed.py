@@ -28,6 +28,8 @@ spec §4):
   Bob's row is his own.
 - Webhooks (M3 spec §9): with `--inbox-url`, a webhook to the demo host's inbox, made just before Bob's request, so
   the inbox starts with it.
+- The demo's plugin (M4 spec §1.4) runs from the start, so the member, planner, approver and admin presets let their
+  holders comment on the bookings they may see.
 
 The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
 them, the whole sample moves on a week.
@@ -90,6 +92,7 @@ from open_scheduler.storage import migrate
 from pydantic import ValidationError
 
 from .hooks import TENANT_ID, USERS
+from .plugin import plugin
 
 __all__ = ["AlreadySeeded", "SeedReport", "main", "seed"]
 
@@ -574,9 +577,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     path = Path(args.db)
     if args.fresh:
         path.unlink(missing_ok=True)
-    scheduler = Scheduler(f"sqlite:///{path.resolve()}")
+    scheduler = Scheduler(f"sqlite:///{path.resolve()}", plugins=[plugin])
     try:
-        migrate(scheduler.db.engine)
+        migrate(scheduler.db.engine, plugins=[plugin])
         report = seed(scheduler, today=args.today or date.today(), inbox_url=args.inbox_url)
     except AlreadySeeded:
         print(f"{path} already has data. Use --fresh to start over.", file=sys.stderr)

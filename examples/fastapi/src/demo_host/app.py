@@ -1,5 +1,6 @@
-"""The demo host (spec §7): Open Scheduler's API under /scheduler, a demo login, one page with <os-timeline>, and a
-webhook inbox (M3 spec §9 D) at /demo/inbox, which shows what the sample's webhook delivers to it.
+"""The demo host (spec §7): Open Scheduler's API under /scheduler, a demo login, one page with <os-timeline>, a
+webhook inbox (M3 spec §9 D) at /demo/inbox, which shows what the sample's webhook delivers to it, and the demo's
+plugin (M4 spec §1.4), which adds comments on bookings under /scheduler/v1/plugins/demo/.
 
     demo-host --db demo.db --port 8000 [--stream-max-age SECONDS]
 
@@ -33,6 +34,7 @@ from starlette.staticfiles import StaticFiles
 
 from .hooks import SESSION_KEY, TENANT_ID, USERS, DemoHooks
 from .inbox import MAX_BODY, Inbox
+from .plugin import plugin
 
 __all__ = ["ELEMENTS_DIR", "HOST", "HOST_USER", "INBOX_PATH", "SESSION_COOKIE", "create_host", "main"]
 
@@ -80,10 +82,11 @@ def create_host(
     run_jobs: bool = True,
     inbox_url: str | None = None,
 ) -> FastAPI:
-    """The demo app. Run the migrations first (`main` does). `stream_max_age`: how long a timeline's stream runs before
-    the page loads the timeline again; `run_jobs`: run the scheduler's worker, which delivers webhooks, from the host's
-    start until it stops; `inbox_url`: the inbox's own address. The webhooks to it get a new secret now, which the
-    inbox keeps in memory to check deliveries with: the library shows a secret only when it's made."""
+    """The demo app, with the demo's plugin. Run the migrations first, with the plugin (`main` does).
+    `stream_max_age`: how long a timeline's stream runs before the page loads the timeline again; `run_jobs`: run the
+    scheduler's worker, which delivers webhooks and runs the plugin's handler, from the host's start until it stops;
+    `inbox_url`: the inbox's own address. The webhooks to it get a new secret now, which the inbox keeps in memory to
+    check deliveries with: the library shows a secret only when it's made."""
     hooks = DemoHooks()
     inbox = Inbox()
     if inbox_url is not None:
@@ -92,6 +95,7 @@ def create_host(
     api = create_app(
         database_url,
         hooks,
+        plugins=[plugin],
         stream_max_age=stream_max_age,
         run_jobs=False,  # the host starts the worker itself, so deliveries don't wait for the API's first request
         webhooks_allow_private_networks=True,  # the inbox is on 127.0.0.1
@@ -164,7 +168,8 @@ def create_host(
 
 def _new_secrets(database_url: str, inbox_url: str) -> list[str]:
     """Give each webhook to `inbox_url` a new secret, as the demo host, and return them."""
-    scheduler = Scheduler(database_url, load_entry_points=False)  # no hooks: every check passes, as in the seed
+    # No hooks: every check passes, as in the seed. With the plugin, as every process that writes (M4 spec §2.3).
+    scheduler = Scheduler(database_url, plugins=[plugin], load_entry_points=False)
     try:
         with scheduler.session(tenant_id=TENANT_ID, user=HOST_USER) as s:
             found: list[str] = []
@@ -200,7 +205,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     url = f"sqlite:///{Path(args.db).resolve()}"
     database = Database(url)
-    migrate(database.engine)
+    migrate(database.engine, plugins=[plugin])
     database.engine.dispose()
     inbox_url = f"http://{HOST}:{args.port}{INBOX_PATH}"
     print(f"Open Scheduler demo: http://{HOST}:{args.port}/ (demo login, not secure)", flush=True)

@@ -12,6 +12,8 @@ from open_scheduler.storage import migrate
 from sqlalchemy import create_engine
 from starlette.routing import Mount
 
+from demo_host.plugin import plugin
+
 READER = User(id="reader", display_name="Reader")
 BERLIN = ZoneInfo("Europe/Berlin")
 
@@ -25,14 +27,14 @@ def berlin(day: date, hour: int = 0) -> datetime:
 def database_url(tmp_path: Path) -> str:
     url = f"sqlite:///{tmp_path / 'demo.db'}"
     engine = create_engine(url)
-    migrate(engine)
+    migrate(engine, plugins=[plugin])  # as the demo host does
     engine.dispose()
     return url
 
 
 @pytest.fixture
 def scheduler(database_url: str) -> Iterator[Scheduler]:
-    scheduler = Scheduler(database_url, load_entry_points=False)
+    scheduler = Scheduler(database_url, plugins=[plugin], load_entry_points=False)
     yield scheduler
     scheduler.db.engine.dispose()
 

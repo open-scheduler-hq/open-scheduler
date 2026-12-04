@@ -2,12 +2,12 @@
 
 Open Scheduler is a scheduling engine you build into your own app: a Python library with a REST API that you mount
 next to your own routes, and a timeline web component, `<os-timeline>`, for your pages. This guide shows the three
-ways to use the library, how to say when resources work and what bookings may do, and how to put the timeline on a
-page.
+ways to use the library, how to say when resources work and what bookings may do, how to put the timeline on a page,
+and how plugins add to it.
 
-> **Status:** M3 under way: the walking skeleton, the rules engine (calendars, time zones, booking rules, approvals,
-> quotas, series), permissions, privacy, and events with live updates. Nothing is on PyPI or npm yet, so install from
-> a checkout of this repository. Names and APIs may still change before 0.1.0.
+> **Status:** M4 under way: the walking skeleton, the rules engine (calendars, time zones, booking rules, approvals,
+> quotas, series), permissions, privacy, events with live updates and webhooks, and plugins. Nothing is on PyPI or npm
+> yet, so install from a checkout of this repository. Names and APIs may still change before 0.1.0.
 
 ## Try the demo first
 
@@ -114,9 +114,10 @@ with engine.connect() as connection:
     print(connection.exec_driver_sql("PRAGMA foreign_keys").scalar())  # 1
 ```
 
-**Plugins** add booking rules through the `validate_booking` hook. Packages that register in the
-`open_scheduler.plugins` entry-point group load automatically. Pass `plugins=[...]` to `create_app` to add your own in
-code, or `load_entry_points=False` to load none. Each plugin states the core versions it supports
+**Plugins** add booking rules through the `validate_booking` hook, and routes, permissions, jobs, event handlers and
+tables through the others (section 13). Packages that register in the `open_scheduler.plugins` entry-point group load
+automatically. Pass `plugins=[...]` to `create_app` to add your own in code, `load_entry_points=False` to load no
+installed ones, or `disabled_plugins=` to switch some off. Each plugin states the core versions it supports
 (`OPEN_SCHEDULER_REQUIRES`), and startup fails if one doesn't support the running version. A plugin runs inside your
 app with all its rights, so install only trusted plugins. The hooks may change until 1.0.
 
@@ -607,6 +608,8 @@ most hosts can use as it is, or with rules of their own on top:
 | `booking.view_private` | private bookings and private fields in full (section 10) | `owner` |
 | `booking.override_rules` | saving through a broken rule, with `override_rules` | `admin`, `owner` |
 
+Plugins add permissions of their own, in the presets they name (section 13).
+
 **Whose booking is it?** Every booking has `booked_for`, the user it's for. When a write doesn't say, it's the user of
 the booking's only resource that is a user, or else its creator: Alice entering a vacation on Bob's row books it for
 Bob. A booking is someone's *own* when it's for them and none of its resources is another user; they're *involved*
@@ -617,8 +620,8 @@ before you link a row keep the user they're for (from M2, their creator); an adm
 `booked_for` in a `PATCH`.
 
 **The first owner.** Under `decide()`, a tenant without assignments allows nobody anything. The command line lets the
-first owner in, without asking your hook: it creates the presets the tenant lacks and makes the user `owner`,
-tenant-wide.
+first owner in, without asking your hook: it creates the presets the tenant lacks, with the permissions of the plugins
+it loads (section 13), and makes the user `owner`, tenant-wide.
 
 ```bash
 open-scheduler roles bootstrap --url sqlite:///scheduler.db --tenant default --user alice
@@ -627,7 +630,7 @@ open-scheduler roles bootstrap --url sqlite:///scheduler.db --tenant default --u
 `--url` falls back to the `OPEN_SCHEDULER_DATABASE_URL` environment variable. Running it again changes nothing, and it's
 also the way back in when no owner is left. Nobody can give a role a permission they don't hold, so an owner who takes
 one off the `owner` role can't put it back: the command says what the role lacks, and `--reset-owner-role` gives it
-every permission again. Once there is one, the tenant keeps one: deleting the last tenant-wide
+every permission again, the plugins' included. Once there is one, the tenant keeps one: deleting the last tenant-wide
 assignment of a role with `tenant.admin`, or taking `tenant.admin` from the last such role, is 409
 `role_assignment.last_admin`. Continuing the example, with `Scheduler.bootstrap_owner`, which does what the command
 does, and a rule of your own on top of the model:
@@ -741,11 +744,12 @@ those tenant-wide:
 | `booking.override` | when a write sets `override_rules` | `booking.override_rules` |
 | `role.write` | to create, change or delete a role, with the role as stored and as it would be saved | `tenant.admin` and every permission of the role |
 | `role.assign` | to create or delete an assignment | `workspace.admin` in its workspace (`tenant.admin` for a tenant-wide one), and every permission of the role |
+| `<plugin>.<action>` | by a plugin, about what it names (section 13) | the plugin's own rule |
 
 `check.booking` holds `own` and `involved` on every `booking.*` action. If your hook refuses actions it doesn't know,
 allow the new ones as later milestones add them, or users lose access: with M3's part B, every read of a booking asks
-`booking.view`. Over HTTP, roles are at `/v1/roles` (`POST /v1/roles/presets` creates the missing presets) and
-assignments at `/v1/role-assignments`.
+`booking.view`. Over HTTP, roles are at `/v1/roles` (`POST /v1/roles/presets` creates the missing presets, and
+catches up the others with what plugins added, section 13) and assignments at `/v1/role-assignments`.
 
 ## 10. Privacy
 
@@ -1046,6 +1050,7 @@ print(verified(secret, headers, body.replace(b"Skiing", b"Hiking")))  # False
 with delivering.session(tenant_id="default", user=alice) as s:
     [attempt] = s.webhooks.attempts(hook.id).items
     print(attempt.attempt, attempt.status_code, attempt.succeeded)  # 1 204 True
+    s.webhooks.delete(hook.id)  # the receiver goes too
 receiver.shutdown()
 ```
 
@@ -1053,13 +1058,209 @@ receiver.shutdown()
 jobs of every tenant, at once for the jobs that process queues, and every 5 seconds for the others'. To start it with
 your app instead, so that deliveries don't wait for a request after a restart, call `scheduler_of(app).start_worker()`
 at startup and `stop_worker()` at shutdown, as the demo host does. To run jobs in a process of their own, pass
-`run_jobs=False` and run `open-scheduler worker`, with the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL` and the
-settings in `OPEN_SCHEDULER_EVENT_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and
-`OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM, after the jobs it runs (up to 30
-seconds). Workers on several processes and machines can run side by side: each job runs on one of them at a time, and
-again after 5 minutes if that one died. Every day, the worker prunes the events older than `event_retention`, done
-jobs after 7 days, failed ones and webhook attempts after 30. `Scheduler.run_due_jobs()` runs what's due in the
-calling thread, as above, for tests and scripts.
+`run_jobs=False` and run `open-scheduler worker` with the same plugins as your app (section 13), the database in
+`--url` or `OPEN_SCHEDULER_DATABASE_URL` and the settings in `OPEN_SCHEDULER_EVENT_RETENTION`,
+`OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM,
+after the jobs it runs (up to 30 seconds). Workers on several processes and machines can run side by side: each job
+runs on one of them at a time, and again after 5 minutes if that one died. Every day, the worker prunes the events
+older than `event_retention`, done jobs after 7 days, failed ones and webhook attempts after 30.
+`Scheduler.run_due_jobs()` runs what's due in the calling thread, as above, for tests and scripts.
+
+## 13. Plugins
+
+A plugin adds features from outside the library: routes of its own, permissions and actions, jobs, handlers that act
+on events, and tables. It's an object (or a module) with a name, the core versions it supports, and any of the hooks.
+`open_scheduler.plugins` holds what a plugin uses, besides `open_scheduler.errors`, `schemas` and `hooks`. Pass
+plugins to `create_app()` and `Scheduler()` in `plugins=[...]`, or install them as packages that register in the
+`open_scheduler.plugins` entry-point group, under the plugin's name.
+
+This one posts to a team chat. A route shares a booking there, for those who hold a permission the plugin adds and may
+view the booking, and an event handler tells the chat about decisions. The chat is a list here, and the hooks take the
+user from a header, which suits only an example: your app reads its own login, as in section 1. Continuing the
+example:
+
+```python
+from dataclasses import replace
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+
+from open_scheduler.plugins import Action, EventHandler, Handling, Permission, PluginRoutes, Session, hookimpl, router
+
+chat_messages: list[str] = []  # stands in for the chat service
+chat_routes = router()  # signed in, as the core's routes
+
+
+@chat_routes.post("/bookings/{booking_id}/share", status_code=204)
+def share(session: Session, booking_id: UUID) -> None:
+    booking = session.bookings.get(booking_id)  # 404 or 403, as GET /v1/bookings/{id} answers
+    session.authorize("chat.share", booking)  # 403 unless your hook allows it
+    chat_messages.append(f"{session.user.id} shared a booking: {booking.description}")
+
+
+def may_share(check: AuthCheck) -> bool:
+    """The rule of `chat.share`, which `decide()` applies: the permission, and may view the booking."""
+    return "chat.share" in check.permissions and decide(replace(check, action="booking.view"))
+
+
+def tell_the_chat(handling: Handling) -> None:
+    event = handling.event  # as the log has it, private fields included: a handler is your own server code
+    verb = "approved" if event.type == "booking.approved" else "declined"
+    chat_messages.append(f"{event.actor} {verb} a booking" + (f": {event.comment}" if event.comment else ""))
+
+
+class ChatPlugin:
+    OPEN_SCHEDULER_NAME = "chat"  # its namespace
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it supports
+
+    @hookimpl
+    def api_routes(self) -> PluginRoutes:
+        return PluginRoutes(router=chat_routes)  # under /v1/plugins/chat/
+
+    @hookimpl
+    def permissions(self) -> list[Permission]:
+        return [Permission("chat.share", presets=("member", "planner", "approver", "admin"))]  # owner has them all
+
+    @hookimpl
+    def actions(self) -> list[Action]:
+        return [Action("chat.share", may_share)]
+
+    @hookimpl
+    def event_handlers(self) -> list[EventHandler]:
+        return [EventHandler("chat.decisions", tell_the_chat, events=("booking.approved", "booking.declined"))]
+
+
+class HeaderHooks(ModelHooks):  # for this example only
+    def get_current_user(self, request: Request) -> User | None:
+        return {user.id: user for user in (alice, bob, dana)}.get(request.headers.get("x-example-user", ""))
+
+
+chat = ChatPlugin()
+api = create_app("sqlite:///scheduler.db", HeaderHooks(), plugins=[chat], run_jobs=False)
+as_alice, as_bob, as_dana = ({"x-example-user": name} for name in ("alice", "bob", "dana"))
+share_days_off = f"/v1/plugins/chat/bookings/{days_off.id}/share"
+
+with TestClient(api) as client:
+    plugins = {plugin["name"]: plugin for plugin in client.get("/v1/plugins", headers=as_dana).json()}
+    print(plugins["chat"]["permissions"])  # ['chat.share']
+    print(client.post(share_days_off, headers=as_bob).status_code)  # 403
+    caught_up = {role["preset"]: role["gained"] for role in client.post("/v1/roles/presets", headers=as_alice).json()}
+    print(caught_up["member"], caught_up["viewer"])  # ['chat.share'] []
+    print(client.post(share_days_off, headers=as_bob).status_code)  # 204
+    print(client.post(share_days_off, headers=as_dana).status_code)  # 403
+
+print(chat_messages)  # ['bob shared a booking: Skiing']
+```
+
+Bob's first try is refused because Team's preset roles predate the plugin; Dana's because she's a viewer.
+
+**Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters, digits or
+underscores) is its namespace. Its permissions, actions, job kinds and handlers are named `<name>.<thing>`, its tables
+`osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI document under the tag
+`plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, are taken
+(`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and so does anything a plugin
+adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the active plugins to any
+signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's distribution version)
+and what they add, so a UI can tell which features the server has.
+
+**Routes.** `router()` makes routes that are signed in like the core's: 401 without a user, JSON bodies only, and
+problems for errors; a route made some other way stops startup. A route takes `Session`, the request's
+`SchedulerSession`. Its services check permissions as always, `session.authorize(action, target)` raises 403 as they
+do, and `session.read()` and `session.write()` give a SQLAlchemy session on the plugin's tables, with the tenant
+filter, in a transaction. Raise the errors in `open_scheduler.errors` (`NotFound`, `Forbidden`, `ValidationFailed`,
+`Conflict`, …) with codes in your namespace. `public_router()` makes routes without a user, a tenant or any of your
+hooks, for what a request proves by itself, such as a secret in its URL. They take `Public`, and read with
+`scheduler.system_read()`, which has no tenant.
+
+**Permissions and actions.** A `Permission` names the presets that include it; `owner` includes every permission.
+Roles accept the active plugins' permissions, and `GET /v1/roles/permissions` lists them with the core's. Preset roles
+are data, so a tenant whose roles predate a plugin gets its permissions from `POST /v1/roles/presets`, for
+`tenant.admin`. It creates the missing presets and catches up the others: each gets what its preset gained since it
+was made or last caught up. A permission an admin took off a preset role stays off. It never removes a permission or
+touches the tenant's own roles, and nothing catches up by itself. An `Action` holds the plugin's rule, which
+`decide()` applies; your hook gets the check as for the core's actions, with the booking's facts when the target is a
+booking. If your `authorize` doesn't call `decide()`, answer the plugin's actions yourself: refusing actions you don't
+know stays safe.
+
+**Jobs and handlers.** A write that appends an event queues a job for each handler whose `events` match it (patterns
+as webhooks take them), in the same transaction. The worker runs it: in your app's process, in
+`open-scheduler worker`, or in the calling thread with `run_due_jobs()`, as here. A script's `Scheduler` runs the
+plugin too:
+
+```python
+chatting = Scheduler("sqlite:///scheduler.db", ModelHooks(), plugins=[chat])
+with chatting.session(tenant_id="default", user=bob) as s:
+    trip = s.bookings.create(
+        BookingIn(
+            booking_type_id=vacation.id,
+            start=datetime(2027, 3, 1, tzinfo=BERLIN),  # Monday and Tuesday
+            end=datetime(2027, 3, 3, tzinfo=BERLIN),
+            resources=[AllocationIn(resource_id=bob_row.id)],
+        )
+    )
+with chatting.session(tenant_id="default", user=alice) as s:
+    s.bookings.decline(trip.id, "Release week")
+
+print(len(chat_messages))  # 1
+print(chatting.run_due_jobs())  # JobsRun(done=1, retried=0, failed=0)
+print(chat_messages[-1])  # alice declined a booking: Release week
+```
+
+`handling.event` is the event as the log has it, private fields included: a handler is your own server code.
+`handling.session` acts in the event's tenant as `plugin:<name>`, without your hooks, and its writes record that
+actor. A handler hears an event at least once and may hear it twice, so make it idempotent; the event's `id` is
+stable. A tenant's events reach a handler one at a time, in about the order they were written (`seq` gives the
+log's), and a failed attempt is tried again on the webhooks' schedule. Without `include_private`, a handler doesn't
+hear private bookings' events, as webhooks don't. A plugin doesn't hear its own writes, which stops the simplest loop,
+but two plugins can still feed each other, each writing what the other hears: make sure yours don't. A plugin's own
+`JobKind`s run the same way. `queue(s, kind, payload)` queues one inside a `session.write()`, so a write that rolls
+back queues nothing; raising `Retry`, or anything else, fails the attempt, and `GiveUp` fails the job at once.
+
+**Tables.** A plugin keeps its data in tables of its own: models on the library's `Base` with the `Record` mixin, so
+the tenant filter covers them, named `osp_<name>_…`. A table without the filter must say so with the `SystemTable`
+mixin, and is read only through `system_read()`; startup stops for an `osp_<name>_` model that is neither. The
+`migrations()` hook returns the directory of the plugin's Alembic revisions. The library supplies the environment,
+and each plugin has its own history, in `osp_<name>_alembic_version`. `migrate(engine)` and
+`open-scheduler db upgrade` bring the core's tables up to date, then each active plugin's. `migrate()` takes `plugins=`
+as `create_app()` does, and `schema_diff(engine, plugin=name)` checks a plugin's models against its revisions in your
+tests. The demo
+host's plugin keeps comments on bookings: [`plugin.py`](../examples/fastapi/src/demo_host/plugin.py) and its first
+revision, [`plugin_migrations/0001_comments.py`](../examples/fastapi/src/demo_host/plugin_migrations/0001_comments.py).
+
+Its key to the booking holds the tenant, as the core's own keys do, and cascades (`ON DELETE CASCADE`): the database
+deletes a booking's comments with the booking, also when deleting a workspace deletes its bookings. A plain key would
+make the core's deletes fail. On SQLite, keys need foreign keys on: the library turns them on in the engines it
+creates, and section 1 shows how for your own (`PRAGMA foreign_keys`). A plugin without keys cleans up in handlers,
+which must hear the record's `deleted` event and `workspace.deleted`: deleting a workspace appends only its own event.
+
+**Every process.** A write queues jobs only for the handlers its process knows, and a worker claims only the kinds of
+job it knows. A process started without a plugin silently queues no jobs for its handlers, and a job that no worker
+knows waits until the daily prune fails it, after 30 days. So run the same plugins in every process: your app, your
+scripts' `Scheduler`, and the commands. `open-scheduler db upgrade`, `db downgrade`, `roles bootstrap`,
+`events prune` and `worker` load the built-in and installed plugins. They take `--plugin MODULE:ATTRIBUTE`
+(repeatable; a module that is installed or in the current directory) and `--disable NAME`, or the comma-separated
+`OPEN_SCHEDULER_PLUGINS` and `OPEN_SCHEDULER_DISABLED_PLUGINS`:
+
+```bash
+open-scheduler db upgrade --url sqlite:///scheduler.db --plugin my_app.plugins:chat
+open-scheduler worker --url sqlite:///scheduler.db --plugin my_app.plugins:chat
+```
+
+**Switching plugins off.** `disabled_plugins=("chat",)`, on `create_app()`, `Scheduler()` and `migrate()`, switches
+plugins off by name. An installed plugin is matched by its entry point's name, so one switched off isn't even
+imported. A plugin given in `plugins=` with a built-in plugin's name replaces it, which is how you change a built-in
+plugin's settings; M4's data export brings the first ones, `csv` and `ics`. A plugin can leave itself out: its
+`unavailable(hooks)` hook returns the reason it can't run with your hooks, or None, and the library logs the reason
+and starts without it.
+
+**Removing a plugin** leaves its tables. Drop them first, while it's still installed:
+`open-scheduler db downgrade --plugin <name> base`, with `--plugin MODULE:ATTRIBUTE` as well for a plugin you give in
+code. Roles keep its permissions, which do nothing without it.
+
+A plugin runs inside your app with all its rights: it can add routes without sign-in and read every tenant. So
+install only trusted plugins. The plugin API, the hooks and `open_scheduler.plugins`, is experimental during 0.x, and
+each plugin states the core versions it supports in `OPEN_SCHEDULER_REQUIRES`: startup fails if one doesn't support
+the running version.
 
 ## The REST API
 
@@ -1067,7 +1268,8 @@ calling thread, as above, for tests and scripts.
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
   types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas, roles, role
-  assignments, the event log, webhooks and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also
+  assignments, the event log, webhooks, the active plugins (`/v1/plugins`, with their routes under
+  `/v1/plugins/<name>/`) and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also
   holds each row's non-working time and what the user may do.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
   (`2026-12-14T08:00:00Z`).
@@ -1077,8 +1279,9 @@ calling thread, as above, for tests and scripts.
   only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`.
 
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
-[its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md), and
-M3's in [its spec](specs/2026-12-03-m3-permissions-events.md).
+[its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md),
+M3's in [its spec](specs/2026-12-03-m3-permissions-events.md), and M4's in
+[its spec](specs/2026-12-03-m4-plugins-data-out.md).
 
 ## Working on Open Scheduler
 

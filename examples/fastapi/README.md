@@ -3,7 +3,7 @@
 A small app that hosts Open Scheduler the way your own app would: it mounts the API, answers the three host hooks
 and puts `<os-timeline>` on a page. It also loads sample data that shows every capacity rule, calendars with
 holidays, booking rules, approvals, a vacation quota, roles that say who may do what, and a webhook to an inbox page
-of its own.
+of its own. A plugin of its own adds comments on bookings, as a plugin of yours would add a feature.
 
 > **Not secure.** The demo login is a list of users to pick from, without a password, so the server listens on
 > 127.0.0.1 only. Webhooks may deliver to private addresses, so that the inbox on 127.0.0.1 gets them. Don't expose
@@ -33,6 +33,15 @@ uv run demo-host --db demo.db --port 8000                     # serve it (needs 
 `demo-host --stream-max-age 10` lets each timeline's stream run 10 seconds instead of 15 minutes before the page loads
 the timeline again, to see that happen. Ctrl+C stops the server within 5 seconds, even with timelines open.
 
+Both run the demo's plugin, and `demo-host` runs the worker in its own process. Open Scheduler's own commands load it
+with `--plugin`, as every process of a deployment must run the same plugins; a worker of its own, say, next to the
+host:
+
+```sh
+uv run open-scheduler db upgrade --url sqlite:///demo.db --plugin demo_host.plugin:plugin
+uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:plugin
+```
+
 ## What's where
 
 | File | Shows how to |
@@ -40,6 +49,8 @@ the timeline again, to see that happen. Ctrl+C stops the server within 5 seconds
 | [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user with their groups, and `authorize` with the ready-made permission model, `decide()` |
 | [`src/demo_host/app.py`](src/demo_host/app.py) | mount the API at `/scheduler` next to the host's own routes and session cookie; run the worker from the host's start; receive webhooks at `/demo/inbox` |
 | [`src/demo_host/inbox.py`](src/demo_host/inbox.py) | check a webhook's signature with `hmac` (Standard Webhooks), refusing old timestamps |
+| [`src/demo_host/plugin.py`](src/demo_host/plugin.py) | write a plugin: a table with a key to the booking that cascades, routes under `/v1/plugins/demo/`, a permission in the presets, an action with its rule, and an event handler that the worker runs |
+| [`src/demo_host/plugin_migrations/`](src/demo_host/plugin_migrations/) | the plugin's own migration history, in the library's Alembic environment |
 | [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules, a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; and make a request in Bob's name, with a webhook to the inbox just before it |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
@@ -148,6 +159,17 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   sends nothing, since the webhook doesn't have `include_private`. Signed in as Alice with `curl`,
   `GET /scheduler/v1/webhooks` lists the webhook, `GET /scheduler/v1/webhooks/{id}/attempts` each try at delivering
   to it, and `POST /scheduler/v1/webhooks/{id}/ping` sends it a `webhook.ping`.
+- **The plugin:** signed in with `curl` (see above), `GET /scheduler/v1/plugins` lists it. As Bob, comment on a
+  booking in Lab equipment, where he's a member, with a booking's id from `GET /scheduler/v1/bookings`:
+
+  ```sh
+  curl -b cookies.txt -H 'Content-Type: application/json' -d '{"text": "Please leave the 40x objective in"}' \
+    http://127.0.0.1:8000/scheduler/v1/plugins/demo/bookings/…/comments
+  ```
+
+  Dana, a viewer there, reads the comments (`GET` the same address) but may not add one: 403. As Alice, approve or
+  decline Bob's request: within seconds the plugin comments on it, "alice approved this booking", with her comment.
+  Deleting a booking deletes its comments.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

@@ -17,10 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 16, (
+    assert len(blocks) == 18, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "and webhooks"
+        "webhooks, and the two on plugins"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -42,3 +42,19 @@ def test_the_guide_tells_hosts_what_the_spec_asks_it_to() -> None:
     assert "order them by the event's `seq`" in guide  # M3 spec §7.5: deliveries aren't ordered
     assert "webhooks_allow_private_networks=True" in guide  # M3 spec §7.6: a receiver on your own network
     assert "open-scheduler worker" in guide and "run_jobs=False" in guide  # M3 spec §7.2: a worker of its own
+
+
+def test_the_guide_tells_plugin_authors_what_the_m4_spec_asks_it_to() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "## 13. Plugins" in guide
+    assert "run the same plugins in every process" in guide  # M4 spec §2.3
+    assert "queues no jobs for its handlers" in guide  # M4 spec §19: what a process without the plugin does
+    assert "--plugin MODULE:ATTRIBUTE" in guide and "OPEN_SCHEDULER_PLUGINS" in guide  # M4 spec §2.3: the commands
+    assert "disabled_plugins=" in guide and "unavailable(hooks)" in guide  # M4 spec §2.3
+    assert "POST /v1/roles/presets" in guide and "catches up" in guide  # M4 spec §5.2
+    assert "answer the plugin's actions yourself" in guide  # M4 spec §5.3: a host with its own `authorize`
+    assert "two plugins can still feed each other" in guide  # M4 spec §4.2
+    assert "ON DELETE CASCADE" in guide  # M4 spec §6
+    assert "db downgrade --plugin <name> base" in guide  # M4 spec §6: before uninstalling
+    assert "plugin_migrations/0001_comments.py" in guide  # the demo plugin's files, linked
+    assert "experimental during 0.x" in guide  # M4 spec §2.2
