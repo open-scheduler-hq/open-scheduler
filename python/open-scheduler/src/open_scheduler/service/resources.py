@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from ..engine.fields import FieldDef, Issue, validate_values, visible_values
+from ..engine.fields import FieldDef, Issue, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
 from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
 from ..storage.models import (
@@ -135,14 +135,16 @@ class Resources:
             raise_issues(issues)
             assert resource_type is not None
             defs = field_defs(resource_type.field_defs)
-            raise_issues(validate_values(defs, data.fields))
+            types = self._ctx.plugins.field_types
+            values, issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
+            raise_issues([*issues, *validate_values(defs, values, types)])
             ensure_external_id_free(s, Resource, data.external_id)
             _ensure_user_free(s, data.user_id)
             resource = Resource(
                 resource_type_id=resource_type.id,
                 name=data.name,
                 capacity=resource_type.default_capacity if data.capacity is None else data.capacity,
-                fields=visible_values(defs, data.fields),
+                fields=visible_values(defs, values),
                 calendar_id=data.calendar_id,
                 user_id=data.user_id,
                 description=data.description,
@@ -180,8 +182,10 @@ class Resources:
             raise_issues(issues)
             defs = field_defs(resource_type.field_defs)
             if "fields" in changes or type_changed:
-                values = changes["fields"] if "fields" in changes else visible_values(defs, resource.fields)
-                raise_issues(validate_values(defs, values))
+                sent = changes["fields"] if "fields" in changes else visible_values(defs, resource.fields)
+                types = self._ctx.plugins.field_types
+                values, issues = kept_values(defs, types, resource.fields, sent)  # M4 spec §7
+                raise_issues([*issues, *validate_values(defs, values, types)])
                 changes["fields"] = visible_values(defs, values)
             if "external_id" in changes:
                 ensure_external_id_free(s, Resource, changes["external_id"], resource.id)

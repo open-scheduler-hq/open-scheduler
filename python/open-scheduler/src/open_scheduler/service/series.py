@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
-from ..engine.fields import Issue, visible_values
+from ..engine.fields import CustomFieldType, Issue, kept_values, visible_values
 from ..engine.localtime import local_date, zone
 from ..engine.recurrence import (
     MAX_OCCURRENCES,
@@ -121,13 +121,16 @@ class Series:
             else:
                 ids = [r for r, _ in allocations]
                 booked_for = access.default_booked_for(access.users_in(ids, access.users_of(s, ids)), self._ctx.user.id)
+            defs = field_defs(booking_type.field_defs)
+            types = self._ctx.plugins.field_types
+            fields, field_issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
             template = steps.Plan(
                 booking_type=booking_type,
-                defs=field_defs(booking_type.field_defs),
+                defs=defs,
                 start=occurrences[0].start,
                 end=occurrences[0].end,
                 allocations=allocations,
-                fields=data.fields,
+                fields=fields,
                 check_fields=True,
                 description=data.description,
                 metadata=data.metadata,
@@ -135,6 +138,7 @@ class Series:
                 status=BookingStatus(data.status) if data.status is not None else default,
                 created_by=self._ctx.user.id,
                 booked_for=booked_for,
+                types=types,
                 override_rules=data.override_rules,
             )
             plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
@@ -149,7 +153,7 @@ class Series:
                 visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
-            raise_issues(steps.business_issues(s, workspace.id, template, resources))
+            raise_issues([*field_issues, *steps.business_issues(s, workspace.id, template, resources)])
             ensure_external_id_free(s, BookingSeries, data.external_id)
             planned = list(zip(occurrences, plans, strict=True))
             return self._insert(
@@ -296,7 +300,7 @@ class Series:
         its first occurrence."""
         series = get_or_404(s, BookingSeries, id)
         Visibility(self._ctx, s).require(series_out(series))
-        self._ctx.authorize(action, _template(series).draft())
+        self._ctx.authorize(action, _template(series, self._ctx.plugins.field_types).draft())
         return series
 
     def _lock(self, s: OSSession, series: BookingSeries, expected_version: int | None) -> BookingSeries:
@@ -355,7 +359,7 @@ class Series:
         template's business rules are checked once, and again on each occurrence of another type (one changed alone)
         whose fields or resources change, with that type's; each occurrence whose resources or amounts change is
         checked on its own."""
-        stored = _template(series)
+        stored = _template(series, self._ctx.plugins.field_types)
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
         visibility = Visibility(self._ctx, s)
         series_before, series_known = series_out(series, stored.defs), of_series(s, series)
@@ -374,6 +378,10 @@ class Series:
         )
         if fields is not None:
             template = replace(template, fields=fields)
+        if template.check_fields:  # fields whose type is unavailable keep their values (M4 spec §7)
+            fields, found = kept_values(template.defs, template.types, series.fields, template.fields)
+            template = replace(template, fields=fields)
+            issues += found
         planned: list[tuple[Booking, steps.Plan]] = []
         for booking in affected:
             plan = _occurrence_plan(booking, template, patch, changes, users)
@@ -382,6 +390,13 @@ class Series:
             )
             if fields is not None:
                 plan = replace(plan, fields=fields)
+            if plan.check_fields:
+                # Each keeps its own value; one the series has counts as unchanged, as the occurrence may have
+                # another (changed on its own).
+                fields, more = kept_values(plan.defs, plan.types, booking.fields, plan.fields)
+                _, changed_too = kept_values(plan.defs, plan.types, series.fields, plan.fields)
+                plan = replace(plan, fields=fields)
+                found = [*found, *(issue for issue in more if issue in changed_too)]
             issues += [issue for issue in found if issue not in issues]
             planned.append((booking, plan))
         # The template as it would be saved, though no occurrence may be left to change (M3 spec §4.2).
@@ -482,7 +497,7 @@ class Series:
         rule, occurrences = _restart(series, changes, cut, now, old_zone, new_zone)
         taken = _taken_dates(series, cut, old_zone)
         excluded = [o.recurrence_id for o in occurrences if local_date(o.recurrence_id, new_zone) in taken]
-        stored = _template(series)
+        stored = _template(series, self._ctx.plugins.field_types)
         template = _patched(stored, patch, changes, _users(s, stored, patch, []))
         template = replace(
             template, start=occurrences[0].start, end=occurrences[0].end, override_rules=patch.override_rules
@@ -494,6 +509,10 @@ class Series:
         )
         if fields is not None:
             template = replace(template, fields=fields)
+        if template.check_fields:  # fields whose type is unavailable keep their values (M4 spec §7)
+            fields, found = kept_values(template.defs, template.types, series.fields, template.fields)
+            template = replace(template, fields=fields)
+            private_issues += found
         occurrences = [o for o in occurrences if local_date(o.recurrence_id, new_zone) not in taken]
         plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
         befores = [booking_out(b) for b in affected]
@@ -655,8 +674,9 @@ class Series:
 # --- the template ---------------------------------------------------------------------------------------------------
 
 
-def _template(series: BookingSeries) -> steps.Plan:
-    """The series' template as a booking plan: its first occurrence, as a new occurrence would be saved."""
+def _template(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> steps.Plan:
+    """The series' template as a booking plan: its first occurrence, as a new occurrence would be saved. `types`:
+    the active plugins' field types."""
     booking_type = series.booking_type
     return steps.Plan(
         booking_type=booking_type,
@@ -672,6 +692,7 @@ def _template(series: BookingSeries) -> steps.Plan:
         status=initial_status(Approval(booking_type.approval)),
         created_by=series.created_by,
         booked_for=series.booked_for,
+        types=types,
     )
 
 
@@ -753,6 +774,7 @@ def _occurrence_plan(
         status=status,
         created_by=booking.created_by,
         booked_for=booked_for,
+        types=template.types,
         override_rules=template.override_rules,
     )
 

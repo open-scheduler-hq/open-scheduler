@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
-from ..engine.fields import Issue, visible_values
+from ..engine.fields import Issue, kept_values, visible_values
 from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, transition, updated_status
 from ..errors import NotFound, Stale, ValidationFailed
 from ..ids import uuid7
@@ -89,13 +89,16 @@ class Bookings:
             else:
                 ids = [r for r, _ in allocations]
                 booked_for = access.default_booked_for(access.users_in(ids, access.users_of(s, ids)), self._ctx.user.id)
+            defs = field_defs(booking_type.field_defs)
+            types = self._ctx.plugins.field_types
+            fields, field_issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
             plan = steps.Plan(
                 booking_type=booking_type,
-                defs=field_defs(booking_type.field_defs),
+                defs=defs,
                 start=data.start,
                 end=data.end,
                 allocations=allocations,
-                fields=data.fields,
+                fields=fields,
                 check_fields=True,
                 description=data.description,
                 metadata=data.metadata,
@@ -103,6 +106,7 @@ class Bookings:
                 status=BookingStatus(data.status) if data.status is not None else default,
                 created_by=self._ctx.user.id,
                 booked_for=booked_for,
+                types=types,
                 override_rules=data.override_rules,
             )
             draft = plan.draft()
@@ -115,7 +119,7 @@ class Bookings:
             visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
-            raise_issues(steps.business_issues(s, booking_type.workspace_id, plan, resources))
+            raise_issues([*field_issues, *steps.business_issues(s, booking_type.workspace_id, plan, resources)])
             ensure_external_id_free(s, Booking, plan.external_id)
             booking_id = uuid7()
             warnings, usage = steps.check(self._ctx, s, booking_id, booking_type.workspace_id, plan, resources, quotas)
@@ -183,6 +187,10 @@ class Bookings:
                 fields, check_fields = visible_values(defs, booking.fields), True
             else:
                 fields, check_fields = booking.fields, False
+            types = self._ctx.plugins.field_types
+            field_issues: list[Issue] = []
+            if check_fields:  # fields whose type is unavailable keep their values (M4 spec §7)
+                fields, field_issues = kept_values(defs, types, booking.fields, fields)
             start, end = changes.get("start", booking.start_at), changes.get("end", booking.end_at)
             booked_for = _booked_for(s, booking, changes, stored, allocations)
             # Times, resources or amounts: what the check reads (spec §3.3, M2 spec §4.3); and whom it's for, which
@@ -209,6 +217,7 @@ class Bookings:
                 status=BookingStatus(patch.status) if patch.status is not None else default,
                 created_by=booking.created_by,
                 booked_for=booked_for,
+                types=types,
                 override_rules=patch.override_rules,
             )
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
@@ -223,6 +232,7 @@ class Bookings:
             # existing bookings (spec §3.6), so it mustn't block editing them either.
             issues = [
                 *private_issues,
+                *field_issues,
                 *steps.business_issues(s, booking.workspace_id, plan, resources, kept=set(stored)),
             ]
             if booking_type.workspace_id != booking.workspace_id:

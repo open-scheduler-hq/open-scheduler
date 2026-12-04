@@ -13,7 +13,7 @@ from typing import Any, cast
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
-from ..engine.fields import FieldDef, Issue, validate_values, visible_values
+from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, visible_values
 from ..engine.localtime import zone
 from ..engine.quotas import QuotaSpec
 from ..engine.rules import Granularity
@@ -76,6 +76,7 @@ class Plan:
     status: BookingStatus
     created_by: str | None
     booked_for: str | None  # M3 spec §2.2
+    types: Mapping[str, CustomFieldType]  # the active plugins' field types (M4 spec §7)
     override_rules: bool = False  # overridable findings don't reject (M3 spec §3.7)
 
     def draft(self) -> BookingDraft:
@@ -192,7 +193,7 @@ def business_issues(
             issues.append(Issue("booking.resource_not_in_workspace", ("resources", index, "resource_id")))
         seen.add(resource_id)
     if plan.check_fields:
-        issues.extend(validate_values(plan.defs, plan.fields))
+        issues.extend(validate_values(plan.defs, plan.fields, plan.types))
     if plan.booking_type.on_conflict == OnConflict.REJECT:
         for index, (resource_id, amount) in enumerate(plan.allocations):
             capacity = resources[resource_id].capacity

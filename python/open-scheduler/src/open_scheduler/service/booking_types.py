@@ -88,7 +88,7 @@ class BookingTypes:
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             raise_issues(
                 [
-                    *validate_field_defs(data.field_defs),
+                    *validate_field_defs(data.field_defs, self._ctx.plugins.field_types),
                     *_step_issues(data.minute_step),
                     *_rule_issues(s, workspace.id, data.rules),
                 ]
@@ -129,7 +129,8 @@ class BookingTypes:
             changes = patch.changes()
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
-                issues.extend(validate_field_defs(patch.field_defs))
+                stored = field_defs(booking_type.field_defs)
+                issues.extend(validate_field_defs(patch.field_defs, self._ctx.plugins.field_types, stored))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
             if patch.minute_step is not None:
                 issues.extend(_step_issues(patch.minute_step))

@@ -14,6 +14,7 @@ from .context import (
     check_filters,
     dump_field_defs,
     ensure_external_id_free,
+    field_defs,
     get_or_404,
     lookup_shared,
     paginate,
@@ -45,7 +46,7 @@ class ResourceTypes:
     def create(self, data: ResourceTypeIn) -> ResourceTypeOut:
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
-            issues = validate_field_defs(data.field_defs)
+            issues = validate_field_defs(data.field_defs, self._ctx.plugins.field_types)
             if data.calendar_id is not None:
                 lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
             raise_issues(issues)
@@ -74,7 +75,8 @@ class ResourceTypes:
             changes = patch.changes()
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
-                issues.extend(validate_field_defs(patch.field_defs))
+                stored = field_defs(resource_type.field_defs)
+                issues.extend(validate_field_defs(patch.field_defs, self._ctx.plugins.field_types, stored))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
             if changes.get("calendar_id") is not None:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
