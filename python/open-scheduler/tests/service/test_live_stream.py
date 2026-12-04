@@ -294,6 +294,34 @@ async def test_a_stream_that_ends_leaves_the_feed(
     assert scheduler.hub.tenants == frozenset()
 
 
+async def test_a_stream_cancelled_as_news_wakes_it_ends_at_once(
+    scheduler: Scheduler, setup: SchedulerSession, world: World
+) -> None:
+    """The client goes away in the very turn of the loop that news wakes the stream: the cancellation still ends it,
+    and it leaves the feed. (On Python 3.11, `asyncio.wait_for` returned the news instead, so the stream went on, to its
+    next message.)"""
+    with scheduler.session("acme", User(id="vera")) as vera:
+        messages = vera.stream(world.team.id).messages()
+
+    async def first() -> StreamMessage:
+        return await anext(messages)
+
+    pending = asyncio.create_task(first())
+    try:
+        await until(lambda: scheduler.hub.waiting("acme") == 1)
+        book(setup, world.meeting, at(9), at(10), world.room)  # its commit wakes the stream at the loop's next turn
+        await asyncio.sleep(0)  # that turn: the stream is woken, and hasn't run yet
+        pending.cancel()
+        await asyncio.wait([pending], timeout=WAIT)
+        assert pending.cancelled(), "the stream went on"
+        assert scheduler.hub.tenants == frozenset()
+    finally:
+        pending.cancel()
+        with suppress(asyncio.CancelledError, StopAsyncIteration):
+            await pending
+        await messages.aclose()
+
+
 async def test_another_tenants_events_never_arrive(
     scheduler: Scheduler, setup: SchedulerSession, world: World, watch: Opener
 ) -> None:

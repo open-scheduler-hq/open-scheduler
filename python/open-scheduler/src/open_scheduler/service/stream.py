@@ -391,8 +391,10 @@ class LiveStream:
                     next_ping = now + hub.ping_every
                 if moved:
                     continue  # there may be more
+                # in this task, not wait_for's: on Python 3.11 a cancellation that came with the news lost to it
                 with feed.waiter(), suppress(TimeoutError):
-                    await asyncio.wait_for(woken.wait(), min(deadline, next_ping, now + hub.check_every) - now)
+                    async with asyncio.timeout_at(min(deadline, next_ping, now + hub.check_every)):
+                        await woken.wait()
         finally:
             hub.leave(feed, wake)
 
