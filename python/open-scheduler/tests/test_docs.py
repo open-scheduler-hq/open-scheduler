@@ -79,3 +79,18 @@ def test_the_guide_tells_plugin_authors_about_field_types_rule_kinds_and_texts()
     assert "falling back key by key" in guide  # M4 spec §9.2
     assert "a pattern of its own that one pass matches" in guide  # settings are an admin's input (review I1)
     assert "`demo.ticket`" in guide and "`demo.weekdays`" in guide  # the demo plugin's, linked
+
+
+def test_the_guide_tells_ui_plugin_authors_what_the_m4_spec_asks_it_to() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "**UI plugins.**" in guide  # M4 spec §10
+    for point in ("`messages`", "`barText`", "`tooltipLines`", "`bookingActions`", "`toolbarActions`"):
+        assert point in guide  # §10.2: the five points
+    assert "`requires`" in guide and "only where `GET /v1/plugins` lists" in guide  # §10.1
+    assert "**Text, not HTML.**" in guide and "skipped and logged once" in guide  # §10.2
+    assert "a `label` is a message key" in guide  # §10.2
+    assert "`allowed`" in guide and "`reload()`" in guide and "are copies" in guide  # the contexts
+    assert "a key in the registry wins" in guide  # §9.3: the order of the catalogs
+    assert "`<code>.<param>.<item>`" in guide  # §9.3: a list param's items
+    assert "one registry per page" in guide  # the bundle and the package share `defaultRegistry`
+    assert "static/plugin-ui.js" in guide  # the demo's UI plugin, linked

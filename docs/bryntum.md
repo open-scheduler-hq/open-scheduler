@@ -161,6 +161,13 @@ with it (M3). Bryntum shows no menu when none of its items is visible (`ContextM
 hiding every item is enough; `processItems` returning `false` skips the menu outright. Bryntum's own icon font has
 `b-icon b-icon-check`, `b-icon-close`, `b-icon-remove-circle` and `b-icon-trash` (Delete's).
 
+**Plugins' menu items** (M4 part C): `processItems` may also add items, as new keys of `items` (ours are `osPlugin0`,
+…), with `{ text, weight, separator, onItem }`. They sit at weight 600 and up, after Delete, and the first has
+`separator: true`. Bryntum draws a separator only above an item that isn't the first visible one
+(`.b-separator:not(.b-first-visible-child)`), so a viewer's menu of plugin items alone starts without a line. A string
+`text` is encoded by `MenuItem` itself ("The text is automatically HTML encoded"); an object `text` would be DOM
+config. So a plugin's label goes in as a plain string, encoded once.
+
 **Features that change data only in the browser,** which we turn off because every change must go through our API:
 `cellEdit` (renames rows in the tree column), `cellMenu`, the schedule menu's `addEvent`, the event menu's
 `unassignEvent`, `copyEvent` and `cutEvent`, and Ctrl-drag copying.
@@ -201,6 +208,18 @@ comes back, so an end-to-end test that hovers right after a drop retries the hov
 templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`). A string the `eventRenderer`
 returns is HTML, so markup of our own can go around the escaped text: an occurrence's bar is
 `<span class="os-repeat" aria-hidden="true">↻</span>` and then its name.
+
+**A second line on a bar** (a plugin's `barText`, M4 part C): `.b-sch-event-content` is a flex row
+(`display: flex; align-items: center; gap: 0.5em`), so markup after the name becomes a column beside it. A bar with a
+plugin's line puts the name and the line in a flex column of our own (`.os-bar-lines`), which Bryntum centers
+vertically; both lines fit the default bar height. `scheduler.refreshRows()` renders the rows on screen and their bars
+again, through `eventRenderer`: the element calls it when the registry or the server's plugins change, and waits while
+a bar is dragged or resized or the editor is open.
+
+**The toolbar** (M4 part C) is our own markup before the scheduler's container, not Bryntum's `tbar`: a row of buttons
+whose texts go in with `textContent`, hidden when it has none, so a page without plugins looks as before. The element's
+`:host` is a flex column, and the scheduler's container takes the rest (`flex: 1 1 auto; min-height: 0`), so the
+timeline shrinks to make room.
 
 **Shadow DOM:** widgets accept `rootElement?: ShadowRoot | HTMLElement`; inside a web component, set it to the shadow
 root so floating widgets (tooltips, menus, the editor) render inside it. Load the CSS inside the shadow root too.
@@ -332,3 +351,4 @@ fight the user's is held until the user is done. These are the events that tell 
 | 2026-12-02 | 8.0.2 | M2 part A end to end (Task 11): shading and holiday names on hover, the current-time line under Playwright's fixed clock, refusals snapping back, half-day snapping, a warning drop, the `time-zone` attribute, and a browser in `America/New_York` across Berlin's clock change | Playwright against the demo host, headless Chromium | **All pass.** Found: the schedule tooltip's class is `b-sch-schedule-tip`. |
 | 2026-12-03 | 8.0.2 | M3 part A: per-event `readOnly` (drag, resize and the Delete key refused; the editor opens read-only; `editEvent` hidden but `deleteEvent` only disabled, so we hide it ourselves); `hasActiveMenuItems` showing no menu when every item is hidden; `features.eventDragCreate.disabled` configured and toggled at runtime | Read in the 8.0.2 sources (DragBase, EventNavigation, EventEdit, EventMenu, ContextMenuBase); Playwright against the demo host, headless Chromium, signed in as a viewer, a member and the owner | **All pass.** A viewer's bars can't be moved and drawing sends nothing; Approve and Decline show only where the server allows them |
 | 2026-12-03 | 8.0.2 | M3 part C: live updates in `<os-timeline>`: bars put, replaced and removed while the user works; bars kept as they are while dragged, resized or in the editor; the offline mark | Read in the 8.0.2 sources (EventDrag, DragBase, EventResize, EventEdit, Model `set`); Playwright against the demo host, headless Chromium, Alice and Chris in two browser contexts | **All pass.** Alice's move of a sick leave reaches Chris's "Absent" block, and her approval his bar, within two seconds; with his stream cut off he sees "Offline", and once it's back, the booking made meanwhile. Found: `eventDragStart` fires only for a drag that started, `eventResizeEnd` after every resize, the editor's `hide` however it closes |
+| 2026-12-04 | 8.0.2 | M4 part C: plugin items added in the event menu's `processItems` (a string `text` encoded by `MenuItem`; no separator line above the first visible item); a second line on bars; plugin lines in the tooltip; `refreshRows()` after the registry changes; the toolbar above the scheduler | Read in the 8.0.2 sources and CSS (`MenuItem`, `.b-sch-event-content`, `.b-separator`); Playwright against the demo host, headless Chromium, with screenshots | **All pass.** Found: the bar's content is a flex row, so a second line needs a column of its own |

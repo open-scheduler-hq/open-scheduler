@@ -1417,6 +1417,96 @@ install only trusted plugins. The plugin API, the hooks and `open_scheduler.plug
 each plugin states the core versions it supports in `OPEN_SCHEDULER_REQUIRES`: startup fails if one doesn't support
 the running version.
 
+**UI plugins.** A plugin's browser half adds to `<os-timeline>` through a registry: `defaultRegistry`, from
+`@open-scheduler/elements` or `@open-scheduler/core`. A page that loads the standalone bundle imports it from the
+bundle's address instead, as the demo does, so that the page and the element share it: one registry per page. An
+element takes another one, made with `createRegistry()`, in its `registry` property. A UI plugin is
+`{ name, register(registry) }`, and `registry.use(plugin)` calls `register`. There, `registry.add(point, contribution)`
+adds a contribution and returns a function that removes it; one with the `id` of another at the same point replaces it.
+A contribution names its `plugin`, for the console, and may name in `requires` the server plugin it goes with: then it
+shows only where `GET /v1/plugins` lists that plugin. The element follows the registry, so a plugin can register before
+or after the element is on the page. The points:
+
+| Point | Contribution | Shows |
+|---|---|---|
+| `messages` | `{ locale, entries }` | texts for its keys and codes, in a language such as `de` |
+| `barText` | `render(ctx)`: a string, or null for none | a line under a booking's name on its bar; the first contribution with a text wins |
+| `tooltipLines` | `render(ctx)`: `[label, value]` pairs | lines in a booking's tooltip, each label in bold |
+| `bookingActions` | `{ label, visible(ctx)?, run(ctx) }` | items in the booking menu, after the core's |
+| `toolbarActions` | `{ label, visible(ctx)?, run(ctx) }` | buttons above the timeline, in a toolbar that shows only when it has one |
+
+**Text, not HTML.** What a contribution returns shows as text, so `<b>` reads as `<b>`, and a `label` is a message key,
+which the element looks up in its language. A contribution that throws, or returns something its point doesn't take, is
+skipped and logged once with `console.error`; so is an action whose `run` throws or rejects, and the user sees
+"Something went wrong."
+
+The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), what the user may do there (`actions`:
+`book`, `admin`), the dates shown (`range`), the element's API `client` (openapi-fetch, signed in as the element is), the
+`translator` and `t(code, params)`, `toast(text, kind)`, `dialog({ title, body, actions })`, which answers the id of the
+button that closed it or null, and `reload()`. A booking's `ctx` also holds the `booking`, its `type`, and what the user
+may do with it (`allowed`: `update`, `delete`, `cancel`, `approve`). The booking, the type and the workspace are copies:
+changing them changes nothing. A dialog's `body` is text, which shows as paragraphs, or nodes the plugin builds, such as
+a text box it reads once the dialog answers.
+
+The texts come from the server plugins (`GET /v1/plugins?locale=`), then from the registry, and a key in the registry
+wins. A param that is a list, such as `days: ["sat", "sun"]`, reads as a list in the user's language ("Saturday and
+Sunday", "Samstag und Sonntag"; joined with "or" for `field.invalid_option`). Each item reads as the text
+`<code>.<param>.<item>` if there is one, such as `demo.weekdays.outside.days.sat`, or else as it is. With the `tickets`
+and `chat` plugins above, this one shows a shift's ticket under its name and shares a booking in the chat from its menu:
+
+```js
+import { defaultRegistry } from '@open-scheduler/elements';
+
+defaultRegistry.use({
+  name: 'chat-ui',
+  register(registry) {
+    registry.add('messages', {
+      id: 'chat-ui.en',
+      plugin: 'chat-ui',
+      locale: 'en',
+      entries: {
+        'chat-ui.share': 'Share in chat…',
+        'chat-ui.ask': 'Post “{name}” to the team chat?',
+        'chat-ui.back': 'Back',
+        'chat-ui.post': 'Post',
+        'chat-ui.shared': 'Shared.',
+      },
+    });
+    registry.add('barText', {
+      id: 'chat-ui.ticket',
+      plugin: 'chat-ui',
+      requires: 'tickets',
+      render: (ctx) => ctx.booking.fields.ticket ?? null, // OPS-12
+    });
+    registry.add('bookingActions', {
+      id: 'chat-ui.share',
+      plugin: 'chat-ui',
+      requires: 'chat',
+      label: 'chat-ui.share',
+      async run(ctx) {
+        const answer = await ctx.dialog({
+          title: ctx.t('chat-ui.share'),
+          body: ctx.t('chat-ui.ask', { name: ctx.booking.description ?? '' }),
+          actions: [
+            { id: 'back', text: ctx.t('chat-ui.back') },
+            { id: 'post', text: ctx.t('chat-ui.post'), primary: true },
+          ],
+        });
+        if (answer !== 'post') return;
+        const { response, error } = await ctx.client.POST('/v1/plugins/chat/bookings/{booking_id}/share', {
+          params: { path: { booking_id: ctx.booking.id } },
+        });
+        if (response.ok) ctx.toast(ctx.t('chat-ui.shared'));
+        else ctx.toast(ctx.translator.formatProblem(error), 'error');
+      },
+    });
+  },
+});
+```
+
+The demo host's UI plugin, [`static/plugin-ui.js`](../examples/fastapi/static/plugin-ui.js), shows each allocation's
+ticket on its bar and in its tooltip, and lists and adds a booking's comments from its menu.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
