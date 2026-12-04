@@ -133,6 +133,7 @@ class Gates:
             assert self.moved.wait(10)
         return True
 
+    OPEN_SCHEDULER_NAME = "gates"
     OPEN_SCHEDULER_REQUIRES = ">=0"
 
     @hookimpl

@@ -1,25 +1,84 @@
-"""Plugin discovery and registration. A plugin that doesn't support this core version stops startup (spec §4.8)."""
+"""Plugin discovery, identity and registration (spec §4.8; M4 spec §2).
 
-from collections.abc import Sequence
+Plugins come from three places, in this order: the built-in plugins (`builtin.BUILTIN_PLUGINS`), the installed ones
+(the `open_scheduler.plugins` entry-point group) and the host's own (`extra`). Each has a name, `OPEN_SCHEDULER_NAME`,
+that namespaces everything it adds.
+
+- A switched-off plugin (`disabled`) is never imported if installed, and never made if built in.
+- A host's plugin with a built-in plugin's name replaces that one.
+- With the host's hooks at hand, each plugin may leave itself out (`unavailable`).
+
+Every hook but `validate_booking` is called once, here, and what it returns is checked and kept. Anything wrong stops
+startup with a `PluginError` that names the plugin.
+"""
+
+import logging
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from importlib.metadata import entry_points
-from typing import cast
+from pathlib import Path
+from typing import TypeVar, cast
 
 import pluggy
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 
 from .. import __version__
-from . import builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
+from ..hooks import Hooks
+from ..permissions import PRESETS
+from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
+from .declarations import (
+    MAX_CONTRIBUTION,
+    NAME,
+    RESERVED,
+    THING,
+    Action,
+    EventHandler,
+    JobKind,
+    Permission,
+    PluginError,
+    PluginRoutes,
+)
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
-__all__ = ["ENTRY_POINT_GROUP", "IncompatiblePluginError", "Plugins"]
+__all__ = ["ENTRY_POINT_GROUP", "ActivePlugin", "IncompatiblePluginError", "Plugins"]
 
 ENTRY_POINT_GROUP = "open_scheduler.plugins"
+NAME_ATTRIBUTE = "OPEN_SCHEDULER_NAME"
 REQUIRES_ATTRIBUTE = "OPEN_SCHEDULER_REQUIRES"
+VERSION_ATTRIBUTE = "OPEN_SCHEDULER_VERSION"
+
+_log = logging.getLogger(__name__)
+
+D = TypeVar("D", JobKind, EventHandler, Permission, Action)
 
 
-class IncompatiblePluginError(RuntimeError):
+class IncompatiblePluginError(PluginError):
     """A plugin doesn't declare, or doesn't support, the running core version."""
+
+
+@dataclass(frozen=True)
+class ActivePlugin:
+    """A plugin that runs: its name, its version if known, whether it's one of the library's built-in plugins (an
+    instance of one of their classes), and the plugin itself."""
+
+    name: str
+    version: str | None
+    builtin: bool
+    plugin: object
+
+
+@dataclass(frozen=True)
+class _Found:
+    name: str
+    plugin: object
+    version: str | None
+    builtin: bool
+    source: str  # where it came from, for messages
+
+
+def _label(plugin: object) -> str:
+    return getattr(plugin, "__name__", None) or type(plugin).__name__
 
 
 def _check_compatible(plugin: object, name: str) -> None:
@@ -39,35 +98,238 @@ def _check_compatible(plugin: object, name: str) -> None:
         )
 
 
-def _name_of(plugin: object) -> str:
-    return getattr(plugin, "__name__", None) or type(plugin).__name__
+def _name(plugin: object, where: str) -> str:
+    """The plugin's `OPEN_SCHEDULER_NAME`, checked (M4 spec §2.1); `where` names the plugin in messages."""
+    name = getattr(plugin, NAME_ATTRIBUTE, None)
+    if not isinstance(name, str) or NAME.fullmatch(name) is None:
+        raise PluginError(
+            f"plugin {where} must declare {NAME_ATTRIBUTE}, its name: a lowercase letter, then 1 to 31 lowercase "
+            f"letters, digits or underscores (it has {name!r})"
+        )
+    if name in RESERVED:
+        raise PluginError(f"plugin {where} is named {name!r}, which is reserved for the core: choose another name")
+    return name
+
+
+def _own_version(plugin: object, name: str) -> str | None:
+    version = getattr(plugin, VERSION_ATTRIBUTE, None)
+    if version is not None and not isinstance(version, str):
+        raise PluginError(f"plugin {name!r}: {VERSION_ATTRIBUTE} must be a string, not {version!r}")
+    return version
+
+
+def _check_name(plugin: str, what: str, name: object) -> None:
+    """A contribution's name is `<plugin>.<thing>`, at most `MAX_CONTRIBUTION` characters (M4 spec §2.1)."""
+    prefix = f"{plugin}."
+    if (
+        not isinstance(name, str)
+        or not name.startswith(prefix)
+        or THING.fullmatch(name[len(prefix) :]) is None
+        or len(name) > MAX_CONTRIBUTION
+    ):
+        raise PluginError(
+            f"plugin {plugin!r}: the {what} {name!r} must be named {plugin}.<name>: after the dot a lowercase letter, "
+            f"then lowercase letters, digits or underscores, {MAX_CONTRIBUTION} characters at most in all"
+        )
+
+
+def _check_unique(declarations: Sequence[tuple[str, JobKind | EventHandler | Permission | Action]], what: str) -> None:
+    seen: set[str] = set()
+    for plugin, declaration in declarations:
+        if declaration.name in seen:
+            raise PluginError(f"plugin {plugin!r}: the {what} name {declaration.name!r} comes twice")
+        seen.add(declaration.name)
+
+
+def _check_callable(plugin: str, declaration: object, attribute: str, *, optional: bool = False) -> None:
+    value = getattr(declaration, attribute)
+    if (value is None and optional) or callable(value):
+        return
+    name = getattr(declaration, "name", "?")
+    raise PluginError(f"plugin {plugin!r}: {attribute} of {name!r} must be a function, not {value!r}")
 
 
 class Plugins:
-    """The built-in rules, installed plugins (entry-point group `open_scheduler.plugins`) and `extra` ones."""
+    """The core's rule checks, and the active plugins with what each adds (M4 spec §2)."""
 
-    def __init__(self, extra: Sequence[object] = (), *, load_entry_points: bool = True) -> None:
+    def __init__(
+        self,
+        extra: Sequence[object] = (),
+        *,
+        load_entry_points: bool = True,
+        disabled: Collection[str] = (),
+        hooks: Hooks | None = None,
+    ) -> None:
+        """`extra`: the host's plugins; `load_entry_points=False` skips the installed ones; `disabled`: names of plugins
+        to switch off, of any source; `hooks`: the host's, which plugins may decline (`unavailable`). Without hooks
+        (scripts, the command line), every plugin runs. Raises `PluginError` when a plugin can't run."""
+        switched_off = frozenset(disabled)
         self._manager = pluggy.PluginManager(PROJECT)
         self._manager.add_hookspecs(HookSpec)
-        # pluggy calls the last registered first, so the built-ins run as: capacity, rules, blocked periods, quotas.
-        self._register(builtin_quotas, "open_scheduler.quotas")
-        self._register(builtin_blocked, "open_scheduler.blocked_periods")
-        self._register(builtin_rules, "open_scheduler.rules")
-        self._register(builtin_capacity, "open_scheduler.capacity")
-        if load_entry_points:
-            for entry_point in entry_points(group=ENTRY_POINT_GROUP):
-                self._register(entry_point.load(), entry_point.name)
-        for plugin in extra:
-            self._register(plugin, _name_of(plugin))
-        self._manager.check_pending()  # an implementation of an unknown hook is a bug, not a no-op
+        # The core's rule checks run first (`tryfirst`): capacity, type rules, blocked periods, quotas, then plugins'.
+        self._register_check(builtin_quotas, "open_scheduler.quotas")
+        self._register_check(builtin_blocked, "open_scheduler.blocked_periods")
+        self._register_check(builtin_rules, "open_scheduler.rules")
+        self._register_check(builtin_capacity, "open_scheduler.capacity")
 
-    def _register(self, plugin: object, name: str) -> None:
+        found = self._find(extra, load_entry_points, switched_off)
+        by_name: dict[str, _Found] = {}
+        for item in found:
+            other = by_name.get(item.name)
+            if other is not None:
+                raise PluginError(f"two plugins are named {item.name!r}: {other.source} and {item.source}")
+            by_name[item.name] = item
+        for item in found:
+            _check_compatible(item.plugin, item.name)
+            self._manager.register(item.plugin, name=item.name)
+        self._manager.check_pending()  # an implementation of an unknown hook is a bug, not a no-op
+        if hooks is not None:
+            self._leave_out_unavailable(by_name, hooks)
+        names = sorted(by_name)
+        for name in names:
+            for other in names:
+                if other.startswith(f"{name}_"):
+                    raise PluginError(
+                        f"plugins {name!r} and {other!r} can't run together: {other}'s tables (osp_{other}_…) would be "
+                        f"taken for {name}'s (osp_{name}_…)"
+                    )
+        self.active: tuple[ActivePlugin, ...] = tuple(
+            ActivePlugin(item.name, item.version, item.builtin, item.plugin)
+            for item in sorted(by_name.values(), key=lambda item: item.name)
+        )
+        self._collect()
+
+    # --- loading --------------------------------------------------------------------------------------------------
+
+    def _register_check(self, plugin: object, name: str) -> None:
         _check_compatible(plugin, name)
         self._manager.register(plugin, name=name)
 
+    def _find(self, extra: Sequence[object], load_entry_points: bool, switched_off: frozenset[str]) -> list[_Found]:
+        given = [(_name(plugin, repr(_label(plugin))), plugin) for plugin in extra]
+        replaced = {name for name, _ in given}
+        found: list[_Found] = []
+        for cls in builtin.BUILTIN_PLUGINS:
+            name = _name(cls, repr(cls.__name__))
+            if name not in switched_off and name not in replaced:
+                found.append(_Found(name, cls(), __version__, True, f"the built-in plugin {name!r}"))
+        if load_entry_points:
+            for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+                if entry_point.name in switched_off:
+                    continue  # never imported, so a broken one can't stop startup
+                plugin = entry_point.load()
+                name = _name(plugin, f"{_label(plugin)!r} (entry point {entry_point.name!r})")
+                if name != entry_point.name:
+                    raise PluginError(
+                        f"the entry point {entry_point.name!r} loads a plugin named {name!r}: an installed plugin's "
+                        "entry point has the plugin's name"
+                    )
+                distribution = getattr(entry_point, "dist", None)
+                version = _own_version(plugin, name) or getattr(distribution, "version", None)
+                found.append(_Found(name, plugin, version, False, f"the entry point {entry_point.name!r}"))
+        for name, plugin in given:
+            if name in switched_off:
+                continue
+            is_builtin = type(plugin) in builtin.BUILTIN_PLUGINS  # the built-in's own class, not a subclass of it
+            version = _own_version(plugin, name) or (__version__ if is_builtin else None)
+            found.append(_Found(name, plugin, version, is_builtin, f"the plugin {_label(plugin)!r} given in code"))
+        return found
+
+    def _leave_out_unavailable(self, by_name: dict[str, _Found], hooks: Hooks) -> None:
+        for impl in self._caller("unavailable").get_hookimpls():
+            name = impl.plugin_name
+            if name not in by_name:
+                continue
+            arguments = {"hooks": hooks}
+            reason = impl.function(*[arguments[name] for name in impl.argnames])
+            if reason is None:
+                continue
+            if not isinstance(reason, str) or not reason:
+                raise PluginError(
+                    f"plugin {name!r}: unavailable() must return the reason it can't run (a string) or None, "
+                    f"not {reason!r}"
+                )
+            _log.warning("plugin %r is left out: %s", name, reason)
+            self._manager.unregister(name=name)
+            del by_name[name]
+
+    # --- what plugins add -----------------------------------------------------------------------------------------
+
+    def _caller(self, hook: str) -> pluggy.HookCaller:
+        return cast(pluggy.HookCaller, getattr(self._manager.hook, hook))
+
+    def _results(self, hook: str) -> list[tuple[str, object]]:
+        """What each active plugin's implementation of `hook` returns, in name order: each is called once."""
+        active = {plugin.name for plugin in self.active}
+        impls = sorted(self._caller(hook).get_hookimpls(), key=lambda impl: impl.plugin_name)
+        return [(impl.plugin_name, impl.function()) for impl in impls if impl.plugin_name in active]
+
+    def _declared(self, hook: str, kind: type[D], what: str) -> list[tuple[str, D]]:
+        declared: list[tuple[str, D]] = []
+        for plugin, value in self._results(hook):
+            items = cast(list[object], value) if isinstance(value, (list, tuple)) else None
+            if items is None or not all(isinstance(item, kind) for item in items):
+                raise PluginError(f"plugin {plugin!r}: {hook}() must return a list of {kind.__name__}, not {value!r}")
+            for item in cast(list[D], items):
+                _check_name(plugin, what, item.name)
+                declared.append((plugin, item))
+        return declared
+
+    def _collect(self) -> None:
+        self.routes: dict[str, PluginRoutes] = {}
+        for plugin, value in self._results("api_routes"):
+            if value is None:
+                continue
+            if not isinstance(value, PluginRoutes):
+                raise PluginError(f"plugin {plugin!r}: api_routes() must return PluginRoutes or None, not {value!r}")
+            self.routes[plugin] = value
+
+        self.job_kind_declarations: tuple[tuple[str, JobKind], ...] = tuple(
+            self._declared("job_kinds", JobKind, "job kind")
+        )
+        self.handler_declarations: tuple[tuple[str, EventHandler], ...] = tuple(
+            self._declared("event_handlers", EventHandler, "event handler")
+        )
+        for plugin, job_kind in self.job_kind_declarations:
+            _check_callable(plugin, job_kind, "run")
+            _check_callable(plugin, job_kind, "lane", optional=True)
+        for plugin, handler in self.handler_declarations:
+            _check_callable(plugin, handler, "run")
+        _check_unique([*self.job_kind_declarations, *self.handler_declarations], "job kind or event handler")
+
+        self.permission_declarations: tuple[tuple[str, Permission], ...] = tuple(
+            self._declared("permissions", Permission, "permission")
+        )
+        _check_unique(self.permission_declarations, "permission")
+        for plugin, permission in self.permission_declarations:
+            for preset in permission.presets:
+                if preset not in PRESETS:
+                    raise PluginError(
+                        f"plugin {plugin!r}: the permission {permission.name!r} names the preset {preset!r}, which "
+                        f"doesn't exist: the presets are {', '.join(PRESETS)}"
+                    )
+
+        self.action_declarations: tuple[tuple[str, Action], ...] = tuple(self._declared("actions", Action, "action"))
+        _check_unique(self.action_declarations, "action")
+        for plugin, action in self.action_declarations:
+            _check_callable(plugin, action, "decide")
+
+        self.migrations: dict[str, Path] = {}
+        for plugin, value in self._results("migrations"):
+            if not isinstance(value, Path):
+                raise PluginError(
+                    f"plugin {plugin!r}: migrations() must return the Path of its revisions' directory, not {value!r}"
+                )
+            if not value.is_dir():
+                raise PluginError(f"plugin {plugin!r}: migrations() names {value}, which isn't a directory")
+            self.migrations[plugin] = value
+
+    # --- reading ----------------------------------------------------------------------------------------------------
+
     @property
     def names(self) -> list[str]:
-        return [name for name, _ in self._manager.list_name_plugin()]
+        """The active plugins' names, in order."""
+        return [plugin.name for plugin in self.active]
 
     def validate_booking(self, check: BookingCheck) -> list[Finding]:
         """Every plugin's findings: the built-in capacity check's, then the booking-type rules', the blocked

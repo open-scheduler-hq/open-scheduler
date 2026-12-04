@@ -240,6 +240,7 @@ def test_a_plugin_decides_which_of_its_findings_can_be_overridden(db: Database, 
     findings: list[Finding] = []
 
     class House:
+        OPEN_SCHEDULER_NAME = "house"
         OPEN_SCHEDULER_REQUIRES = ">=0"
 
         @hookimpl

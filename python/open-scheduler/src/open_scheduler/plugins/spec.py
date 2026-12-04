@@ -1,9 +1,13 @@
-"""Hook definitions. Experimental during 0.x: hooks may change between minor versions (spec §4.8)."""
+"""Hook definitions. Experimental during 0.x: hooks may change between minor versions (spec §4.8).
+
+`validate_booking` runs on every check. The others are called once, at startup, and what they return is kept (M4 spec
+§2.5); a plugin implements those it needs."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Literal
 
 import pluggy
@@ -12,7 +16,8 @@ from ..engine import BookingSpec
 from ..engine.calendars import Calendar
 from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
-from ..hooks import User
+from ..hooks import Hooks, User
+from .declarations import Action, EventHandler, JobKind, Permission, PluginRoutes
 
 __all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "hookimpl", "hookspec"]
 
@@ -73,4 +78,40 @@ class HookSpec:
     @hookspec
     def validate_booking(self, check: BookingCheck) -> list[Finding]:  # pyright: ignore[reportUnusedParameter]
         """Check a booking about to be saved. Return findings; an empty list means no objection."""
+        raise NotImplementedError
+
+    @hookspec
+    def unavailable(self, hooks: Hooks) -> str | None:  # pyright: ignore[reportUnusedParameter]
+        """The reason the plugin can't run with the host's `hooks`, or None (M4 spec §2.3). A plugin with a reason is
+        left out, and the reason logged. Asked only when the scheduler has hooks."""
+        raise NotImplementedError
+
+    @hookspec
+    def api_routes(self) -> PluginRoutes | None:
+        """The plugin's routes, served under `/v1/plugins/<name>/` (M4 spec §3)."""
+        raise NotImplementedError
+
+    @hookspec
+    def job_kinds(self) -> list[JobKind]:
+        """The plugin's kinds of jobs (M4 spec §4.1)."""
+        raise NotImplementedError
+
+    @hookspec
+    def event_handlers(self) -> list[EventHandler]:
+        """The plugin's reactions to the event log (M4 spec §4.2)."""
+        raise NotImplementedError
+
+    @hookspec
+    def permissions(self) -> list[Permission]:
+        """The permissions the plugin adds to the role model (M4 spec §5.1)."""
+        raise NotImplementedError
+
+    @hookspec
+    def actions(self) -> list[Action]:
+        """The actions the plugin asks about, each with its rule (M4 spec §5.3)."""
+        raise NotImplementedError
+
+    @hookspec
+    def migrations(self) -> Path:
+        """The directory of the plugin's migration revisions, its own history (M4 spec §6)."""
         raise NotImplementedError

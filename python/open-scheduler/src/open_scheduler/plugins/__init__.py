@@ -1,6 +1,58 @@
-"""Plugins: pluggy hooks, entry-point discovery and the built-in rules (spec §4.8)."""
+"""The plugin API (M4 spec §2.2): hooks, the classes plugins declare what they add with, and the helpers they use.
+Plugins import from here, `open_scheduler.errors`, `open_scheduler.schemas` and `open_scheduler.hooks`. Experimental
+during 0.x, like the hooks.
 
-from .manager import ENTRY_POINT_GROUP, IncompatiblePluginError, Plugins
+Names that live in the service and API packages come through `__getattr__` (PEP 562): those packages import this one,
+so importing them here, as the package loads, would be a cycle.
+"""
+
+import importlib
+from typing import TYPE_CHECKING
+
+from .declarations import (
+    RESERVED,
+    Action,
+    EventHandler,
+    Handling,
+    JobKind,
+    Permission,
+    PluginError,
+    PluginRoutes,
+)
+from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins
 from .spec import BookingCheck, Finding, hookimpl
 
-__all__ = ["ENTRY_POINT_GROUP", "BookingCheck", "Finding", "IncompatiblePluginError", "Plugins", "hookimpl"]
+if TYPE_CHECKING:
+    from ..service.jobs import GiveUp, Retry
+
+__all__ = [
+    "ENTRY_POINT_GROUP",
+    "RESERVED",
+    "Action",
+    "ActivePlugin",
+    "BookingCheck",
+    "EventHandler",
+    "Finding",
+    "GiveUp",
+    "Handling",
+    "IncompatiblePluginError",
+    "JobKind",
+    "Permission",
+    "PluginError",
+    "PluginRoutes",
+    "Plugins",
+    "Retry",
+    "hookimpl",
+]
+
+_LAZY: dict[str, str] = {
+    "GiveUp": "open_scheduler.service.jobs",
+    "Retry": "open_scheduler.service.jobs",
+}
+
+
+def __getattr__(name: str) -> object:
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(importlib.import_module(module), name)

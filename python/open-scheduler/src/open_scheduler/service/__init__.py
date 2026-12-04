@@ -10,7 +10,7 @@ Without hooks, `authorize` always allows (scripts and tests). With hooks, every 
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -101,13 +101,17 @@ class Scheduler:
         *,
         plugins: Sequence[object] = (),
         load_entry_points: bool = True,
+        disabled_plugins: Collection[str] = (),
         clock: Callable[[], datetime] | None = None,
         event_retention: timedelta = DEFAULT_RETENTION,
         stream_max_age: timedelta = DEFAULT_MAX_AGE,
         webhooks_allow_private_networks: bool = False,
         webhook_timeout: timedelta = DEFAULT_TIMEOUT,
     ) -> None:
-        """`clock` returns the current time as an aware datetime (default: the system clock); tests fix it.
+        """`plugins`: plugin objects in code, besides the built-in and installed ones (`load_entry_points=False`
+        skips the installed ones); `disabled_plugins`: names of plugins to switch off, built-in ones included (M4 spec
+        §2.3). With `hooks`, a plugin may leave itself out (`unavailable`).
+        `clock` returns the current time as an aware datetime (default: the system clock); tests fix it.
         `event_retention`: how long `prune_events` keeps events, at least an hour (M3 spec §5.4); else `ValueError`.
         `stream_max_age`: how long a stream runs before it tells the client to load the timeline again and reconnect
         (M3 spec §6.5), so that changes to a host's own rules reach open timelines; positive, else `ValueError`.
@@ -122,7 +126,7 @@ class Scheduler:
             raise ValueError("webhook_timeout must be positive and at most a minute")
         self.db = db if isinstance(db, Database) else Database(db)
         self.hooks = hooks
-        self.plugins = Plugins(plugins, load_entry_points=load_entry_points)
+        self.plugins = Plugins(plugins, load_entry_points=load_entry_points, disabled=disabled_plugins, hooks=hooks)
         self.clock: Callable[[], datetime] = clock or system_clock
         self.event_retention = event_retention
         self.webhooks_allow_private_networks = webhooks_allow_private_networks

@@ -416,6 +416,7 @@ def test_plugins_receive_the_whole_check(db: Database) -> None:
     seen: list[BookingCheck] = []
 
     class Spy:
+        OPEN_SCHEDULER_NAME = "spy"
         OPEN_SCHEDULER_REQUIRES = ">=0"
 
         @hookimpl

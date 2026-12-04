@@ -12,7 +12,7 @@ Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `h
 """
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -51,6 +51,7 @@ def create_app(
     *,
     plugins: Sequence[object] = (),
     load_entry_points: bool = True,
+    disabled_plugins: Collection[str] = (),
     clock: Callable[[], datetime] | None = None,
     event_retention: timedelta = DEFAULT_RETENTION,
     stream_max_age: timedelta = DEFAULT_MAX_AGE,
@@ -59,7 +60,8 @@ def create_app(
     webhook_timeout: timedelta = DEFAULT_TIMEOUT,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
-    the discovery of installed plugins; `clock` returns the current time as an aware datetime (default: the system
+    the discovery of installed plugins; `disabled_plugins` names plugins to switch off, built-in ones included (M4 spec
+    §2.3); `clock` returns the current time as an aware datetime (default: the system
     clock), for tests and demos that need a fixed "now"; `event_retention`, how long the worker keeps events (at
     least an hour; M3 spec §5.4); `stream_max_age`, how long a workspace's stream runs before the client loads the
     timeline again (§6.5).
@@ -75,6 +77,7 @@ def create_app(
         hooks,
         plugins=plugins,
         load_entry_points=load_entry_points,
+        disabled_plugins=disabled_plugins,
         clock=clock,
         event_retention=event_retention,
         stream_max_age=stream_max_age,

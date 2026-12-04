@@ -33,6 +33,7 @@ from sqlalchemy import CursorResult, delete, select
 
 from .. import __version__
 from ..ids import uuid7
+from ..retries import WEBHOOK_RETRIES
 from ..storage import Database
 from ..storage.base import utcnow
 from ..storage.models import Event, Webhook, WebhookAttempt
@@ -64,10 +65,7 @@ __all__ = [
 
 DEFAULT_TIMEOUT: Final = timedelta(seconds=15)  # for the whole request (§7.5)
 MAX_TIMEOUT: Final = timedelta(minutes=1)  # well inside a job's 5-minute lease, so a delivery never outlives its claim
-RETRIES: Final = tuple(
-    timedelta(seconds=seconds)
-    for seconds in (5, 5 * 60, 30 * 60, 2 * 3600, 5 * 3600, 10 * 3600, 14 * 3600, 20 * 3600, 24 * 3600)
-)  # after the 1st to 9th failed attempt (§7.5: the Standard Webhooks example, about three days); then `failed`
+RETRIES: Final = WEBHOOK_RETRIES  # after the 1st to 9th failed attempt (§7.5), about three days; then `failed`
 MAX_RETRY_AFTER: Final = timedelta(hours=24)  # the furthest a receiver's `Retry-After` puts the next attempt
 KEEP_ATTEMPTS: Final = timedelta(days=30)
 MAX_ANSWER: Final = 1024  # bytes of the answer's body read, and kept with the attempt
