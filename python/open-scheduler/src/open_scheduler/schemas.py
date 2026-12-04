@@ -29,7 +29,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from .engine.durations import parse_duration
-from .engine.fields import FieldDef, json_object_check
+from .engine.fields import FieldDef, FieldOption, json_object_check
 from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
 from .engine.types import Blocks, OnConflict
 
@@ -65,6 +65,8 @@ __all__ = [
     "EventOut",
     "EventPage",
     "ExpiringOut",
+    "FieldDef",
+    "FieldOption",
     "HolidayRegionIn",
     "HoursIn",
     "IntervalOut",

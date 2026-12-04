@@ -6,13 +6,16 @@ calls, `code=` keywords, `default_code` class attributes and the API's HTTP code
 
 import ast
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
 import open_scheduler
+from open_scheduler.plugins import builtin
 
 PACKAGE = Path(open_scheduler.__file__).parent
 MESSAGES = Path(__file__).resolve().parents[3] / "js" / "core" / "src" / "i18n"
 CALLS = {"Issue", "Finding", "PydanticCustomError", "Violation"}
+BUILT_IN_PLUGINS = {"data_out"}  # their texts come with them, from their `messages` hook (M4 spec §9.3)
 
 
 def _strings(node: ast.expr) -> set[str]:
@@ -23,9 +26,9 @@ def _strings(node: ast.expr) -> set[str]:
     return set()
 
 
-def server_codes() -> set[str]:
+def codes_in(paths: Iterable[Path]) -> set[str]:
     codes: set[str] = set()
-    for path in PACKAGE.rglob("*.py"):
+    for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
@@ -47,6 +50,15 @@ def server_codes() -> set[str]:
     return codes
 
 
+def _in_plugins(path: Path) -> bool:
+    return path.relative_to(PACKAGE).parts[0] in BUILT_IN_PLUGINS
+
+
+def server_codes() -> set[str]:
+    """The core's codes, without the built-in plugins'."""
+    return codes_in(path for path in PACKAGE.rglob("*.py") if not _in_plugins(path))
+
+
 def test_the_collector_finds_the_known_codes() -> None:
     codes = server_codes()
     assert {"booking.conflict", "booking.over_capacity", "field.required", "time.missing_offset"} <= codes
@@ -59,3 +71,13 @@ def test_every_server_code_has_an_english_and_a_german_message() -> None:
     for locale in ("en", "de"):
         messages = json.loads((MESSAGES / f"{locale}.json").read_text(encoding="utf-8"))
         assert codes - messages.keys() == set(), f"add these codes to js/core/src/i18n/{locale}.json"
+
+
+def test_the_built_in_plugins_bring_an_english_and_a_german_text_for_each_of_their_codes() -> None:
+    codes = codes_in(path for path in PACKAGE.rglob("*.py") if _in_plugins(path))
+    assert "csv.too_many_rows" in codes
+    plugins = [cls() for cls in builtin.BUILTIN_PLUGINS]
+    for locale in ("en", "de"):
+        texts = {key for plugin in plugins for key in plugin.messages().get(locale, {})}
+        assert codes - texts == set(), f"add these codes to the built-in plugins' {locale} messages"
+    assert "csv.too_many_rows" not in server_codes()

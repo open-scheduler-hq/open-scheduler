@@ -42,6 +42,7 @@ from .storage.migration_helpers import to_revision
 
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 NOTES_PLUGIN = "tests.plugins.notes:NOTES"
+BUILT_IN = "plugins csv"  # the built-in plugins, which every command runs (M4 spec §2.3)
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
 NOT_UP_TO_DATE = (
     "error: the database isn't up to date ({}): run `open-scheduler db upgrade` with the same plugins first\n"
@@ -288,14 +289,18 @@ def test_worker_runs_a_worker_with_the_settings_of_the_environment(
     started: list[Scheduler] = []
     worker_env.setattr(Scheduler, "run_worker", lambda self, **options: started.append(self))  # pyright: ignore[reportUnknownLambdaType]
     assert main(["worker", "--url", url]) == 0
-    assert capsys.readouterr().out == "worker started (events kept 30d; webhook timeout 15s)\nworker stopped\n"
+    assert (
+        capsys.readouterr().out
+        == f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+    )
     worker_env.setenv(ENV_URL, url)
     worker_env.setenv(ENV_RETENTION, "7d")
     worker_env.setenv(ENV_ALLOW_PRIVATE, "TRUE")
     worker_env.setenv(ENV_WEBHOOK_TIMEOUT, "2.5")
     assert main(["worker"]) == 0
     assert capsys.readouterr().out == (
-        "worker started (events kept 7d; webhook timeout 2.5s; webhooks may reach private networks)\nworker stopped\n"
+        f"worker started ({BUILT_IN}; events kept 7d; webhook timeout 2.5s; webhooks may reach private networks)\n"
+        "worker stopped\n"
     )
     worker_env.setenv(ENV_ALLOW_PRIVATE, "off")
     worker_env.setenv(ENV_WEBHOOK_TIMEOUT, "1m")
@@ -373,7 +378,7 @@ def test_the_worker_command_prunes_when_it_starts_and_stops_on_a_signal(
     )
     try:
         out = lines_of(process.stdout)
-        assert out.get(timeout=30) == "worker started (events kept 30d; webhook timeout 15s)\n"
+        assert out.get(timeout=30) == f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\n"
         db = Database(url)
         try:
             deadline = time.monotonic() + 10
@@ -525,8 +530,8 @@ def test_worker_runs_the_jobs_of_the_plugins_it_loads(
     assert main(["worker", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
     assert ran == [JobsRun(done=0, retried=0, failed=0), JobsRun(done=1, retried=0, failed=0)]
     assert capsys.readouterr().out == (
-        "worker started (events kept 30d; webhook timeout 15s)\nworker stopped\n"
-        "worker started (plugins notes; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+        f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+        f"worker started ({BUILT_IN}, notes; events kept 30d; webhook timeout 15s)\nworker stopped\n"
     )
     db = Database(url)
     try:

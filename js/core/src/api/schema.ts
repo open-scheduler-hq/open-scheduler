@@ -1111,6 +1111,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/plugins/csv/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bookings
+         * @description The workspace's bookings that overlap `[from, to)` as a CSV file: one row per booking and resource, with the
+         *     rows a list read gives the user (M4 spec §11).
+         */
+        get: operations["csv_bookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10213,6 +10234,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    csv_bookings: {
+        parameters: {
+            query: {
+                workspace_id: string;
+                /** @description Window start, with an offset (e.g. `Z`). */
+                from: string;
+                /** @description Window end (exclusive), at most 400 days after `from`. */
+                to: string;
+                /** @description Only bookings with one of these statuses. */
+                status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
+                /** @description Only bookings of this type. */
+                booking_type_id?: string | null;
+                /** @description Only the rows of these resources. */
+                resource_id?: string[] | null;
+                /** @description The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English. */
+                locale?: string;
+                /** @description `labels`: column titles in the language; `keys`: stable keys, for programs. */
+                headers?: "labels" | "keys";
+                /** @description `semicolon` is what German spreadsheets expect. */
+                delimiter?: "comma" | "semicolon";
+                /** @description The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`. */
+                decimal?: ("point" | "comma") | null;
+                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. */
+                guard?: boolean | null;
+                /** @description The zone of the times (IANA), by default the workspace's. */
+                time_zone?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description Unauthorized */

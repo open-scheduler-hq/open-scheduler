@@ -19,7 +19,7 @@ from starlette.routing import BaseRoute, Mount, WebSocketRoute
 
 from ..plugins.declarations import PluginError, PluginRoutes
 from ..service import Scheduler
-from .routing import SchedulerRoute, Session, scheduler_of
+from .routing import SchedulerRoute, Session, problems, scheduler_of
 
 __all__ = ["Public", "PublicRoute", "Session", "check_routes", "include_plugin", "public_router", "router"]
 
@@ -103,12 +103,16 @@ def check_routes(name: str, routes: PluginRoutes) -> None:
 
 def include_plugin(v1: APIRouter, name: str, routes: PluginRoutes) -> None:
     """Serve a plugin's routers under `/plugins/<name>` of `v1`, tagged `plugin:<name>`, each operation id
-    `<name>_<function>` unless the route names its own."""
-    for found in (routes.router, routes.public):
+    `<name>_<function>` unless the route names its own. The document gives their errors as problems, as the core's:
+    401 (signed-in routes only), 403, 404 and 422; a route's own `responses` win."""
+    signed_in = problems()
+    public = {status: response for status, response in signed_in.items() if status != 401}
+    for found, errors in ((routes.router, signed_in), (routes.public, public)):
         if found is not None:
             v1.include_router(
                 found,
                 prefix=f"/plugins/{name}",
                 tags=[f"plugin:{name}"],
+                responses=errors,
                 generate_unique_id_function=lambda route: f"{name}_{route.name}",
             )

@@ -254,7 +254,7 @@ def test_a_worker_of_its_own_runs_the_handler_and_stops_on_sigterm(database_url:
     try:
         assert process.stdout is not None
         out = lines_of(process.stdout)
-        assert out.get(timeout=60) == "worker started (plugins demo; events kept 30d; webhook timeout 15s)\n"
+        assert out.get(timeout=60) == "worker started (plugins csv, demo; events kept 30d; webhook timeout 15s)\n"
         deciding = Scheduler(database_url, DemoHooks(), plugins=[plugin], load_entry_points=False)
         try:
             with deciding.session(TENANT_ID, USERS["alice"]) as s:  # a process that runs the plugin queues its jobs

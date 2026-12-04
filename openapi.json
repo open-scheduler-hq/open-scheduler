@@ -16665,6 +16665,282 @@
           }
         }
       }
+    },
+    "/v1/plugins/csv/bookings": {
+      "get": {
+        "tags": [
+          "plugin:csv"
+        ],
+        "summary": "Bookings",
+        "description": "The workspace's bookings that overlap `[from, to)` as a CSV file: one row per booking and resource, with the\nrows a list read gives the user (M4 spec §11).",
+        "operationId": "csv_bookings",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window start, with an offset (e.g. `Z`).",
+              "title": "From"
+            },
+            "description": "Window start, with an offset (e.g. `Z`)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window end (exclusive), at most 400 days after `from`.",
+              "title": "To"
+            },
+            "description": "Window end (exclusive), at most 400 days after `from`."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "requested",
+                      "confirmed",
+                      "declined",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bookings with one of these statuses.",
+              "title": "Status"
+            },
+            "description": "Only bookings with one of these statuses."
+          },
+          {
+            "name": "booking_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bookings of this type.",
+              "title": "Booking Type Id"
+            },
+            "description": "Only bookings of this type."
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the rows of these resources.",
+              "title": "Resource Id"
+            },
+            "description": "Only the rows of these resources."
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+              "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English."
+          },
+          {
+            "name": "headers",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "labels",
+                "keys"
+              ],
+              "type": "string",
+              "description": "`labels`: column titles in the language; `keys`: stable keys, for programs.",
+              "default": "labels",
+              "title": "Headers"
+            },
+            "description": "`labels`: column titles in the language; `keys`: stable keys, for programs."
+          },
+          {
+            "name": "delimiter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "comma",
+                "semicolon"
+              ],
+              "type": "string",
+              "description": "`semicolon` is what German spreadsheets expect.",
+              "default": "comma",
+              "title": "Delimiter"
+            },
+            "description": "`semicolon` is what German spreadsheets expect."
+          },
+          {
+            "name": "decimal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "point",
+                    "comma"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`.",
+              "title": "Decimal"
+            },
+            "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`."
+          },
+          {
+            "name": "guard",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`.",
+              "title": "Guard"
+            },
+            "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`."
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "examples": [
+                    "Europe/Berlin"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The zone of the times (IANA), by default the workspace's.",
+              "title": "Time Zone"
+            },
+            "description": "The zone of the times (IANA), by default the workspace's."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

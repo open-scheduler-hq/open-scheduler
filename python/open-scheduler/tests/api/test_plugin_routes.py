@@ -20,7 +20,7 @@ from open_scheduler.storage import Database
 
 from ..plugins.notes import NOTES
 from ..plugins.notes.rules import may_add
-from .build import at, book, call, create, lab, problem
+from .build import PROBLEM_JSON, at, book, call, create, lab, problem
 from .conftest import HeaderHooks
 
 NOTES_PATH = "/v1/plugins/notes"
@@ -335,16 +335,30 @@ def test_the_document_tags_and_names_the_routes_by_their_plugin(notes_app: FastA
     assert all(op["tags"] == ["plugin:notes"] for op in operations.values())
 
 
+def test_the_document_gives_a_plugin_s_errors_as_problems(notes_app: FastAPI) -> None:
+    """Plugins' routes answer errors as problems (M4 spec §3), and the document says so, as for the core's routes."""
+    document = notes_app.openapi()
+    signed_in = document["paths"][f"{NOTES_PATH}/bookings/{{booking_id}}/notes"]["get"]["responses"]
+    problem_content = {PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/Problem"}}}
+    assert {status: signed_in[status]["content"] for status in ("401", "403", "404", "422")} == dict.fromkeys(
+        ("401", "403", "404", "422"), problem_content
+    )
+    public = document["paths"][f"{NOTES_PATH}/shared/{{token}}"]["get"]["responses"]
+    assert ({"403", "404", "422"} <= public.keys(), "401" in public) == (True, False)  # nobody signs in there
+    assert "HTTPValidationError" not in document["components"]["schemas"]
+
+
 def test_a_switched_off_plugin_serves_nothing_and_is_not_listed(db: Database, hooks: HeaderHooks) -> None:
     with TestClient(app_with(db, hooks, NOTES, disabled_plugins=("notes",)), headers={"X-User": "alice"}) as alice:
         booking = a_booking(alice)
         problem(alice.get(f"{NOTES_PATH}/bookings/{booking}/notes"), 404, "not_found")
-        assert call(alice, "GET", "/plugins", status=200) == []
+        assert "notes" not in {p["name"] for p in call(alice, "GET", "/plugins", status=200)}
 
 
 def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient, hooks: HeaderHooks) -> None:
     hooks.deny = {"tenant.admin", "workspace.view"}
-    assert call(alice, "GET", "/plugins", status=200) == [
+    listed = call(alice, "GET", "/plugins", status=200)
+    assert [p for p in listed if not p["builtin"]] == [
         {
             "name": "notes",
             "version": None,
@@ -361,7 +375,7 @@ def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient,
 
 def test_a_plugin_without_routes_lists_none(db: Database, hooks: HeaderHooks) -> None:
     with TestClient(app_with(db, hooks, serving(PluginRoutes(), "quiet")), headers={"X-User": "alice"}) as alice:
-        [quiet] = call(alice, "GET", "/plugins", status=200)
+        [quiet] = [p for p in call(alice, "GET", "/plugins", status=200) if p["name"] == "quiet"]
         assert (quiet["name"], quiet["routes"]) == ("quiet", False)
 
 

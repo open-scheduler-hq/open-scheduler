@@ -868,7 +868,14 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/plugins")
 def _(b: TestClient, a: Seed) -> None:
     response = b.get("/v1/plugins")  # the server's plugins, the same for every tenant: nothing of acme's
-    assert (response.status_code, response.json()) == (200, [])
+    assert response.status_code == 200
+    assert response.json() and all(p["builtin"] for p in response.json())
+
+
+@check("GET", "/plugins/csv/bookings")
+def _(b: TestClient, a: Seed) -> None:
+    window = {"from": "2026-12-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}
+    not_found(b.get("/v1/plugins/csv/bookings", params={"workspace_id": a.workspace, **window}))
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

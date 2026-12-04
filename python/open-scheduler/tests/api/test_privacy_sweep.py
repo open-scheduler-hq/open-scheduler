@@ -289,7 +289,9 @@ def ask(
     assert MARKER not in str(response.headers), f"{method} {path} answers a private value in a header"
     assert (SECRET in response.text) is secret, f"{method} {path}: a webhook secret where none belongs, or none"
     assert SECRET not in str(response.headers), f"{method} {path} answers a webhook secret in a header"
-    return response.json() if response.content else None
+    if not response.content:
+        return None
+    return response.json() if "json" in response.headers["content-type"] else response.text
 
 
 def auditor(frank: TestClient) -> TestClient:
@@ -877,7 +879,20 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("GET", "/plugins")
 def _(frank: TestClient, s: Seed) -> None:
-    assert ask(frank, "GET", "/plugins", status=200) == []
+    plugins = ask(frank, "GET", "/plugins", status=200)
+    assert plugins and all(p["builtin"] for p in plugins)  # the server's own, the same for every user
+
+
+# --- exports (M4 spec §11.1): the rows a list read gives -----------------------------------------------------------
+
+
+@probe("GET", "/plugins/csv/bookings")
+def _(frank: TestClient, s: Seed) -> None:
+    for workspace in (s.clinic, s.lab):
+        for headers in ("labels", "keys"):
+            params = {"workspace_id": workspace, "headers": headers, **WINDOW}
+            exported = ask(frank, "GET", "/plugins/csv/bookings", status=200, params=params)
+            assert exported.count("\r\n") > 1, exported  # rows, besides the titles
 
 
 @probe("GET", "/webhooks")
@@ -990,6 +1005,8 @@ def test_alice_finds_the_marker_where_frank_looks(client: TestClient, receiver: 
     ]
     for path in reads:
         assert MARKER in client.get(f"/v1{path}").text, path
+    for workspace in (s.clinic, s.lab):
+        assert MARKER in client.get("/v1/plugins/csv/bookings", params={"workspace_id": workspace, **WINDOW}).text
     timeline = call(client, "GET", f"/workspaces/{s.clinic}/timeline", status=200, params=TIMELINE)
     assert (timeline["private_bookings"], timeline["busy"]) == ([], [])
     assert [b["fields"] for b in timeline["others"]] == [{"topic": MARKER}, {}]  # the training, the checkup
