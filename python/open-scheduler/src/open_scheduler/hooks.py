@@ -7,7 +7,7 @@ from typing import Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
-__all__ = ["ACTIONS", "AllowAll", "AuthCheck", "BookingFacts", "Hooks", "User"]
+__all__ = ["ACTIONS", "SYSTEM_USER_ID", "AllowAll", "AuthCheck", "BookingFacts", "Hooks", "User", "reserved_user_id"]
 
 # The actions the service asks about, and their targets (spec §4.7, M2 spec §5, M3 spec §3.1):
 # - `tenant.admin`: None. Creating workspaces; resource types, resources and calendars; reading every assignment.
@@ -49,6 +49,16 @@ ACTIONS = (
     "quota.view_private",
     "resource.view_private",
 )
+
+
+SYSTEM_USER_ID = "open-scheduler"  # whom the library's own jobs act as (M3 spec §7.1)
+
+
+def reserved_user_id(id: str) -> bool:
+    """Whether a user id is the library's own: `open-scheduler`, or `plugin:<name>`, whom a plugin's jobs and event
+    handlers act as (M4 spec §4). The host's users can't have them: the API answers such a user 401, and
+    `Scheduler.session()` refuses one, so nobody passes for a plugin in the event log or a role assignment."""
+    return id == SYSTEM_USER_ID or id.startswith("plugin:")
 
 
 class User(BaseModel):

@@ -316,6 +316,7 @@ class Plugins:
         _check_unique(self.action_declarations, "action")
         for plugin, action in self.action_declarations:
             _check_callable(plugin, action, "decide")
+        self.actions: dict[str, Action] = {action.name: action for _, action in self.action_declarations}
 
         self.migrations: dict[str, Path] = {}
         for plugin, value in self._results("migrations"):

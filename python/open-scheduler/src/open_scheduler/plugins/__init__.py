@@ -9,6 +9,7 @@ so importing them here, as the package loads, would be a cycle.
 import importlib
 from typing import TYPE_CHECKING
 
+from ..storage.base import SystemTable
 from .declarations import (
     RESERVED,
     Action,
@@ -23,6 +24,7 @@ from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, P
 from .spec import BookingCheck, Finding, hookimpl
 
 if TYPE_CHECKING:
+    from ..api.plugin_routes import Public, Session, public_router, router
     from ..service.jobs import GiveUp, Retry
 
 __all__ = [
@@ -41,13 +43,22 @@ __all__ = [
     "PluginError",
     "PluginRoutes",
     "Plugins",
+    "Public",
     "Retry",
+    "Session",
+    "SystemTable",
     "hookimpl",
+    "public_router",
+    "router",
 ]
 
 _LAZY: dict[str, str] = {
     "GiveUp": "open_scheduler.service.jobs",
+    "Public": "open_scheduler.api.plugin_routes",
     "Retry": "open_scheduler.service.jobs",
+    "Session": "open_scheduler.api.plugin_routes",
+    "public_router": "open_scheduler.api.plugin_routes",
+    "router": "open_scheduler.api.plugin_routes",
 }
 
 

@@ -870,6 +870,11 @@ def _(frank: TestClient, s: Seed) -> None:
 # --- webhooks: tenant admins only; with private data only where they may see it ---------------------------------
 
 
+@probe("GET", "/plugins")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", "/plugins", status=200) == []
+
+
 @probe("GET", "/webhooks")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/webhooks", status=403)

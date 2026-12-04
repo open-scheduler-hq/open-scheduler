@@ -39,6 +39,7 @@ Out = TypeVar("Out")
 # The session of the operation that is running, so authorization can read the user's role assignments and the users
 # of a booking's resources in it (M3 spec §3): once per operation, cached in the session's `info`.
 _operation: ContextVar[OSSession | None] = ContextVar("open_scheduler_operation", default=None)
+_OWNER = "open_scheduler.context"  # the context whose operation a session is
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
@@ -80,6 +81,7 @@ class Context:
     @contextmanager
     def read(self) -> Generator[OSSession]:
         s = self.db.session(self.tenant_id)
+        s.info[_OWNER] = self
         token = _operation.set(s)
         try:
             yield s
@@ -97,6 +99,7 @@ class Context:
         queued jobs, this process's worker (§7.2).
         """
         s = self.db.session(self.tenant_id)
+        s.info[_OWNER] = self
         token = _operation.set(s)
         queued = False
         try:
@@ -126,12 +129,32 @@ class Context:
         if queued:
             self.db.jobs_queued()
 
+    @contextmanager
+    def operation(self) -> Generator[OSSession]:
+        """The session of this context's operation that is running, or a read of its own: where a plugin's
+        `session.authorize` asks (M4 spec §3). Another context's operation is never borrowed: its cached role
+        assignments are another user's."""
+        s = _operation.get()
+        if s is not None and s.info.get(_OWNER) is self:
+            yield s
+            return
+        with self.read() as s:
+            yield s
+
     # --- authorization ------------------------------------------------------------------------------------------
 
-    def allowed(self, action: str, target: object | None, *, booking: BookingFacts | None = None) -> bool:
-        """Ask the host's `authorize` hook (M3 spec §3.1). The check carries the workspace it's about, the user's
-        permissions there and, on `booking.*` actions, the booking's facts: `booking`, or else derived from the target,
-        the booking, draft or series template. Runs inside an operation (`read()` or `write()`)."""
+    def allowed(
+        self,
+        action: str,
+        target: object | None,
+        *,
+        booking: BookingFacts | None = None,
+        workspace_id: uuid.UUID | None = None,
+    ) -> bool:
+        """Ask the host's `authorize` hook (M3 spec §3.1). The check carries the workspace it's about (`workspace_id`,
+        else the target's), the user's permissions there and, on `booking.*` actions, the booking's facts: `booking`,
+        or else derived from the target, the booking, draft or series template. Runs inside an operation (`read()` or
+        `write()`)."""
         if self.hooks is None:
             return True
         s = _operation.get()
@@ -139,7 +162,8 @@ class Context:
         if booking is None and action.startswith("booking."):
             assert isinstance(target, BookingTarget), f"{action} needs a booking, a draft or a series"
             booking = self.facts(s, target)
-        workspace_id = _workspace_of(target)
+        if workspace_id is None:
+            workspace_id = _workspace_of(target)
         check = AuthCheck(
             self.tenant_id,
             self.user,
@@ -151,8 +175,15 @@ class Context:
         )
         return bool(self.hooks.authorize(check))
 
-    def authorize(self, action: str, target: object | None, *, booking: BookingFacts | None = None) -> None:
-        if not self.allowed(action, target, booking=booking):
+    def authorize(
+        self,
+        action: str,
+        target: object | None,
+        *,
+        booking: BookingFacts | None = None,
+        workspace_id: uuid.UUID | None = None,
+    ) -> None:
+        if not self.allowed(action, target, booking=booking, workspace_id=workspace_id):
             raise Forbidden(f"{action} is not allowed")
 
     def facts(self, s: OSSession, target: BookingTarget) -> BookingFacts:

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from sqlalchemy import ColumnElement, and_, delete, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
-from ..hooks import User
+from ..hooks import SYSTEM_USER_ID, User
 from ..ids import uuid7
 from ..storage import Database
 from ..storage.models import Job
@@ -61,7 +61,7 @@ __all__ = [
 LEASE: Final = timedelta(minutes=5)
 KEEP_DONE: Final = timedelta(days=7)
 KEEP_FAILED: Final = timedelta(days=30)
-SYSTEM_USER: Final = User(id="open-scheduler", display_name="Open Scheduler")  # the actor of what jobs write
+SYSTEM_USER: Final = User(id=SYSTEM_USER_ID, display_name="Open Scheduler")  # the actor of what jobs write
 
 _QUEUED: Final = "open_scheduler.jobs_queued"  # in a write session's `info`: the write queued jobs
 _MAX_ERROR: Final = 2000  # characters of an error kept in `last_error`

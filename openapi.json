@@ -3599,6 +3599,50 @@
         ],
         "title": "Page[WorkspaceOut]"
       },
+      "PluginOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "builtin": {
+            "type": "boolean",
+            "title": "Builtin"
+          },
+          "routes": {
+            "type": "boolean",
+            "title": "Routes"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "builtin",
+          "routes",
+          "permissions"
+        ],
+        "title": "PluginOut",
+        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model."
+      },
       "Principal": {
         "properties": {
           "kind": {
@@ -16201,6 +16245,72 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_WebhookAttemptOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List Plugins",
+        "description": "The active plugins, in name order, for any signed-in user. A plugin's own routes are under\n`/v1/plugins/<name>/`.",
+        "operationId": "list_plugins",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PluginOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Plugins"
                 }
               }
             }

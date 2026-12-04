@@ -1,0 +1,330 @@
+"""Plugins' routes (M4 spec §3), through the test plugin `notes`: signed in like the core's, or public without a user,
+a tenant or a hook; under `/v1/plugins/<name>/`, tagged and named in the document; checked at startup."""
+
+from collections.abc import Callable, Iterator
+from typing import Annotated, Any
+
+import pytest
+from fastapi import APIRouter, Depends, FastAPI, WebSocket
+from fastapi.testclient import TestClient
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+
+from open_scheduler.api import create_app
+from open_scheduler.api.routing import SchedulerRoute
+from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.plugins import PluginError, PluginRoutes, Session, hookimpl, public_router, router
+from open_scheduler.storage import Database
+
+from ..plugins.notes import NOTES
+from .build import at, book, call, create, lab, problem
+from .conftest import HeaderHooks
+
+NOTES_PATH = "/v1/plugins/notes"
+
+
+def app_with(db: Database, hooks: object, *plugins: object, **options: Any) -> FastAPI:
+    return create_app(db, hooks, plugins=list(plugins), load_entry_points=False, run_jobs=False, **options)  # pyright: ignore[reportArgumentType]
+
+
+@pytest.fixture
+def notes_app(db: Database, hooks: HeaderHooks) -> FastAPI:
+    return app_with(db, hooks, NOTES)
+
+
+@pytest.fixture
+def alice(notes_app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(notes_app, headers={"X-User": "alice"}) as client:
+        yield client
+
+
+@pytest.fixture
+def globex(notes_app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(notes_app, headers={"X-User": "bob", "X-Tenant": "globex"}) as client:
+        yield client
+
+
+def a_booking(client: TestClient) -> str:
+    return book(client, lab(client), at(9), at(10))["id"]
+
+
+def notes_call(client: TestClient, method: str, path: str, body: Any = None, *, status: int) -> Any:
+    return call(client, method, f"/plugins/notes{path}", body, status=status)
+
+
+# --- the routes work ---------------------------------------------------------------------------------------------
+
+
+def test_notes_are_added_listed_and_shared(alice: TestClient) -> None:
+    booking = a_booking(alice)
+    note = notes_call(alice, "POST", f"/bookings/{booking}/notes", {"text": "bring gloves"}, status=201)
+    assert (note["booking_id"], note["author"], note["text"]) == (booking, "alice", "bring gloves")
+    assert notes_call(alice, "GET", f"/bookings/{booking}/notes", status=200) == [note]
+    token = notes_call(alice, "POST", f"/notes/{note['id']}/share", status=201)["token"]
+    with TestClient(alice.app) as anyone:  # no user
+        assert anyone.get(f"{NOTES_PATH}/shared/{token}").json() == {"text": "bring gloves"}
+
+
+def test_the_signed_in_routes_need_a_user_of_the_host(alice: TestClient) -> None:
+    booking = a_booking(alice)
+    for user in ("", "plugin:notes", "open-scheduler"):
+        response = alice.get(f"{NOTES_PATH}/bookings/{booking}/notes", headers={"X-User": user})
+        problem(response, 401, "unauthenticated")
+
+
+def test_a_body_that_is_not_json_is_415(alice: TestClient) -> None:
+    booking = a_booking(alice)
+    response = alice.post(f"{NOTES_PATH}/bookings/{booking}/notes", data={"text": "a form"})
+    problem(response, 415, "unsupported_media_type")
+
+
+def test_errors_are_problems(alice: TestClient) -> None:
+    unknown = "01a23ea5-8910-71ec-b972-7af0ba5d3cd5"
+    problem(alice.get(f"{NOTES_PATH}/bookings/{unknown}/notes"), 404, "not_found")
+    problem(alice.post(f"{NOTES_PATH}/notes/{unknown}/share"), 404, "not_found")
+    problem(alice.get(f"{NOTES_PATH}/shared/no-such-token"), 404, "not_found")
+    problem(alice.post(f"{NOTES_PATH}/bookings/{a_booking(alice)}/notes", json={"text": ""}), 422, "validation_failed")
+
+
+def test_a_user_who_may_not_see_the_booking_gets_403(alice: TestClient, hooks: HeaderHooks) -> None:
+    booking = a_booking(alice)
+    hooks.deny = {"booking.view"}
+    problem(alice.get(f"{NOTES_PATH}/bookings/{booking}/notes"), 403, "forbidden")
+    problem(alice.post(f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "x"}), 403, "forbidden")
+
+
+def test_adding_asks_in_the_bookings_workspace(alice: TestClient, hooks: HeaderHooks) -> None:
+    place = lab(alice)
+    booking = book(alice, place, at(9), at(10))["id"]
+    hooks.checks.clear()
+    notes_call(alice, "POST", f"/bookings/{booking}/notes", {"text": "x"}, status=201)
+    [check] = [c for c in hooks.checks if c.action == "workspace.view" and c.target is None]  # getting the booking
+    assert str(check.workspace_id) == place.workspace  # asks with the workspace as the target
+    hooks.deny = {"workspace.view"}
+    problem(alice.post(f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "y"}), 403, "forbidden")
+
+
+# --- tenants -------------------------------------------------------------------------------------------------------
+
+
+def test_another_tenant_never_reaches_a_tenants_notes(alice: TestClient, globex: TestClient) -> None:
+    """The isolation checks of the notes routes: acme's ids are unknown to globex, and acme's notes don't change."""
+    booking = a_booking(alice)
+    note = notes_call(alice, "POST", f"/bookings/{booking}/notes", {"text": "acme only"}, status=201)
+    problem(globex.get(f"{NOTES_PATH}/bookings/{booking}/notes"), 404, "not_found")
+    problem(globex.post(f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "globex"}), 404, "not_found")
+    problem(globex.post(f"{NOTES_PATH}/notes/{note['id']}/share"), 404, "not_found")
+    own = a_booking(globex)
+    assert notes_call(globex, "GET", f"/bookings/{own}/notes", status=200) == []
+    assert notes_call(alice, "GET", f"/bookings/{booking}/notes", status=200) == [note]
+
+
+# --- the public routes --------------------------------------------------------------------------------------------
+
+
+class CountingHooks(HeaderHooks):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    def get_tenant_id(self, request: Request) -> str:
+        self.calls += 1
+        return super().get_tenant_id(request)
+
+    def get_current_user(self, request: Request) -> User | None:
+        self.calls += 1
+        return super().get_current_user(request)
+
+    def authorize(self, check: AuthCheck) -> bool:
+        self.calls += 1
+        return super().authorize(check)
+
+
+def test_a_public_route_answers_without_a_user_and_asks_no_hook(db: Database) -> None:
+    hooks = CountingHooks()
+    with TestClient(app_with(db, hooks, NOTES), headers={"X-User": "alice"}) as alice:
+        note = notes_call(alice, "POST", f"/bookings/{a_booking(alice)}/notes", {"text": "public"}, status=201)
+        token = notes_call(alice, "POST", f"/notes/{note['id']}/share", status=201)["token"]
+        with TestClient(alice.app) as anyone:
+            hooks.calls = 0
+            assert anyone.get(f"{NOTES_PATH}/shared/{token}").json() == {"text": "public"}
+            assert hooks.calls == 0
+
+
+# --- what stops startup -------------------------------------------------------------------------------------------
+
+
+def serving(routes: PluginRoutes, name: str = "bad") -> object:
+    """A plugin named `name` that serves `routes`."""
+
+    class Serving:
+        OPEN_SCHEDULER_NAME = name
+        OPEN_SCHEDULER_REQUIRES = ">=0"
+
+        @hookimpl
+        def api_routes(self) -> PluginRoutes:
+            return routes
+
+    return Serving()
+
+
+def _endpoint() -> dict[str, str]:
+    return {}
+
+
+def plain() -> PluginRoutes:
+    unchecked = APIRouter()
+    unchecked.get("/open")(_endpoint)
+    return PluginRoutes(router=unchecked)
+
+
+def websocket() -> PluginRoutes:
+    routes = router()
+
+    @routes.websocket("/socket")
+    async def socket(ws: WebSocket) -> None: ...
+
+    return PluginRoutes(router=routes)
+
+
+def nested() -> PluginRoutes:
+    unchecked = APIRouter()
+    unchecked.get("/inner")(_endpoint)
+    routes = router()
+    routes.get("/outer")(_endpoint)
+    routes.include_router(unchecked, prefix="/nested")
+    return PluginRoutes(router=routes)
+
+
+def signed_in_as_public() -> PluginRoutes:
+    routes = APIRouter(route_class=SchedulerRoute)
+    routes.get("/feed")(_endpoint)
+    return PluginRoutes(public=routes)
+
+
+def starlette_route() -> PluginRoutes:
+    routes = public_router()
+
+    async def text(request: Request) -> PlainTextResponse:
+        return PlainTextResponse("hi")
+
+    routes.add_route("/text", text)
+    return PluginRoutes(public=routes)
+
+
+def mounted() -> PluginRoutes:
+    routes = public_router()
+    routes.mount("/app", Starlette())
+    return PluginRoutes(public=routes)
+
+
+def public_with_session() -> PluginRoutes:
+    routes = public_router()
+
+    def mine(session: Session) -> dict[str, str]:
+        return {"user": session.user.id}
+
+    routes.get("/mine")(mine)
+    return PluginRoutes(public=routes)
+
+
+def _user_of(session: Session) -> str:
+    return session.user.id
+
+
+def public_with_session_inside() -> PluginRoutes:
+    routes = public_router()
+
+    def indirect(user: Annotated[str, Depends(_user_of)]) -> dict[str, str]:
+        return {"user": user}
+
+    routes.get("/indirect")(indirect)
+    return PluginRoutes(public=routes)
+
+
+def foreign_id() -> PluginRoutes:
+    routes = router()
+    routes.get("/things", operation_id="list_things")(_endpoint)
+    return PluginRoutes(router=routes)
+
+
+REFUSED: dict[str, tuple[Callable[[], PluginRoutes], str]] = {
+    "a route of a plain router": (plain, r"plugin 'bad'.*GET /open.*router\(\)"),
+    "a WebSocket route": (websocket, r"plugin 'bad'.*/socket.*WebSocket"),
+    "a router included unchecked": (nested, r"plugin 'bad'.*GET /nested/inner.*router\(\)"),
+    "a signed-in route among the public ones": (signed_in_as_public, r"plugin 'bad'.*GET /feed.*public_router\(\)"),
+    "a Starlette route": (starlette_route, r"plugin 'bad'.*/text"),
+    "a mounted app": (mounted, r"plugin 'bad'.*/app is a mount"),
+    "a public route that takes Session": (public_with_session, r"plugin 'bad'.*GET /mine.*Session"),
+    "a public route whose dependency takes Session": (
+        public_with_session_inside,
+        r"plugin 'bad'.*GET /indirect.*Session",
+    ),
+    "an operation id of another namespace": (foreign_id, r"plugin 'bad'.*'list_things'.*bad_"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(REFUSED))
+def test_routes_that_would_skip_the_checks_stop_startup(db: Database, hooks: HeaderHooks, case: str) -> None:
+    routes, message = REFUSED[case]
+    with pytest.raises(PluginError, match=message):
+        app_with(db, hooks, serving(routes()))
+
+
+def test_an_operation_id_in_the_plugins_namespace_is_kept(db: Database, hooks: HeaderHooks) -> None:
+    routes = router()
+    routes.get("/things", operation_id="bad_things")(_endpoint)
+    document = app_with(db, hooks, serving(PluginRoutes(router=routes))).openapi()
+    assert document["paths"]["/v1/plugins/bad/things"]["get"]["operationId"] == "bad_things"
+
+
+# --- the document and the list ------------------------------------------------------------------------------------
+
+
+def test_the_document_tags_and_names_the_routes_by_their_plugin(notes_app: FastAPI) -> None:
+    paths = notes_app.openapi()["paths"]
+    operations = {
+        (method, path): operation
+        for path, item in paths.items()
+        for method, operation in item.items()
+        if path.startswith(NOTES_PATH)
+    }
+    assert {(method, path, op["operationId"]) for (method, path), op in operations.items()} == {
+        ("get", f"{NOTES_PATH}/bookings/{{booking_id}}/notes", "notes_list_notes"),
+        ("post", f"{NOTES_PATH}/bookings/{{booking_id}}/notes", "notes_add_note"),
+        ("post", f"{NOTES_PATH}/notes/{{note_id}}/share", "notes_share_note"),
+        ("get", f"{NOTES_PATH}/shared/{{token}}", "notes_read_shared"),
+    }
+    assert all(op["tags"] == ["plugin:notes"] for op in operations.values())
+
+
+def test_a_switched_off_plugin_serves_nothing_and_is_not_listed(db: Database, hooks: HeaderHooks) -> None:
+    with TestClient(app_with(db, hooks, NOTES, disabled_plugins=("notes",)), headers={"X-User": "alice"}) as alice:
+        booking = a_booking(alice)
+        problem(alice.get(f"{NOTES_PATH}/bookings/{booking}/notes"), 404, "not_found")
+        assert call(alice, "GET", "/plugins", status=200) == []
+
+
+def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient, hooks: HeaderHooks) -> None:
+    hooks.deny = {"tenant.admin", "workspace.view"}
+    assert call(alice, "GET", "/plugins", status=200) == [
+        {"name": "notes", "version": None, "builtin": False, "routes": True, "permissions": []}
+    ]
+    problem(alice.get("/v1/plugins", headers={"X-User": ""}), 401, "unauthenticated")
+
+
+def test_a_plugin_without_routes_lists_none(db: Database, hooks: HeaderHooks) -> None:
+    with TestClient(app_with(db, hooks, serving(PluginRoutes(), "quiet")), headers={"X-User": "alice"}) as alice:
+        [quiet] = call(alice, "GET", "/plugins", status=200)
+        assert (quiet["name"], quiet["routes"]) == ("quiet", False)
+
+
+def test_the_core_answers_before_a_plugin(db: Database, hooks: HeaderHooks) -> None:
+    """A plugin can't shadow the core's routes: they're all under `/v1/plugins/<name>/`."""
+    routes = router()
+    routes.get("/workspaces")(_endpoint)
+    with TestClient(app_with(db, hooks, serving(PluginRoutes(router=routes))), headers={"X-User": "alice"}) as alice:
+        create(alice, "/workspaces", {"name": "Lab"})
+        assert len(call(alice, "GET", "/workspaces", status=200)["items"]) == 1
+        assert call(alice, "GET", "/plugins/bad/workspaces", status=200) == {}

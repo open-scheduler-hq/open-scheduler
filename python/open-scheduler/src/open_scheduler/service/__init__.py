@@ -5,6 +5,8 @@
         s.bookings.create(BookingIn(...))
 
 Without hooks, `authorize` always allows (scripts and tests). With hooks, every operation asks `hooks.authorize`.
+A plugin's handlers use the same session: the services, `authorize`, and `read()` and `write()` for its own tables
+(M4 spec §3).
 """
 
 import threading
@@ -16,16 +18,16 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Engine
 
-from ..hooks import Hooks, User
+from ..hooks import ACTIONS, Hooks, User, reserved_user_id
 from ..plugins import Plugins
-from ..schemas import TimelineOut
-from ..storage import Database
+from ..schemas import PluginOut, TimelineOut
+from ..storage import Database, OSSession
 from . import events, jobs
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
 from .calendars import Calendars
-from .context import Context, system_clock
+from .context import BookingTarget, Context, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
@@ -92,6 +94,57 @@ class SchedulerSession:
         own."""
         return self._hub.open(self._ctx, workspace_id, after)
 
+    # --- for plugins (M4 spec §3) -----------------------------------------------------------------------------------
+
+    @contextmanager
+    def read(self) -> Generator[OSSession]:
+        """A read of the tenant's rows, in a transaction of its own: a SQLAlchemy session with the tenant filter,
+        closed without a commit when the block ends. `authorize` asks inside it."""
+        with self._ctx.read() as s:
+            yield s
+
+    @contextmanager
+    def write(self, *, dry_run: bool = False) -> Generator[OSSession]:
+        """A write, as the core's: the same transaction and locks (BEGIN IMMEDIATE on SQLite, READ COMMITTED on
+        PostgreSQL), committed when the block ends, rolled back if it raises. The jobs it queues go with the commit.
+        `dry_run`: everything runs, the database's checks included, then it rolls back."""
+        with self._ctx.write(dry_run=dry_run) as s:
+            yield s
+
+    def authorize(self, action: str, target: object | None = None, *, workspace_id: uuid.UUID | None = None) -> None:
+        """Raise `Forbidden` (403) unless the user may do `action`, as the services do: the host's `authorize` hook
+        gets the check, with `target` and the workspace it's about (`workspace_id`, else the target's) and the user's
+        permissions there. Asks in the running `read()` or `write()`, or in a read of its own. `ValueError` for an
+        action that is neither the core's (`hooks.ACTIONS`) nor a plugin's, and for a `booking.*` action without the
+        booking (its `BookingOut`, a `BookingDraft` or a series' `SeriesOut`)."""
+        if action not in ACTIONS and action not in self._ctx.plugins.actions:
+            raise ValueError(f"unknown action {action!r}: neither the core's nor an active plugin's")
+        if action.startswith("booking.") and not isinstance(target, BookingTarget):
+            raise ValueError(f"{action} is asked about a booking: pass its BookingOut, a BookingDraft or a SeriesOut")
+        with self._ctx.operation():
+            self._ctx.authorize(action, target, workspace_id=workspace_id)
+
+    def plugins(self) -> list[PluginOut]:
+        """The active plugins, in name order, for any signed-in user (M4 spec §2.4)."""
+        registry = self._ctx.plugins
+        permissions: dict[str, list[str]] = {}
+        for plugin, permission in registry.permission_declarations:
+            permissions.setdefault(plugin, []).append(permission.name)
+        listed: list[PluginOut] = []
+        for active in registry.active:
+            routes = registry.routes.get(active.name)
+            serves = routes is not None and any(r is not None and r.routes for r in (routes.router, routes.public))
+            listed.append(
+                PluginOut(
+                    name=active.name,
+                    version=active.version,
+                    builtin=active.builtin,
+                    routes=serves,
+                    permissions=permissions.get(active.name, []),
+                )
+            )
+        return listed
+
 
 class Scheduler:
     def __init__(
@@ -141,8 +194,22 @@ class Scheduler:
 
     @contextmanager
     def session(self, tenant_id: str, user: User) -> Generator[SchedulerSession]:
+        """The operations for one tenant and one user. `ValueError` for a tenant id that isn't 1 to 64 characters, and
+        for a user id of the library's own (`open-scheduler`, `plugin:…`; `hooks.reserved_user_id`)."""
         self.db.session(tenant_id).close()  # validates the tenant id
+        if reserved_user_id(user.id):
+            raise ValueError(f"the user id {user.id!r} is reserved for the library")
         yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock), self.hub)
+
+    @contextmanager
+    def system_read(self) -> Generator[OSSession]:
+        """A session without a tenant (M4 spec §3), for plugins' system tables (`SystemTable`): a statement on a
+        tenant's table raises `TenantNotSetError`. Closed without a commit when the block ends."""
+        s = self.db.system_session()
+        try:
+            yield s
+        finally:
+            s.close()
 
     def prune_events(self) -> PruneResult:
         """Delete the events older than `event_retention` in every tenant, each tenant in its own transaction, and
@@ -219,8 +286,10 @@ class Scheduler:
     def bootstrap_owner(self, tenant_id: str, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
         """Make `user_id` owner of the tenant without asking any hook (M3 spec §3.4); running it again changes nothing.
         `reset_role` also gives the `owner` role back every permission someone took off it. It acts as that user.
-        `open-scheduler roles bootstrap` runs it. Raises `ValueError` for a tenant id that isn't 1 to 64 characters or
-        a user id that isn't 1 to 255."""
+        `open-scheduler roles bootstrap` runs it. Raises `ValueError` for a tenant id that isn't 1 to 64 characters, a
+        user id that isn't 1 to 255, and one of the library's own (`hooks.reserved_user_id`)."""
         self.db.session(tenant_id).close()  # validates the tenant id
+        if reserved_user_id(user_id):
+            raise ValueError(f"the user id {user_id!r} is reserved for the library")
         ctx = Context(self.db, tenant_id, User(id=user_id), None, self.plugins, self.clock)
         return bootstrap_owner(ctx, user_id, reset_role=reset_role)

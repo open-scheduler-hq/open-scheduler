@@ -89,6 +89,7 @@ __all__ = [
     "OtherWorkspaceOut",
     "OverlapRuleIn",
     "Page",
+    "PluginOut",
     "PresetName",
     "Principal",
     "PrincipalKind",
@@ -1663,3 +1664,18 @@ class WebhookAttemptOut(_Out):
     response: str | None
     succeeded: bool
     private: bool
+
+
+# --- plugins (M4 spec §2.4) -----------------------------------------------------------------------------------------
+
+
+class PluginOut(_Out):
+    """An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the
+    library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the
+    role model."""
+
+    name: str
+    version: str | None
+    builtin: bool
+    routes: bool
+    permissions: list[str]

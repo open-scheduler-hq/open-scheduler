@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..engine.fields import Issue
 from ..errors import Unauthenticated, UnsupportedMediaType, ValidationFailed
-from ..hooks import Hooks
+from ..hooks import Hooks, reserved_user_id
 from ..schemas import UtcDateTime
 from ..service import Scheduler, SchedulerSession
 from .problems import PROBLEM_JSON, status_phrase
@@ -72,6 +72,8 @@ class SchedulerRoute(APIRoute):
             user = await run_in_threadpool(hooks.get_current_user, request)
             if user is None:
                 raise Unauthenticated("no user: log in or send credentials")
+            if reserved_user_id(user.id):  # the library's own: nobody may pass for a plugin or the system
+                raise Unauthenticated("this user id is reserved for the library")
             request.state.open_scheduler_user = user
             request.state.open_scheduler_tenant = await run_in_threadpool(hooks.get_tenant_id, request)
             if request.method in _BODY_METHODS:

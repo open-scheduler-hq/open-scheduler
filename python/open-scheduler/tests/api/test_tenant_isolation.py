@@ -853,6 +853,15 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/webhooks/{a.webhook}/attempts"))
 
 
+# --- plugins (M4 spec §2.4) ------------------------------------------------------------------------------------------
+
+
+@check("GET", "/plugins")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.get("/v1/plugins")  # the server's plugins, the same for every tenant: nothing of acme's
+    assert (response.status_code, response.json()) == (200, [])
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 

@@ -8,7 +8,8 @@
     # → /scheduler/v1/workspaces, /scheduler/v1/bookings, …
 
 Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `hooks.get_current_user` (no user →
-401) and `hooks.get_tenant_id`, then `hooks.authorize` for each action (spec §4.7).
+401) and `hooks.get_tenant_id`, then `hooks.authorize` for each action (spec §4.7). Plugins' routes follow under
+`/v1/plugins/<name>/` (M4 spec §3); their public ones ask no hook.
 """
 
 import json
@@ -28,11 +29,13 @@ from ..service.delivery import DEFAULT_TIMEOUT
 from ..service.events import DEFAULT_RETENTION
 from ..service.stream import DEFAULT_MAX_AGE
 from ..storage import Database
+from .plugin_routes import check_routes, include_plugin
 from .problems import Problem, install_problem_handlers
 from .routes.bookings import bookings
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
+from .routes.plugins import plugins as plugins_router
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
@@ -119,9 +122,13 @@ def create_app(
         role_assignments,
         events,
         webhooks,
+        plugins_router,  # `plugins` is the parameter
     )
     for router in routers:
         v1.include_router(router)
+    for name, routes in sorted(scheduler.plugins.routes.items()):  # after the core's, under /v1/plugins/<name>/
+        check_routes(name, routes)
+        include_plugin(v1, name, routes)
     app.include_router(v1)
 
     def openapi() -> dict[str, Any]:

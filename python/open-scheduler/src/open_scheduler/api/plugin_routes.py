@@ -1,0 +1,114 @@
+"""Plugins' routes (M4 spec §3), served under `/v1/plugins/<name>/` after the core's.
+
+- `router()` makes a router whose routes are signed in like the core's: 401 without a user (or for one of the
+  library's own ids), JSON bodies only, the problem format for errors. Handlers take `Session`.
+- `public_router()` makes a router whose routes get no user and no tenant, and call no host hook: the plugin works out
+  what is asked from the request itself. Handlers take `Public`, the scheduler.
+
+At startup, `check_routes` walks both routers, nested ones included, so that a route made some other way can't be
+served open by mistake.
+"""
+
+from collections.abc import Iterator
+from typing import Annotated, get_args
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, iter_route_contexts
+from starlette.routing import BaseRoute, Mount, WebSocketRoute
+
+from ..plugins.declarations import PluginError, PluginRoutes
+from ..service import Scheduler
+from .routing import SchedulerRoute, Session, scheduler_of
+
+__all__ = ["Public", "PublicRoute", "Session", "check_routes", "include_plugin", "public_router", "router"]
+
+
+class PublicRoute(APIRoute):
+    """A plugin's route without a user, a tenant or a host hook (M4 spec §3). Errors are still problems."""
+
+
+def router() -> APIRouter:
+    """A router for a plugin's signed-in routes (`PluginRoutes.router`)."""
+    return APIRouter(route_class=SchedulerRoute)
+
+
+def public_router() -> APIRouter:
+    """A router for a plugin's public routes (`PluginRoutes.public`)."""
+    return APIRouter(route_class=PublicRoute)
+
+
+def _scheduler(request: Request) -> Scheduler:
+    return scheduler_of(request)
+
+
+Public = Annotated[Scheduler, Depends(_scheduler)]
+"""The scheduler, for a public route's handler: `scheduler.system_read()` reads the plugin's system tables."""
+
+
+_SESSION = get_args(Session)[1].dependency  # what `Session` depends on: the signed-in route's user and tenant
+
+
+def _takes_session(dependant: Dependant) -> bool:
+    return any(found.call is _SESSION or _takes_session(found) for found in dependant.dependencies)
+
+
+def _label(route: BaseRoute, path: str | None) -> str:
+    methods = getattr(route, "methods", None) or ()
+    return " ".join([*sorted(methods), path or getattr(route, "path", "?")])
+
+
+def _routes(router: APIRouter) -> Iterator[tuple[BaseRoute, str]]:
+    """Each route of the router, nested routers' included, with its path in the router."""
+    for context in iter_route_contexts(router.routes):
+        route = context.original_route
+        yield route, _label(route, context.path)
+
+
+def check_routes(name: str, routes: PluginRoutes) -> None:
+    """Raise `PluginError`, naming the plugin and the route, for a route of `routes.router` that isn't signed in
+    (`router()`), one of `routes.public` that isn't public (`public_router()`) or that takes `Session` (it has no user
+    or tenant), a WebSocket route, a mount or a plain Starlette route, and an operation id outside the plugin's
+    namespace (`<name>_…`)."""
+    for which, found, kind, maker in (
+        ("router", routes.router, SchedulerRoute, "router()"),
+        ("public", routes.public, PublicRoute, "public_router()"),
+    ):
+        if found is None:
+            continue
+        if not isinstance(found, APIRouter):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped plugins
+            raise PluginError(f"plugin {name!r}: PluginRoutes.{which} must be a router made with {maker}")
+        for route, label in _routes(found):
+            if isinstance(route, WebSocketRoute):  # FastAPI's too
+                raise PluginError(f"plugin {name!r}: {label} is a WebSocket route, which plugins can't serve")
+            if isinstance(route, Mount):
+                raise PluginError(f"plugin {name!r}: {label} is a mount, which plugins can't serve")
+            if not isinstance(route, kind):
+                raise PluginError(
+                    f"plugin {name!r}: the route {label} in PluginRoutes.{which} must come from a router made with "
+                    f"{maker}, so that it's checked as plugins' routes are"
+                )
+            assert isinstance(route, APIRoute)
+            if kind is PublicRoute and _takes_session(route.dependant):
+                raise PluginError(
+                    f"plugin {name!r}: the public route {label} takes Session, which needs a signed-in user: take "
+                    f"Public, or serve the route from router()"
+                )
+            if route.operation_id is not None and not route.operation_id.startswith(f"{name}_"):
+                raise PluginError(
+                    f"plugin {name!r}: the route {label} has the operation id {route.operation_id!r}, which must "
+                    f"start with {name}_"
+                )
+
+
+def include_plugin(v1: APIRouter, name: str, routes: PluginRoutes) -> None:
+    """Serve a plugin's routers under `/plugins/<name>` of `v1`, tagged `plugin:<name>`, each operation id
+    `<name>_<function>` unless the route names its own."""
+    for found in (routes.router, routes.public):
+        if found is not None:
+            v1.include_router(
+                found,
+                prefix=f"/plugins/{name}",
+                tags=[f"plugin:{name}"],
+                generate_unique_id_function=lambda route: f"{name}_{route.name}",
+            )
