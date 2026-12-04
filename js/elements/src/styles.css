@@ -114,6 +114,28 @@
   margin: 0 0 8px;
 }
 
+/* What a plugin puts in a dialog's body looks like the element's own: a text field fills the line under its label. */
+.os-dialog-body :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  font: inherit;
+}
+
+.os-dialog-body textarea {
+  resize: vertical;
+}
+
+.os-dialog-body :is(ul, ol) {
+  margin: 0 0 8px;
+  padding-inline-start: 1.25em;
+}
+
+.os-dialog-body li + li {
+  margin-top: 6px;
+}
+
 .os-comment-buttons,
 .os-dialog-buttons {
   display: flex;
@@ -261,13 +283,24 @@
   cursor: pointer;
 }
 
-/* A plugin's second line on a bar (M4 spec §10.2): plain text under the name, smaller. */
+/* A plugin's second line on a bar (M4 spec §10.2): plain text under the name, smaller. Bryntum lays the bar's content
+   out in a row, so the name and the line go in a column of their own (bar.ts); each is cut off with an ellipsis. */
+.os-bar-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.os-bar-name,
 .os-bar-extra {
   overflow: hidden;
-  font-size: 0.85em;
-  opacity: 0.9;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.os-bar-extra {
+  font-size: 0.85em;
+  opacity: 0.9;
 }
 
 /* A plugin's tooltip line: the label, then the value. */

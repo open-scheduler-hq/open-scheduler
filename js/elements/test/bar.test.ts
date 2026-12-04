@@ -13,6 +13,15 @@ describe('a booking bar', () => {
   it('puts a repeat marker before the name of an occurrence', () => {
     expect(barHtml('Session', 's1', encode)).toBe('<span class="os-repeat" aria-hidden="true">↻</span>Session');
   });
+
+  it('stacks a plugin’s line under the name: Bryntum lays the bar’s content out in a row', () => {
+    const line = '<div class="os-bar-extra">APO-7</div>';
+    expect(barHtml('Session', 's1', encode, line)).toBe(
+      '<div class="os-bar-lines"><div class="os-bar-name"><span class="os-repeat" aria-hidden="true">↻</span>Session</div>' +
+        '<div class="os-bar-extra">APO-7</div></div>',
+    );
+    expect(barHtml('Session', null, encode, '')).toBe('Session');
+  });
 });
 
 describe('the tooltip’s marker lines', () => {

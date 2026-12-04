@@ -32,7 +32,7 @@ from sqlalchemy import create_engine, inspect, select
 from demo_host import app as demo_app
 from demo_host.app import create_host
 from demo_host.hooks import TENANT_ID, USERS, DemoHooks
-from demo_host.plugin import Comment, TicketSettings, check_ticket, plugin
+from demo_host.plugin import DAYS, Comment, TicketSettings, check_ticket, plugin
 from demo_host.seed import TIME_ZONE, SeedReport, berlin, seed
 from demo_host.seed import main as seed_main
 
@@ -41,6 +41,17 @@ from .test_seed import TODAY
 
 PLUGIN = "demo_host.plugin:plugin"
 API = "/scheduler/v1"
+# The UI reads each item of a list param as its own text, `<code>.<param>.<item>` (M4 spec §9.3).
+WEEKDAY_NAMES = {
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+    "de": ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"),
+}
+
+
+def weekday_texts(locale: str) -> dict[str, str]:
+    return {f"demo.weekdays.outside.days.{day}": name for day, name in zip(DAYS, WEEKDAY_NAMES[locale], strict=True)}
+
+
 COMMENTS = f"{API}/plugins/demo/bookings/{{}}/comments"
 
 
@@ -356,11 +367,13 @@ def test_the_plugin_lists_its_types_kinds_and_texts(host: TestClient) -> None:
     assert english["messages"] == {
         "demo.ticket.invalid": "A ticket looks like ABC-123",
         "demo.weekdays.outside": "On-call shifts only on {days}",
+        **weekday_texts("en"),
     }
     german = {p["name"]: p for p in dana.get(f"{API}/plugins", params={"locale": "de"}).json()}["demo"]
     assert german["messages"] == {
         "demo.ticket.invalid": "Ein Ticket sieht so aus: ABC-123",
         "demo.weekdays.outside": "Bereitschaft nur am {days}",
+        **weekday_texts("de"),
     }
 
 

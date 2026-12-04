@@ -3,7 +3,8 @@
 A small app that hosts Open Scheduler the way your own app would: it mounts the API, answers the three host hooks
 and puts `<os-timeline>` on a page. It also loads sample data that shows every capacity rule, calendars with
 holidays, booking rules, approvals, a vacation quota, roles that say who may do what, and a webhook to an inbox page
-of its own. A plugin of its own adds comments on bookings, as a plugin of yours would add a feature.
+of its own. A plugin of its own adds comments on bookings, as a plugin of yours would add a feature, and a UI plugin
+shows them on the timeline.
 
 > **Not secure.** The demo login is a list of users to pick from, without a password, so the server listens on
 > 127.0.0.1 only. Webhooks may deliver to private addresses, so that the inbox on 127.0.0.1 gets them. Don't expose
@@ -53,6 +54,7 @@ uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:p
 | [`src/demo_host/plugin_migrations/`](src/demo_host/plugin_migrations/) | the plugin's own migration history, in the library's Alembic environment |
 | [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules and fields (the plugin's among them, when it's active), a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; and make a request in Bob's name, with a webhook to the inbox just before it |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
+| [`static/plugin-ui.js`](static/plugin-ui.js) | write a UI plugin for `<os-timeline>`: a line under a bar's name and in its tooltip, an item in the booking menu that opens a dialog and calls the plugin's routes, texts in English and German; the page loads it unless its address says `?ui-plugins=off` |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
 
 ## The sample data
@@ -108,9 +110,9 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   snaps back. Drag one into the year-end closing: it's saved, with a warning.
 - **On-call:** shifts run from Saturday to Monday midnight. An on-call shift doesn't use anyone's project capacity,
   but Alice's next weekend falls in her week of vacation, which was saved with a warning. The plugin's rule allows
-  shifts on Saturday and Sunday only: signed in as Bob, drag his shift onto a Tuesday, and it snaps back. The timeline
-  doesn't know plugins' texts yet, so it says "Something went wrong."; the plugin's text is in
-  `GET /scheduler/v1/plugins`.
+  shifts on Saturday and Sunday only: signed in as Bob, drag his shift onto a Tuesday, and it snaps back: "On-call
+  shifts only on Saturday and Sunday". The timeline reads the plugin's texts from `GET /scheduler/v1/plugins`, so the
+  text shows without the UI plugin too, and in German.
 - **Approvals:** in the Vacation workspace, go three weeks on. Bob's request is hatched, and its tooltip says it's
   waiting for approval. Signed in as Alice, right-click it and pick Approve or Decline, with a comment if you like:
   approved, it turns solid; declined, it leaves the timeline. Signed in as Bob, the menu offers no Approve or Decline:
@@ -177,10 +179,14 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 
   The plugin also adds a type of custom field and a kind of booking rule, with texts for their codes in English and
   German: `GET /scheduler/v1/plugins?locale=de` lists them. Each allocation in Projects has its project's ticket, such
-  as `APO-7`, in a field of the type `demo.ticket`: the API shows it, the timeline doesn't yet. The field's pattern is a
+  as `APO-7`, in a field of the type `demo.ticket`: the timeline shows it through the UI plugin. The field's pattern is a
   setting an admin writes, such as `A+-9+` (capital letters, a dash, digits): not a regular expression, which an admin
   could make slow or huge, but a pattern of the plugin's own that one pass matches. Signed in as Alice, saving `12` as
   an allocation's ticket answers 422 with the plugin's code, `demo.ticket.invalid`, at `fields.ticket`.
+- **The UI plugin:** in Projects, each allocation's ticket shows under its name and in its tooltip. Right-click a
+  booking and pick "Comments…": a dialog lists its comments and adds one. Chris, a viewer there, reads them, but adding
+  one is refused with the server's reason. Open the page with `?ui-plugins=off` to see the timeline without it: no
+  tickets and no "Comments…", but the plugin rule's text still shows, since it comes from the server.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

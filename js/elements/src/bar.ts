@@ -10,10 +10,15 @@ function isOccurrence(seriesId: unknown): boolean {
   return typeof seriesId === 'string' && seriesId !== '';
 }
 
-/** The bar's HTML: the name, encoded, after a repeat marker for an occurrence. */
-export function barHtml(name: string, seriesId: unknown, encode: (text: string) => string): string {
+/**
+ * The bar's HTML: the name, encoded, after a repeat marker for an occurrence; and under it `line`, a plugin's second
+ * line (M4 spec §10.2), already HTML. Bryntum lays the bar's content out in a row, so the two go in a column of their
+ * own.
+ */
+export function barHtml(name: string, seriesId: unknown, encode: (text: string) => string, line = ''): string {
   const text = encode(name);
-  return isOccurrence(seriesId) ? `<span class="os-repeat" aria-hidden="true">${REPEAT}</span>${text}` : text;
+  const named = isOccurrence(seriesId) ? `<span class="os-repeat" aria-hidden="true">${REPEAT}</span>${text}` : text;
+  return line === '' ? named : `<div class="os-bar-lines"><div class="os-bar-name">${named}</div>${line}</div>`;
 }
 
 /** The tooltip's HTML lines under the name: a request waits for approval; an occurrence is part of a series. */

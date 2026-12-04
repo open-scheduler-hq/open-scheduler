@@ -122,8 +122,8 @@
     const ZONES = ['local', 'America/New_York', 'Asia/Kolkata'];
     const $ = (id) => document.getElementById(id);
 
-    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local), so a view can be
-    // bookmarked.
+    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&ui-plugins=off), so
+    // a view can be bookmarked.
     const params = new URLSearchParams(location.search);
     const state = {
       locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
@@ -131,6 +131,7 @@
       workspace: params.get('workspace'),
       date: params.get('date'),
       zone: ZONES.includes(params.get('zone')) ? params.get('zone') : '',
+      uiPlugins: params.get('ui-plugins') !== 'off',
     };
     let user = null;
     let timeline = null;
@@ -157,6 +158,7 @@
       next.set('view', state.view);
       if (state.date) next.set('date', state.date);
       if (state.zone) next.set('zone', state.zone);
+      if (!state.uiPlugins) next.set('ui-plugins', 'off');
       history.replaceState(null, '', `?${next}`);
     }
 
@@ -285,6 +287,15 @@
       await start();
     });
 
+    // The demo's UI plugin (plugin-ui.js): tickets on Allocation bars and "Comments…" in the booking menu. Without it
+    // (?ui-plugins=off) the timeline looks as it does with no UI plugins; the server plugin's texts still show.
+    if (state.uiPlugins) {
+      try {
+        await import('/demo/plugin-ui.js');
+      } catch (error) {
+        console.error('The demo’s UI plugin did not load:', error);
+      }
+    }
     start();
   </script>
 </body>

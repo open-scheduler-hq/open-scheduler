@@ -440,6 +440,14 @@ describe('plugins’ texts', () => {
     expect(en.t('lab.nothing')).toBe('Something went wrong.');
   });
 
+  it('read as text: tags in a text are no markup', () => {
+    const en = createTranslator('en', {
+      messages: [{ 'lab.markup': '<b>Bold</b> & more {n}', 'lab.img': '<img src=x>' }],
+    });
+    expect(en.t('lab.markup', { n: 2 })).toBe('<b>Bold</b> & more 2');
+    expect(en.t('lab.img')).toBe('<img src=x>');
+  });
+
   it('take any key as a code, even one a plain object has', () => {
     const layer = JSON.parse('{"__proto__": "Proto", "lab.x": "X"}') as Record<string, string>;
     const en = createTranslator('en', { messages: [layer] });

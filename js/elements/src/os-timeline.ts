@@ -489,8 +489,12 @@ export class OsTimeline extends HTMLElement {
       },
       columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: 220, editable: false }],
       eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
-        barHtml(eventRecord.name ?? '', eventRecord.get('seriesId'), StringHelper.encodeHtml) +
-        this.#barExtra(eventRecord),
+        barHtml(
+          eventRecord.name ?? '',
+          eventRecord.get('seriesId'),
+          StringHelper.encodeHtml,
+          this.#barExtra(eventRecord),
+        ),
       features: {
         tree: true,
         cellEdit: false,

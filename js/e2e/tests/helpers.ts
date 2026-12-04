@@ -95,12 +95,33 @@ async function workspaceId(page: Page, name: string): Promise<string> {
   return found.id;
 }
 
-/** A booking, by its description, from October 2026 to January 2027. */
-export async function booking(page: Page, workspace: string, description: string): Promise<Booking> {
+/**
+ * A booking, by its description, from October 2026 to January 2027; when several share it, the one of the resource
+ * whose id is `resourceId`.
+ */
+export async function booking(
+  page: Page,
+  workspace: string,
+  description: string,
+  resourceId?: string,
+): Promise<Booking> {
   const window = 'from=2026-10-01T00:00:00Z&to=2027-01-31T00:00:00Z';
   const bookings = await items<Booking>(page, `bookings?workspace_id=${await workspaceId(page, workspace)}&${window}`);
-  const found = bookings.find((item) => item.description === description);
+  const found = bookings.find(
+    (item) =>
+      item.description === description &&
+      (resourceId === undefined || item.resources.some((share) => share.resource_id === resourceId)),
+  );
   if (!found) throw new Error(`no booking "${description}" in ${workspace}`);
+  return found;
+}
+
+/** A booking, by when it starts: for one without a description. */
+export async function bookingFrom(page: Page, workspace: string, start: string): Promise<Booking> {
+  const window = 'from=2026-10-01T00:00:00Z&to=2027-01-31T00:00:00Z';
+  const bookings = await items<Booking>(page, `bookings?workspace_id=${await workspaceId(page, workspace)}&${window}`);
+  const found = bookings.find((item) => Date.parse(item.start) === Date.parse(start));
+  if (!found) throw new Error(`no booking from ${start} in ${workspace}`);
   return found;
 }
 

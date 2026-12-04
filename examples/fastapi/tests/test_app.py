@@ -45,6 +45,21 @@ def test_the_page_loads_the_element(client: TestClient) -> None:
     assert 'src="/elements/os-elements.js"' in response.text
 
 
+def test_the_page_loads_the_ui_plugin_unless_told_not_to(client: TestClient) -> None:
+    page = client.get("/").text
+    assert "import('/demo/plugin-ui.js')" in page
+    assert "params.get('ui-plugins') !== 'off'" in page
+
+
+def test_the_ui_plugin_is_served_as_a_module_that_registers(client: TestClient) -> None:
+    response = client.get("/demo/plugin-ui.js")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+    assert response.headers["cache-control"] == "no-store"
+    assert "from '/elements/os-elements.js'" in response.text
+    assert "defaultRegistry.use(" in response.text
+
+
 def test_the_page_says_the_login_is_not_secure(client: TestClient) -> None:
     assert "not secure" in client.get("/").text
 

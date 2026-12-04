@@ -271,15 +271,29 @@ def check_weekdays(rule: RuleCheck) -> list[RuleViolation]:
 
 WEEKDAYS = RuleKind("demo.weekdays", WeekdayParams, check_weekdays)
 
+_DAY_NAMES = {
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+    "de": ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"),
+}
+
+
+def _days(locale: str) -> dict[str, str]:
+    """A text per weekday code: the UI reads each item of a list param as `<code>.<param>.<item>` (M4 spec §9.3), so
+    `{"days": ["sat", "sun"]}` reads "Saturday and Sunday"."""
+    return {f"demo.weekdays.outside.days.{day}": name for day, name in zip(DAYS, _DAY_NAMES[locale], strict=True)}
+
+
 # Every code the plugin answers with, in English (which every locale falls back to) and German.
 MESSAGES: dict[str, dict[str, str]] = {
     "en": {
         "demo.ticket.invalid": "A ticket looks like ABC-123",
         "demo.weekdays.outside": "On-call shifts only on {days}",
+        **_days("en"),
     },
     "de": {
         "demo.ticket.invalid": "Ein Ticket sieht so aus: ABC-123",
         "demo.weekdays.outside": "Bereitschaft nur am {days}",
+        **_days("de"),
     },
 }
 

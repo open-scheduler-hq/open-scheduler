@@ -147,12 +147,15 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
 /** Texts already warned about: a broken text warns once, however many translators read it. */
 const warned = new Set<string>();
 
+/** Our messages are text: `<b>` in one is two characters and a letter, not rich-text markup. */
+const AS_TEXT = { ignoreTag: true } as const;
+
 /** `text` as an ICU message, or undefined, with a warning, when it isn't one. */
 function parse(code: string, text: unknown, locale: Locale): IntlMessageFormat | undefined {
   let problem: unknown = 'not text';
   if (typeof text === 'string') {
     try {
-      return new IntlMessageFormat(text, locale);
+      return new IntlMessageFormat(text, locale, undefined, AS_TEXT);
     } catch (error) {
       problem = error;
     }
@@ -182,7 +185,7 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
   function compile(code: string): IntlMessageFormat {
     let format = compiled.get(code);
     if (!format) {
-      format = new IntlMessageFormat(catalog.get(code) ?? catalog.get('unknown') ?? code, locale);
+      format = new IntlMessageFormat(catalog.get(code) ?? catalog.get('unknown') ?? code, locale, undefined, AS_TEXT);
       compiled.set(code, format);
     }
     return format;
@@ -209,7 +212,9 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
     try {
       return String(compile('unknown').format({}));
     } catch {
-      return String(new IntlMessageFormat(messages[locale].unknown ?? 'unknown', locale).format({}));
+      return String(
+        new IntlMessageFormat(messages[locale].unknown ?? 'unknown', locale, undefined, AS_TEXT).format({}),
+      );
     }
   }
 
