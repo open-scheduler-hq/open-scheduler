@@ -106,9 +106,10 @@ def test_the_guide_tells_hosts_about_exporting_what_the_m4_spec_asks_it_to() -> 
         assert route in guide  # M4 spec §11.1
     for option in ("`locale`", "`headers=keys`", "`delimiter=semicolon`", "`decimal`", "`guard`", "`time_zone`"):
         assert option in guide  # §11.1
-    assert "run as a formula" in guide and "`csv.too_many_rows`" in guide  # §11.2, §11.5
+    assert "doesn't run it as a formula" in guide and "`csv.too_many_rows`" in guide  # §11.2, §11.5
     assert "shown once" in guide and "stored hashed" in guide and "busy/free" in guide  # §12.2, §12.5
-    assert "`include_private`" in guide and "`allow_private=True`" in guide and "`workspace.view_private`" in guide
+    assert "`include_private`" in guide and "`workspace.view_private`" in guide  # §12.3
+    assert "`IcsPlugin(allow_private=True)`" in guide  # §12.7: a host decides whether private data may leave
     assert "`get_user(tenant_id, user_id)`" in guide and "`AllowAll`" in guide  # §12.6
     assert "let `/v1/plugins/ics/f/` through" in guide  # §17: a host that wraps the mount in its own sign-in
     assert "keep your access logs private" in guide and "every few hours" in guide  # §18

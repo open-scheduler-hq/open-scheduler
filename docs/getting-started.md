@@ -1510,6 +1510,175 @@ defaultRegistry.use({
 The demo host's UI plugin, [`static/plugin-ui.js`](../examples/fastapi/static/plugin-ui.js), shows each allocation's
 ticket on its bar and in its tooltip, and lists and adds a booking's comments from its menu.
 
+## 14. Exporting
+
+Two built-in plugins send data out: `csv` exports bookings, resources and quota balances as CSV files, and `ics` serves
+calendar feeds that calendar apps subscribe to. They come with the library and are on unless you switch them off
+(`disabled_plugins=("csv", "ics")`), and `GET /v1/plugins` lists them. `ics` needs one more method on your hooks,
+below.
+
+**CSV.** Signed in, as the other routes are:
+
+| Route | Rows |
+|---|---|
+| `GET /v1/plugins/csv/bookings?workspace_id&from&to` | one per booking and resource; `status`, `booking_type_id` and `resource_id` filter them |
+| `GET /v1/plugins/csv/resources?workspace_id` | one per resource in the workspace's tree; without `workspace_id`, every resource of the tenant |
+| `GET /v1/plugins/csv/balances?quota_id&date` | one per subject of the quota, as `GET /v1/quotas/{id}/balances` gives them |
+
+Each also takes:
+
+- `locale` (`en`, `de`) for the column titles and texts
+- `headers=labels` (the default: column titles in the language) or `headers=keys` (stable keys, for programs)
+- `delimiter=semicolon`, which German spreadsheets expect (a comma by default)
+- `decimal`: `point`, or `comma`, the default with semicolons, so a German spreadsheet reads `7,5` hours as a number
+- `time_zone` for the times, the workspace's by default
+- `guard`: on by default with `headers=labels`, a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+  return gets a leading `'`, so a spreadsheet doesn't run it as a formula. Output for programs (`headers=keys`) has it
+  off, so their data arrives unchanged.
+
+A user exports what a list read gives them: bookings they may not view are left out, and so are the private fields
+they may not see. A field's column is there all the same, empty. Files are UTF-8 with a byte-order mark, so
+spreadsheets read them as UTF-8. More than 50,000 rows answers 422 `csv.too_many_rows` before anything is sent;
+`CsvPlugin(max_rows=…)` changes the limit. Continuing the example:
+
+```python
+import csv
+import io
+
+exporting = create_app("sqlite:///scheduler.db", HeaderHooks(), run_jobs=False)  # csv and ics are built in
+february = {"workspace_id": str(team.id), "from": "2027-02-01T00:00:00+01:00", "to": "2027-02-08T00:00:00+01:00"}
+
+
+def rows(text: str) -> list[dict[str, str]]:
+    return list(csv.DictReader(io.StringIO(text.removeprefix("\ufeff"))))  # after the byte-order mark
+
+
+with TestClient(exporting) as client:
+    answer = client.get("/v1/plugins/csv/bookings", params=february, headers=as_alice)
+    print(answer.headers["content-type"])  # text/csv; charset=utf-8
+    exported = rows(answer.text)
+    print([row["Booking type"] for row in exported])  # ['Vacation', 'Sick leave']
+    print(exported[1]["Start"], exported[1]["Note"])  # 2027-02-04 00:00 Back on Friday
+    for_dana = client.get("/v1/plugins/csv/bookings", params={**february, "headers": "keys"}, headers=as_dana)
+    print([(row["type"], row["start"]) for row in rows(for_dana.text)])  # [('Vacation', '2027-02-01 00:00')]
+```
+
+Dana, a viewer of Team, doesn't get Bob's sick day: she may not view it.
+
+**Calendar feeds.** A feed is a user's bookings as a calendar at a secret address, which Google Calendar, Outlook or
+Apple Calendar subscribe to. Nobody signs in when they fetch it, so the address is the key. Its secret is shown once,
+when the feed is made or rotated, and stored hashed; it reads that one feed and nothing else, and isn't a token for the
+API. Signed in:
+
+- `POST /v1/plugins/ics/feeds` makes one: `name`, `workspace_ids` (none means every workspace the owner may view),
+  `mine` (only the owner's own bookings; on by default), `resource_ids`, `booking_type_ids`, `statuses`, `details`,
+  `include_private` and `locale`
+- `GET /v1/plugins/ics/feeds` lists your feeds; with `?all=true`, a tenant admin's lists everyone's
+- `PATCH` and `DELETE /v1/plugins/ics/feeds/{id}` change and remove one, and `POST …/{id}/rotate` gives it a new
+  address. The old address answers 404 at once. A tenant admin may delete anyone's feed, to revoke it.
+
+A feed is busy/free by default: every booking is "Busy" and nothing else. With `details`, an event says its type and
+resources, its description and the custom fields the owner may see, and a booking the owner may not view in detail is
+its private block, as on the timeline. Private data stays home unless you allow it: a feed's events go to a third party,
+the subscriber's calendar provider, and sick leave is health data. So even with `details`, a booking of a private type
+is only its label and private fields are left out, unless the feed has `include_private`. That needs
+`workspace.view_private` in each of the feed's workspaces, and `IcsPlugin(allow_private=True)`; by default it answers
+422.
+
+**`get_user`.** A feed is read as its owner is now, with their current groups and roles, long after they made it and
+without a request from them. So `ics` needs one more method on your hooks, `get_user(tenant_id, user_id)`: the user as
+`get_current_user` would give them, or None for one who's gone, whose feeds then answer 404. Without it, `ics` leaves
+itself out: `GET /v1/plugins` doesn't list it and its routes aren't served. `AllowAll`, for scripts and tests, takes any
+id as a user. Plugins ask through `scheduler.get_user(tenant_id, user_id)`. Continuing the example:
+
+```python
+from open_scheduler.data_out import IcsPlugin
+
+
+class FeedHooks(HeaderHooks):  # for this example only, as HeaderHooks is
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        return {user.id: user for user in (alice, bob, dana)}.get(user_id)  # as your app knows them now
+
+
+feeding = create_app(
+    "sqlite:///scheduler.db",
+    FeedHooks(),
+    plugins=[IcsPlugin(past_days=7)],  # in place of the built-in, with a setting of its own
+    run_jobs=False,
+    clock=lambda: datetime(2027, 1, 25, tzinfo=BERLIN),  # fixed, so that this example's dates stay in the window
+)
+
+
+def summaries(calendar: str) -> list[str]:
+    return [line.removeprefix("SUMMARY:") for line in calendar.splitlines() if line.startswith("SUMMARY:")]
+
+
+with TestClient(feeding) as client:
+    made = client.post("/v1/plugins/ics/feeds", json={"name": "Bob", "workspace_ids": [str(team.id)]}, headers=as_bob)
+    feed = made.json()
+    print(made.status_code, feed["path"].startswith("/v1/plugins/ics/f/"))  # 201 True
+    print(summaries(client.get(feed["path"]).text))  # ['Busy', 'Busy', 'Busy']
+    client.patch(f"/v1/plugins/ics/feeds/{feed['id']}", json={"details": True}, headers=as_bob)
+    print(summaries(client.get(feed["path"]).text))  # ['Vacation: Bob', 'Absent', 'On call: Bob']
+    print("url" in client.get(f"/v1/plugins/ics/feeds/{feed['id']}", headers=as_bob).json())  # False
+    private = client.patch(f"/v1/plugins/ics/feeds/{feed['id']}", json={"include_private": True}, headers=as_bob)
+    print(private.status_code, [error["code"] for error in private.json()["errors"]])  # 422 ['ics.private_not_allowed']
+    rotated = client.post(f"/v1/plugins/ics/feeds/{feed['id']}/rotate", headers=as_bob).json()
+    print(client.get(feed["path"]).status_code, client.get(rotated["path"]).status_code)  # 404 200
+```
+
+The feed shows Bob's bookings from 7 days back, so not his January vacation. His sick day is "Absent" even with
+details, because the feed doesn't have `include_private`.
+
+The defaults are `IcsPlugin(past_days=30, future_days=365, max_events=5_000, max_feeds_per_user=50,
+allow_private=False)`: a feed shows the bookings from 30 days back to 365 ahead (at most 400 days together), and at most
+5,000 of them, those nearest to now. Making or rotating a feed answers `url`, built from the request's own URL, and
+`path`, relative to the API's mount, for a host behind a proxy that knows its public address better.
+
+**Serving feeds.**
+
+- If you wrap the mount in your own sign-in, such as a middleware that answers 401 without a session, let
+  `/v1/plugins/ics/f/` through: calendar apps send no cookies. The rest of the mount still asks your hooks who the user
+  is.
+- Access logs record paths, and a feed's path is its key: keep your access logs private, or leave the paths under
+  `/v1/plugins/ics/f/` out of them.
+- Calendar apps refresh on their own schedule. A feed asks for every 15 minutes, but Google refreshes subscriptions
+  every few hours and ignores that, so a change may take that long to show. A fetch answers with an `ETag` and
+  `Cache-Control: private, max-age=300`, and a matching `If-None-Match` gets 304.
+
+**In plugins.** A plugin that sends bookings elsewhere names a private block as the timeline and the feeds do:
+`private_block_id(booking_id)`, from `open_scheduler.plugins`, is the block's id, which doesn't reveal the booking's.
+
+**In the UI.** `@open-scheduler/elements` brings a UI plugin for each. "Export CSV" (`csv.export`) saves the bookings of
+the range on screen, in the view's language and time zone. "Subscribe" (`ics.subscribe`) makes a feed of the workspace
+and shows its address once, with a copy button and a link that opens a calendar app. Each shows only where
+`GET /v1/plugins` lists its server plugin. A toolbar action of yours with the same id takes the built-in's place:
+
+```ts
+import { defaultRegistry } from '@open-scheduler/core';
+
+defaultRegistry.use({
+  name: 'my-export',
+  register(registry) {
+    registry.add('toolbarActions', {
+      id: 'csv.export', // in place of the built-in "Export CSV"
+      plugin: 'my-export',
+      requires: 'csv',
+      label: 'ui.csv.export',
+      run(ctx) {
+        window.open(`/reports/bookings?workspace=${ctx.workspaceId}`); // a report page of your own
+      },
+    });
+  },
+});
+```
+
+"Export CSV" fetches the file through the element's API client, so cookies and sign-in by header both work. When the API
+is on another origin, CORS hides the file's name in `Content-Disposition` unless the API's answers say
+`Access-Control-Expose-Headers: Content-Disposition`; without it the file is saved as `bookings.csv`. To report a
+refused or failed request as the built-ins do, `@open-scheduler/core` exports `problemFromResponse(response, body)` and
+`networkProblem(error)`, whose problems the translator's `formatProblem` puts in words.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
