@@ -258,7 +258,7 @@ test('a plugin’s change while the user drags a bar shows once the bar is dropp
   await expect.poll(async () => Math.round((await center(imaging)).x - from.x)).toBe(0);
 });
 
-for (const display of ['block', 'inline-block', 'grid'] as const) {
+for (const display of ['block', 'inline-block', 'grid', 'flex'] as const) {
   test(`in a page that makes the element display: ${display}, the toolbar and the timeline stay inside it`, async ({
     page,
   }) => {
@@ -282,6 +282,12 @@ for (const display of ['block', 'inline-block', 'grid'] as const) {
     expect(timeline.y).toBeGreaterThanOrEqual(bar_.y + bar_.height - 1);
     expect(timeline.y + timeline.height).toBeLessThanOrEqual(element.y + element.height + 1);
     expect(timeline.height).toBeGreaterThan(400);
+    // Side to side too: as wide as the element, never as wide as Bryntum's rows, which are many screens wide.
+    for (const part of [bar_, timeline]) {
+      expect(part.x).toBeGreaterThanOrEqual(element.x - 1);
+      expect(part.x + part.width).toBeLessThanOrEqual(element.x + element.width + 1);
+      expect(part.width).toBeGreaterThan(element.width - 4);
+    }
     // It still shows the week asked for.
     await expect(await bar(page, await booking(page, 'Lab equipment', 'Cell imaging'), 'Microscope 1')).toBeVisible();
   });

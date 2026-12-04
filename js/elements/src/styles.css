@@ -11,11 +11,14 @@
 }
 
 /* The toolbar, then the timeline, which takes the height left: a column inside the element, so the `display` a page
-   gives the element (block, grid, …) doesn't change how the two share it. */
+   gives the element (block, grid, flex, …) doesn't change how the two share it. `min-width: 0`: when the element is a
+   grid or a flex container, the column is its item, and an item is at least as wide as its content by default; Bryntum
+   gives its rows the time axis's full width, many screens wide (docs/bryntum.md). */
 .os-frame {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
 }
 
 .os-root {
