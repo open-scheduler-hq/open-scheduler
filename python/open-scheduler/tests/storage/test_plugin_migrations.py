@@ -96,11 +96,13 @@ def test_a_switched_off_plugin_is_not_migrated(empty_engine: Engine) -> None:
     assert not {name for name in tables(empty_engine) if name.startswith("osp_")}
 
 
-def test_plugins_with_nesting_names_stop_migrating(empty_engine: Engine) -> None:
+def test_a_plugin_whose_name_has_an_underscore_stops_migrating(empty_engine: Engine) -> None:
+    """Its tables `osp_notes_x_…` would start like `notes`' (review I5): nothing is migrated."""
+
     class NotesX:
         OPEN_SCHEDULER_NAME = "notes_x"
         OPEN_SCHEDULER_REQUIRES = ">=0"
 
-    with pytest.raises(PluginError, match="'notes_x'"):
+    with pytest.raises(PluginError, match=r"OPEN_SCHEDULER_NAME.*'notes_x'"):
         migrate(empty_engine, plugins=[NOTES, NotesX()], load_entry_points=False)
     assert tables(empty_engine) == set()

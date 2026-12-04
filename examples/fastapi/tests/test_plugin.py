@@ -161,14 +161,16 @@ def test_deleting_a_booking_deletes_its_comments(host: TestClient, scheduler: Sc
 
 
 def test_alices_decision_on_bobs_vacation_becomes_a_comment(app: FastAPI, host: TestClient, report: SeedReport) -> None:
-    """Done when 3: the handler hears the approval and comments as the plugin."""
+    """Done when 3: the handler hears the approval and comments as the plugin. Not with Alice's comment: everyone who
+    may see the booking reads the plugin's comments, and the core shows a decision's comment only to those involved and
+    to approvers (M3), in the booking's history."""
     request = report.requests["bob_vacation"].id
     approved = as_user(host, "alice").post(f"{API}/bookings/{request}/approve", json={"comment": "Enjoy!"})
     assert approved.status_code == 200, approved.text
     assert comments(host, request) == []  # not yet: the worker runs the handler
     assert scheduler_of(app).run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
-    assert comments(host, request) == [("plugin:demo", "alice approved this booking: Enjoy!")]
-    assert comments(as_user(host, "bob"), request) == [("plugin:demo", "alice approved this booking: Enjoy!")]
+    assert comments(host, request) == [("plugin:demo", "alice approved this booking")]
+    assert comments(as_user(host, "bob"), request) == [("plugin:demo", "alice approved this booking")]
 
 
 def test_the_handler_skips_a_booking_deleted_before_it_ran(scheduler: Scheduler, report: SeedReport) -> None:
@@ -190,7 +192,7 @@ def test_the_handler_comments_once_on_an_event_it_hears_twice(scheduler: Schedul
         job.status, job.run_at, job.locked_until, job.finished_at = "queued", datetime.now(UTC), None, None
         session.commit()
     assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
-    assert stored_comments(scheduler) == [("plugin:demo", "alice declined this booking: Team offsite that week")]
+    assert stored_comments(scheduler) == [("plugin:demo", "alice declined this booking")]
 
 
 # --- the commands (done when 4) -------------------------------------------------------------------------------------
@@ -247,7 +249,7 @@ def test_a_worker_of_its_own_runs_the_handler_and_stops_on_sigterm(database_url:
             while not stored_comments(deciding):  # the worker checks for new jobs every 5 seconds
                 assert time.monotonic() < deadline, "the worker didn't run the handler"
                 time.sleep(0.1)
-            assert stored_comments(deciding) == [("plugin:demo", "alice approved this booking: Enjoy!")]
+            assert stored_comments(deciding) == [("plugin:demo", "alice approved this booking")]
         finally:
             deciding.db.engine.dispose()
         process.send_signal(signal.SIGTERM)

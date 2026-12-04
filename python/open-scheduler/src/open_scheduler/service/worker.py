@@ -154,7 +154,7 @@ class Worker:
         while (job := self._todo.get()) is not None:
             try:
                 jobs.run(self._scheduler, job)
-            except (Exception, SystemExit):  # the outcome wasn't recorded: the claim holds until its lease runs out
+            except BaseException:  # the outcome wasn't recorded: the claim holds until its lease runs out
                 _log.exception("the worker could not record how job %s went; it runs again after its lease", job.id)
             finally:
                 with self._idle:

@@ -118,7 +118,7 @@ A plugin is a module or an object with these attributes and any of the hooks in 
 
 | Attribute | Meaning |
 |---|---|
-| `OPEN_SCHEDULER_NAME` | **new, required:** the plugin's name, `[a-z][a-z0-9_]{1,31}`; an installed plugin's entry point has the same name |
+| `OPEN_SCHEDULER_NAME` | **new, required:** the plugin's name, `[a-z][a-z0-9]{1,31}`, without underscores, so that `osp_<name>_` starts one plugin's tables only and `<name>_` its operation ids; an installed plugin's entry point has the same name |
 | `OPEN_SCHEDULER_REQUIRES` | the core versions it supports, as in M1 (`">=0.1,<0.2"`) |
 | `OPEN_SCHEDULER_VERSION` | optional; for an installed plugin, the version of its distribution is the default |
 
@@ -221,6 +221,9 @@ handlers aren't listed: only the server needs them.
   - asks `session.authorize(action, target, workspace_id=...)`, which raises 403 like the services
   - reads and writes its own tables with `session.read()` and `session.write()`, which give a SQLAlchemy session with
     the tenant filter, in a transaction (a write takes the same locks as the core's writes)
+  - calls the services before or after a `session.write()`, not inside it: each service call is a transaction of its
+    own, so a write can't start inside another operation in the thread, nor a read inside a write (`RuntimeError`);
+    `session.authorize` and `queue()` join the write
   - queues its jobs inside a write (§4.1)
 - Errors are the core's: a plugin raises the `SchedulerError` subclasses in `open_scheduler.errors` (`NotFound`,
   `Forbidden`, `ValidationFailed`, `Conflict`, …) with its own codes in its namespace.
@@ -281,7 +284,8 @@ The fixes deferred from M3 part D, which matter now that plugins add job kinds:
 - **A worker claims only kinds it knows** (M3 minor M2). A job of a kind that no running process knows waits, and a
   rolling deploy or an API process without the plugin no longer fails it. The daily prune marks `failed` a job that has
   been due for more than 30 days without being claimed: no worker knows its kind.
-- **Anything a job raises fails the attempt**, `SystemExit` included (M3 minor M1). The pool thread keeps running.
+- **Anything a job raises fails the attempt**, any `BaseException` included (`SystemExit`, M3 minor M1; asyncio's
+  `CancelledError`). The pool thread keeps running. Only Ctrl+C on the main thread ends `run_due_jobs`.
 - **The claiming loop survives an error** in one cycle: it logs it, waits 5 s and goes on (M3 minor M9).
   `worker_running` is true only while that loop runs.
 
@@ -334,7 +338,8 @@ Preset roles are data (M3 §3.2): a plugin installed later can't change roles th
   automatic tenant filter covers them (M1 §4.4). Its table names start with `osp_<name>_`.
 - **A table without the tenant filter** must say so: its model also takes the `SystemTable` mixin, and plugin code
   reads it only through `scheduler.system_read()` (§3). An `osp_<name>_` model that is neither tenant-scoped nor a
-  `SystemTable` stops startup, so a plugin can't lose the filter by forgetting a mixin.
+  `SystemTable` stops startup, so a plugin can't lose the filter by forgetting a mixin. So does a table on the base
+  without a model (a plain `Table`), which the filter, covering models, would miss.
 - **References to the core's rows:** a plugin table may have a foreign key to a core table only if it cascades on delete
   (`ON DELETE CASCADE`), with the tenant in the key as the core's own keys have it. The database then deletes the
   plugin's rows with the core's row, also when a workspace's deletion removes its bookings. A plain foreign key would

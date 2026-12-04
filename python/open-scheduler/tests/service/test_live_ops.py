@@ -3,6 +3,8 @@ before the change into how it looks after, worked out from the event's data, cha
 from a booking query. Nothing when the view doesn't change; `reload` for what the ops don't carry; `forbidden` and
 `gone` end the stream."""
 
+import contextvars
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -397,7 +399,14 @@ def test_the_timelines_last_seq_is_read_before_anything_else(
         if started or not state.is_select or Workspace not in {mapper.class_ for mapper in state.all_mappers}:
             return
         started.append(True)  # before the write, which runs through here too
-        made.append(book(setup, team.meeting, at(9), at(10), team.room).id)
+
+        def another_request() -> None:
+            made.append(book(setup, team.meeting, at(9), at(10), team.room).id)
+
+        # another request's write commits meanwhile, on a thread of its own: not inside the timeline's read
+        writer = threading.Thread(target=contextvars.Context().run, args=(another_request,))
+        writer.start()
+        writer.join(10)
 
     event.listen(OSSession, "do_orm_execute", write_first)
     try:

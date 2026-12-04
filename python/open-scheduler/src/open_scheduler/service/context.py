@@ -53,6 +53,26 @@ WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
+_NESTED_WRITE: Final = (
+    "a write can't start inside another operation in this thread: call the services before or after your "
+    "session.write() or session.read(). Each service call is a transaction of its own; session.authorize and queue() "
+    "join yours"
+)
+_NESTED_READ: Final = (
+    "a read can't start inside a write in this thread: call the services before or after your session.write(). Each "
+    "service call is a transaction of its own, which wouldn't see your write's changes; session.authorize and queue() "
+    "join yours"
+)
+
+
+def _refuse_nesting(write: bool) -> None:
+    """One transaction at a time in a thread (review of M4 part A, I3): a second one, on another connection, waits out
+    SQLite's lock on the first, or on PostgreSQL commits apart from it and can wait forever on a row it locked. A write
+    can't start inside any operation, nor a read inside a write; a read inside a read is harmless."""
+    outer = _operation.get()
+    if outer is not None and (write or outer.info.get(WRITE_KEY)):
+        raise RuntimeError(_NESTED_WRITE if write else _NESTED_READ)
+
 
 # What booking checks are asked about: a stored booking, a booking as it would be saved, or a series' template.
 BookingTarget = BookingOut | BookingDraft | SeriesOut
@@ -90,6 +110,9 @@ class Context:
 
     @contextmanager
     def read(self) -> Generator[OSSession]:
+        """One read, with the tenant filter, closed without a commit. `RuntimeError` inside a write in this thread
+        (`_refuse_nesting`)."""
+        _refuse_nesting(write=False)
         s = self.db.session(self.tenant_id)
         s.info[CONTEXT_KEY] = self
         token = _operation.set(s)
@@ -108,7 +131,10 @@ class Context:
         (M2 spec §8.5). The events the write recorded are numbered and stored right before the commit, as its last
         step; after a commit with events, the database tells its listeners (M3 spec §5.1, §6.4), and after one that
         queued jobs, this process's worker (§7.2).
+
+        `RuntimeError` inside another operation in this thread (`_refuse_nesting`).
         """
+        _refuse_nesting(write=True)
         s = self.db.session(self.tenant_id)
         s.info[CONTEXT_KEY] = self
         s.info[WRITE_KEY] = True

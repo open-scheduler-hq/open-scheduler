@@ -168,8 +168,9 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   ```
 
   Dana, a viewer there, reads the comments (`GET` the same address) but may not add one: 403. As Alice, approve or
-  decline Bob's request: within seconds the plugin comments on it, "alice approved this booking", with her comment.
-  Deleting a booking deletes its comments.
+  decline Bob's request: within seconds the plugin comments on it, "alice approved this booking". Not with her
+  comment: everyone who may see the booking reads the plugin's comments, and the core shows a decision's comment only
+  to those involved and to approvers, in the booking's history. Deleting a booking deletes its comments.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

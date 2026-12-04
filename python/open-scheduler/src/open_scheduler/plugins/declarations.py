@@ -34,8 +34,9 @@ __all__ = [
     "PluginRoutes",
 ]
 
-NAME: Final = re.compile(r"[a-z][a-z0-9_]{1,31}")
-"""A plugin's name: a lowercase letter, then 1 to 31 lowercase letters, digits or underscores."""
+NAME: Final = re.compile(r"[a-z][a-z0-9]{1,31}")
+"""A plugin's name: a lowercase letter, then 1 to 31 lowercase letters or digits. No underscores, so that `osp_<name>_`
+starts one plugin's tables only, whichever others are installed, and `<name>_` its operation ids."""
 
 THING: Final = re.compile(r"[a-z][a-z0-9_]*")
 """What follows `<plugin>.` in the name of a permission, action, job kind or event handler."""

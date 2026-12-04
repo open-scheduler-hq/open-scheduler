@@ -1106,7 +1106,7 @@ def may_share(check: AuthCheck) -> bool:
 def tell_the_chat(handling: Handling) -> None:
     event = handling.event  # as the log has it, private fields included: a handler is your own server code
     verb = "approved" if event.type == "booking.approved" else "declined"
-    chat_messages.append(f"{event.actor} {verb} a booking" + (f": {event.comment}" if event.comment else ""))
+    chat_messages.append(f"{event.actor} {verb} a booking")  # not event.comment: the core shows it to fewer people
 
 
 class ChatPlugin:
@@ -1154,10 +1154,10 @@ print(chat_messages)  # ['bob shared a booking: Skiing']
 
 Bob's first try is refused because Team's preset roles predate the plugin; Dana's because she's a viewer.
 
-**Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters, digits or
-underscores) is its namespace. Its permissions, actions, job kinds and handlers are named `<name>.<thing>`, its tables
-`osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI document under the tag
-`plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, are taken
+**Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters or digits,
+without underscores) is its namespace. Its permissions, actions, job kinds and handlers are named `<name>.<thing>`, its
+tables `osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI document under the
+tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, are taken
 (`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and so does anything a plugin
 adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the active plugins to any
 signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's distribution version)
@@ -1167,10 +1167,13 @@ and what they add, so a UI can tell which features the server has.
 problems for errors; a route made some other way stops startup. A route takes `Session`, the request's
 `SchedulerSession`. Its services check permissions as always, `session.authorize(action, target)` raises 403 as they
 do, and `session.read()` and `session.write()` give a SQLAlchemy session on the plugin's tables, with the tenant
-filter, in a transaction. Raise the errors in `open_scheduler.errors` (`NotFound`, `Forbidden`, `ValidationFailed`,
-`Conflict`, …) with codes in your namespace. `public_router()` makes routes without a user, a tenant or any of your
-hooks, for what a request proves by itself, such as a secret in its URL. They take `Public`, and read with
-`scheduler.system_read()`, which has no tenant.
+filter, in a transaction. Each service call is a transaction of its own, so call the services before or after your
+`session.write()`, not inside it, where only `session.authorize` and `queue()` join yours: a service call there raises
+`RuntimeError` at once, as on a connection of its own it would wait out SQLite's lock or commit apart from your write
+on PostgreSQL. Inside `session.read()`, the services' reads work. Raise the errors in `open_scheduler.errors`
+(`NotFound`, `Forbidden`, `ValidationFailed`, `Conflict`, …) with codes in your namespace. `public_router()` makes
+routes without a user, a tenant or any of your hooks, for what a request proves by itself, such as a secret in its
+URL. They take `Public`, and read with `scheduler.system_read()`, which has no tenant.
 
 **Permissions and actions.** A `Permission` names the presets that include it; `owner` includes every permission.
 Roles accept the active plugins' permissions, and `GET /v1/roles/permissions` lists them with the core's. Preset roles
@@ -1203,7 +1206,7 @@ with chatting.session(tenant_id="default", user=alice) as s:
 
 print(len(chat_messages))  # 1
 print(chatting.run_due_jobs())  # JobsRun(done=1, retried=0, failed=0)
-print(chat_messages[-1])  # alice declined a booking: Release week
+print(chat_messages[-1])  # alice declined a booking
 ```
 
 `handling.event` is the event as the log has it, private fields included: a handler is your own server code.
@@ -1216,16 +1219,16 @@ but two plugins can still feed each other, each writing what the other hears: ma
 `JobKind`s run the same way. `queue(s, kind, payload)` queues one inside a `session.write()`, so a write that rolls
 back queues nothing; raising `Retry`, or anything else, fails the attempt, and `GiveUp` fails the job at once.
 
-**Tables.** A plugin keeps its data in tables of its own: models on the library's `Base` with the `Record` mixin, so
-the tenant filter covers them, named `osp_<name>_…`. A table without the filter must say so with the `SystemTable`
-mixin, and is read only through `system_read()`; startup stops for an `osp_<name>_` model that is neither. The
-`migrations()` hook returns the directory of the plugin's Alembic revisions. The library supplies the environment,
-and each plugin has its own history, in `osp_<name>_alembic_version`. `migrate(engine)` and
-`open-scheduler db upgrade` bring the core's tables up to date, then each active plugin's. `migrate()` takes `plugins=`
-as `create_app()` does, and `schema_diff(engine, plugin=name)` checks a plugin's models against its revisions in your
-tests. The demo
-host's plugin keeps comments on bookings: [`plugin.py`](../examples/fastapi/src/demo_host/plugin.py) and its first
-revision, [`plugin_migrations/0001_comments.py`](../examples/fastapi/src/demo_host/plugin_migrations/0001_comments.py).
+**Tables.** A plugin keeps its data in tables of its own: models on the library's `Base` with the `Record` mixin, so the
+tenant filter covers them, named `osp_<name>_…`. A table without the filter must say so with the `SystemTable` mixin,
+and is read only through `system_read()`; startup stops for an `osp_<name>_` model that is neither, and for a plain
+`Table` on the `Base`, which the filter, covering models, would miss. The `migrations()` hook returns the directory of
+the plugin's Alembic revisions. The library supplies the environment, and each plugin has its own history, in
+`osp_<name>_alembic_version`. `migrate(engine)` and `open-scheduler db upgrade` bring the core's tables up to date, then
+each active plugin's. `migrate()` takes `plugins=` as `create_app()` does, and `schema_diff(engine, plugin=name)` checks
+a plugin's models against its revisions in your tests. The demo host's plugin keeps comments on bookings:
+[`plugin.py`](../examples/fastapi/src/demo_host/plugin.py) and its first revision,
+[`plugin_migrations/0001_comments.py`](../examples/fastapi/src/demo_host/plugin_migrations/0001_comments.py).
 
 Its key to the booking holds the tenant, as the core's own keys do, and cascades (`ON DELETE CASCADE`): the database
 deletes a booking's comments with the booking, also when deleting a workspace deletes its bookings. A plain key would

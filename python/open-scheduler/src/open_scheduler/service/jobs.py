@@ -17,6 +17,7 @@ a process without a plugin leaves that plugin's jobs to one with it (§4.3).
 
 import logging
 import random
+import threading
 import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -340,9 +341,11 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     the lease ran out and another claim took the job over). The worker and `Scheduler.run_due_jobs` run jobs here.
 
     The job runs with a context of its own tenant, acting as `SYSTEM_USER` (a plugin's kind: as `plugin:<name>`) without
-    hooks. Anything it raises fails the attempt and is logged, `SystemExit` included, so a bug in a kind, or a database
-    that's briefly gone, costs a retry, never the worker; `GiveUp` fails the job at once; `KeyboardInterrupt` ends the
-    call. A job of a kind the scheduler doesn't know (it was claimed, then the kind went away) fails."""
+    hooks. Anything it raises fails the attempt and is logged, `BaseException`s included (`SystemExit`, asyncio's
+    `CancelledError`, …), so a bug in a kind, or a database that's briefly gone, costs a retry, never the worker's
+    thread; `GiveUp` fails the job at once. Only `KeyboardInterrupt` on the main thread, Ctrl+C while
+    `Scheduler.run_due_jobs` runs, ends the call: the claim holds until its lease runs out, then the job runs again. A
+    job of a kind the scheduler doesn't know (it was claimed, then the kind went away) fails."""
     from .context import Context  # context.py imports this module (`queued`)
 
     db = scheduler.db
@@ -360,7 +363,9 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     except Retry as error:
         _log.info("job %s (%s) of tenant %r runs again: %s", job.id, job.kind, job.tenant_id, error)
         return _again(db, kind, job, str(error), ctx.now(), error.not_before)
-    except (Exception, SystemExit) as error:  # SystemExit from a job ends the attempt, not the worker's thread
+    except BaseException as error:
+        if isinstance(error, KeyboardInterrupt) and threading.current_thread() is threading.main_thread():
+            raise  # Ctrl+C; elsewhere, only the job itself can raise it (a signal goes to the main thread)
         _log.exception("job %s (%s) of tenant %r failed on attempt %d", job.id, job.kind, job.tenant_id, job.attempt)
         return _again(db, kind, job, f"{type(error).__name__}: {error}", ctx.now(), None)
     return "done" if finish(db, job, ctx.now()) else "lost"

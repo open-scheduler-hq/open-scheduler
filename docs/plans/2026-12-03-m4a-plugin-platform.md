@@ -56,7 +56,7 @@ M1's to M3's specs and plans stay binding wherever this plan is silent.
   - `just gen-client` after API changes
   - nothing committed before the Fable review
   - commits as `tony158`, with sign-off and no co-author trailer
-- **Plugin names:** `^[a-z][a-z0-9_]{1,31}$` and not in `RESERVED`.
+- **Plugin names:** `^[a-z][a-z0-9]{1,31}$` (no underscores: final review I5) and not in `RESERVED`.
 - **Contributions:** named `<plugin>.<thing>`, `thing` matching `^[a-z][a-z0-9_]*$`.
   - Permission, action, job-kind and handler names are at most 64 characters: the `PermissionName` limit and the
     `os_job.kind` column.
@@ -181,7 +181,7 @@ docs/getting-started.md          13. Plugins (part A); docs/roadmap.md; openapi.
 **Files:**
 - Source:
   - `plugins/declarations.py` (new). `PluginError(RuntimeError)`, the base of `IncompatiblePluginError`.
-    - `NAME = re.compile(r"[a-z][a-z0-9_]{1,31}")`, `THING = re.compile(r"[a-z][a-z0-9_]*")`.
+    - `NAME = re.compile(r"[a-z][a-z0-9]{1,31}")` (final review I5), `THING = re.compile(r"[a-z][a-z0-9_]*")`.
     - `RESERVED: frozenset[str]` holds:
       - every first segment of the core's error codes (the keys of `js/core/src/i18n/en.json`)
       - the event kinds (`EVENT_ACTIONS`), and the prefixes of `PERMISSIONS`, `ACTIONS` and the core job kinds
@@ -240,8 +240,8 @@ class Action:
       plugin by its `OPEN_SCHEDULER_NAME`.
     - **Replacing:** an `extra` plugin with a built-in's name replaces that built-in.
     - **Names:** `OPEN_SCHEDULER_NAME` is required and checked against `NAME` and `RESERVED`. An entry point's name
-      must equal its plugin's. Two plugins with one name stop startup, both named in the error. So do two active
-      names whose table prefixes nest (`osp_demo_` and `osp_demo_x_`).
+      must equal its plugin's. Two plugins with one name stop startup, both named in the error. (Final review I5:
+      names have no underscores, so no two plugins' table prefixes nest.)
     - **Versions:** `OPEN_SCHEDULER_VERSION`; otherwise an entry point's distribution version; for the built-ins,
       `__version__`; otherwise None.
     - **`unavailable(hooks)`** is asked only when `hooks` isn't None. A reason is logged at WARNING and the plugin is
@@ -273,7 +273,7 @@ class ActivePlugin:
     - a missing, malformed or reserved name
     - two plugins with one name
     - an entry point named otherwise than its plugin
-    - nesting names
+    - a name with an underscore (final review I5)
     - a contribution outside the namespace or of a bad form
     - a duplicate name within one kind
     - a job kind and a handler with one name
@@ -344,7 +344,7 @@ class ActivePlugin:
     - `revisions` shows both histories
     - `downgrade_plugin(…, "notes", "base")` drops notes' tables and leaves the core's; migrating again restores them
     - a switched-off plugin isn't migrated
-    - two plugins with nesting names stop `migrate()`
+    - a plugin whose name has an underscore stops `migrate()`
   - `tests/plugins/test_model_checks.py` (new): the three refusals, with models on a `DeclarativeBase` of the test's
     own and `_mappers` patched; a valid `Record` model and a valid `SystemTable` pass.
   - `tests/storage/test_plugin_tables.py` (new):

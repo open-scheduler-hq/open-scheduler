@@ -8,7 +8,7 @@
   permission). A tenant whose roles predate the plugin gets it with `POST /v1/roles/presets`.
 - **An action**, `demo.comment`: the user holds the permission and may see the booking.
 - **An event handler**, `demo.decisions`, run by the worker: it comments on a booking when someone approves or
-  declines it, with their comment. It hears each event at least once, so it keeps the event's id and comments once.
+  declines it. It hears each event at least once, so it keeps the event's id and comments once.
 
 The demo host and `demo-seed` run it. A worker of its own, and the migrations, name it:
 
@@ -112,15 +112,16 @@ COMMENTING = Action("demo.comment", may_comment)
 
 
 def _comment_on_decision(handling: Handling) -> None:
-    """`<user> approved this booking`, or declined, and their comment after a colon. Once per event, though a handler
-    may hear one twice; nothing for a booking deleted since."""
+    """`<user> approved this booking`, or declined. Once per event, though a handler may hear one twice; nothing for a
+    booking deleted since. Not the decision's comment: everyone who may see the booking reads these comments, and the
+    core shows that one only to those involved and to approvers (M3 spec), in the booking's history."""
     event, session = handling.event, handling.session
     try:
         session.bookings.get(event.subject_id)
     except NotFound:
         return
     verb = "approved" if event.type == "booking.approved" else "declined"
-    text = f"{event.actor} {verb} this booking" + (f": {event.comment}" if event.comment else "")
+    text = f"{event.actor} {verb} this booking"
     with session.write() as s:
         if s.scalar(select(Comment.id).where(Comment.event_id == event.id)) is None:
             s.add(Comment(booking_id=event.subject_id, author=session.user.id, text=text, event_id=event.id))

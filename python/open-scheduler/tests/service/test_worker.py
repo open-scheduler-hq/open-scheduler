@@ -2,6 +2,7 @@
 and checking every few seconds for the rest, surviving jobs that raise and a database that's briefly gone, stopping
 after the jobs it runs, and pruning at start."""
 
+import asyncio
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -124,18 +125,28 @@ def test_the_worker_outlives_a_database_that_is_briefly_gone(
     assert caplog.text.count("could not claim jobs") == 1  # the first failure in a row; the rest go to debug
 
 
-def test_a_job_raising_system_exit_fails_its_attempt_and_the_worker_goes_on(
-    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+class Stopped(BaseException):
+    """A BaseException of a job's own, as some libraries define them."""
+
+
+@pytest.mark.parametrize(
+    "error",
+    [SystemExit(3), asyncio.CancelledError(), KeyboardInterrupt(), GeneratorExit(), Stopped()],
+    ids=["SystemExit", "CancelledError", "KeyboardInterrupt", "GeneratorExit", "own"],
+)
+def test_a_job_raising_a_base_exception_fails_its_attempt_and_the_worker_goes_on(
+    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, error: BaseException
 ) -> None:
-    """M4 spec §4.3 (M3 minor M1): SystemExit from a job costs an attempt, never a pool thread."""
+    """M4 spec §4.3 (M3 minor M1, review I2): anything a job raises costs an attempt, never a pool thread. Not even
+    KeyboardInterrupt, which in a pool thread can only come from the job itself (a signal goes to the main thread)."""
     attempts: list[int] = []
 
-    def exits_once(running: jobs.Running) -> None:
+    def raises_once(running: jobs.Running) -> None:
         attempts.append(running.job.attempt)
         if running.job.attempt == 1:
-            raise SystemExit(3)
+            raise error
 
-    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(exits_once, retries=(timedelta(0),)))
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(raises_once, retries=(timedelta(0),)))
     scheduler.start_worker(threads=1, poll_every=timedelta(milliseconds=50))
     queue(scheduler.db, n=1)
     eventually(lambda: statuses(scheduler.db) == ["done"])
@@ -143,6 +154,26 @@ def test_a_job_raising_system_exit_fails_its_attempt_and_the_worker_goes_on(
     queue(scheduler.db, n=2)  # the one pool thread still runs jobs
     eventually(lambda: statuses(scheduler.db) == ["done", "done"])
     assert scheduler.worker_running
+
+
+def test_run_due_jobs_counts_a_base_exception_as_a_failed_attempt_but_stops_at_ctrl_c(
+    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the calling thread too, a job's BaseException costs the attempt; only KeyboardInterrupt on the main thread,
+    Ctrl+C in a script, ends the call, and that job runs again once its lease runs out."""
+    raised: list[BaseException] = [asyncio.CancelledError(), KeyboardInterrupt()]
+
+    def raises(running: jobs.Running) -> None:
+        raise raised.pop(0)
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(raises, retries=(LONG,)))
+    queue(scheduler.db, n=1)
+    assert scheduler.run_due_jobs() == jobs.JobsRun(done=0, retried=1, failed=0)
+    assert statuses(scheduler.db) == ["queued"]
+    queue(scheduler.db, n=2)
+    with pytest.raises(KeyboardInterrupt):
+        scheduler.run_due_jobs()
+    assert statuses(scheduler.db) == ["queued", "running"]
 
 
 def test_the_claiming_loop_outlives_an_error_in_a_cycle(

@@ -601,7 +601,7 @@ postgres = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.138" },
     { name = "holidays", specifier = ">=0.110" },
     { name = "packaging", specifier = ">=24" },
     { name = "pluggy", specifier = ">=1.5" },

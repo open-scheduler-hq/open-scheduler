@@ -19,7 +19,7 @@ from ..engine.quota_helpers import quota
 
 
 class CustomRule:
-    OPEN_SCHEDULER_NAME = "custom_rule"
+    OPEN_SCHEDULER_NAME = "customrule"
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
 
     @hookimpl
@@ -28,12 +28,12 @@ class CustomRule:
 
 
 class FutureRule(CustomRule):
-    OPEN_SCHEDULER_NAME = "future_rule"
+    OPEN_SCHEDULER_NAME = "futurerule"
     OPEN_SCHEDULER_REQUIRES = ">=9"
 
 
 class NoVersionRule:
-    OPEN_SCHEDULER_NAME = "no_version"
+    OPEN_SCHEDULER_NAME = "noversion"
 
     @hookimpl
     def validate_booking(self, check: BookingCheck) -> list[Finding]:
@@ -43,7 +43,7 @@ class NoVersionRule:
 class M1Rule:
     """A plugin written for M1's three arguments; the hook now takes one object."""
 
-    OPEN_SCHEDULER_NAME = "m1_rule"
+    OPEN_SCHEDULER_NAME = "m1rule"
     OPEN_SCHEDULER_REQUIRES = ">=0"
 
     @hookimpl
@@ -54,7 +54,7 @@ class M1Rule:
 
 
 class TypoRule:
-    OPEN_SCHEDULER_NAME = "typo_rule"
+    OPEN_SCHEDULER_NAME = "typorule"
     OPEN_SCHEDULER_REQUIRES = ">=0"
 
     @hookimpl
@@ -119,12 +119,12 @@ def test_extra_plugins_run_after_the_quota_check() -> None:
 
 
 def test_incompatible_plugin_raises_with_its_name() -> None:
-    with pytest.raises(IncompatiblePluginError, match="future_rule"):
+    with pytest.raises(IncompatiblePluginError, match="futurerule"):
         Plugins([FutureRule()], load_entry_points=False)
 
 
 def test_plugin_without_version_range_raises() -> None:
-    with pytest.raises(IncompatiblePluginError, match=r"no_version.*OPEN_SCHEDULER_REQUIRES"):
+    with pytest.raises(IncompatiblePluginError, match=r"noversion.*OPEN_SCHEDULER_REQUIRES"):
         Plugins([NoVersionRule()], load_entry_points=False)
 
 
@@ -164,7 +164,7 @@ def serving(*found: FakeEntryPoint) -> Callable[..., list[FakeEntryPoint]]:
 
 
 def test_entry_point_plugins_are_discovered(monkeypatch: pytest.MonkeyPatch) -> None:
-    entry_point = FakeEntryPoint("custom_rule", CustomRule())
+    entry_point = FakeEntryPoint("customrule", CustomRule())
     groups: list[str] = []
 
     def fake_entry_points(*, group: str) -> list[FakeEntryPoint]:
@@ -174,19 +174,19 @@ def test_entry_point_plugins_are_discovered(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(manager, "entry_points", fake_entry_points)
     plugins = Plugins()
     assert groups == ["open_scheduler.plugins"]
-    assert plugins.names == ["custom_rule"]
+    assert plugins.names == ["customrule"]
     assert [f.code for f in plugins.validate_booking(OVERLAP)] == ["booking.conflict", "booking.custom"]
 
 
 def test_incompatible_entry_point_plugin_fails_startup(monkeypatch: pytest.MonkeyPatch) -> None:
-    module = SimpleNamespace(OPEN_SCHEDULER_NAME="old_plugin", OPEN_SCHEDULER_REQUIRES="<0.1", __name__="old_plugin")
-    monkeypatch.setattr(manager, "entry_points", serving(FakeEntryPoint("old_plugin", module)))
-    with pytest.raises(IncompatiblePluginError, match="old_plugin"):
+    module = SimpleNamespace(OPEN_SCHEDULER_NAME="oldplugin", OPEN_SCHEDULER_REQUIRES="<0.1", __name__="oldplugin")
+    monkeypatch.setattr(manager, "entry_points", serving(FakeEntryPoint("oldplugin", module)))
+    with pytest.raises(IncompatiblePluginError, match="oldplugin"):
         Plugins()
 
 
 def test_discovery_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    entry_point = FakeEntryPoint("future_rule", FutureRule())
+    entry_point = FakeEntryPoint("futurerule", FutureRule())
     monkeypatch.setattr(manager, "entry_points", serving(entry_point))
     plugins = Plugins(load_entry_points=False)
     assert not entry_point.loaded

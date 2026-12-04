@@ -128,18 +128,22 @@ def test_a_plugin_needs_a_name() -> None:
         load(nameless)
 
 
-@pytest.mark.parametrize("name", ["Notes", "1notes", "n", "x" * 33, "no-tes", "notes.x", "", 5, None])
+@pytest.mark.parametrize(
+    "name", ["Notes", "1notes", "n", "x" * 33, "no-tes", "notes.x", "notes_x", "csv_import", "", 5, None]
+)
 def test_a_name_has_a_form(name: object) -> None:
-    with pytest.raises(PluginError, match="OPEN_SCHEDULER_NAME"):
+    """No underscores (review I5): `osp_<name>_` then starts the tables of one plugin only, whatever else is
+    installed, and so does `<name>_` its operation ids."""
+    with pytest.raises(PluginError, match=r"OPEN_SCHEDULER_NAME.*letters or digits"):
         load(plugin(name))
 
 
-@pytest.mark.parametrize("name", ["ab", "notes_2", "x" * 32])
+@pytest.mark.parametrize("name", ["ab", "notes2", "x" * 32])
 def test_names_of_the_form_load(name: str) -> None:
     assert load(plugin(name)).names == [name]
 
 
-@pytest.mark.parametrize("name", ["booking", "open_scheduler", "plugin", "webhook", "tenant"])
+@pytest.mark.parametrize("name", ["booking", "calendar", "plugin", "webhook", "tenant"])
 def test_the_cores_namespaces_are_reserved(name: str) -> None:
     with pytest.raises(PluginError, match="reserved"):
         load(plugin(name))
@@ -159,9 +163,9 @@ def test_two_plugins_with_one_name_stop_startup() -> None:
         load(plugin("notes"), plugin("notes"))
 
 
-def test_names_whose_tables_would_mix_stop_startup() -> None:
-    with pytest.raises(PluginError, match=r"'notes'.*'notes_x'"):
-        load(plugin("notes_x"), plugin("notes"))
+def test_a_name_that_starts_with_another_runs_beside_it() -> None:
+    """`csv` has the tables `osp_csv_…`, `csvimport` `osp_csvimport_…`: neither prefix starts the other's tables."""
+    assert load(plugin("csvimport"), plugin("csv")).names == ["csv", "csvimport"]
 
 
 def test_an_entry_point_carries_its_plugins_name(installed: Callable[..., None]) -> None:
@@ -237,16 +241,16 @@ def test_scheduler_and_create_app_switch_plugins_off() -> None:
 
 def test_versions(installed: Callable[..., None]) -> None:
     installed(
-        FakeEntryPoint("dist_version", plugin("dist_version"), version="2.3.4"),
-        FakeEntryPoint("own_version", plugin("own_version", "1.0"), version="2.3.4"),
-        FakeEntryPoint("no_version", plugin("no_version")),
+        FakeEntryPoint("distversion", plugin("distversion"), version="2.3.4"),
+        FakeEntryPoint("ownversion", plugin("ownversion", "1.0"), version="2.3.4"),
+        FakeEntryPoint("noversion", plugin("noversion")),
     )
-    plugins = Plugins([plugin("in_code"), plugin("versioned", "0.1.0")])
+    plugins = Plugins([plugin("incode"), plugin("versioned", "0.1.0")])
     assert {p.name: p.version for p in plugins.active} == {
-        "dist_version": "2.3.4",
-        "own_version": "1.0",
-        "no_version": None,
-        "in_code": None,
+        "distversion": "2.3.4",
+        "ownversion": "1.0",
+        "noversion": None,
+        "incode": None,
         "versioned": "0.1.0",
     }
     assert all(not p.builtin for p in plugins.active)

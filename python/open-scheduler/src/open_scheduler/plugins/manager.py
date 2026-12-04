@@ -121,7 +121,7 @@ def _name(plugin: object, where: str) -> str:
     if not isinstance(name, str) or NAME.fullmatch(name) is None:
         raise PluginError(
             f"plugin {where} must declare {NAME_ATTRIBUTE}, its name: a lowercase letter, then 1 to 31 lowercase "
-            f"letters, digits or underscores (it has {name!r})"
+            f"letters or digits, without underscores (it has {name!r})"
         )
     if name in RESERVED:
         raise PluginError(f"plugin {where} is named {name!r}, which is reserved for the core: choose another name")
@@ -236,14 +236,6 @@ class Plugins:
         self._manager.check_pending()  # an implementation of an unknown hook is a bug, not a no-op
         if hooks is not None:
             self._leave_out_unavailable(by_name, hooks)
-        names = sorted(by_name)
-        for name in names:
-            for other in names:
-                if other.startswith(f"{name}_"):
-                    raise PluginError(
-                        f"plugins {name!r} and {other!r} can't run together: {other}'s tables (osp_{other}_…) would be "
-                        f"taken for {name}'s (osp_{name}_…)"
-                    )
         self.active: tuple[ActivePlugin, ...] = tuple(
             ActivePlugin(item.name, item.version, item.builtin, item.plugin)
             for item in sorted(by_name.values(), key=lambda item: item.name)
