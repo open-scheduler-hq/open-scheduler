@@ -8,11 +8,14 @@ are tested.
 from collections.abc import Iterator
 
 import pytest
+from sqlalchemy import select
 
 from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn, RolePatch
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import Event
 
+from ..plugins.notes import NOTES
 from .conftest import ALICE
 from .test_concurrency import race
 
@@ -52,3 +55,15 @@ def test_an_assignment_delete_and_a_role_change_leave_an_admin(scheduler: Schedu
         ],
     )
     assert results == ["LastAdmin", "ok"]
+
+
+def test_two_catch_ups_at_once_add_each_permission_once(scheduler: Scheduler, s: SchedulerSession) -> None:
+    """M4 spec §5.2: a catch-up locks the roles, so the second waits for the first and then gains nothing."""
+    s.roles.presets()
+    with_notes = Scheduler(scheduler.db, plugins=[NOTES], load_entry_points=False)
+    assert race(with_notes, [lambda other: other.roles.presets()] * 2) == ["ok", "ok"]
+    held = [r.permissions.count("notes.add") for r in s.roles.list().items]
+    assert sorted(held) == [0, 1, 1, 1, 1, 1]  # all but viewer, once each
+    with scheduler.db.session("acme") as session:
+        updated = session.scalars(select(Event.subject_id).where(Event.type == "role.updated")).all()
+    assert len(updated) == len(set(updated)) == 5

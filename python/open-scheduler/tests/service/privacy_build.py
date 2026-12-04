@@ -56,7 +56,7 @@ def decided(db: Database) -> Generator[Users]:
 def open_clinic(setup: SchedulerSession) -> Clinic:
     """Alice owns the tenant. In the workspace, Bob and Chris are members, Dana a viewer, Paula a planner and Frank an
     admin. Alice, Bob, Chris and Paula have rows, with private salaries."""
-    presets = {str(r.preset): r for r in setup.roles.presets()}
+    presets = {str(r.preset): setup.roles.get(r.id) for r in setup.roles.presets()}  # as a role reads
     ws = workspace(setup, "Team")
     person = resource_type(setup, "Person", field_defs=[SALARY, TEAM])
     rows = {

@@ -1,19 +1,26 @@
 """The `open-scheduler` command.
 
     open-scheduler db upgrade --url postgresql+psycopg://user:pass@host/db   # apply all migrations
+    open-scheduler db downgrade --plugin demo base                           # drop a plugin's tables, to uninstall it
     open-scheduler roles bootstrap --tenant acme --user alice                # make alice owner of tenant acme
     open-scheduler roles bootstrap --tenant acme --user alice --reset-owner-role   # and reset the owner role
     open-scheduler events prune --retention 30d                               # delete events older than 30 days
-    open-scheduler worker                                                     # run the jobs until stopped
+    open-scheduler worker --plugin my_host.plugins:plugin                    # run the jobs until stopped
     open-scheduler openapi > openapi.json                                     # print the OpenAPI document
 
 `--url` falls back to the OPEN_SCHEDULER_DATABASE_URL environment variable, so the URL (and its password) need not
 appear in the shell history or the process list; `--retention` to OPEN_SCHEDULER_EVENT_RETENTION, then 30d. The
 worker reads its settings from the environment: OPEN_SCHEDULER_EVENT_RETENTION, OPEN_SCHEDULER_WEBHOOK_TIMEOUT and
 OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS (M3 spec §7.7).
+
+Every command that opens the database runs the plugins the API runs (M4 spec §2.3): the built-in and installed ones,
+those `--plugin MODULE:ATTRIBUTE` loads, less those `--disable NAME` switches off (both repeatable). Without the flag,
+OPEN_SCHEDULER_PLUGINS and OPEN_SCHEDULER_DISABLED_PLUGINS give them, comma-separated. Every process of a deployment
+must run the same plugins.
 """
 
 import argparse
+import importlib
 import logging
 import math
 import os
@@ -23,23 +30,34 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from datetime import timedelta
-from typing import NamedTuple, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
-from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Engine, create_engine
 
 from . import __version__
 
-__all__ = ["ENV_ALLOW_PRIVATE", "ENV_RETENTION", "ENV_URL", "ENV_WEBHOOK_TIMEOUT", "main"]
+if TYPE_CHECKING:
+    from .plugins import Plugins
+
+__all__ = [
+    "ENV_ALLOW_PRIVATE",
+    "ENV_DISABLED_PLUGINS",
+    "ENV_PLUGINS",
+    "ENV_RETENTION",
+    "ENV_URL",
+    "ENV_WEBHOOK_TIMEOUT",
+    "main",
+]
 
 ENV_URL = "OPEN_SCHEDULER_DATABASE_URL"
 ENV_RETENTION = "OPEN_SCHEDULER_EVENT_RETENTION"
 ENV_WEBHOOK_TIMEOUT = "OPEN_SCHEDULER_WEBHOOK_TIMEOUT"
 ENV_ALLOW_PRIVATE = "OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS"
+ENV_PLUGINS = "OPEN_SCHEDULER_PLUGINS"
+ENV_DISABLED_PLUGINS = "OPEN_SCHEDULER_DISABLED_PLUGINS"
 _DEFAULT_RETENTION = "30d"
 _DEFAULT_WEBHOOK_TIMEOUT = "15"
 _UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
-_COMMANDS = {"db": "db upgrade", "roles": "roles bootstrap", "events": "events prune", "worker": "worker"}
 T = TypeVar("T")
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
@@ -106,6 +124,94 @@ def _from_environment(parser: argparse.ArgumentParser, name: str, default: str, 
         parser.error(f"{name}: {error}")
 
 
+# --- plugins (M4 spec §2.3) ---------------------------------------------------------------------------------------
+
+
+class _Plugins(NamedTuple):
+    """What a command runs besides the built-in and installed plugins, and which of all it switches off."""
+
+    given: tuple[object, ...]  # loaded by --plugin or $OPEN_SCHEDULER_PLUGINS
+    disabled: tuple[str, ...]  # named by --disable or $OPEN_SCHEDULER_DISABLED_PLUGINS
+
+
+def _items(text: str) -> list[str]:
+    """The items of a comma-separated list: spaces around them and empty ones don't count."""
+    return [item.strip() for item in text.split(",") if item.strip()]
+
+
+def _importable_here() -> None:
+    """Let `--plugin` name a module of the current directory, as `python -m` does, though the installed script doesn't
+    put the directory on the path; after the installed packages, so that no file there takes an installed module's
+    place."""
+    try:
+        here = os.getcwd()
+    except OSError:  # the directory is gone
+        return
+    if here not in sys.path and "" not in sys.path:
+        sys.path.append(here)
+
+
+def _load(parser: argparse.ArgumentParser, source: str, value: str) -> object:
+    """The object `MODULE:ATTRIBUTE` names, its ATTRIBUTE dotted or not, as in an entry point; a usage error naming
+    `value` and where it came from when it can't be loaded."""
+    module, colon, attribute = value.partition(":")
+    if not (module and colon and attribute):
+        parser.error(f"{source}: write MODULE:ATTRIBUTE, such as my_host.plugins:plugin, not {value!r}")
+    try:
+        found: object = importlib.import_module(module)
+        for name in attribute.split("."):
+            found = getattr(found, name)
+    except Exception as error:  # a missing module or attribute, or the module's own error: it can't be loaded
+        parser.error(f"{source}: can't load {value!r}: {error}")
+    return found
+
+
+def _plugins(parser: argparse.ArgumentParser, values: Sequence[str], disabled: Sequence[str] | None) -> _Plugins:
+    """The plugins `--plugin` (else $OPEN_SCHEDULER_PLUGINS) loads, and the names `--disable` (else
+    $OPEN_SCHEDULER_DISABLED_PLUGINS) switches off."""
+    source = "--plugin"
+    if not values:
+        values, source = _items(os.environ.get(ENV_PLUGINS, "")), ENV_PLUGINS
+    names = disabled or _items(os.environ.get(ENV_DISABLED_PLUGINS, ""))
+    if values:
+        _importable_here()
+    return _Plugins(tuple(_load(parser, source, value) for value in values), tuple(names))
+
+
+def _history(parser: argparse.ArgumentParser, values: Sequence[str]) -> str:
+    """The plugin whose history `db downgrade` takes back: its one `--plugin` value without a colon."""
+    from .storage.migrate import CORE_HISTORY
+
+    names = [value for value in values if ":" not in value]
+    if len(names) != 1:
+        parser.error(
+            "db downgrade needs exactly one --plugin NAME, without a colon: the plugin whose history to take back"
+        )
+    if names[0] == CORE_HISTORY:
+        parser.error(f"db downgrade takes a plugin's history back, not the core's ({CORE_HISTORY})")
+    return names[0]
+
+
+def _plugin_arguments(command: argparse.ArgumentParser, plugin_help: str | None = None) -> None:
+    command.add_argument(
+        "--plugin",
+        action="append",
+        default=[],
+        metavar="MODULE:ATTRIBUTE",
+        help=plugin_help
+        or f"also run the plugin object ATTRIBUTE of MODULE, an installed module or one of the current directory, "
+        f"besides the built-in and installed plugins (repeatable; default: ${ENV_PLUGINS}, comma-separated)",
+    )
+    command.add_argument(
+        "--disable",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help=f"switch off the plugin NAME, also a built-in or installed one (repeatable; default: "
+        f"${ENV_DISABLED_PLUGINS}, comma-separated)",
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-scheduler", description="Open Scheduler command-line tools.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -114,8 +220,27 @@ def _parser() -> argparse.ArgumentParser:
 
     db = commands.add_parser("db", help="database commands")
     db_commands = db.add_subparsers(dest="db_command", required=True, metavar="COMMAND")
-    upgrade = db_commands.add_parser("upgrade", help="apply all migrations (safe to run again)")
+    upgrade = db_commands.add_parser(
+        "upgrade", help="apply all migrations, the core's and then each plugin's (safe to run again)"
+    )
     upgrade.add_argument("--url", help=url_help)
+    _plugin_arguments(upgrade)
+    upgrade.set_defaults(named="db upgrade")
+    downgrade = db_commands.add_parser(
+        "downgrade",
+        help="take a plugin's tables back to a revision of its history; base drops them",
+        description="Takes the tables of a plugin, the one the --plugin value without a colon names, back to REVISION "
+        "of its history. base drops them all, and the plugin's version table: run it while the plugin is still "
+        "installed, before uninstalling it. The core's history can't be taken back here.",
+    )
+    downgrade.add_argument("--url", help=url_help)
+    _plugin_arguments(
+        downgrade,
+        plugin_help="NAME (exactly one): the plugin whose history to take back; MODULE:ATTRIBUTE: also run that plugin "
+        f"object, as the other commands do (repeatable; default: ${ENV_PLUGINS}, comma-separated)",
+    )
+    downgrade.add_argument("revision", metavar="REVISION", help="a revision of the plugin's history, or base")
+    downgrade.set_defaults(named="db downgrade")
 
     roles = commands.add_parser("roles", help="role commands")
     role_commands = roles.add_subparsers(dest="roles_command", required=True, metavar="COMMAND")
@@ -134,8 +259,10 @@ def _parser() -> argparse.ArgumentParser:
     bootstrap.add_argument(
         "--reset-owner-role",
         action="store_true",
-        help="also give the owner role back every permission someone took off it",
+        help="also give the owner role every permission it lacks, the plugins' included",
     )
+    _plugin_arguments(bootstrap)
+    bootstrap.set_defaults(named="roles bootstrap")
 
     events = commands.add_parser("events", help="event log commands")
     event_commands = events.add_subparsers(dest="events_command", required=True, metavar="COMMAND")
@@ -152,50 +279,85 @@ def _parser() -> argparse.ArgumentParser:
         help=f"keep events this long: <n>s, <n>m, <n>h or <n>d, at least 1h "
         f"(default: ${ENV_RETENTION}, then {_DEFAULT_RETENTION})",
     )
+    _plugin_arguments(prune)
+    prune.set_defaults(named="events prune")
 
     worker = commands.add_parser(
         "worker",
         help="run the jobs of every tenant, such as webhook deliveries, until stopped",
         description="Runs a worker until Ctrl+C or SIGTERM, then waits up to 30 seconds for the jobs it runs. It runs "
         "the due jobs of every tenant on 4 threads, checks for new ones every 5 seconds, and prunes events and jobs "
-        "at start, then daily. Hosts that run it pass run_jobs=False to create_app. Its settings come from the "
+        "at start, then daily. Hosts that run it pass run_jobs=False to create_app, and give it the same plugins as "
+        "the API: a plugin's jobs run only in a worker that runs the plugin. Its settings come from the "
         f"environment: ${ENV_RETENTION} (default {_DEFAULT_RETENTION}), ${ENV_WEBHOOK_TIMEOUT} (seconds, at most 60; "
         f"default {_DEFAULT_WEBHOOK_TIMEOUT}) and ${ENV_ALLOW_PRIVATE} (true or false; default false).",
     )
     worker.add_argument("--url", help=url_help)
+    _plugin_arguments(worker)
+    worker.set_defaults(named="worker")
 
     commands.add_parser("openapi", help="print the OpenAPI document as JSON")
     return parser
 
 
-def _revision(engine: Engine) -> str | None:
-    from .storage.migrate import VERSION_TABLE
+def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
+    """Whether every history of the core and of `registry`'s plugins is at its latest revision; if not, says which
+    aren't."""
+    from .storage.migrate import revisions
 
-    with engine.connect() as connection:
-        context = MigrationContext.configure(connection, opts={"version_table": VERSION_TABLE})
-        return context.get_current_revision()
-
-
-def _up_to_date(engine: Engine) -> bool:
-    from alembic.script import ScriptDirectory
-
-    from .storage.migrate import alembic_config
-
-    if _revision(engine) == ScriptDirectory.from_config(alembic_config()).get_current_head():
+    behind = [
+        f"{name}: not migrated" if current is None else f"{name}: at {current}, not {head}"
+        for name, (current, head) in revisions(engine, registry).items()
+        if current != head
+    ]
+    if not behind:
         return True
-    print("error: the database isn't up to date: run `open-scheduler db upgrade` first", file=sys.stderr)
+    print(
+        f"error: the database isn't up to date ({'; '.join(behind)}): run `open-scheduler db upgrade` with the same "
+        "plugins first",
+        file=sys.stderr,
+    )
     return False
 
 
-def _upgrade(url: str) -> str:
-    from .storage import migrate
+def _upgrade(url: str, plugins: _Plugins) -> int:
+    from .plugins import Plugins
+    from .storage.migrate import migrate_histories, revisions
 
+    registry = Plugins(plugins.given, disabled=plugins.disabled)
     engine = create_engine(url)
     try:
-        migrate(engine)
-        return _revision(engine) or "none"
+        migrate_histories(engine, registry)
+        found = revisions(engine, registry)
     finally:
         engine.dispose()
+    histories = ", ".join(f"{name} {current or 'none'}" for name, (current, _) in found.items())
+    print(f"database is up to date ({histories})")
+    return 0
+
+
+def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, name: str, revision: str) -> int:
+    from alembic.util import CommandError
+
+    from .plugins import Plugins
+    from .storage.migrate import downgrade_plugin, revisions
+
+    registry = Plugins(plugins.given, disabled=plugins.disabled)
+    if name not in registry.migrations:
+        having = ", ".join(sorted(registry.migrations)) or "none"
+        parser.error(f"--plugin {name}: no plugin of that name runs with migrations (those that do: {having})")
+    engine = create_engine(url)
+    try:
+        try:
+            downgrade_plugin(engine, registry, name, revision)
+        except CommandError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        now = revisions(engine, registry)[name][0]
+    finally:
+        engine.dispose()
+    print(f"downgraded {name} to base: its tables are dropped" if now is None else f"downgraded {name} to {now}")
+    return 0
 
 
 def _listed(names: Sequence[str]) -> str:
@@ -206,14 +368,17 @@ def _counted(n: int, thing: str) -> str:
     return f"{n} {thing}" if n == 1 else f"{n} {thing}s"
 
 
-def _prune(url: str, retention: _Retention) -> int:
+def _prune(url: str, plugins: _Plugins, retention: _Retention) -> int:
     from .service import Scheduler
 
     engine = create_engine(url)
     try:
-        if not _up_to_date(engine):
+        scheduler = Scheduler(
+            engine, plugins=plugins.given, disabled_plugins=plugins.disabled, event_retention=retention.delta
+        )
+        if not _up_to_date(engine, scheduler.plugins):
             return 1
-        done = Scheduler(engine, load_entry_points=False, event_retention=retention.delta).prune_events()
+        done = scheduler.prune_events()
     finally:
         engine.dispose()
     if done.deleted:
@@ -230,21 +395,25 @@ class _WorkerSettings(NamedTuple):
     allow_private: bool
 
 
-def _worker(url: str, settings: _WorkerSettings) -> int:
+def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
     from .service import Scheduler
 
     engine = create_engine(url)
     try:
-        if not _up_to_date(engine):
-            return 1
         scheduler = Scheduler(
             engine,
+            plugins=plugins.given,
+            disabled_plugins=plugins.disabled,
             event_retention=settings.retention.delta,
             webhook_timeout=settings.timeout.delta,
             webhooks_allow_private_networks=settings.allow_private,
         )
+        if not _up_to_date(engine, scheduler.plugins):
+            return 1
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         notes = [f"events kept {settings.retention.text}", f"webhook timeout {settings.timeout.text}"]
+        if scheduler.plugins.names:
+            notes.insert(0, f"plugins {', '.join(scheduler.plugins.names)}")
         if settings.allow_private:
             notes.append("webhooks may reach private networks")
         print(f"worker started ({'; '.join(notes)})", flush=True)
@@ -267,16 +436,17 @@ def _until_stopped(run: Callable[[], object]) -> None:
         signal.signal(signal.SIGTERM, previous if previous is not None else signal.SIG_DFL)
 
 
-def _bootstrap(url: str, tenant: str, user: str, reset_role: bool) -> int:
+def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: bool) -> int:
     from .errors import SchedulerError
     from .service import Scheduler
 
     engine = create_engine(url)
     try:
-        if not _up_to_date(engine):
+        scheduler = Scheduler(engine, plugins=plugins.given, disabled_plugins=plugins.disabled)
+        if not _up_to_date(engine, scheduler.plugins):
             return 1
         try:
-            done = Scheduler(engine, load_entry_points=False).bootstrap_owner(tenant, user, reset_role=reset_role)
+            done = scheduler.bootstrap_owner(tenant, user, reset_role=reset_role)
         except SchedulerError as error:
             taken = error.params.get("name") if error.code == "role.name_taken" else None
             reason = f"another role is already named “{taken}”: rename it first" if taken else str(error)
@@ -287,7 +457,7 @@ def _bootstrap(url: str, tenant: str, user: str, reset_role: bool) -> int:
     if done.presets_created:
         print(f"created the preset roles {_listed(done.presets_created)} in tenant {tenant}")
     if done.restored:
-        print(f"gave the owner role back {_listed(done.restored)} in tenant {tenant}")
+        print(f"gave the owner role {_listed(done.restored)} in tenant {tenant}")
     print(
         f"{user} is now owner of tenant {tenant}" if done.assigned else f"{user} already was owner of tenant {tenant}"
     )
@@ -307,26 +477,38 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         sys.stdout.write(render_openapi())
         return 0
-    command = _COMMANDS[args.command]
+    named: str = args.named
     url: str | None = args.url or os.environ.get(ENV_URL)
     if not url:
-        parser.error(f"{command} needs --url or the {ENV_URL} environment variable")
-    if args.command == "roles":
-        return _bootstrap(url, args.tenant, args.user, args.reset_owner_role)
-    if args.command == "events":
-        retention: _Retention | None = args.retention
-        if retention is None:
-            retention = _from_environment(parser, ENV_RETENTION, _DEFAULT_RETENTION, _retention)
-        return _prune(url, retention)
-    if args.command == "worker":
+        parser.error(f"{named} needs --url or the {ENV_URL} environment variable")
+    values: list[str] = args.plugin
+    history = _history(parser, values) if named == "db downgrade" else None
+    if history is not None:
+        values = [value for value in values if ":" in value]  # the others load plugins, as elsewhere
+    plugins = _plugins(parser, values, args.disable)
+    from .plugins import PluginError
+
+    try:
+        if named == "db upgrade":
+            return _upgrade(url, plugins)
+        if history is not None:
+            return _downgrade(parser, url, plugins, history, args.revision)
+        if named == "roles bootstrap":
+            return _bootstrap(url, plugins, args.tenant, args.user, args.reset_owner_role)
+        if named == "events prune":
+            retention: _Retention | None = args.retention
+            if retention is None:
+                retention = _from_environment(parser, ENV_RETENTION, _DEFAULT_RETENTION, _retention)
+            return _prune(url, plugins, retention)
         settings = _WorkerSettings(
             retention=_from_environment(parser, ENV_RETENTION, _DEFAULT_RETENTION, _retention),
             timeout=_from_environment(parser, ENV_WEBHOOK_TIMEOUT, _DEFAULT_WEBHOOK_TIMEOUT, _webhook_timeout),
             allow_private=_from_environment(parser, ENV_ALLOW_PRIVATE, "false", _flag),
         )
-        return _worker(url, settings)
-    print(f"database is up to date (revision {_upgrade(url)})")
-    return 0
+        return _worker(url, plugins, settings)
+    except PluginError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

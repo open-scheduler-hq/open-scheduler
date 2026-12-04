@@ -19,6 +19,7 @@ from open_scheduler.schemas import EVENT_ACTIONS
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event
 
+from ..plugins.notes import NOTES
 from .build import at, call, create
 from .conftest import HeaderHooks
 
@@ -373,7 +374,7 @@ def _(c: TestClient, a: Seed) -> Act:
     return post(c, "/roles", {"name": "Helpers", "permissions": ["workspace.view"]})
 
 
-@route("POST", "/roles/presets", *["role.created"] * PRESETS)  # one per role it creates (§5.2)
+@route("POST", "/roles/presets", *["role.created"] * PRESETS)  # one per role it creates (§5.2); catch-ups below
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, "/roles/presets", None, status=200)
 
@@ -451,6 +452,27 @@ def test_webhooks_can_name_every_type_the_routes_append_and_no_other() -> None:
     """A webhook's patterns name the kinds and actions of §5.2 (`EVENT_ACTIONS`), which must be the types appended."""
     named = {f"{kind}.{action}" for kind, actions in EVENT_ACTIONS.items() for action in actions}
     assert {type_ for types, _ in TABLE.values() for type_ in types} == named
+
+
+def test_presets_append_an_update_for_each_role_they_catch_up(db: Database, hooks: HeaderHooks) -> None:
+    """`POST /roles/presets` appends `role.created` for each preset it creates, then `role.updated` for each preset
+    role that gains a permission (M4 spec §5.2): here on a tenant made without the notes plugin, Planner deleted."""
+    with TestClient(create_app(db, hooks, load_entry_points=False, run_jobs=False), headers={"X-User": "alice"}) as c:
+        made = {role["preset"]: role["id"] for role in call(c, "POST", "/roles/presets", status=200)}
+        call(c, "DELETE", f"/roles/{made['planner']}", status=204)
+    app = create_app(db, hooks, plugins=[NOTES], load_entry_points=False, run_jobs=False)
+    with TestClient(app, headers={"X-User": "alice"}) as c:
+        seq = last(db)
+        answer = call(c, "POST", "/roles/presets", status=200)
+    assert types_since(db, seq) == ["role.created", *["role.updated"] * 4]
+    assert [(r["preset"], r["created"], r["gained"]) for r in answer] == [
+        ("viewer", False, []),
+        ("member", False, ["notes.add"]),
+        ("planner", True, []),
+        ("approver", False, ["notes.add"]),
+        ("admin", False, ["notes.add"]),
+        ("owner", False, ["notes.add"]),
+    ]
 
 
 def test_a_dry_run_appends_nothing(db: Database, client: TestClient, seed: Seed) -> None:

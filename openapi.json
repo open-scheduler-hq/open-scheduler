@@ -3685,6 +3685,109 @@
         "title": "PluginOut",
         "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model."
       },
+      "PresetRoleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "member",
+                  "planner",
+                  "approver",
+                  "admin",
+                  "owner"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "gained": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Gained"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "permissions",
+          "preset",
+          "description",
+          "metadata",
+          "external_id",
+          "created_at",
+          "updated_at",
+          "created",
+          "gained"
+        ],
+        "title": "PresetRoleOut",
+        "description": "A preset role as `POST /roles/presets` leaves it (M4 spec §5.2): `created`, whether this call created it;\n`gained`, the permissions this call gave it, those its preset gained since the role was created or last caught\nup."
+      },
       "Principal": {
         "properties": {
           "kind": {
@@ -14681,7 +14784,7 @@
           "roles"
         ],
         "summary": "Create Preset Roles",
-        "description": "Creates the preset roles the tenant doesn't have yet and returns all six: viewer, member, planner, approver,\nadmin and owner. All or nothing: when another role already has a missing preset's name, 409 `role.name_taken`.",
+        "description": "Creates the preset roles the tenant doesn't have yet and catches up the others: each gains the permissions its\npreset gained since it was created or last caught up, such as those of a plugin installed since, but never one the\ntenant took off. Returns all six (viewer, member, planner, approver, admin and owner), each with `created` and the\npermissions it `gained`. Needs `tenant.admin` and nothing more; never touches the tenant's own roles. All or\nnothing: when another role already has a missing preset's name, 409 `role.name_taken`.",
         "operationId": "create_preset_roles",
         "responses": {
           "200": {
@@ -14690,7 +14793,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/RoleOut"
+                    "$ref": "#/components/schemas/PresetRoleOut"
                   },
                   "type": "array",
                   "title": "Response Create Preset Roles"

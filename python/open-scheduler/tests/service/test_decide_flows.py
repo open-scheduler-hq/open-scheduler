@@ -74,7 +74,7 @@ def setup(db: Database) -> Iterator[SchedulerSession]:
 def office(setup: SchedulerSession) -> Office:
     """Alice owns the tenant. In the workspace, Bob is a member, Chris an approver, Dana a planner, Eve a viewer and
     Frank an admin. Gina has no role."""
-    presets = {str(r.preset): r for r in setup.roles.presets()}
+    presets = {str(r.preset): setup.roles.get(r.id) for r in setup.roles.presets()}  # as a role reads
     ws = workspace(setup, "Team")
     person = resource_type(setup, "Person")
     alice = resource(setup, "Alice", type_=person, user_id="alice")

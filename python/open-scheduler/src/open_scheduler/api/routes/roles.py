@@ -9,6 +9,7 @@ from ...schemas import (
     Page,
     PermissionOut,
     PresetName,
+    PresetRoleOut,
     PrincipalKind,
     RoleAssignmentIn,
     RoleAssignmentOut,
@@ -47,9 +48,12 @@ def create_role(s: Session, body: RoleIn) -> RoleOut:
 
 
 @roles.post("/roles/presets", responses=problems(409))
-def create_preset_roles(s: Session) -> list[RoleOut]:
-    """Creates the preset roles the tenant doesn't have yet and returns all six: viewer, member, planner, approver,
-    admin and owner. All or nothing: when another role already has a missing preset's name, 409 `role.name_taken`."""
+def create_preset_roles(s: Session) -> list[PresetRoleOut]:
+    """Creates the preset roles the tenant doesn't have yet and catches up the others: each gains the permissions its
+    preset gained since it was created or last caught up, such as those of a plugin installed since, but never one the
+    tenant took off. Returns all six (viewer, member, planner, approver, admin and owner), each with `created` and the
+    permissions it `gained`. Needs `tenant.admin` and nothing more; never touches the tenant's own roles. All or
+    nothing: when another role already has a missing preset's name, 409 `role.name_taken`."""
     return s.roles.presets()
 
 

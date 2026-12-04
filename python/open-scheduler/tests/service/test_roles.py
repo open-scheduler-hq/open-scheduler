@@ -121,6 +121,7 @@ def test_a_role_name_is_unique(s: SchedulerSession) -> None:
 
 def test_presets_create_the_six_roles_once(s: SchedulerSession) -> None:
     made = s.roles.presets()
+    assert all(r.created and r.gained == [] for r in made)
     assert [(r.preset, r.name, r.permissions) for r in made] == [
         ("viewer", "Viewer", ["workspace.view"]),
         ("member", "Member", ["workspace.view", "booking.book_own"]),
@@ -129,13 +130,13 @@ def test_presets_create_the_six_roles_once(s: SchedulerSession) -> None:
         ("admin", "Admin", ADMIN_PERMISSIONS),
         ("owner", "Owner", list(PERMISSIONS)),
     ]
-    assert s.roles.presets() == made
+    assert [(r.id, r.created) for r in s.roles.presets()] == [(r.id, False) for r in made]
     planner, member = made[2], made[1]
     s.roles.delete(planner.id)
     s.roles.update(member.id, RolePatch(name="Members"))
     again = s.roles.presets()
     assert [r.preset for r in again] == [r.preset for r in made]
-    assert again[2].id != planner.id and again[2].name == "Planner"  # made again
+    assert again[2].id != planner.id and (again[2].name, again[2].created) == ("Planner", True)  # made again
     assert again[1].name == "Members"  # left alone
     assert [r.preset for r in s.roles.list(preset="owner").items] == ["owner"]
     assert len(s.roles.list().items) == 6
@@ -174,11 +175,11 @@ def test_role_write_is_asked_with_the_stored_and_the_new_role(s: SchedulerSessio
     s.roles.delete(hr.id)
     assert [(c.action, c.target) for c in hooks.checks] == [("role.write", changed)]
     hooks.checks.clear()
-    presets = s.roles.presets()
-    assert [(c.action, c.target) for c in hooks.checks] == [("role.write", r) for r in presets]
+    s.roles.presets()  # M4 spec §5.2: tenant.admin, once, whatever the presets hold
+    assert [(c.action, c.target, c.workspace_id) for c in hooks.checks] == [("tenant.admin", None, None)]
     hooks.checks.clear()
     s.roles.presets()
-    assert hooks.checks == []
+    assert [(c.action, c.target, c.workspace_id) for c in hooks.checks] == [("tenant.admin", None, None)]
     deny(hooks, "role.write")
     with pytest.raises(Forbidden):
         role(s, "Refused", "workspace.view")

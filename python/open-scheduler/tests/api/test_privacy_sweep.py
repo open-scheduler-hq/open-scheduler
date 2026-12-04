@@ -797,7 +797,7 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("POST", "/roles/presets")
 def _(frank: TestClient, s: Seed) -> None:
-    ask(frank, "POST", "/roles/presets", status=200)  # they exist: nothing to write
+    ask(frank, "POST", "/roles/presets", status=403)  # tenant.admin, also when nothing changes (M4 spec §5.2)
 
 
 @probe("GET", "/roles/{role_id}")

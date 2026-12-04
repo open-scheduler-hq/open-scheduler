@@ -826,8 +826,11 @@ export interface paths {
         put?: never;
         /**
          * Create Preset Roles
-         * @description Creates the preset roles the tenant doesn't have yet and returns all six: viewer, member, planner, approver,
-         *     admin and owner. All or nothing: when another role already has a missing preset's name, 409 `role.name_taken`.
+         * @description Creates the preset roles the tenant doesn't have yet and catches up the others: each gains the permissions its
+         *     preset gained since it was created or last caught up, such as those of a plugin installed since, but never one the
+         *     tenant took off. Returns all six (viewer, member, planner, approver, admin and owner), each with `created` and the
+         *     permissions it `gained`. Needs `tenant.admin` and nothing more; never touches the tenant's own roles. All or
+         *     nothing: when another role already has a missing preset's name, 409 `role.name_taken`.
          */
         post: operations["create_preset_roles"];
         delete?: never;
@@ -2424,6 +2427,47 @@ export interface components {
             routes: boolean;
             /** Permissions */
             permissions: string[];
+        };
+        /**
+         * PresetRoleOut
+         * @description A preset role as `POST /roles/presets` leaves it (M4 spec §5.2): `created`, whether this call created it;
+         *     `gained`, the permissions this call gave it, those its preset gained since the role was created or last caught
+         *     up.
+         */
+        PresetRoleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Permissions */
+            permissions: string[];
+            /** Preset */
+            preset: ("viewer" | "member" | "planner" | "approver" | "admin" | "owner") | null;
+            /** Description */
+            description: string | null;
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Created */
+            created: boolean;
+            /** Gained */
+            gained: string[];
         };
         /**
          * Principal
@@ -8882,7 +8926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoleOut"][];
+                    "application/json": components["schemas"]["PresetRoleOut"][];
                 };
             };
             /** @description Unauthorized */

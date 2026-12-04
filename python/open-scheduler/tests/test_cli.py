@@ -18,14 +18,41 @@ from sqlalchemy import create_engine, inspect, select
 
 from open_scheduler import __version__
 from open_scheduler.api import openapi_document
-from open_scheduler.cli import ENV_ALLOW_PRIVATE, ENV_RETENTION, ENV_URL, ENV_WEBHOOK_TIMEOUT, main
+from open_scheduler.cli import (
+    ENV_ALLOW_PRIVATE,
+    ENV_DISABLED_PLUGINS,
+    ENV_PLUGINS,
+    ENV_RETENTION,
+    ENV_URL,
+    ENV_WEBHOOK_TIMEOUT,
+    main,
+)
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS
+from open_scheduler.plugins import queue as queue_job
 from open_scheduler.schemas import RoleIn, RolePatch, WorkspaceIn
-from open_scheduler.service import Scheduler
+from open_scheduler.service import JobsRun, Scheduler
 from open_scheduler.storage import Database
 from open_scheduler.storage.migrate import alembic_config
 from open_scheduler.storage.models import Event
+
+from .plugins.notes import NOTES, Note
+from .service.build import at, book, booking_type, place, resource, resource_type, workspace
+from .storage.migration_helpers import to_revision
+
+CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
+NOTES_PLUGIN = "tests.plugins.notes:NOTES"
+NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
+NOT_UP_TO_DATE = (
+    "error: the database isn't up to date ({}): run `open-scheduler db upgrade` with the same plugins first\n"
+)
+
+
+@pytest.fixture(autouse=True)
+def plugins_named_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test names its plugins: none come from the environment the tests run in."""
+    for name in (ENV_PLUGINS, ENV_DISABLED_PLUGINS):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_openapi_prints_the_document(capsys: pytest.CaptureFixture[str]) -> None:
@@ -38,7 +65,7 @@ def test_openapi_prints_the_document(capsys: pytest.CaptureFixture[str]) -> None
 def test_db_upgrade_creates_the_tables_and_can_run_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     url = f"sqlite:///{tmp_path / 'scheduler.db'}"
     assert main(["db", "upgrade", "--url", url]) == 0
-    assert f"revision {ScriptDirectory.from_config(alembic_config()).get_current_head()}" in capsys.readouterr().out
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD})\n"
     assert main(["db", "upgrade", "--url", url]) == 0
     engine = create_engine(url)
     try:
@@ -122,7 +149,7 @@ def test_roles_bootstrap_says_what_the_owner_role_lacks_and_can_give_it_back(
     )
     assert main([*command, "--reset-owner-role"]) == 0
     assert capsys.readouterr().out == (
-        "gave the owner role back workspace.admin and booking.approve in tenant acme\n"
+        "gave the owner role workspace.admin and booking.approve in tenant acme\n"
         "alice already was owner of tenant acme\n"
     )
 
@@ -207,10 +234,7 @@ def test_events_prune_needs_an_upgraded_database(tmp_path: Path, capsys: pytest.
     fresh = f"sqlite:///{tmp_path / 'fresh.db'}"
     assert main(["events", "prune", "--url", fresh]) == 1
     captured = capsys.readouterr()
-    assert (captured.out, captured.err) == (
-        "",
-        "error: the database isn't up to date: run `open-scheduler db upgrade` first\n",
-    )
+    assert (captured.out, captured.err) == ("", NOT_UP_TO_DATE.format("open-scheduler: not migrated"))
 
 
 @pytest.mark.parametrize(
@@ -290,10 +314,7 @@ def test_worker_needs_an_upgraded_database(
     fresh = f"sqlite:///{tmp_path / 'fresh.db'}"
     assert main(["worker", "--url", fresh]) == 1
     captured = capsys.readouterr()
-    assert (captured.out, captured.err) == (
-        "",
-        "error: the database isn't up to date: run `open-scheduler db upgrade` first\n",
-    )
+    assert (captured.out, captured.err) == ("", NOT_UP_TO_DATE.format("open-scheduler: not migrated"))
 
 
 @pytest.mark.parametrize(
@@ -374,3 +395,215 @@ def test_the_worker_command_prunes_when_it_starts_and_stops_on_a_signal(
             process.wait()
     assert process.stderr is not None
     assert "Traceback" not in process.stderr.read()
+
+
+# --- plugins (M4 spec §2.3, §6) -----------------------------------------------------------------------------------
+
+
+def tables(url: str) -> set[str]:
+    engine = create_engine(url)
+    try:
+        return set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+
+
+def test_db_upgrade_migrates_the_plugins_it_loads_and_reports_each_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    assert main(["db", "upgrade", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, notes 0001)\n"
+    assert tables(url) >= NOTES_TABLES
+
+
+def test_db_upgrade_takes_the_plugins_from_the_environment_less_those_switched_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    monkeypatch.setenv(ENV_PLUGINS, f" {NOTES_PLUGIN} ,")  # comma-separated: spaces and empty items don't count
+    assert main(["db", "upgrade", "--url", url, "--disable", "notes"]) == 0
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD})\n"
+    monkeypatch.setenv(ENV_DISABLED_PLUGINS, "other, notes")
+    assert main(["db", "upgrade", "--url", url]) == 0
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD})\n"
+    assert not tables(url) & NOTES_TABLES
+    assert main(["db", "upgrade", "--url", url, "--disable", "other"]) == 0  # the flag, not the variable
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, notes 0001)\n"
+    assert tables(url) >= NOTES_TABLES
+
+
+def test_db_downgrade_takes_a_plugins_history_back_and_base_drops_its_tables(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    assert main(["db", "upgrade", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
+    capsys.readouterr()
+    assert main(["db", "downgrade", "--url", url, "--plugin", NOTES_PLUGIN, "--plugin", "notes", "base"]) == 0
+    assert capsys.readouterr().out == "downgraded notes to base: its tables are dropped\n"
+    assert not tables(url) & NOTES_TABLES
+    assert {"os_workspace", "os_booking", "os_alembic_version"} <= tables(url)  # the core's stay
+    monkeypatch.setenv(ENV_PLUGINS, NOTES_PLUGIN)  # loaded through the variable, named by the flag
+    assert main(["db", "upgrade", "--url", url]) == 0
+    capsys.readouterr()
+    assert main(["db", "downgrade", "--url", url, "--plugin", "notes", "0007"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err.startswith("error: ") and "0007" in captured.err
+    assert tables(url) >= NOTES_TABLES
+    assert main(["db", "downgrade", "--url", url, "--plugin", "notes", "base"]) == 0
+    assert not tables(url) & NOTES_TABLES
+
+
+def test_a_command_names_each_history_that_isnt_up_to_date(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    engine = create_engine(url)
+    try:
+        to_revision(engine, "0008")
+    finally:
+        engine.dispose()
+    prune = ["events", "prune", "--url", url, "--plugin", NOTES_PLUGIN]
+    assert main(prune) == 1
+    captured = capsys.readouterr()
+    behind = f"open-scheduler: at 0008, not {CORE_HEAD}; notes: not migrated"
+    assert (captured.out, captured.err) == ("", NOT_UP_TO_DATE.format(behind))
+    assert main(["db", "upgrade", "--url", url]) == 0  # without notes
+    capsys.readouterr()
+    assert main(prune) == 1
+    assert capsys.readouterr().err == NOT_UP_TO_DATE.format("notes: not migrated")
+    assert main(["events", "prune", "--url", url]) == 0  # the plugins it was upgraded with
+
+
+def test_roles_bootstrap_gives_the_owner_the_permissions_of_the_plugins_it_loads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    assert main(["db", "upgrade", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
+    bootstrap = ["roles", "bootstrap", "--url", url, "--tenant"]
+    assert main([*bootstrap, "acme", "--user", "alice", "--plugin", NOTES_PLUGIN]) == 0
+    assert main([*bootstrap, "old", "--user", "olga"]) == 0  # as before notes was installed
+    capsys.readouterr()
+    old = [*bootstrap, "old", "--user", "olga", "--plugin", NOTES_PLUGIN]
+    assert main(old) == 0
+    assert capsys.readouterr().out == (
+        "olga already was owner of tenant old\n"
+        "note: the owner role lacks notes.add in tenant old; "
+        "run again with --reset-owner-role to give it every permission\n"
+    )
+    assert main([*old, "--reset-owner-role"]) == 0
+    assert capsys.readouterr().out == (
+        "gave the owner role notes.add in tenant old\nolga already was owner of tenant old\n"
+    )
+    scheduler = Scheduler(url, plugins=[NOTES], load_entry_points=False)
+    try:
+        for tenant in ("acme", "old"):
+            with scheduler.session(tenant, User(id="check")) as s:
+                assert s.roles.list(preset="owner").items[0].permissions == [*PERMISSIONS, "notes.add"]
+    finally:
+        scheduler.db.engine.dispose()
+
+
+def test_worker_runs_the_jobs_of_the_plugins_it_loads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    assert main(["db", "upgrade", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
+    setup = Scheduler(url, plugins=[NOTES], load_entry_points=False)
+    try:
+        with setup.session("acme", User(id="setup")) as session:
+            lab = workspace(session, "Lab")
+            microscope = resource(session, "Microscope", type_=resource_type(session, "Device"))
+            place(session, lab, microscope)
+            booked = book(session, booking_type(session, lab, "Session"), at(9), at(10), microscope)
+            with session.write() as s:
+                queue_job(s, "notes.remind", {"booking_id": str(booked.id)})
+    finally:
+        setup.db.engine.dispose()
+    capsys.readouterr()
+    ran: list[JobsRun] = []
+    worker_env.setattr(Scheduler, "run_worker", lambda self, **options: ran.append(self.run_due_jobs()))  # pyright: ignore[reportUnknownLambdaType]
+    assert main(["worker", "--url", url]) == 0  # without notes: its job waits for a worker that runs it
+    assert main(["worker", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
+    assert ran == [JobsRun(done=0, retried=0, failed=0), JobsRun(done=1, retried=0, failed=0)]
+    assert capsys.readouterr().out == (
+        "worker started (events kept 30d; webhook timeout 15s)\nworker stopped\n"
+        "worker started (plugins notes; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+    )
+    db = Database(url)
+    try:
+        with db.session("acme") as s:
+            [note] = s.scalars(select(Note))
+    finally:
+        db.engine.dispose()
+    assert (note.booking_id, note.author, note.text) == (booked.id, "plugin:notes", "reminder")
+
+
+def test_a_plugin_module_of_the_current_directory_loads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As with `python -m`, though the installed `open-scheduler` script doesn't put the directory on the path."""
+    (tmp_path / "local_plugins.py").write_text("from tests.plugins.notes import NOTES as plugin\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry not in ("", ".", str(tmp_path))])
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    try:
+        assert main(["db", "upgrade", "--url", url, "--plugin", "local_plugins:plugin"]) == 0
+    finally:
+        sys.modules.pop("local_plugins", None)
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, notes 0001)\n"
+    assert sys.path[-1] == os.getcwd()  # after the installed packages: a file here can't take an installed one's place
+
+
+@pytest.mark.parametrize(
+    ("args", "variable", "complaint"),
+    [
+        (["events", "prune", "--plugin", "tests.plugins.notes"], None, "MODULE:ATTRIBUTE"),
+        (["events", "prune", "--plugin", ":NOTES"], None, "MODULE:ATTRIBUTE"),
+        (
+            ["roles", "bootstrap", "--tenant", "a", "--user", "b", "--plugin", "no_such_module:it"],
+            None,
+            "--plugin: can't load 'no_such_module:it'",
+        ),
+        (["worker", "--plugin", "tests.plugins.notes:MISSING"], None, "can't load 'tests.plugins.notes:MISSING'"),
+        (["db", "upgrade"], "tests.plugins.notes:MISSING", f"{ENV_PLUGINS}: can't load"),
+        (["db", "downgrade", "--plugin", NOTES_PLUGIN, "base"], None, "exactly one --plugin NAME"),
+        (["db", "downgrade", "--plugin", "notes", "--plugin", "other", "base"], None, "exactly one --plugin NAME"),
+        (["db", "downgrade", "--plugin", "open-scheduler", "base"], None, "the core's"),
+        (["db", "downgrade", "--plugin", NOTES_PLUGIN, "--plugin", "ghost", "base"], None, "--plugin ghost"),
+        (["db", "downgrade", "--plugin", "notes", "base"], None, "--plugin notes"),  # notes isn't loaded
+        (["db", "downgrade", "--plugin", "notes"], None, "REVISION"),
+    ],
+)
+def test_plugin_usage_errors(
+    args: list[str],
+    variable: str | None,
+    complaint: str,
+    worker_env: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    if variable is not None:
+        worker_env.setenv(ENV_PLUGINS, variable)
+    with pytest.raises(SystemExit) as exit_:
+        main([*args, "--url", "sqlite://"])
+    assert exit_.value.code == 2
+    assert complaint in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["db", "upgrade"],
+        ["db", "downgrade", "--plugin", "notes", "base"],
+        ["roles", "bootstrap", "--tenant", "acme", "--user", "alice"],
+        ["events", "prune"],
+        ["worker"],
+    ],
+    ids=lambda command: " ".join(command[:2]),
+)
+def test_a_plugin_that_cant_run_stops_the_command(
+    command: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    assert main([*command, "--url", url, "--plugin", NOTES_PLUGIN, "--plugin", NOTES_PLUGIN]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: two plugins are named 'notes'")

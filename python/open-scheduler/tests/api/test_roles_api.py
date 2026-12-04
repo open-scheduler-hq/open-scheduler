@@ -48,8 +48,9 @@ def test_roles_crud_and_presets(client: TestClient) -> None:
     changed = call(client, "PATCH", f"/roles/{hr['id']}", {"description": "People"}, status=200)
     assert changed["description"] == "People"
     presets = call(client, "POST", "/roles/presets", status=200)
-    assert [r["preset"] for r in presets] == ["viewer", "member", "planner", "approver", "admin", "owner"]
-    assert call(client, "POST", "/roles/presets", status=200) == presets
+    assert [(r["preset"], r["created"], r["gained"]) for r in presets] == [(p, True, []) for p in EVERY_PRESET]
+    again = call(client, "POST", "/roles/presets", status=200)
+    assert [(r["id"], r["created"], r["gained"]) for r in again] == [(r["id"], False, []) for r in presets]
     listed = call(client, "GET", "/roles", status=200, params={"preset": "owner"})["items"]
     assert [r["id"] for r in listed] == [presets[-1]["id"]]
     assert len(call(client, "GET", "/roles", status=200, params={"limit": 3})["items"]) == 3
@@ -65,7 +66,8 @@ def test_roles_crud_and_presets(client: TestClient) -> None:
 
 def test_role_assignments_crud(client: TestClient) -> None:
     ws = create(client, "/workspaces", {"name": "Team"})["id"]
-    owner = next(r for r in call(client, "POST", "/roles/presets", status=200) if r["preset"] == "owner")
+    preset = next(r for r in call(client, "POST", "/roles/presets", status=200) if r["preset"] == "owner")
+    owner = {key: value for key, value in preset.items() if key not in ("created", "gained")}  # the role itself
     body = {"role_id": owner["id"], "principal": {"kind": "user", "id": "alice"}}
     alices = create(client, "/role-assignments", body)
     assert (alices["principal"], alices["workspace_id"], alices["role"]) == (

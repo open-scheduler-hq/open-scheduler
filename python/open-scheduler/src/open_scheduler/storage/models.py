@@ -442,7 +442,9 @@ class QuotaUsage(Record, Base):
 
 
 class Role(MainEntity, Base):
-    """A named set of permissions (M3 spec §3.2). `preset` names the built-in role it was created as, if any."""
+    """A named set of permissions (M3 spec §3.2). `preset` names the built-in role it was created as, if any;
+    `preset_permissions`, every permission its preset has given it, when it was created or caught up since (M4 spec
+    §5.2), None for the tenant's own roles."""
 
     __tablename__ = "os_role"
     __table_args__ = (
@@ -454,6 +456,7 @@ class Role(MainEntity, Base):
     name: Mapped[str] = mapped_column(String(200))
     permissions: Mapped[list[str]] = mapped_column(JSONType, default=list)
     preset: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    preset_permissions: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)
 
 
 class RoleAssignment(Record, Base):

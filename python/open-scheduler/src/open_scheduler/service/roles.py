@@ -21,11 +21,12 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import Issue
 from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
 from ..ids import uuid7
-from ..permissions import PERMISSIONS, PRESET_NAMES, PRESETS, RoleModel
+from ..permissions import PRESET_NAMES, PRESETS, RoleModel
 from ..schemas import (
     Page,
     PermissionOut,
     PresetName,
+    PresetRoleOut,
     Principal,
     RoleAssignmentIn,
     RoleAssignmentOut,
@@ -129,9 +130,9 @@ def _last_admin() -> LastAdmin:
 
 def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[dict[str, Role], list[str]]:
     """The tenant's preset roles by preset, after creating the missing ones with the permissions of the scheduler's
-    model (the active plugins' included, M4 spec §5.1), asking `role.write` for each; and the presets created, in
-    `PRESETS` order. `roles` are all the tenant's roles, locked. All or nothing: when another role has a missing
-    preset's name, `role.name_taken` and nothing is created."""
+    model (the active plugins' included, M4 spec §5.1), noted as their `preset_permissions`; and the presets created,
+    in `PRESETS` order. It asks nothing: its callers have (M4 spec §5.2). `roles` are all the tenant's roles, locked.
+    All or nothing: when another role has a missing preset's name, `role.name_taken` and nothing is created."""
     found: dict[str, Role] = {r.preset: r for r in roles if r.preset is not None}
     now = utcnow()
     made = {
@@ -140,6 +141,7 @@ def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[
             name=PRESET_NAMES[preset],
             permissions=list(permissions),
             preset=preset,
+            preset_permissions=list(permissions),
             description=None,
             meta={},
             external_id=None,
@@ -149,8 +151,6 @@ def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[
         for preset, permissions in ctx.plugins.role_model.presets.items()
         if preset not in found
     }
-    for role in made.values():
-        ctx.authorize("role.write", role_out(role))
     names = {r.name for r in roles}
     for role in made.values():
         if role.name in names:
@@ -162,6 +162,22 @@ def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[
             events.created(s, "role", role_out(role), workspace_id=None)
     found.update(made)
     return found, list(made)
+
+
+def _catch_up(role: Role, preset: str, model: RoleModel) -> list[str]:
+    """Give a preset role the permissions its preset has gained since `preset_permissions` (None reads as the core
+    preset) that it doesn't hold, and note the preset's permissions in `preset_permissions`, which keeps every
+    permission the preset ever gave: one the tenant took off never comes back, also after its plugin was away for a
+    while (M4 spec §5.2). Returns the permissions it gave, in the model's order."""
+    given = list(role.preset_permissions) if role.preset_permissions is not None else list(PRESETS[preset])
+    current = model.presets[preset]
+    gained = [p for p in current if p not in given and p not in role.permissions]
+    if gained:
+        role.permissions = [*role.permissions, *gained]
+    noted = [*given, *(p for p in current if p not in given)]
+    if role.preset_permissions != noted:
+        role.preset_permissions = noted
+    return gained
 
 
 class Roles:
@@ -258,13 +274,30 @@ class Roles:
             for name in model.permissions
         ]
 
-    def presets(self) -> list[RoleOut]:
-        """Create the preset roles the tenant doesn't have yet (by `preset`), asking `role.write` for each, and return
-        all six (M3 spec §3.2). All or nothing: when another role has a missing preset's name, 409 `role.name_taken`
-        and nothing is created."""
+    def presets(self) -> list[PresetRoleOut]:
+        """Create the preset roles the tenant doesn't have yet (by `preset`, M3 spec §3.2), and catch up the others
+        (M4 spec §5.2): each gains the permissions its preset gained since it was created or last caught up (those of
+        plugins installed since), unless the tenant took them off. Returns all six, each with whether this call created
+        it and what it gained. Asks `tenant.admin`, tenant-wide, once and nothing more: what each preset gains comes
+        from the core and the active plugins, nothing is removed, and the tenant's own roles are untouched. Each role
+        that gains records `role.updated`. All or nothing: when another role has a missing preset's name, 409
+        `role.name_taken` and nothing changes."""
         with self._ctx.write() as s:
-            found, _ = _ensure_presets(self._ctx, s, _lock_roles(s))
-            return [role_out(found[preset]) for preset in PRESETS]
+            self._ctx.authorize(TENANT_ADMIN, None)
+            found, created = _ensure_presets(self._ctx, s, _lock_roles(s))
+            model = self._ctx.plugins.role_model
+            now = utcnow()
+            answer: list[PresetRoleOut] = []
+            for preset in model.presets:
+                role = found[preset]
+                before = role_out(role)
+                gained = [] if preset in created else _catch_up(role, preset, model)
+                if gained:
+                    role.updated_at = now
+                    events.updated(s, "role", before, role_out(role), workspace_id=None)
+                out = role_out(role).model_dump()
+                answer.append(PresetRoleOut.model_validate({**out, "created": preset in created, "gained": gained}))
+            return answer
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
     def list(
@@ -405,31 +438,34 @@ class OwnerBootstrap:
     presets_created: tuple[str, ...]  # in `PRESETS` order
     assignment: RoleAssignmentOut  # the user's tenant-wide `owner` assignment, made now or found
     assigned: bool  # False when the user already had it
-    restored: tuple[str, ...]  # the permissions the `owner` role got back, in `PERMISSIONS` order
-    missing: tuple[str, ...]  # the permissions the `owner` role still lacks, in `PERMISSIONS` order
+    restored: tuple[str, ...]  # the permissions the `owner` role got back, in the role model's order
+    missing: tuple[str, ...]  # the permissions of the role model the `owner` role still lacks, in its order
 
 
 def bootstrap_owner(ctx: Context, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
     """Make `user_id` owner of the tenant, in one transaction (M3 spec §3.4): create the preset roles it lacks (all or
     nothing, as `Roles.presets`), give the `owner` role back `tenant.admin` if it lost it, and assign it to the user
     tenant-wide unless they have it. The role's other permissions stay as the tenant left them, unless `reset_role`
-    gives it back every permission: nobody can put back one they don't hold (`role.write`), so an owner who took one
-    off the role by mistake can't undo it through the hook. Running it again changes nothing. Meant for a `ctx` without
-    hooks: it's how the first owner comes in, and the way back in. A user id that isn't 1 to 255 characters raises
-    pydantic's `ValidationError`."""
+    gives it back every permission of the scheduler's model, the active plugins' included (M4 spec §5.2): nobody can
+    put back one they don't hold (`role.write`), so an owner who took one off the role by mistake can't undo it through
+    the hook. Running it again changes nothing. Meant for a `ctx` without hooks: it's how the first owner comes in, and
+    the way back in. A user id that isn't 1 to 255 characters raises pydantic's `ValidationError`."""
     principal = Principal(kind="user", id=user_id)
     assert principal.id is not None
+    model = ctx.plugins.role_model
     with ctx.write() as s:
         found, created = _ensure_presets(ctx, s, _lock_roles(s))
         owner = found["owner"]
         before = role_out(owner)
         now = utcnow()
-        wanted = PERMISSIONS if reset_role else (TENANT_ADMIN,)
-        restored = tuple(p for p in PERMISSIONS if p in wanted and p not in owner.permissions)
+        wanted = model.permissions if reset_role else (TENANT_ADMIN,)
+        restored = tuple(p for p in model.permissions if p in wanted and p not in owner.permissions)
         if restored:
             owner.permissions = [*owner.permissions, *restored]
             owner.updated_at = now
-        missing = tuple(p for p in PERMISSIONS if p not in owner.permissions)
+        if reset_role:
+            _catch_up(owner, "owner", model)  # holding all, it gains nothing: its preset's permissions are noted
+        missing = tuple(p for p in model.permissions if p not in owner.permissions)
         existing = s.scalars(
             select(RoleAssignment).where(
                 RoleAssignment.role_id == owner.id,

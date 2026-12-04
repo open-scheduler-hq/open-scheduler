@@ -93,6 +93,7 @@ __all__ = [
     "PermissionOut",
     "PluginOut",
     "PresetName",
+    "PresetRoleOut",
     "Principal",
     "PrincipalKind",
     "PrincipalOut",
@@ -1330,6 +1331,15 @@ class RoleOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class PresetRoleOut(RoleOut):
+    """A preset role as `POST /roles/presets` leaves it (M4 spec §5.2): `created`, whether this call created it;
+    `gained`, the permissions this call gave it, those its preset gained since the role was created or last caught
+    up."""
+
+    created: bool
+    gained: list[str]
 
 
 class PermissionOut(_Out):
