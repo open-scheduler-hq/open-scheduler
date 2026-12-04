@@ -74,8 +74,8 @@ def test_every_server_code_has_an_english_and_a_german_message() -> None:
 
 
 def test_the_built_in_plugins_bring_an_english_and_a_german_text_for_each_of_their_codes() -> None:
-    codes = codes_in(path for path in PACKAGE.rglob("*.py") if _in_plugins(path))
-    assert "csv.too_many_rows" in codes
+    codes = codes_in(path for path in PACKAGE.rglob("*.py") if _in_plugins(path)) - server_codes()  # the core's own
+    assert {"csv.too_many_rows", "ics.private_not_allowed", "ics.too_many_feeds"} <= codes  # come with the core's texts
     plugins = [cls() for cls in builtin.BUILTIN_PLUGINS]
     for locale in ("en", "de"):
         texts = {key for plugin in plugins for key in plugin.messages().get(locale, {})}

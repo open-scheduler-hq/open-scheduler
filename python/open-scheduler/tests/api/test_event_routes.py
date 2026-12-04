@@ -426,6 +426,31 @@ def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/webhooks/{webhook(c)}/ping", status=202)
 
 
+# --- built-in plugins: their own data, which the event log doesn't record (M4 spec §12) ------------------------------
+
+FEEDS = "/plugins/ics/feeds"
+
+
+@route("POST", FEEDS)  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, FEEDS, {"name": "Mine", "workspace_ids": [a.workspace]})
+
+
+@route("PATCH", f"{FEEDS}/{{feed_id}}")  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    return patch(c, f"{FEEDS}/{create(c, FEEDS, {'name': 'Mine'})['id']}", {"details": True})
+
+
+@route("DELETE", f"{FEEDS}/{{feed_id}}")  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    return remove(c, f"{FEEDS}/{create(c, FEEDS, {'name': 'Mine'})['id']}")
+
+
+@route("POST", f"{FEEDS}/{{feed_id}}/rotate")  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"{FEEDS}/{create(c, FEEDS, {'name': 'Mine'})['id']}/rotate", None, status=200)
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 

@@ -1174,6 +1174,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/plugins/ics/feeds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Feeds
+         * @description The user's feeds, oldest first; with `all`, the tenant's.
+         */
+        get: operations["ics_list_feeds"];
+        put?: never;
+        /**
+         * Create Feed
+         * @description A feed of the user's (§12.1). Each workspace it names needs `workspace.view`, and with `include_private`
+         *     `workspace.view_private`; 422 `ics.private_not_allowed` when the server doesn't let feeds include private data,
+         *     and `ics.too_many_feeds` past the most feeds a user has. The answer holds the address; nothing else will.
+         */
+        post: operations["ics_create_feed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/plugins/ics/feeds/{feed_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feed
+         * @description One of the user's feeds; another's is 404, for its owner's eyes only.
+         */
+        get: operations["ics_get_feed"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Feed
+         * @description Delete one of the user's feeds; a tenant admin deletes any, to revoke it. Its address is 404 at once.
+         */
+        delete: operations["ics_delete_feed"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Feed
+         * @description Change one of the user's feeds: naming workspaces asks what making it does; so does turning
+         *     `include_private` on, in the workspaces it names.
+         */
+        patch: operations["ics_update_feed"];
+        trace?: never;
+    };
+    "/v1/plugins/ics/feeds/{feed_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Feed
+         * @description A new secret for one of the user's feeds: the old address is 404 at once. The answer holds the new one.
+         */
+        post: operations["ics_rotate_feed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/plugins/ics/f/{secret}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ics Feed
+         * @description A feed, by the secret in its address (§12.4).
+         */
+        get: operations["ics_feed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1953,6 +2048,167 @@ export interface components {
              */
             on: string;
         };
+        /**
+         * FeedCreated
+         * @description A feed with its address: the answer to making it and to rotating its secret, and to nothing else. `url` is the
+         *     request's own address; `path`, relative to where the API is mounted, is for a host behind a proxy that knows its
+         *     public address better.
+         */
+        FeedCreated: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Owner */
+            owner: string;
+            /** Name */
+            name: string;
+            /** Workspace Ids */
+            workspace_ids: string[];
+            /** Mine */
+            mine: boolean;
+            /** Resource Ids */
+            resource_ids: string[];
+            /** Booking Type Ids */
+            booking_type_ids: string[];
+            /** Statuses */
+            statuses: ("confirmed" | "requested")[];
+            /** Details */
+            details: boolean;
+            /** Include Private */
+            include_private: boolean;
+            /** Locale */
+            locale: string;
+            /** Last Fetched At */
+            last_fetched_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string;
+            /** Path */
+            path: string;
+        };
+        /**
+         * FeedIn
+         * @description A new feed (§12.1). `workspace_ids`: empty, every workspace the owner may view at each fetch. `mine`: only the
+         *     bookings the owner is involved in. `resource_ids`, `booking_type_ids`: empty, no filter. `details`: off, every
+         *     booking is "Busy". `include_private`: private bookings in detail and private fields, where the owner may see them,
+         *     if the server allows it.
+         */
+        FeedIn: {
+            /**
+             * Name
+             * @description The calendar's name in calendar apps.
+             */
+            name: string;
+            /** Workspace Ids */
+            workspace_ids?: string[];
+            /**
+             * Mine
+             * @default true
+             */
+            mine?: boolean;
+            /** Resource Ids */
+            resource_ids?: string[];
+            /** Booking Type Ids */
+            booking_type_ids?: string[];
+            /** Statuses */
+            statuses?: ("confirmed" | "requested")[];
+            /**
+             * Details
+             * @default false
+             */
+            details?: boolean;
+            /**
+             * Include Private
+             * @default false
+             */
+            include_private?: boolean;
+            /**
+             * Locale
+             * @description The language of the feed's words, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.
+             * @default en
+             */
+            locale?: string;
+        };
+        /**
+         * FeedOut
+         * @description A feed, without its secret. `owner`: the user whose calendar it is. `last_fetched_at`: about when a calendar
+         *     app last fetched it (written at most once an hour), null if never.
+         */
+        FeedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Owner */
+            owner: string;
+            /** Name */
+            name: string;
+            /** Workspace Ids */
+            workspace_ids: string[];
+            /** Mine */
+            mine: boolean;
+            /** Resource Ids */
+            resource_ids: string[];
+            /** Booking Type Ids */
+            booking_type_ids: string[];
+            /** Statuses */
+            statuses: ("confirmed" | "requested")[];
+            /** Details */
+            details: boolean;
+            /** Include Private */
+            include_private: boolean;
+            /** Locale */
+            locale: string;
+            /** Last Fetched At */
+            last_fetched_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * FeedPatch
+         * @description Only the properties that are set change; none can be cleared. Naming workspaces asks what making the feed does,
+         *     and so does turning `include_private` on. `workspace_ids` may keep the ids of workspaces deleted since.
+         */
+        FeedPatch: {
+            /** Name */
+            name?: string | null;
+            /** Workspace Ids */
+            workspace_ids?: string[] | null;
+            /** Mine */
+            mine?: boolean | null;
+            /** Resource Ids */
+            resource_ids?: string[] | null;
+            /** Booking Type Ids */
+            booking_type_ids?: string[] | null;
+            /** Statuses */
+            statuses?: ("confirmed" | "requested")[] | null;
+            /** Details */
+            details?: boolean | null;
+            /** Include Private */
+            include_private?: boolean | null;
+            /** Locale */
+            locale?: string | null;
+        };
         /** FieldDef */
         FieldDef: {
             /** Key */
@@ -2379,6 +2635,13 @@ export interface components {
         Page_CalendarOut_: {
             /** Items */
             items: components["schemas"]["CalendarOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** Page[FeedOut] */
+        Page_FeedOut_: {
+            /** Items */
+            items: components["schemas"]["FeedOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -10510,6 +10773,412 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_list_feeds: {
+        parameters: {
+            query?: {
+                /** @description Every feed of the tenant, not only the user's: for `tenant.admin`. */
+                all?: boolean;
+                /** @description Page size (1–1000). */
+                limit?: number;
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FeedOut_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_create_feed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedCreated"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_get_feed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feed_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_delete_feed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feed_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_update_feed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feed_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_rotate_feed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feed_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedCreated"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ics_feed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                secret: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Forbidden */

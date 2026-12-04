@@ -15,14 +15,16 @@ from ..plugins.notes import NOTES
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share"}
 NOTES_VERSIONS = "osp_notes_alembic_version"
+# Switched off here, so that these tests see the notes plugin's history alone; the built-ins' own tests see theirs.
+BUILT_INS = tuple(active.name for active in Plugins([], load_entry_points=False).active)
 
 
 def registry() -> Plugins:
-    return Plugins([NOTES], load_entry_points=False)
+    return Plugins([NOTES], load_entry_points=False, disabled=BUILT_INS)
 
 
 def migrate_with_notes(engine: Engine) -> None:
-    migrate(engine, plugins=[NOTES], load_entry_points=False)
+    migrate(engine, plugins=[NOTES], disabled_plugins=BUILT_INS, load_entry_points=False)
 
 
 def tables(engine: Engine) -> set[str]:
@@ -91,7 +93,7 @@ def test_downgrading_names_an_active_plugin_with_migrations(empty_engine: Engine
 
 
 def test_a_switched_off_plugin_is_not_migrated(empty_engine: Engine) -> None:
-    migrate(empty_engine, plugins=[NOTES], disabled_plugins=("notes",), load_entry_points=False)
+    migrate(empty_engine, plugins=[NOTES], disabled_plugins=("notes", *BUILT_INS), load_entry_points=False)
     assert VERSION_TABLE in tables(empty_engine)
     assert not {name for name in tables(empty_engine) if name.startswith("osp_")}
 

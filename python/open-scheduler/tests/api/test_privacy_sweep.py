@@ -95,6 +95,7 @@ class Seed:
     webhook: str  # Alice's, with private data, reaching every workspace
     public_hook: str  # to the receiver's `/public`, without private data
     private_hook: str  # to the receiver's `/private`, with private data
+    feed: str  # Alice's calendar feed, in detail, of every workspace
 
 
 def booking(kind: str, resource: str, start: str, end: str, **extra: Any) -> dict[str, Any]:
@@ -182,6 +183,7 @@ def seed(alice: TestClient, inbox: str) -> Seed:
     )["id"]
     webhook = create(alice, "/webhooks", {"url": HOOK, "include_private": True})
     assert webhook["secret"].startswith(SECRET)  # what the second marker looks for
+    feed = create(alice, "/plugins/ics/feeds", {"name": "Alice's", "details": True})["id"]
     return Seed(
         clinic=clinic,
         lab=lab,
@@ -208,6 +210,7 @@ def seed(alice: TestClient, inbox: str) -> Seed:
         webhook=webhook["id"],
         public_hook=public_hook,
         private_hook=private_hook,
+        feed=feed,
     )
 
 
@@ -907,6 +910,48 @@ def _(frank: TestClient, s: Seed) -> None:
     exported = ask(frank, "GET", "/plugins/csv/balances", status=200, params={"quota_id": s.sick_days})
     assert exported.count("\r\n") == 1, exported  # the titles only: no subject's numbers
     ask(frank, "GET", "/plugins/csv/balances", status=403, params={"quota_id": s.sick_days, "subject": "bob"})
+
+
+FEEDS = "/plugins/ics/feeds"
+
+
+@probe("GET", FEEDS)
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", FEEDS, status=200)["items"] == []  # Alice's is hers
+    ask(frank, "GET", FEEDS, status=403, params={"all": "true"})
+    assert ids(ask(auditor(frank), "GET", FEEDS, status=200, params={"all": "true"})) == [s.feed]
+
+
+@probe("POST", FEEDS)
+def _(frank: TestClient, s: Seed) -> None:
+    body = {"name": "Frank's", "workspace_ids": [s.clinic, s.lab], "details": True}
+    ask(frank, "POST", FEEDS, {**body, "include_private": True}, status=422)  # this server lets no feed have them
+    ask(frank, "POST", FEEDS, body, status=201)
+
+
+@probe("GET", f"{FEEDS}/{{feed_id}}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"{FEEDS}/{s.feed}", status=404)
+
+
+@probe("PATCH", f"{FEEDS}/{{feed_id}}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "PATCH", f"{FEEDS}/{s.feed}", {"name": "Frank's"}, status=404)
+
+
+@probe("DELETE", f"{FEEDS}/{{feed_id}}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"{FEEDS}/{s.feed}", status=404)
+
+
+@probe("POST", f"{FEEDS}/{{feed_id}}/rotate")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"{FEEDS}/{s.feed}/rotate", status=404)
+
+
+@probe("GET", "/plugins/ics/f/{secret}.ics")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", f"/plugins/ics/f/{'A' * 43}.ics", status=404)
 
 
 @probe("GET", "/webhooks")

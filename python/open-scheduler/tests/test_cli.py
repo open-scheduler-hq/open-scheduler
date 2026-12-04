@@ -42,7 +42,8 @@ from .storage.migration_helpers import to_revision
 
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 NOTES_PLUGIN = "tests.plugins.notes:NOTES"
-BUILT_IN = "plugins csv"  # the built-in plugins, which every command runs (M4 spec §2.3)
+BUILT_IN = "plugins csv, ics"  # the built-in plugins, which every command runs (M4 spec §2.3)
+HISTORIES = "ics 0001"  # the histories of those with tables, after the core's
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
 NOT_UP_TO_DATE = (
     "error: the database isn't up to date ({}): run `open-scheduler db upgrade` with the same plugins first\n"
@@ -66,7 +67,7 @@ def test_openapi_prints_the_document(capsys: pytest.CaptureFixture[str]) -> None
 def test_db_upgrade_creates_the_tables_and_can_run_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     url = f"sqlite:///{tmp_path / 'scheduler.db'}"
     assert main(["db", "upgrade", "--url", url]) == 0
-    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD})\n"
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, {HISTORIES})\n"
     assert main(["db", "upgrade", "--url", url]) == 0
     engine = create_engine(url)
     try:
@@ -235,7 +236,10 @@ def test_events_prune_needs_an_upgraded_database(tmp_path: Path, capsys: pytest.
     fresh = f"sqlite:///{tmp_path / 'fresh.db'}"
     assert main(["events", "prune", "--url", fresh]) == 1
     captured = capsys.readouterr()
-    assert (captured.out, captured.err) == ("", NOT_UP_TO_DATE.format("open-scheduler: not migrated"))
+    assert (captured.out, captured.err) == (
+        "",
+        NOT_UP_TO_DATE.format("open-scheduler: not migrated; ics: not migrated"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -319,7 +323,10 @@ def test_worker_needs_an_upgraded_database(
     fresh = f"sqlite:///{tmp_path / 'fresh.db'}"
     assert main(["worker", "--url", fresh]) == 1
     captured = capsys.readouterr()
-    assert (captured.out, captured.err) == ("", NOT_UP_TO_DATE.format("open-scheduler: not migrated"))
+    assert (captured.out, captured.err) == (
+        "",
+        NOT_UP_TO_DATE.format("open-scheduler: not migrated; ics: not migrated"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -418,7 +425,7 @@ def test_db_upgrade_migrates_the_plugins_it_loads_and_reports_each_history(
 ) -> None:
     url = f"sqlite:///{tmp_path / 'scheduler.db'}"
     assert main(["db", "upgrade", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
-    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, notes 0001)\n"
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, {HISTORIES}, notes 0001)\n"
     assert tables(url) >= NOTES_TABLES
 
 
@@ -428,13 +435,13 @@ def test_db_upgrade_takes_the_plugins_from_the_environment_less_those_switched_o
     url = f"sqlite:///{tmp_path / 'scheduler.db'}"
     monkeypatch.setenv(ENV_PLUGINS, f" {NOTES_PLUGIN} ,")  # comma-separated: spaces and empty items don't count
     assert main(["db", "upgrade", "--url", url, "--disable", "notes"]) == 0
-    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD})\n"
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, {HISTORIES})\n"
     monkeypatch.setenv(ENV_DISABLED_PLUGINS, "other, notes")
     assert main(["db", "upgrade", "--url", url]) == 0
-    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD})\n"
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, {HISTORIES})\n"
     assert not tables(url) & NOTES_TABLES
     assert main(["db", "upgrade", "--url", url, "--disable", "other"]) == 0  # the flag, not the variable
-    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, notes 0001)\n"
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, {HISTORIES}, notes 0001)\n"
     assert tables(url) >= NOTES_TABLES
 
 
@@ -469,7 +476,7 @@ def test_a_command_names_each_history_that_isnt_up_to_date(tmp_path: Path, capsy
     prune = ["events", "prune", "--url", url, "--plugin", NOTES_PLUGIN]
     assert main(prune) == 1
     captured = capsys.readouterr()
-    behind = f"open-scheduler: at 0008, not {CORE_HEAD}; notes: not migrated"
+    behind = f"open-scheduler: at 0008, not {CORE_HEAD}; ics: not migrated; notes: not migrated"
     assert (captured.out, captured.err) == ("", NOT_UP_TO_DATE.format(behind))
     assert main(["db", "upgrade", "--url", url]) == 0  # without notes
     capsys.readouterr()
@@ -554,7 +561,7 @@ def test_a_plugin_module_of_the_current_directory_loads(
         assert main(["db", "upgrade", "--url", url, "--plugin", "local_plugins:plugin"]) == 0
     finally:
         sys.modules.pop("local_plugins", None)
-    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, notes 0001)\n"
+    assert capsys.readouterr().out == f"database is up to date (open-scheduler {CORE_HEAD}, {HISTORIES}, notes 0001)\n"
     assert sys.path[-1] == os.getcwd()  # after the installed packages: a file here can't take an installed one's place
 
 

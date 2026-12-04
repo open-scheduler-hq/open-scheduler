@@ -234,7 +234,7 @@ def test_db_upgrade_creates_the_plugins_table_in_its_own_history(tmp_path: Path)
     done = subprocess.run(cli("db", "upgrade", url=url), capture_output=True, text=True, timeout=120, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.startswith("database is up to date (open-scheduler ")
-    assert done.stdout.endswith(", demo 0001)\n")
+    assert done.stdout.endswith(", demo 0001, ics 0001)\n")  # the plugins' histories, by name
     engine = create_engine(url)
     try:
         assert {"osp_demo_comment", "osp_demo_alembic_version"} <= set(inspect(engine).get_table_names())
@@ -254,7 +254,7 @@ def test_a_worker_of_its_own_runs_the_handler_and_stops_on_sigterm(database_url:
     try:
         assert process.stdout is not None
         out = lines_of(process.stdout)
-        assert out.get(timeout=60) == "worker started (plugins csv, demo; events kept 30d; webhook timeout 15s)\n"
+        assert out.get(timeout=60) == "worker started (plugins csv, demo, ics; events kept 30d; webhook timeout 15s)\n"
         deciding = Scheduler(database_url, DemoHooks(), plugins=[plugin], load_entry_points=False)
         try:
             with deciding.session(TENANT_ID, USERS["alice"]) as s:  # a process that runs the plugin queues its jobs

@@ -12,5 +12,6 @@ def __getattr__(name: str) -> tuple[type, ...]:
     if name != "BUILTIN_PLUGINS":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from ..data_out.csv_plugin import CsvPlugin
+    from ..data_out.ics_plugin import IcsPlugin
 
-    return (CsvPlugin,)
+    return (CsvPlugin, IcsPlugin)

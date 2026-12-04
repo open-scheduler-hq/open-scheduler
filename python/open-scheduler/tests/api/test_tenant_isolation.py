@@ -40,6 +40,7 @@ class Seed:
     role: str
     assignment: str
     webhook: str
+    feed: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -131,6 +132,7 @@ def seed(client: TestClient) -> Seed:
         "/webhooks",
         {"url": "https://hooks.example.com/acme", "workspace_ids": [workspace], "external_id": "wh-1"},
     )["id"]
+    feed = create(client, "/plugins/ics/feeds", {"name": "Acme feed", "workspace_ids": [workspace]})["id"]
     return Seed(
         workspace,
         resource_type,
@@ -148,6 +150,7 @@ def seed(client: TestClient) -> Seed:
         role,
         assignment,
         webhook,
+        feed,
     )
 
 
@@ -191,6 +194,8 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "webhooks": get("/webhooks"),
         "webhook": get(f"/webhooks/{a.webhook}"),
         "attempts": get(f"/webhooks/{a.webhook}/attempts"),
+        "feeds": get("/plugins/ics/feeds", all="true"),
+        "feed": get(f"/plugins/ics/feeds/{a.feed}"),
     }
 
 
@@ -889,6 +894,43 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/plugins/csv/balances")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/plugins/csv/balances", params={"quota_id": a.quota}))
+
+
+@check("GET", "/plugins/ics/feeds")
+def _(b: TestClient, a: Seed) -> None:
+    for params in ({}, {"all": "true"}):
+        assert call(b, "GET", "/plugins/ics/feeds", status=200, params=params)["items"] == []
+
+
+@check("POST", "/plugins/ics/feeds")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.post("/v1/plugins/ics/feeds", json={"name": "Globex", "workspace_ids": [a.workspace]})
+    reference_not_found(response, "workspace_ids", 0)
+
+
+@check("GET", "/plugins/ics/feeds/{feed_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/plugins/ics/feeds/{a.feed}"))
+
+
+@check("PATCH", "/plugins/ics/feeds/{feed_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.patch(f"/v1/plugins/ics/feeds/{a.feed}", json={"name": "Globex"}))
+
+
+@check("DELETE", "/plugins/ics/feeds/{feed_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/plugins/ics/feeds/{a.feed}"))
+
+
+@check("POST", "/plugins/ics/feeds/{feed_id}/rotate")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/plugins/ics/feeds/{a.feed}/rotate"))
+
+
+@check("GET", "/plugins/ics/f/{secret}.ics")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/plugins/ics/f/{'A' * 43}.ics"))  # a feed's own secret reads it, from any tenant (part 7)
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

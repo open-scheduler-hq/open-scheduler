@@ -4,6 +4,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Column, Integer, MetaData, String, Table, UniqueConstraint, inspect, text
 from sqlalchemy.engine import Engine
 
+from open_scheduler.plugins import Plugins
 from open_scheduler.storage import migrate
 from open_scheduler.storage.base import Base
 from open_scheduler.storage.migrate import VERSION_TABLE, alembic_config, schema_diff
@@ -21,7 +22,8 @@ def test_migrate_creates_exactly_the_models(empty_engine: Engine) -> None:
     tables = set(inspect(empty_engine).get_table_names())
     core = {t.name for t in Base.metadata.sorted_tables if t.name.startswith("os_")}  # not the test plugin's
     assert core | {VERSION_TABLE} <= tables
-    assert all(name.startswith("os_") for name in tables)
+    built_in = tuple(f"osp_{active.name}_" for active in Plugins([], load_entry_points=False).active)
+    assert all(name.startswith(("os_", *built_in)) for name in tables)  # the core's and the built-in plugins'
 
 
 def test_migrate_is_idempotent(empty_engine: Engine) -> None:

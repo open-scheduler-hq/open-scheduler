@@ -10,12 +10,18 @@ from open_scheduler.storage import Database
 
 
 class HeaderHooks:
-    """Test hooks: tenant from `X-Tenant` (default "acme"), user from `X-User`; actions in `deny` are refused."""
+    """Test hooks: tenant from `X-Tenant` (default "acme"), user from `X-User`; actions in `deny` are refused. With
+    `get_user` (`UserLookup`), as a host's of M4 has: any user, as `get_current_user` gives them, but those in
+    `gone`."""
 
     def __init__(self) -> None:
         self.deny: set[str] = set()
         self.refuse: Callable[[AuthCheck], bool] = lambda check: False  # refuses single checks, besides `deny`
         self.checks: list[AuthCheck] = []
+        self.gone: set[str] = set()  # users the host no longer knows
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        return None if user_id in self.gone else User(id=user_id, display_name=user_id.title())
 
     def get_tenant_id(self, request: Request) -> str:
         return request.headers.get("X-Tenant", "acme")
