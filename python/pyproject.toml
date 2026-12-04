@@ -26,6 +26,7 @@ dev = [
     # The webhook tests check signatures with the Standard Webhooks reference library, and TLS with trustme's CA.
     "standardwebhooks>=1.0",
     "trustme>=1.2",
+    "icalendar>=7",
 ]
 
 [tool.ruff]
