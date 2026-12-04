@@ -198,6 +198,9 @@ class Plugins:
             for item in sorted(by_name.values(), key=lambda item: item.name)
         )
         self._collect()
+        from ..storage.model_checks import check_models  # storage loads models: not while this package loads
+
+        check_models(self.names)
 
     # --- loading --------------------------------------------------------------------------------------------------
 

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 
-from open_scheduler.storage import migrate
+from ..conftest import migrate_for_tests
 
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
@@ -29,5 +29,5 @@ def _drop_every_table(engine: Engine) -> None:
 
 def _restore(engine: Engine) -> None:
     _drop_every_table(engine)
-    migrate(engine)
+    migrate_for_tests(engine)
     engine.dispose()

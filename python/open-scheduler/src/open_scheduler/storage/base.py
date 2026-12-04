@@ -10,7 +10,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from ..ids import uuid7
 from .types import JSONType, UTCDateTime
 
-__all__ = ["Base", "MainEntity", "Record", "TenantScoped", "utcnow"]
+__all__ = ["Base", "MainEntity", "Record", "SystemTable", "TenantScoped", "utcnow"]
 
 NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
@@ -33,6 +33,12 @@ class TenantScoped:
     """Every row belongs to one tenant. The session fills `tenant_id` and filters every query by it."""
 
     tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, sort_order=-9)
+
+
+class SystemTable:
+    """Marks a plugin's table that the tenant filter doesn't cover (M4 spec §6): rows of no tenant, or of every tenant.
+    Read and written in `Database.system_session()`; plugins reach it through `scheduler.system_read()`. A plugin's
+    model is either this or `TenantScoped` (usually through `Record`); anything else stops startup."""
 
 
 class Record(TenantScoped):

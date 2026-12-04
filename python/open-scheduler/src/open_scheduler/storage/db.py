@@ -154,6 +154,11 @@ class Database:
             raise ValueError("tenant_id must be a string of 1 to 64 characters")
         return self._sessions(info={TENANT_KEY: tenant_id})
 
+    def system_session(self) -> OSSession:
+        """A new session without a tenant, for plugins' system tables (`SystemTable`, M4 spec §6): a statement on a
+        tenant's table raises `TenantNotSetError`. Plugins reach it through `scheduler.system_read()`."""
+        return self._sessions()
+
     def begin_write(self, s: OSSession) -> None:
         """Start a write transaction. Must be the first thing the session does in this transaction.
 

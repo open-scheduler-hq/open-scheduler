@@ -19,7 +19,8 @@ def test_migrate_creates_exactly_the_models(empty_engine: Engine) -> None:
     migrate(empty_engine)
     assert schema_diff(empty_engine) == []
     tables = set(inspect(empty_engine).get_table_names())
-    assert {t.name for t in Base.metadata.sorted_tables} | {VERSION_TABLE} <= tables
+    core = {t.name for t in Base.metadata.sorted_tables if t.name.startswith("os_")}  # not the test plugin's
+    assert core | {VERSION_TABLE} <= tables
     assert all(name.startswith("os_") for name in tables)
 
 
@@ -43,9 +44,12 @@ def test_host_tables_and_host_alembic_history_are_left_alone(empty_engine: Engin
 
 
 def test_every_table_has_the_tenant_keys() -> None:
-    """Every table but the system tables has a unique (tenant_id, id): the event counter, with one row per tenant (M3
-    spec §5.1), and the jobs, which workers claim across tenants (§7.1)."""
+    """Every table of the core but the system tables has a unique (tenant_id, id): the event counter, with one row per
+    tenant (M3 spec §5.1), and the jobs, which workers claim across tenants (§7.1). Plugins' tables (the test plugin's
+    are on the same `Base`) have rules of their own, which `check_models` enforces (M4 spec §6)."""
     for table in Base.metadata.sorted_tables:
+        if table.name.startswith("osp_"):
+            continue
         assert table.name.startswith("os_")
         assert "tenant_id" in table.c
         if table.name == "os_event_counter":

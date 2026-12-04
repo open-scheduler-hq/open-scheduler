@@ -1,44 +1,99 @@
-"""Alembic, configured in code: our own history (`os_alembic_version`) that ignores the host's tables."""
+"""Alembic, configured in code: the core's history (`os_alembic_version`) and each plugin's own
+(`osp_<plugin>_alembic_version`, M4 spec §6). Each history sees only its own tables, in the database and in the models;
+none sees the host's."""
 
 import sqlite3
-from collections.abc import Generator, MutableMapping
+from collections.abc import Callable, Collection, Generator, MutableMapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import Engine
 from sqlalchemy.engine import Connection
 
+if TYPE_CHECKING:
+    from ..plugins import Plugins
+
 __all__ = [
+    "CORE_HISTORY",
     "MIGRATIONS_DIR",
+    "PLUGIN_MIGRATIONS_DIR",
     "VERSION_TABLE",
     "alembic_config",
+    "downgrade_plugin",
     "include_name",
+    "include_object",
     "migrate",
+    "migrate_histories",
     "migration_connection",
+    "plugin_config",
+    "plugin_filters",
+    "plugin_version_table",
+    "revisions",
     "schema_diff",
 ]
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+PLUGIN_MIGRATIONS_DIR = Path(__file__).parent / "plugin_migrations"  # the environment every plugin's history runs in
 VERSION_TABLE = "os_alembic_version"
+CORE_HISTORY: Final = "open-scheduler"  # the core's history, among the plugins' in `revisions`
 _PREFIX = "os_"
 
 
 ParentNames = MutableMapping[Literal["schema_name", "table_name", "schema_qualified_table_name"], str | None]
+IncludeName = Callable[[str | None, str, ParentNames], bool]
+IncludeObject = Callable[[Any, str | None, str, bool, Any], bool]
+
+
+def _own(name: str | None, prefix: str, version_table: str) -> bool:
+    return name is not None and name.startswith(prefix) and name != version_table
 
 
 def include_name(name: str | None, type_: str, parent_names: ParentNames) -> bool:
-    """Only our `os_` tables (and their columns, indexes and constraints) take part in migrations."""
+    """The tables in the database that take part in the core's migrations: our `os_` ones (and their columns, indexes
+    and constraints), not the host's, nor the plugins' `osp_` ones."""
     if type_ == "schema":
         return True
     if type_ == "table":
-        return name is not None and name.startswith(_PREFIX) and name != VERSION_TABLE
+        return _own(name, _PREFIX, VERSION_TABLE)
     table = parent_names.get("table_name")
     return table is None or table.startswith(_PREFIX)
+
+
+def include_object(object_: object, name: str | None, type_: str, reflected: bool, compare_to: object) -> bool:
+    """The tables in the models that take part in the core's migrations: the plugins' models are on the same `Base`,
+    and only `os_` tables are the core's."""
+    return type_ != "table" or _own(name, _PREFIX, VERSION_TABLE)
+
+
+def plugin_version_table(plugin: str) -> str:
+    return f"osp_{plugin}_alembic_version"
+
+
+def plugin_filters(plugin: str) -> tuple[IncludeName, IncludeObject]:
+    """`include_name` and `include_object` for a plugin's history: its `osp_<plugin>_` tables, but not its version
+    table, in the database and in the models."""
+    prefix, version_table = f"osp_{plugin}_", plugin_version_table(plugin)
+
+    def include_plugin_name(name: str | None, type_: str, parent_names: ParentNames) -> bool:
+        if type_ == "schema":
+            return True
+        if type_ == "table":
+            return _own(name, prefix, version_table)
+        table = parent_names.get("table_name")
+        return table is None or table.startswith(prefix)
+
+    def include_plugin_object(
+        object_: object, name: str | None, type_: str, reflected: bool, compare_to: object
+    ) -> bool:
+        return type_ != "table" or _own(name, prefix, version_table)
+
+    return include_plugin_name, include_plugin_object
 
 
 def alembic_config(connection: Connection | None = None) -> Config:
@@ -46,6 +101,18 @@ def alembic_config(connection: Connection | None = None) -> Config:
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
     config.set_main_option("path_separator", "os")
     config.attributes["connection"] = connection
+    return config
+
+
+def plugin_config(connection: Connection | None, name: str, directory: Path) -> Config:
+    """The Alembic config of a plugin's history: the library's environment (`plugin_migrations/`) with the plugin's
+    revision files in `directory`."""
+    config = Config()
+    config.set_main_option("script_location", str(PLUGIN_MIGRATIONS_DIR))
+    config.set_main_option("version_locations", str(directory).replace("%", "%%"))  # ConfigParser interpolates %
+    config.set_main_option("path_separator", "os")
+    config.attributes["connection"] = connection
+    config.attributes["plugin"] = name
     return config
 
 
@@ -83,19 +150,79 @@ def _foreign_keys_on(dbapi: sqlite3.Connection) -> bool:
     return row is not None and row[0] == 1
 
 
-def migrate(engine: Engine) -> None:
-    """Bring our tables to the latest version. Safe to run on every start; the host's tables are untouched."""
+def migrate(
+    engine: Engine,
+    *,
+    plugins: Sequence[object] = (),
+    disabled_plugins: Collection[str] = (),
+    load_entry_points: bool = True,
+) -> None:
+    """Bring the core's tables, then each active plugin's, to their latest version (M4 spec §6). Safe to run on every
+    start; the host's tables are untouched. The plugins are those `create_app()` gets with the same arguments: the
+    built-in and installed ones (`load_entry_points=False` skips the installed ones), the plugin objects in `plugins`,
+    less `disabled_plugins`. Without the host's hooks, no plugin leaves itself out."""
+    from ..plugins import Plugins  # the plugin package imports storage: not at module level
+
+    migrate_histories(engine, Plugins(plugins, load_entry_points=load_entry_points, disabled=disabled_plugins))
+
+
+def migrate_histories(engine: Engine, registry: "Plugins") -> None:
+    """The core's history to its head, then the history of each of `registry`'s plugins with migrations, in name order,
+    each in a transaction of its own: a plugin's failing revision leaves the core, and the plugins before it,
+    migrated."""
     with migration_connection(engine) as connection:
         command.upgrade(alembic_config(connection), "head")
+    for name, directory in sorted(registry.migrations.items()):
+        with migration_connection(engine) as connection:
+            command.upgrade(plugin_config(connection, name, directory), "head")
 
 
-def schema_diff(engine: Engine) -> list[Any]:
-    """Differences between the database and our models; empty when the schema is current."""
+def revisions(engine: Engine, registry: "Plugins") -> dict[str, tuple[str | None, str | None]]:
+    """Each history's revision in the database (None: not migrated yet) and its latest one: the core's under
+    `open-scheduler`, then each of `registry`'s plugins with migrations under its name."""
+    histories = [(CORE_HISTORY, VERSION_TABLE, alembic_config())]
+    histories += [
+        (name, plugin_version_table(name), plugin_config(None, name, directory))
+        for name, directory in sorted(registry.migrations.items())
+    ]
+    found: dict[str, tuple[str | None, str | None]] = {}
+    with engine.connect() as connection:
+        for name, version_table, config in histories:
+            current = MigrationContext.configure(connection, opts={"version_table": version_table})
+            found[name] = (current.get_current_revision(), ScriptDirectory.from_config(config).get_current_head())
+    return found
+
+
+def downgrade_plugin(engine: Engine, registry: "Plugins", name: str, revision: str) -> None:
+    """Take a plugin's tables back to `revision` of its history. `base` drops them all, and its version table, so that
+    nothing of the plugin is left (M4 spec §6: run it before uninstalling the plugin). Raises `ValueError` for a plugin
+    that `registry` doesn't run, or that has no migrations."""
+    directory = registry.migrations.get(name)
+    if directory is None:
+        raise ValueError(f"no active plugin {name!r} has migrations")
+    with migration_connection(engine) as connection:
+        command.downgrade(plugin_config(connection, name, directory), revision)
+        if revision == "base":
+            connection.exec_driver_sql(f'DROP TABLE IF EXISTS "{plugin_version_table(name)}"')
+
+
+def schema_diff(engine: Engine, plugin: str | None = None) -> list[Any]:
+    """Differences between the database and the models; empty when the schema is current. The core's tables, or with
+    `plugin` that plugin's `osp_<plugin>_` ones: how a plugin's tests check its models against its revisions."""
     from .base import Base  # the package import has registered every model
 
+    if plugin is None:
+        names, objects, version_table = include_name, include_object, VERSION_TABLE
+    else:
+        (names, objects), version_table = plugin_filters(plugin), plugin_version_table(plugin)
     with engine.connect() as connection:
         context = MigrationContext.configure(
             connection,
-            opts={"include_name": include_name, "version_table": VERSION_TABLE, "compare_type": True},
+            opts={
+                "include_name": names,
+                "include_object": objects,
+                "version_table": version_table,
+                "compare_type": True,
+            },
         )
         return list(compare_metadata(context, Base.metadata))
