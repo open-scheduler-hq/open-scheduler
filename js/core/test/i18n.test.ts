@@ -112,6 +112,22 @@ const UI = [
   'ui.cancel_title',
   'ui.bookings_count',
   'ui.toolbar',
+  'ui.cancel',
+  'ui.csv.export',
+  'ui.ics.subscribe',
+  'ui.ics.title',
+  'ui.ics.intro',
+  'ui.ics.mine',
+  'ui.ics.details',
+  'ui.ics.create',
+  'ui.ics.default_name',
+  'ui.ics.created_title',
+  'ui.ics.shown_once',
+  'ui.ics.address',
+  'ui.ics.copy',
+  'ui.ics.copied',
+  'ui.ics.copy_failed',
+  'ui.ics.open',
 ];
 
 const SAMPLE_PARAMS = {

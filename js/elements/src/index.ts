@@ -1,7 +1,11 @@
 /**
- * @open-scheduler/elements: framework-free web components. Importing this module defines `<os-timeline>`; it needs
- * a browser (it builds on Bryntum Scheduler Community, a peer dependency).
+ * @open-scheduler/elements: framework-free web components. Importing this module defines `<os-timeline>` and puts the
+ * built-in UI plugins on the default registry; it needs a browser (it builds on Bryntum Scheduler Community, a peer
+ * dependency).
  */
+import { defaultRegistry } from '@open-scheduler/core';
+import { csvUi } from './builtin/csv-ui';
+import { icsUi } from './builtin/ics-ui';
 import { OsTimeline } from './os-timeline';
 
 // The registry `<os-timeline>` reads, so a page that loads only this package (e.g. the standalone bundle) registers UI
@@ -28,10 +32,16 @@ export {
 export type { OsTimelineEventMap, OsTimelineEventName } from './events';
 export type { TimelineOptions, View } from './options';
 export { type HeaderSource, OsTimeline } from './os-timeline';
+/** The built-in UI plugins, for a page with a registry of its own. */
+export { csvUi, icsUi };
 
 /** Defines the elements on `registry` unless they're defined already (e.g. by a second copy of this bundle). */
 export function defineElements(registry: CustomElementRegistry = customElements): void {
   if (!registry.get('os-timeline')) registry.define('os-timeline', OsTimeline);
 }
 
+// The built-in UI plugins (M4 spec §11, §12.7): each shows only when the server has its plugin. A page replaces one
+// by adding a contribution with the same id (`csv.export`, `ics.subscribe`).
+defaultRegistry.use(csvUi);
+defaultRegistry.use(icsUi);
 defineElements();

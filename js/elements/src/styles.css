@@ -144,6 +144,22 @@
   margin-top: 6px;
 }
 
+/* A row of a plugin's controls in a dialog's body (e.g. "Copy" and a link by a calendar address); buttons there look
+   like the dialog's own. */
+.os-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.os-dialog-body button {
+  min-height: 32px;
+  padding: 4px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
 .os-comment-buttons,
 .os-dialog-buttons {
   display: flex;
