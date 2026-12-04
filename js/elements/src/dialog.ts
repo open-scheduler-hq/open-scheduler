@@ -1,0 +1,72 @@
+/**
+ * The dialog `<os-timeline>` opens for plugins (M4 spec §10.3): a modal `<dialog>` with a title, a body and a row of
+ * buttons. Strings go in with `textContent`, so nothing in them is read as HTML; nodes, which the plugin built, go in
+ * as they are, so a plugin can ask for input and read it once the dialog answers.
+ */
+import type { DialogOptions } from '@open-scheduler/core';
+
+let dialogs = 0;
+
+/**
+ * Opens the dialog in `host` and answers the id of the action whose button closed it, the primary action's when the
+ * form is submitted (Enter in a field), or `null` when it closes any other way (Escape).
+ */
+export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOptions): Promise<string | null> {
+  const document = host.ownerDocument ?? globalThis.document;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'os-dialog';
+  const title = document.createElement('h2');
+  title.id = `os-dialog-title-${++dialogs}`;
+  title.textContent = options.title;
+  dialog.setAttribute('aria-labelledby', title.id);
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const body = document.createElement('div');
+  body.className = 'os-dialog-body';
+  const parts: readonly (string | Node)[] = options.body === undefined ? [] : [options.body].flat();
+  for (const part of parts) {
+    if (typeof part !== 'string') {
+      body.append(part);
+      continue;
+    }
+    const paragraph = document.createElement('p');
+    paragraph.textContent = part;
+    body.append(paragraph);
+  }
+  const buttons = document.createElement('div');
+  buttons.className = 'os-dialog-buttons';
+  let answer: string | null = null;
+  for (const action of options.actions) {
+    const button = document.createElement('button');
+    button.type = action.primary ? 'submit' : 'button';
+    button.className = action.primary ? 'os-dialog-primary' : 'os-dialog-action';
+    button.textContent = action.text;
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      answer = action.id;
+      dialog.close();
+    });
+    buttons.append(button);
+  }
+  form.append(title, body, buttons);
+  dialog.append(form);
+  const primary = options.actions.find((action) => action.primary);
+  return new Promise((resolve) => {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!primary) return; // Enter in a field, with no primary action: stay open
+      answer = primary.id;
+      dialog.close();
+    });
+    dialog.addEventListener(
+      'close',
+      () => {
+        dialog.remove();
+        resolve(answer);
+      },
+      { once: true },
+    );
+    host.append(dialog);
+    dialog.showModal();
+  });
+}

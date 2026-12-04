@@ -1,7 +1,8 @@
 /* <os-timeline>'s own styles, inside its shadow root after Bryntum's CSS. Hosts size the element from outside, e.g.
    `os-timeline { height: 80vh; }`. */
 :host {
-  display: block;
+  display: flex;
+  flex-direction: column;
   position: relative;
   height: 600px;
 }
@@ -10,7 +11,10 @@
   display: none;
 }
 
+/* The timeline takes the height the toolbar leaves; on a host made `display: block` from outside, all of it. */
 .os-root {
+  flex: 1 1 auto;
+  min-height: 0;
   height: 100%;
 }
 
@@ -59,8 +63,10 @@
   font-weight: bold;
 }
 
-/* The dialog before approving, declining or cancelling: an optional comment, then the action or Back. */
-.os-comment {
+/* The dialog before approving, declining or cancelling: an optional comment, then the action or Back; and the
+   dialog plugins open (M4 spec §10.3): a title, a body, then its buttons. */
+.os-comment,
+.os-dialog {
   box-sizing: border-box;
   width: min(420px, calc(100vw - 32px));
   padding: 16px;
@@ -71,11 +77,17 @@
   background: #fff;
 }
 
-.os-comment::backdrop {
+.os-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.os-comment::backdrop,
+.os-dialog::backdrop {
   background: rgb(0 0 0 / 30%);
 }
 
-.os-comment h2 {
+.os-comment h2,
+.os-dialog h2 {
   margin: 0 0 12px;
   font-size: 1.1em;
 }
@@ -92,14 +104,26 @@
   resize: vertical;
 }
 
-.os-comment-buttons {
+.os-dialog-body {
+  max-height: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.os-dialog-body p {
+  margin: 0 0 8px;
+}
+
+.os-comment-buttons,
+.os-dialog-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
 }
 
-.os-comment-buttons button {
+.os-comment-buttons button,
+.os-dialog-buttons button {
   min-height: 32px;
   padding: 4px 14px;
   font: inherit;
@@ -214,4 +238,43 @@
   font-size: 1.25rem;
   line-height: 1;
   cursor: pointer;
+}
+
+/* The toolbar (M4 spec §10.3): plugins' buttons in a row above the timeline, our own markup; hidden when empty. */
+.os-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #d0d7de;
+  background: #f6f8fa;
+}
+
+.os-toolbar[hidden] {
+  display: none;
+}
+
+.os-toolbar-button {
+  min-height: 28px;
+  padding: 2px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* A plugin's second line on a bar (M4 spec §10.2): plain text under the name, smaller. */
+.os-bar-extra {
+  overflow: hidden;
+  font-size: 0.85em;
+  opacity: 0.9;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A plugin's tooltip line: the label, then the value. */
+.os-tip-label {
+  font-weight: 600;
+}
+
+.os-tip-label::after {
+  content: ":";
 }

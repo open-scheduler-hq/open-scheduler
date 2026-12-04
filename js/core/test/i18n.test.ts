@@ -111,6 +111,7 @@ const UI = [
   'ui.decline_title',
   'ui.cancel_title',
   'ui.bookings_count',
+  'ui.toolbar',
 ];
 
 const SAMPLE_PARAMS = {

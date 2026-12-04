@@ -4,6 +4,27 @@
  */
 import { OsTimeline } from './os-timeline';
 
+// The registry `<os-timeline>` reads, so a page that loads only this package (e.g. the standalone bundle) registers UI
+// plugins where the element sees them (M4 spec §10).
+export {
+  type ActionContribution,
+  type BarTextContribution,
+  type BookingContext,
+  type Contribution,
+  createRegistry,
+  type DialogAction,
+  type DialogOptions,
+  defaultRegistry,
+  type MessagesContribution,
+  type Point,
+  type Points,
+  type Registry,
+  type ToastKind,
+  type TooltipLine,
+  type TooltipLinesContribution,
+  type UiPlugin,
+  type ViewContext,
+} from '@open-scheduler/core';
 export type { OsTimelineEventMap, OsTimelineEventName } from './events';
 export type { TimelineOptions, View } from './options';
 export { type HeaderSource, OsTimeline } from './os-timeline';

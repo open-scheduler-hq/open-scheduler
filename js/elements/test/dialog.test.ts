@@ -1,0 +1,100 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openDialog } from '../src/dialog';
+
+describe('openDialog', () => {
+  let root: ShadowRoot;
+
+  beforeEach(() => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = host.attachShadow({ mode: 'open' });
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  function dialog(): HTMLDialogElement {
+    const found = root.querySelector('dialog');
+    if (!found) throw new Error('no dialog');
+    return found;
+  }
+
+  function submit(): void {
+    dialog()
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  }
+
+  it('shows its title, body and buttons as text, and the nodes it’s given as they are', () => {
+    const input = document.createElement('input');
+    void openDialog(root, {
+      title: '<b>Comments</b>',
+      body: ['<i>First</i>', input, 'Second'],
+      actions: [{ id: 'close', text: '<u>Close</u>' }],
+    });
+    expect(dialog().open).toBe(true);
+    expect(dialog().querySelector('h2')?.textContent).toBe('<b>Comments</b>');
+    expect([...dialog().querySelectorAll('.os-dialog-body p')].map((p) => p.textContent)).toEqual([
+      '<i>First</i>',
+      'Second',
+    ]);
+    expect(dialog().querySelector('.os-dialog-body input')).toBe(input);
+    expect(dialog().querySelector('button')?.textContent).toBe('<u>Close</u>');
+    expect(dialog().querySelector('b, i, u')).toBeNull();
+    expect(dialog().getAttribute('aria-labelledby')).toBe(dialog().querySelector('h2')?.id);
+  });
+
+  it('takes one string or one node as its body', () => {
+    void openDialog(root, { title: 'T', body: 'Only this', actions: [] });
+    expect(dialog().querySelector('.os-dialog-body')?.textContent).toBe('Only this');
+    dialog().close();
+    const list = document.createElement('ul');
+    void openDialog(root, { title: 'T', body: list, actions: [] });
+    expect(dialog().querySelector('.os-dialog-body ul')).toBe(list);
+  });
+
+  it('answers the id of the action clicked, and goes', async () => {
+    const answer = openDialog(root, {
+      title: 'T',
+      actions: [
+        { id: 'back', text: 'Back' },
+        { id: 'add', text: 'Add', primary: true },
+      ],
+    });
+    const buttons = [...dialog().querySelectorAll('button')];
+    expect(buttons.map((b) => [b.textContent, b.type])).toEqual([
+      ['Back', 'button'],
+      ['Add', 'submit'],
+    ]);
+    buttons[1]?.click();
+    expect(await answer).toBe('add');
+    expect(root.querySelector('dialog')).toBeNull();
+  });
+
+  it('answers null when it closes otherwise, e.g. with Escape', async () => {
+    const answer = openDialog(root, { title: 'T', actions: [{ id: 'ok', text: 'OK' }] });
+    dialog().close();
+    expect(await answer).toBeNull();
+    expect(root.querySelector('dialog')).toBeNull();
+  });
+
+  it('answers the primary action when its form is submitted (Enter), and stays open without one', async () => {
+    const answer = openDialog(root, {
+      title: 'T',
+      body: document.createElement('input'),
+      actions: [
+        { id: 'back', text: 'Back' },
+        { id: 'add', text: 'Add', primary: true },
+      ],
+    });
+    submit();
+    expect(await answer).toBe('add');
+    const second = openDialog(root, { title: 'T', actions: [{ id: 'back', text: 'Back' }] });
+    submit();
+    expect(dialog().open).toBe(true);
+    dialog().close();
+    expect(await second).toBeNull();
+  });
+});
