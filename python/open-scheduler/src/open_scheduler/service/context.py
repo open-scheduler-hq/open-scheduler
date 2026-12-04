@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import FieldDef, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
-from ..hooks import AuthCheck, BookingFacts, Hooks, User
+from ..hooks import ACTIONS, AuthCheck, BookingFacts, Hooks, User
 from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
@@ -166,14 +166,20 @@ class Context:
     ) -> bool:
         """Ask the host's `authorize` hook (M3 spec §3.1). The check carries the workspace it's about (`workspace_id`,
         else the target's), the user's permissions there and, on `booking.*` actions, the booking's facts: `booking`,
-        or else derived from the target, the booking, draft or series template. Runs inside an operation (`read()` or
-        `write()`)."""
+        or else derived from the target, the booking, draft or series template. A plugin's action carries the plugin's
+        rule, and the facts when its target is a booking, a draft or a series (M4 spec §5.3). Runs inside an operation
+        (`read()` or `write()`)."""
         if self.hooks is None:
             return True
         s = _operation.get()
         assert s is not None, "authorization runs inside an operation's session"
+        rule = None
+        if action not in ACTIONS and (declared := self.plugins.actions.get(action)) is not None:
+            rule = declared.decide
         if booking is None and action.startswith("booking."):
             assert isinstance(target, BookingTarget), f"{action} needs a booking, a draft or a series"
+            booking = self.facts(s, target)
+        elif booking is None and rule is not None and isinstance(target, BookingTarget):
             booking = self.facts(s, target)
         if workspace_id is None:
             workspace_id = _workspace_of(target)
@@ -185,6 +191,7 @@ class Context:
             workspace_id=workspace_id,
             booking=booking,
             permissions=access.permissions_from(self._assignments(s), workspace_id),
+            plugin_rule=rule,
         )
         return bool(self.hooks.authorize(check))
 

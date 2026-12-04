@@ -1,14 +1,16 @@
 """The library's test plugin `notes` (M4 spec, part A): notes on bookings, in a tenant table whose key to `os_booking`
-cascades, and notes shared by link, in a system table; routes for both; the job kind `notes.remind`; and the event
-handler `notes.audit`. Every test database is migrated with it."""
+cascades, and notes shared by link, in a system table; routes for both; the job kind `notes.remind`; the event handler
+`notes.audit`; and the permission and action `notes.add`, which adding a note asks. Every test database is migrated with
+it."""
 
 from pathlib import Path
 
-from open_scheduler.plugins import EventHandler, JobKind, PluginRoutes, hookimpl
+from open_scheduler.plugins import Action, EventHandler, JobKind, Permission, PluginRoutes, hookimpl
 
 from .jobs import AUDIT, REMIND
 from .models import Note, Share
 from .routes import public, signed_in
+from .rules import ADD, ADDING
 
 __all__ = ["NOTES", "Note", "NotesPlugin", "Share"]
 
@@ -32,6 +34,14 @@ class NotesPlugin:
     @hookimpl
     def event_handlers(self) -> list[EventHandler]:
         return [AUDIT]
+
+    @hookimpl
+    def permissions(self) -> list[Permission]:
+        return [ADD]
+
+    @hookimpl
+    def actions(self) -> list[Action]:
+        return [ADDING]
 
 
 NOTES = NotesPlugin()

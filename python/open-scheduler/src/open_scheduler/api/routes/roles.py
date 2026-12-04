@@ -7,6 +7,7 @@ from fastapi import Query, Response
 
 from ...schemas import (
     Page,
+    PermissionOut,
     PresetName,
     PrincipalKind,
     RoleAssignmentIn,
@@ -50,6 +51,13 @@ def create_preset_roles(s: Session) -> list[RoleOut]:
     """Creates the preset roles the tenant doesn't have yet and returns all six: viewer, member, planner, approver,
     admin and owner. All or nothing: when another role already has a missing preset's name, 409 `role.name_taken`."""
     return s.roles.presets()
+
+
+@roles.get("/roles/permissions", responses=problems())
+def list_permissions(s: Session) -> list[PermissionOut]:
+    """Every permission roles can hold: the core's, then the active plugins' (M4 spec §5.1), each with the presets
+    that include it. For any signed-in user."""
+    return s.roles.permissions()
 
 
 @roles.get("/roles/{role_id}", responses=problems())

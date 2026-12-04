@@ -1,8 +1,44 @@
-"""The roles and role-assignments endpoints (M3 spec §3.2, §3.6): status codes, problems and the presets."""
+"""The roles and role-assignments endpoints (M3 spec §3.2, §3.6): status codes, problems and the presets; and the
+permissions roles can hold, the active plugins' included (M4 spec §5.1)."""
 
 from fastapi.testclient import TestClient
 
+from open_scheduler.api import create_app
+from open_scheduler.storage import Database
+
+from ..plugins.notes import NOTES
 from .build import call, create, error_items, problem
+from .conftest import HeaderHooks
+
+EVERY_PRESET = ["viewer", "member", "planner", "approver", "admin", "owner"]
+CORE_PERMISSIONS = [
+    {"name": "tenant.admin", "presets": ["owner"], "plugin": None},
+    {"name": "workspace.view", "presets": EVERY_PRESET, "plugin": None},
+    {"name": "workspace.admin", "presets": ["admin", "owner"], "plugin": None},
+    {"name": "booking.book_own", "presets": EVERY_PRESET[1:], "plugin": None},
+    {"name": "booking.book_any", "presets": ["planner", "admin", "owner"], "plugin": None},
+    {"name": "booking.approve", "presets": ["approver", "admin", "owner"], "plugin": None},
+    {"name": "booking.self_approve", "presets": ["admin", "owner"], "plugin": None},
+    {"name": "booking.view_private", "presets": ["owner"], "plugin": None},
+    {"name": "booking.override_rules", "presets": ["admin", "owner"], "plugin": None},
+]
+
+
+def test_the_permissions_roles_can_hold_are_listed_for_any_signed_in_user(
+    client: TestClient, hooks: HeaderHooks
+) -> None:
+    hooks.deny = {"tenant.admin", "workspace.view"}
+    assert call(client, "GET", "/roles/permissions", status=200) == CORE_PERMISSIONS
+    problem(client.get("/v1/roles/permissions", headers={"X-User": ""}), 401, "unauthenticated")
+
+
+def test_the_permissions_include_the_active_plugins(db: Database, hooks: HeaderHooks) -> None:
+    app = create_app(db, hooks, plugins=[NOTES], load_entry_points=False, run_jobs=False)
+    with TestClient(app, headers={"X-User": "alice"}) as client:
+        assert call(client, "GET", "/roles/permissions", status=200) == [
+            *CORE_PERMISSIONS,
+            {"name": "notes.add", "presets": EVERY_PRESET[1:], "plugin": "notes"},
+        ]
 
 
 def test_roles_crud_and_presets(client: TestClient) -> None:

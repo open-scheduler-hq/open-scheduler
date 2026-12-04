@@ -57,8 +57,9 @@ def list_notes(session: Session, booking_id: uuid.UUID) -> list[NoteOut]:
 
 @signed_in.post("/bookings/{booking_id}/notes", status_code=201)
 def add_note(session: Session, booking_id: uuid.UUID, body: NoteIn) -> NoteOut:
+    """Asks `notes.add` about the booking: 403 unless the user holds the permission and may see the booking."""
     booking = session.bookings.get(booking_id)
-    session.authorize("workspace.view", workspace_id=booking.workspace_id)
+    session.authorize("notes.add", booking)
     with session.write() as s:
         note = Note(booking_id=booking.id, author=session.user.id, text=body.text)
         s.add(note)

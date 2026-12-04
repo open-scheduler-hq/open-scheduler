@@ -42,7 +42,7 @@ from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.ids import uuid7
-from open_scheduler.permissions import decide
+from open_scheduler.permissions import PERMISSIONS, decide
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Job, WebhookAttempt
@@ -778,6 +778,11 @@ def _(frank: TestClient, s: Seed) -> None:
 
 
 # --- roles -------------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/roles/permissions")
+def _(frank: TestClient, s: Seed) -> None:
+    assert [p["name"] for p in ask(frank, "GET", "/roles/permissions", status=200)] == list(PERMISSIONS)
 
 
 @probe("GET", "/roles")

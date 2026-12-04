@@ -836,6 +836,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/roles/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Permissions
+         * @description Every permission roles can hold: the core's, then the active plugins' (M4 spec §5.1), each with the presets
+         *     that include it. For any signed-in user.
+         */
+        get: operations["list_permissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/roles/{role_id}": {
         parameters: {
             query?: never;
@@ -2372,6 +2393,19 @@ export interface components {
             items: components["schemas"]["WorkspaceOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * PermissionOut
+         * @description A permission roles can hold (M4 spec §5.1): its name, the presets that include it (in the presets' order) and
+         *     the plugin it comes from, None for the core's.
+         */
+        PermissionOut: {
+            /** Name */
+            name: string;
+            /** Presets */
+            presets: ("viewer" | "member" | "planner" | "approver" | "admin" | "owner")[];
+            /** Plugin */
+            plugin: string | null;
         };
         /**
          * PluginOut
@@ -8880,6 +8914,62 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_permissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

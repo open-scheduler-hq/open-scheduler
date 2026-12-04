@@ -13,7 +13,7 @@ row against deletion (`FOR KEY SHARE`).
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -21,8 +21,18 @@ from sqlalchemy.exc import IntegrityError
 from ..engine.fields import Issue
 from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
 from ..ids import uuid7
-from ..permissions import PERMISSIONS, PRESET_NAMES, PRESETS
-from ..schemas import Page, PresetName, Principal, RoleAssignmentIn, RoleAssignmentOut, RoleIn, RoleOut, RolePatch
+from ..permissions import PERMISSIONS, PRESET_NAMES, PRESETS, RoleModel
+from ..schemas import (
+    Page,
+    PermissionOut,
+    PresetName,
+    Principal,
+    RoleAssignmentIn,
+    RoleAssignmentOut,
+    RoleIn,
+    RoleOut,
+    RolePatch,
+)
 from ..storage.base import utcnow
 from ..storage.models import Role, RoleAssignment, Workspace
 from ..storage.tenant import OSSession
@@ -44,13 +54,15 @@ TENANT_ADMIN = "tenant.admin"
 _ATTRIBUTES = {"metadata": "meta"}  # patch property → model attribute, where they differ
 
 
-def _permission_issues(permissions: Sequence[str]) -> list[Issue]:
-    """Each permission must be one of the model's, once (`value.invalid` at `permissions/<index>`)."""
+def _permission_issues(permissions: Sequence[str], model: RoleModel) -> list[Issue]:
+    """Each permission must be one of the model's, the core's or an active plugin's (M4 spec §5.1), once
+    (`value.invalid` at `permissions/<index>`)."""
     issues: list[Issue] = []
     seen: set[str] = set()
+    known = frozenset(model.permissions)
     for index, name in enumerate(permissions):
-        if name not in PERMISSIONS:
-            issues.append(Issue("value.invalid", ("permissions", index), {"allowed": list(PERMISSIONS)}))
+        if name not in known:
+            issues.append(Issue("value.invalid", ("permissions", index), {"allowed": list(model.permissions)}))
         elif name in seen:
             issues.append(Issue("value.invalid", ("permissions", index), {"reason": "duplicate"}))
         seen.add(name)
@@ -116,9 +128,10 @@ def _last_admin() -> LastAdmin:
 
 
 def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[dict[str, Role], list[str]]:
-    """The tenant's preset roles by preset, after creating the missing ones, asking `role.write` for each; and the
-    presets created, in `PRESETS` order. `roles` are all the tenant's roles, locked. All or nothing: when another role
-    has a missing preset's name, `role.name_taken` and nothing is created."""
+    """The tenant's preset roles by preset, after creating the missing ones with the permissions of the scheduler's
+    model (the active plugins' included, M4 spec §5.1), asking `role.write` for each; and the presets created, in
+    `PRESETS` order. `roles` are all the tenant's roles, locked. All or nothing: when another role has a missing
+    preset's name, `role.name_taken` and nothing is created."""
     found: dict[str, Role] = {r.preset: r for r in roles if r.preset is not None}
     now = utcnow()
     made = {
@@ -133,7 +146,7 @@ def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[
             created_at=now,
             updated_at=now,
         )
-        for preset, permissions in PRESETS.items()
+        for preset, permissions in ctx.plugins.role_model.presets.items()
         if preset not in found
     }
     for role in made.values():
@@ -161,7 +174,7 @@ class Roles:
 
     def create(self, data: RoleIn) -> RoleOut:
         with self._ctx.write() as s:
-            raise_issues(_permission_issues(data.permissions))
+            raise_issues(_permission_issues(data.permissions, self._ctx.plugins.role_model))
             now = utcnow()
             role = Role(
                 id=uuid7(),
@@ -191,7 +204,7 @@ class Roles:
             self._ctx.authorize("role.write", role_out(role))
             changes: dict[str, Any] = patch.changes()
             if "permissions" in changes:
-                raise_issues(_permission_issues(changes["permissions"]))
+                raise_issues(_permission_issues(changes["permissions"], self._ctx.plugins.role_model))
             roles = _lock_roles(s)
             role = next((r for r in roles if r.id == id), None)
             if role is None:
@@ -231,6 +244,19 @@ class Roles:
                 raise InUse("the role is still assigned", code="role.in_use")
             events.deleted(s, "role", role_out(role), workspace_id=None)
             s.delete(role)
+
+    def permissions(self) -> list[PermissionOut]:
+        """Every permission roles can hold, the core's and then the active plugins' (M4 spec §5.1), each with the
+        presets that include it and its plugin; for any user: it's the server's model, not the tenant's data."""
+        model = self._ctx.plugins.role_model
+        return [
+            PermissionOut(
+                name=name,
+                presets=[cast(PresetName, preset) for preset, held in model.presets.items() if name in held],
+                plugin=model.plugin_of.get(name),
+            )
+            for name in model.permissions
+        ]
 
     def presets(self) -> list[RoleOut]:
         """Create the preset roles the tenant doesn't have yet (by `preset`), asking `role.write` for each, and return

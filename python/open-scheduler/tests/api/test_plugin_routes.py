@@ -13,11 +13,13 @@ from starlette.responses import PlainTextResponse
 
 from open_scheduler.api import create_app
 from open_scheduler.api.routing import SchedulerRoute
-from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.hooks import AuthCheck, BookingFacts, User
+from open_scheduler.permissions import decide
 from open_scheduler.plugins import PluginError, PluginRoutes, Session, hookimpl, public_router, router
 from open_scheduler.storage import Database
 
 from ..plugins.notes import NOTES
+from ..plugins.notes.rules import may_add
 from .build import at, book, call, create, lab, problem
 from .conftest import HeaderHooks
 
@@ -94,15 +96,49 @@ def test_a_user_who_may_not_see_the_booking_gets_403(alice: TestClient, hooks: H
     problem(alice.post(f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "x"}), 403, "forbidden")
 
 
-def test_adding_asks_in_the_bookings_workspace(alice: TestClient, hooks: HeaderHooks) -> None:
+def test_adding_asks_the_plugins_action_about_the_booking(alice: TestClient, hooks: HeaderHooks) -> None:
     place = lab(alice)
     booking = book(alice, place, at(9), at(10))["id"]
     hooks.checks.clear()
     notes_call(alice, "POST", f"/bookings/{booking}/notes", {"text": "x"}, status=201)
-    [check] = [c for c in hooks.checks if c.action == "workspace.view" and c.target is None]  # getting the booking
-    assert str(check.workspace_id) == place.workspace  # asks with the workspace as the target
-    hooks.deny = {"workspace.view"}
+    [check] = [c for c in hooks.checks if c.action == "notes.add"]
+    assert (str(check.workspace_id), str(getattr(check.target, "id", None))) == (place.workspace, booking)
+    assert (check.booking, check.plugin_rule) == (BookingFacts(own=True, involved=True), may_add)  # booked for alice
+    hooks.deny = {"notes.add"}
     problem(alice.post(f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "y"}), 403, "forbidden")
+
+
+class Decided(HeaderHooks):
+    """Alice may do anything; everyone else gets what `decide()` answers from their role assignments."""
+
+    def authorize(self, check: AuthCheck) -> bool:
+        self.checks.append(check)
+        return check.user.id == "alice" or decide(check)
+
+
+def test_a_viewer_reads_notes_but_may_not_add_one_and_a_member_may(db: Database) -> None:
+    """With a host that uses `decide()`, the notes rule answers `notes.add` (M4 spec §5.3): the member preset holds
+    the permission, the viewer preset doesn't."""
+    with TestClient(app_with(db, Decided(), NOTES), headers={"X-User": "alice"}) as alice:
+        presets = {role["preset"]: role["id"] for role in call(alice, "POST", "/roles/presets", status=200)}
+        place = lab(alice)
+        booking = book(alice, place, at(9), at(10))["id"]
+        for user, preset in (("vera", "viewer"), ("mia", "member")):
+            principal = {"kind": "user", "id": user}
+            create(
+                alice,
+                "/role-assignments",
+                {"role_id": presets[preset], "principal": principal, "workspace_id": place.workspace},
+            )
+        note = notes_call(alice, "POST", f"/bookings/{booking}/notes", {"text": "from alice"}, status=201)
+        vera = {"X-User": "vera"}
+        assert alice.get(f"{NOTES_PATH}/bookings/{booking}/notes", headers=vera).json() == [note]
+        refused = alice.post(f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "from vera"}, headers=vera)
+        problem(refused, 403, "forbidden")
+        added = alice.post(
+            f"{NOTES_PATH}/bookings/{booking}/notes", json={"text": "from mia"}, headers={"X-User": "mia"}
+        )
+        assert (added.status_code, added.json()["author"]) == (201, "mia")
 
 
 # --- tenants -------------------------------------------------------------------------------------------------------
@@ -309,7 +345,7 @@ def test_a_switched_off_plugin_serves_nothing_and_is_not_listed(db: Database, ho
 def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient, hooks: HeaderHooks) -> None:
     hooks.deny = {"tenant.admin", "workspace.view"}
     assert call(alice, "GET", "/plugins", status=200) == [
-        {"name": "notes", "version": None, "builtin": False, "routes": True, "permissions": []}
+        {"name": "notes", "version": None, "builtin": False, "routes": True, "permissions": ["notes.add"]}
     ]
     problem(alice.get("/v1/plugins", headers={"X-User": ""}), 401, "unauthenticated")
 

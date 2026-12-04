@@ -27,7 +27,7 @@ from packaging.version import Version
 
 from .. import __version__
 from ..hooks import Hooks
-from ..permissions import PRESETS
+from ..permissions import PRESETS, RoleModel
 from ..schemas import is_event_pattern
 from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
 from .declarations import (
@@ -379,6 +379,8 @@ class Plugins:
                         f"plugin {plugin!r}: the permission {permission.name!r} names the preset {preset!r}, which "
                         f"doesn't exist: the presets are {', '.join(PRESETS)}"
                     )
+        self.role_model: RoleModel = RoleModel.with_plugins(self.permission_declarations)
+        """The permissions roles can hold, the core's and the active plugins', with the presets (M4 spec §5.1)."""
 
         self.action_declarations: tuple[tuple[str, Action], ...] = tuple(self._declared("actions", Action, "action"))
         _check_unique(self.action_declarations, "action")

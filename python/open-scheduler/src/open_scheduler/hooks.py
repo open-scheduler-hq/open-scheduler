@@ -1,6 +1,7 @@
 """The contract a host implements: who is calling, for which tenant, and what they may do (spec §4.7, M3 spec §3)."""
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -89,8 +90,10 @@ class AuthCheck:
     `target` is the API output model of the record (WorkspaceOut, BookingOut, …), a `BookingDraft` for a booking as
     it would be saved, or None for tenant-wide actions. `workspace_id`: the workspace the check is about (a
     workspace's id, a booking's or a draft's workspace), None for tenant-wide ones. `booking`: the booking's facts,
-    on every `booking.*` action. `permissions`: the user's permissions in that workspace from their role assignments
-    (tenant-wide ones only when `workspace_id` is None), computed for each operation (M3 spec §3).
+    on every `booking.*` action, and on a plugin's action about a booking, a draft or a series. `permissions`: the
+    user's permissions in that workspace from their role assignments (tenant-wide ones only when `workspace_id` is
+    None), computed for each operation (M3 spec §3). `plugin_rule`: on a plugin's action, the plugin's rule, with which
+    `permissions.decide()` answers it (M4 spec §5.3); None on the core's.
     """
 
     tenant_id: str
@@ -100,6 +103,7 @@ class AuthCheck:
     workspace_id: uuid.UUID | None = None
     booking: BookingFacts | None = None
     permissions: frozenset[str] = frozenset()
+    plugin_rule: "Callable[[AuthCheck], bool] | None" = None
 
 
 @runtime_checkable

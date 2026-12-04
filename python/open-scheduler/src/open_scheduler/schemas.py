@@ -90,6 +90,7 @@ __all__ = [
     "OtherWorkspaceOut",
     "OverlapRuleIn",
     "Page",
+    "PermissionOut",
     "PluginOut",
     "PresetName",
     "Principal",
@@ -1329,6 +1330,15 @@ class RoleOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class PermissionOut(_Out):
+    """A permission roles can hold (M4 spec §5.1): its name, the presets that include it (in the presets' order) and
+    the plugin it comes from, None for the core's."""
+
+    name: str
+    presets: list[PresetName]
+    plugin: str | None
 
 
 class Principal(_In):

@@ -15,6 +15,8 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
+from open_scheduler.permissions import PERMISSIONS
+
 from .build import at, call, create, error_items, lab, problem
 
 SERIES = {"start": at(11), "end": at(12), "rule": "FREQ=DAILY;COUNT=2"}
@@ -722,6 +724,13 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/quota-allowances/{allowance_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/quota-allowances/{a.allowance}"))
+
+
+@check("GET", "/roles/permissions")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.get("/v1/roles/permissions")  # the role model, the same for every tenant: nothing of acme's
+    assert response.status_code == 200
+    assert [p["name"] for p in response.json()] == list(PERMISSIONS)
 
 
 @check("GET", "/roles")

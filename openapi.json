@@ -3599,6 +3599,48 @@
         ],
         "title": "Page[WorkspaceOut]"
       },
+      "PermissionOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "presets": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "viewer",
+                "member",
+                "planner",
+                "approver",
+                "admin",
+                "owner"
+              ]
+            },
+            "type": "array",
+            "title": "Presets"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "presets",
+          "plugin"
+        ],
+        "title": "PermissionOut",
+        "description": "A permission roles can hold (M4 spec §5.1): its name, the presets that include it (in the presets' order) and\nthe plugin it comes from, None for the core's."
+      },
       "PluginOut": {
         "properties": {
           "name": {
@@ -14688,6 +14730,72 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/roles/permissions": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List Permissions",
+        "description": "Every permission roles can hold: the core's, then the active plugins' (M4 spec §5.1), each with the presets\nthat include it. For any signed-in user.",
+        "operationId": "list_permissions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Permissions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {

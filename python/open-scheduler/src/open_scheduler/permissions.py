@@ -1,5 +1,7 @@
 """The permission model (M3 spec §3.2–§3.3): the permissions a role can hold, the preset roles, and `decide()`, which
-answers the service's checks from the permissions role assignments give the user.
+answers the service's checks from the permissions role assignments give the user. Active plugins add permissions and
+actions (M4 spec §5): `RoleModel` is the core's model with the plugins' permissions, and `decide()` answers a plugin's
+action with the plugin's rule.
 
 A host that uses the model returns `decide(check)` from its `authorize` hook, or combines it with rules of its own:
 
@@ -9,12 +11,17 @@ A host that uses the model returns `decide(check)` from its `authorize` hook, or
         return decide(check)
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from .hooks import AuthCheck
+from .hooks import ACTIONS, AuthCheck
 from .schemas import QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
 
-__all__ = ["PERMISSIONS", "PRESETS", "PRESET_NAMES", "decide"]
+if TYPE_CHECKING:
+    from .plugins.declarations import Permission
+
+__all__ = ["CORE_MODEL", "PERMISSIONS", "PRESETS", "PRESET_NAMES", "RoleModel", "decide"]
 
 PERMISSIONS: tuple[str, ...] = (
     "tenant.admin",
@@ -50,6 +57,35 @@ PRESET_NAMES: dict[str, str] = {
     "owner": "Owner",
 }
 
+
+@dataclass(frozen=True)
+class RoleModel:
+    """The permissions roles can hold (M4 spec §5.1): the core's, then the active plugins', by plugin name, each
+    plugin's in the order it declares them; the presets with their permissions, each preset's core ones and then the
+    plugins' that name it (`owner` holds every permission); and the plugin of each plugin permission."""
+
+    permissions: tuple[str, ...]
+    presets: Mapping[str, tuple[str, ...]]
+    plugin_of: Mapping[str, str]
+
+    @classmethod
+    def with_plugins(cls, declared: Iterable[tuple[str, "Permission"]]) -> "RoleModel":
+        """The core's model with the plugins' permissions, as `(plugin, declaration)` pairs whose names and presets
+        the plugin registry checked."""
+        ordered = sorted(declared, key=lambda pair: pair[0])  # by plugin name, each plugin's in its order
+        permissions = (*PERMISSIONS, *(permission.name for _, permission in ordered))
+        presets = {
+            preset: permissions
+            if preset == "owner"
+            else (*core, *(permission.name for _, permission in ordered if preset in permission.presets))
+            for preset, core in PRESETS.items()
+        }
+        return cls(permissions, presets, {permission.name: plugin for plugin, permission in ordered})
+
+
+CORE_MODEL = RoleModel(PERMISSIONS, PRESETS, {})
+"""The model without plugins."""
+
 _BOOKING_WRITES = frozenset({"booking.create", "booking.update", "booking.delete", "booking.cancel"})
 
 
@@ -81,7 +117,12 @@ def decide(check: AuthCheck) -> bool:
 
     A booking check without facts counts as someone else's private booking that the user is involved in: approving
     it needs `booking.self_approve`, and viewing it `booking.view_private`.
+
+    A plugin's action, one that isn't in `hooks.ACTIONS`, is answered by the plugin's rule, which the service puts on
+    the check (`plugin_rule`, M4 spec §5.3); without one, it's refused. A core action is never answered by a rule.
     """
+    if check.plugin_rule is not None and check.action not in ACTIONS:
+        return bool(check.plugin_rule(check))
     action = check.action
     held = check.permissions
     if action == "tenant.admin":
