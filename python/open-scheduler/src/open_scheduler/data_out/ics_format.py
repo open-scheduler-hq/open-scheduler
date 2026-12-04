@@ -17,14 +17,14 @@ _CONTROLS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # not allowed in text (RFC 
 @dataclass(frozen=True, slots=True)
 class IcsEvent:
     """One `VEVENT`. `stamp` is written as `DTSTAMP` and `LAST-MODIFIED`; `start` and `end` are times (written in
-    UTC) or dates (`VALUE=DATE`, `end` exclusive)."""
+    UTC) or dates (`VALUE=DATE`, `end` exclusive); `status` None writes no `STATUS` (a private block's)."""
 
     uid: str
     stamp: datetime
     sequence: int
     start: date | datetime
     end: date | datetime
-    status: Literal["TENTATIVE", "CONFIRMED"]
+    status: Literal["TENTATIVE", "CONFIRMED"] | None
     summary: str
     description: str | None = None
     categories: str | None = None
@@ -77,7 +77,8 @@ def _event(event: IcsEvent) -> Iterator[str]:
     yield f"SEQUENCE:{event.sequence}"
     yield _when("DTSTART", event.start)
     yield _when("DTEND", event.end)
-    yield f"STATUS:{event.status}"
+    if event.status is not None:
+        yield f"STATUS:{event.status}"
     yield "TRANSP:OPAQUE"
     yield f"SUMMARY:{escape_text(event.summary)}"
     if event.description is not None:

@@ -1,45 +1,16 @@
 """The built-in `ics` plugin (M4 spec §12): calendar feeds, which calendar apps subscribe to by URL and which are read
-as their owner. The feeds' settings, tables and routes are in `ics_feeds`, the format in `ics_format`."""
+as their owner. The feeds' settings, tables and signed-in routes are in `ics_feeds`, the public route that reads a
+feed in `ics_fetch`, the format in `ics_format`, the texts in `ics_texts`."""
 
-from collections.abc import Mapping
 from pathlib import Path
 
-from fastapi import APIRouter
-
-from ..errors import NotFound
 from ..hooks import Hooks, UserLookup
-from ..plugins import PluginRoutes, hookimpl, public_router
-from .ics_feeds import FEED_ROUTE, IcsSettings, feed_routes
+from ..plugins import PluginRoutes, hookimpl
+from .ics_feeds import IcsSettings, feed_routes
+from .ics_fetch import fetch_routes
+from .ics_texts import MESSAGES
 
 __all__ = ["MESSAGES", "IcsPlugin"]
-
-MESSAGES: Mapping[str, Mapping[str, str]] = {
-    "en": {
-        "ics.busy": "Busy",
-        "ics.private": "Private",
-        "ics.private_not_allowed": "This server doesn't let calendar feeds include private bookings.",
-        "ics.too_many_feeds": "You have {max, number} calendar feeds, the most there may be. Delete one to make "
-        "another.",
-    },
-    "de": {
-        "ics.busy": "Belegt",
-        "ics.private": "Privat",
-        "ics.private_not_allowed": "Dieser Server lässt keine privaten Buchungen in Kalender-Feeds zu.",
-        "ics.too_many_feeds": "Sie haben {max, number} Kalender-Feeds, mehr sind nicht möglich. Löschen Sie einen, "
-        "um einen neuen anzulegen.",
-    },
-}
-
-
-def _public_routes() -> APIRouter:
-    public = public_router()
-
-    @public.get("/f/{secret}.ics", name=FEED_ROUTE, operation_id=FEED_ROUTE)
-    def fetch(secret: str) -> None:
-        """A feed, by the secret in its address (§12.4)."""
-        raise NotFound("Feed not found")
-
-    return public
 
 
 class IcsPlugin:
@@ -71,7 +42,7 @@ class IcsPlugin:
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:
-        return PluginRoutes(router=feed_routes(self.settings), public=_public_routes())
+        return PluginRoutes(router=feed_routes(self.settings), public=fetch_routes(self.settings))
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

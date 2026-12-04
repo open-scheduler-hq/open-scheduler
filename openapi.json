@@ -18308,13 +18308,13 @@
       }
     },
     "/v1/plugins/ics/f/{secret}.ics": {
-      "get": {
+      "head": {
         "tags": [
           "plugin:ics"
         ],
-        "summary": "Ics Feed",
-        "description": "A feed, by the secret in its address (§12.4).",
-        "operationId": "ics_feed",
+        "summary": "Ics Feed Head",
+        "description": "A feed, by the secret in its address (§12.4), as its owner may see the timelines now; no sign-in. 404, the\nsame answer, for a wrong secret, a rotated or deleted feed, and an owner the host no longer knows. A tag of\nthe feed in `If-None-Match` gets 304.",
+        "operationId": "ics_feed_head",
         "parameters": [
           {
             "name": "secret",
@@ -18328,10 +18328,12 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The feed: an iCalendar file (RFC 5545). `HEAD` answers its headers alone.",
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/calendar": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -18364,6 +18366,73 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Not modified: `If-None-Match` names the feed's `ETag`."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "plugin:ics"
+        ],
+        "summary": "Ics Feed",
+        "description": "A feed, by the secret in its address (§12.4), as its owner may see the timelines now; no sign-in. 404, the\nsame answer, for a wrong secret, a rotated or deleted feed, and an owner the host no longer knows. A tag of\nthe feed in `If-None-Match` gets 304.",
+        "operationId": "ics_feed",
+        "parameters": [
+          {
+            "name": "secret",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Secret"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The feed: an iCalendar file (RFC 5545). `HEAD` answers its headers alone.",
+            "content": {
+              "text/calendar": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: `If-None-Match` names the feed's `ETag`."
           }
         }
       }

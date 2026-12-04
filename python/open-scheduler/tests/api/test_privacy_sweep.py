@@ -40,6 +40,7 @@ from sqlalchemy import delete
 
 from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.api.routing import STATE_KEY
+from open_scheduler.data_out.ics_plugin import IcsPlugin
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.ids import uuid7
 from open_scheduler.permissions import PERMISSIONS, decide
@@ -54,6 +55,7 @@ from .conftest import HeaderHooks
 MARKER = "s3cr3t"
 SECRET = "whsec_"  # how every webhook secret starts
 HOOK = "https://hooks.example.com/clinic"
+NOW = datetime(2026, 12, 1, tzinfo=UTC)  # the server's time: before the seed's bookings, so feeds hold them all
 ZED = f"zed-{MARKER}"  # a user only private data names
 CLINIC_ADMIN = ["workspace.view", "workspace.admin", "booking.book_own", "booking.book_any"]
 AUDITOR = ["tenant.admin", "workspace.view"]  # Tess's, tenant-wide: she reads the event log
@@ -229,9 +231,18 @@ def hooks() -> HeaderHooks:
 
 @pytest.fixture
 def client(db: Database, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    """The API, delivering to this machine (the receiver); the host of the seed's own webhook never resolves."""
+    """The API, delivering to this machine (the receiver); the host of the seed's own webhook never resolves. Its
+    calendar feeds may include private data, the most a server lets them hold (M4 spec §12.7)."""
     Resolver(monkeypatch, {"hooks.example.com": []})
-    app = create_app(db, hooks, load_entry_points=False, run_jobs=False, webhooks_allow_private_networks=True)
+    app = create_app(
+        db,
+        hooks,
+        plugins=[IcsPlugin(allow_private=True)],
+        clock=lambda: NOW,
+        load_entry_points=False,
+        run_jobs=False,
+        webhooks_allow_private_networks=True,
+    )
     with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c
 
@@ -925,7 +936,7 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("POST", FEEDS)
 def _(frank: TestClient, s: Seed) -> None:
     body = {"name": "Frank's", "workspace_ids": [s.clinic, s.lab], "details": True}
-    ask(frank, "POST", FEEDS, {**body, "include_private": True}, status=422)  # this server lets no feed have them
+    ask(frank, "POST", FEEDS, {**body, "include_private": True}, status=403)  # he may see none there
     ask(frank, "POST", FEEDS, body, status=201)
 
 
@@ -949,9 +960,34 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", f"{FEEDS}/{s.feed}/rotate", status=404)
 
 
+def franks_feeds(frank: TestClient, s: Seed) -> list[str]:
+    """The paths of the feeds of Frank's that could tell most: in detail, of every booking he may see; one asks for
+    private data with no workspace named, so that only each fetch asks whether he may see it."""
+    bodies = (
+        {"mine": False, "details": True, "include_private": True},
+        {"mine": False, "details": True, "workspace_ids": [s.clinic, s.lab]},
+    )
+    return [ask(frank, "POST", FEEDS, {"name": "Frank's", **body}, status=201)["path"][3:] for body in bodies]
+
+
+def unfolded(calendar: str) -> str:
+    """A calendar's text with its folded lines joined, so that a value cut at a fold is found whole."""
+    return calendar.replace("\r\n ", "")
+
+
 @probe("GET", "/plugins/ics/f/{secret}.ics")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", f"/plugins/ics/f/{'A' * 43}.ics", status=404)
+    for path in franks_feeds(frank, s):
+        calendar = ask(frank, "GET", path, status=200)
+        assert "BEGIN:VEVENT" in calendar and MARKER not in unfolded(calendar)
+
+
+@probe("HEAD", "/plugins/ics/f/{secret}.ics")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "HEAD", f"/plugins/ics/f/{'A' * 43}.ics", status=404)
+    for path in franks_feeds(frank, s):
+        ask(frank, "HEAD", path, status=200)
 
 
 @probe("GET", "/webhooks")
@@ -1068,6 +1104,8 @@ def test_alice_finds_the_marker_where_frank_looks(client: TestClient, receiver: 
         assert MARKER in client.get("/v1/plugins/csv/bookings", params={"workspace_id": workspace, **WINDOW}).text
     assert MARKER in client.get("/v1/plugins/csv/resources").text  # the private note on Bob's row
     assert MARKER in client.get("/v1/plugins/csv/balances", params={"quota_id": s.sick_days}).text  # Zed
+    feed = create(client, FEEDS, {"name": "All", "mine": False, "details": True, "include_private": True})
+    assert MARKER in unfolded(client.get(feed["path"]).text)  # what Frank's feeds would tell, if they could
     timeline = call(client, "GET", f"/workspaces/{s.clinic}/timeline", status=200, params=TIMELINE)
     assert (timeline["private_bookings"], timeline["busy"]) == ([], [])
     assert [b["fields"] for b in timeline["others"]] == [{"topic": MARKER}, {}]  # the training, the checkup

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ..api.plugin_routes import Public, Session, public_router, router
     from ..service.jobs import GiveUp, Retry, Running
     from ..service.plugin_jobs import queue
+    from ..service.visibility import private_block_id
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -56,6 +57,7 @@ __all__ = [
     "Session",
     "SystemTable",
     "hookimpl",
+    "private_block_id",
     "public_router",
     "queue",
     "router",
@@ -67,6 +69,7 @@ _LAZY: dict[str, str] = {
     "Retry": "open_scheduler.service.jobs",
     "Running": "open_scheduler.service.jobs",
     "Session": "open_scheduler.api.plugin_routes",
+    "private_block_id": "open_scheduler.service.visibility",
     "public_router": "open_scheduler.api.plugin_routes",
     "queue": "open_scheduler.service.plugin_jobs",
     "router": "open_scheduler.api.plugin_routes",

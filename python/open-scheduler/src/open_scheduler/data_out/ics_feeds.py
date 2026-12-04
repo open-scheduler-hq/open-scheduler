@@ -27,6 +27,7 @@ from ..storage import Base, JSONType, OSSession, Record, SystemTable, UTCDateTim
 __all__ = [
     "FEED_ROUTE",
     "MAX_DAYS",
+    "STATUSES",
     "FeedCreated",
     "FeedIn",
     "FeedOut",

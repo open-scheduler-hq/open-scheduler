@@ -928,9 +928,23 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.post(f"/v1/plugins/ics/feeds/{a.feed}/rotate"))
 
 
+def globex_feed(b: TestClient) -> str:
+    """A feed of globex's that would hold most: of every workspace, every booking, in detail."""
+    return call(b, "POST", "/plugins/ics/feeds", {"name": "Globex", "mine": False, "details": True}, status=201)["path"]
+
+
 @check("GET", "/plugins/ics/f/{secret}.ics")
 def _(b: TestClient, a: Seed) -> None:
-    not_found(b.get(f"/v1/plugins/ics/f/{'A' * 43}.ics"))  # a feed's own secret reads it, from any tenant (part 7)
+    not_found(b.get(f"/v1/plugins/ics/f/{'A' * 43}.ics"))
+    own = b.get(globex_feed(b))  # a feed's address reads its own tenant, whoever asks
+    assert own.status_code == 200 and "BEGIN:VEVENT" not in own.text  # globex has no bookings
+
+
+@check("HEAD", "/plugins/ics/f/{secret}.ics")
+def _(b: TestClient, a: Seed) -> None:
+    assert b.head(f"/v1/plugins/ics/f/{'A' * 43}.ics").status_code == 404
+    own = b.head(globex_feed(b))
+    assert own.status_code == 200 and int(own.headers["content-length"]) < 400  # a calendar without events
 
 
 # --- the tests --------------------------------------------------------------------------------------------------------

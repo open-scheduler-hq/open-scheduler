@@ -77,6 +77,14 @@ def test_times_are_utc_and_dates_are_dates() -> None:
     assert "REFRESH-INTERVAL;VALUE=DURATION:PT15M" in lines
 
 
+def test_an_event_without_a_status_has_no_status_line() -> None:
+    """A private block's status isn't the owner's to know (M4 spec §12.5): its event says none."""
+    body = calendar("Lab", [replace(SHIFT, status=None)])
+    assert b"STATUS" not in body
+    [event] = icalendar.Calendar.from_ical(body).events
+    assert event.status == ""
+
+
 def test_early_years_are_written_with_four_digits() -> None:
     old = IcsEvent(
         uid="old",
