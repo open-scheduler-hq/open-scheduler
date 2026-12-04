@@ -1,0 +1,133 @@
+"""The `csv` plugin's words (M4 spec §11): `MESSAGES`, what a UI shows for the codes the plugin sends (its `messages`
+hook), and `TEXTS`, the files' own: column titles, statuses, quota units and file names, in English and German."""
+
+import re
+from collections.abc import Mapping
+
+__all__ = ["MESSAGES", "TEXTS", "texts"]
+
+MESSAGES: Mapping[str, Mapping[str, str]] = {
+    "en": {
+        "csv.too_many_rows": "The export has more than {max, number} rows. Choose a shorter time range or add filters.",
+    },
+    "de": {
+        "csv.too_many_rows": "Der Export hat mehr als {max, number} Zeilen. Wählen Sie einen kürzeren Zeitraum oder "
+        "setzen Sie Filter.",
+    },
+}
+
+TEXTS: Mapping[str, Mapping[str, str]] = {
+    "en": {
+        "bookings.booking_id": "Booking ID",
+        "bookings.workspace": "Workspace",
+        "bookings.type": "Booking type",
+        "bookings.status": "Status",
+        "bookings.start": "Start",
+        "bookings.end": "End",
+        "bookings.hours": "Hours",
+        "bookings.resource": "Resource",
+        "bookings.resource_type": "Resource type",
+        "bookings.amount": "Amount",
+        "bookings.unit": "Unit",
+        "bookings.booked_for": "Booked for",
+        "bookings.created_by": "Created by",
+        "bookings.description": "Description",
+        "bookings.series_id": "Series",
+        "bookings.created_at": "Created",
+        "bookings.updated_at": "Updated",
+        "resources.resource_id": "Resource ID",
+        "resources.name": "Name",
+        "resources.type": "Resource type",
+        "resources.capacity": "Capacity",
+        "resources.unit": "Unit",
+        "resources.calendar": "Calendar",
+        "resources.user_id": "User ID",
+        "resources.path": "Path",
+        "resources.description": "Description",
+        "resources.external_id": "External ID",
+        "balances.subject": "Name",
+        "balances.subject_id": "Subject ID",
+        "balances.period_start": "Period start",
+        "balances.period_end": "Period end",
+        "balances.allowance": "Allowance",
+        "balances.granted": "Granted",
+        "balances.deducted": "Deducted",
+        "balances.used": "Used",
+        "balances.requested": "Requested",
+        "balances.remaining": "Remaining",
+        "balances.unit": "Unit",
+        "status.requested": "Requested",
+        "status.confirmed": "Confirmed",
+        "status.declined": "Declined",
+        "status.cancelled": "Cancelled",
+        "unit.days": "days",
+        "unit.hours": "hours",
+        "unit.working_hours": "working hours",
+        "unit.bookings": "bookings",
+        "file.bookings": "{workspace} bookings {first} {last}",
+        "file.resources": "{workspace} resources",
+        "file.all_resources": "Resources",
+        "file.balances": "{quota} balances {first} {last}",
+        "file.balances_undated": "{quota} balances",
+    },
+    "de": {
+        "bookings.booking_id": "Buchungs-ID",
+        "bookings.workspace": "Arbeitsbereich",
+        "bookings.type": "Buchungsart",
+        "bookings.status": "Status",
+        "bookings.start": "Beginn",
+        "bookings.end": "Ende",
+        "bookings.hours": "Stunden",
+        "bookings.resource": "Ressource",
+        "bookings.resource_type": "Ressourcentyp",
+        "bookings.amount": "Menge",
+        "bookings.unit": "Einheit",
+        "bookings.booked_for": "Gebucht für",
+        "bookings.created_by": "Erstellt von",
+        "bookings.description": "Beschreibung",
+        "bookings.series_id": "Serie",
+        "bookings.created_at": "Erstellt am",
+        "bookings.updated_at": "Geändert am",
+        "resources.resource_id": "Ressourcen-ID",
+        "resources.name": "Name",
+        "resources.type": "Ressourcentyp",
+        "resources.capacity": "Kapazität",
+        "resources.unit": "Einheit",
+        "resources.calendar": "Kalender",
+        "resources.user_id": "Benutzer-ID",
+        "resources.path": "Pfad",
+        "resources.description": "Beschreibung",
+        "resources.external_id": "Externe ID",
+        "balances.subject": "Name",
+        "balances.subject_id": "ID",
+        "balances.period_start": "Zeitraum ab",
+        "balances.period_end": "Zeitraum bis",
+        "balances.allowance": "Anspruch",
+        "balances.granted": "Gewährt",
+        "balances.deducted": "Abgezogen",
+        "balances.used": "Verbraucht",
+        "balances.requested": "Angefragt",
+        "balances.remaining": "Verbleibend",
+        "balances.unit": "Einheit",
+        "status.requested": "Angefragt",
+        "status.confirmed": "Bestätigt",
+        "status.declined": "Abgelehnt",
+        "status.cancelled": "Storniert",
+        "unit.days": "Tage",
+        "unit.hours": "Stunden",
+        "unit.working_hours": "Arbeitsstunden",
+        "unit.bookings": "Buchungen",
+        "file.bookings": "{workspace} Buchungen {first} {last}",
+        "file.resources": "{workspace} Ressourcen",
+        "file.all_resources": "Ressourcen",
+        "file.balances": "{quota} Salden {first} {last}",
+        "file.balances_undated": "{quota} Salden",
+    },
+}
+
+
+def texts(locale: str) -> dict[str, str]:
+    """The files' texts in the language of `locale` (`de-AT` → `de`), over the English ones: a language without
+    texts reads English."""
+    language = re.split(r"[-_]", locale, maxsplit=1)[0].lower()
+    return {**TEXTS["en"], **TEXTS.get(language, {})}

@@ -895,6 +895,20 @@ def _(frank: TestClient, s: Seed) -> None:
             assert exported.count("\r\n") > 1, exported  # rows, besides the titles
 
 
+@probe("GET", "/plugins/csv/resources")
+def _(frank: TestClient, s: Seed) -> None:
+    for params in ({"workspace_id": s.clinic}, {"workspace_id": s.lab}, {}):
+        exported = ask(frank, "GET", "/plugins/csv/resources", status=200, params={**params, "headers": "keys"})
+        assert exported.count("\r\n") > 1, exported
+
+
+@probe("GET", "/plugins/csv/balances")
+def _(frank: TestClient, s: Seed) -> None:
+    exported = ask(frank, "GET", "/plugins/csv/balances", status=200, params={"quota_id": s.sick_days})
+    assert exported.count("\r\n") == 1, exported  # the titles only: no subject's numbers
+    ask(frank, "GET", "/plugins/csv/balances", status=403, params={"quota_id": s.sick_days, "subject": "bob"})
+
+
 @probe("GET", "/webhooks")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/webhooks", status=403)
@@ -1007,6 +1021,8 @@ def test_alice_finds_the_marker_where_frank_looks(client: TestClient, receiver: 
         assert MARKER in client.get(f"/v1{path}").text, path
     for workspace in (s.clinic, s.lab):
         assert MARKER in client.get("/v1/plugins/csv/bookings", params={"workspace_id": workspace, **WINDOW}).text
+    assert MARKER in client.get("/v1/plugins/csv/resources").text  # the private note on Bob's row
+    assert MARKER in client.get("/v1/plugins/csv/balances", params={"quota_id": s.sick_days}).text  # Zed
     timeline = call(client, "GET", f"/workspaces/{s.clinic}/timeline", status=200, params=TIMELINE)
     assert (timeline["private_bookings"], timeline["busy"]) == ([], [])
     assert [b["fields"] for b in timeline["others"]] == [{"topic": MARKER}, {}]  # the training, the checkup

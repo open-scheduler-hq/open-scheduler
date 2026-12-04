@@ -1,0 +1,453 @@
+"""The `csv` plugin's exports (M4 spec §11.3, §11.4): their columns and rows, read through the user's session, so that
+a file holds what list reads give the user: the bookings, resources and quota subjects they may see, without the
+private values they may not."""
+
+import json
+import re
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, tzinfo
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, TypeVar
+from zoneinfo import ZoneInfo
+
+from ..errors import Issue, NotFound, ValidationFailed
+from ..plugins import Session
+from ..schemas import (
+    BalanceOut,
+    BookingOut,
+    BookingTypeOut,
+    FieldDef,
+    NodeOut,
+    Page,
+    ResourceOut,
+    ResourceTypeOut,
+    WorkspaceOut,
+)
+from .csv_format import Cell, CsvOptions
+
+__all__ = [
+    "BALANCE_KEYS",
+    "BOOKING_KEYS",
+    "RESOURCE_KEYS",
+    "Export",
+    "ExportOptions",
+    "balances_export",
+    "bookings_export",
+    "resources_export",
+    "tree_order",
+]
+
+PAGE = 1000  # the largest page the list reads give
+BOOKING_KEYS = (
+    "booking_id",
+    "workspace",
+    "type",
+    "status",
+    "start",
+    "end",
+    "hours",
+    "resource",
+    "resource_type",
+    "amount",
+    "unit",
+    "booked_for",
+    "created_by",
+    "description",
+    "series_id",
+    "created_at",
+    "updated_at",
+)
+RESOURCE_KEYS = (
+    "resource_id",
+    "name",
+    "type",
+    "capacity",
+    "unit",
+    "calendar",
+    "user_id",
+    "path",
+    "description",
+    "external_id",
+)
+BALANCE_KEYS = (
+    "subject",
+    "subject_id",
+    "period_start",
+    "period_end",
+    "allowance",
+    "granted",
+    "deducted",
+    "used",
+    "requested",
+    "remaining",
+    "unit",
+)
+_ARGUMENT = re.compile(r"\{(\w+)\}")
+T = TypeVar("T")
+
+
+@dataclass(frozen=True, slots=True)
+class ExportOptions:
+    """What every export takes besides its own filters (spec §11.1): the files' texts in the language asked for, how
+    the file is written, and the zone of its times (None: the workspace's)."""
+
+    texts: Mapping[str, str]
+    csv: CsvOptions
+    time_zone: str | None
+
+    def text(self, key: str, **params: str) -> str:
+        """A text in the language, its `{name}` arguments filled in in one pass (the files' texts are plain)."""
+        return _ARGUMENT.sub(lambda match: params[match.group(1)], self.texts[key])
+
+    def zone(self, workspace: WorkspaceOut) -> tzinfo:
+        return ZoneInfo(self.time_zone or workspace.time_zone)
+
+    def header(self, export: str, keys: Sequence[str], fields: Sequence[tuple[str, str]]) -> list[str]:
+        """Column titles in the language, or the stable keys (`field.<key>` for custom fields)."""
+        if self.csv.labels:
+            return [self.text(f"{export}.{key}") for key in keys] + [label for _, label in fields]
+        return [*keys, *(f"field.{key}" for key, _ in fields)]
+
+
+@dataclass(frozen=True, slots=True)
+class Export:
+    """A file: its name without `.csv`, its column titles and its rows."""
+
+    name: str
+    header: list[str]
+    rows: list[list[Cell]]
+
+
+def too_many_rows(max_rows: int) -> ValidationFailed:
+    return ValidationFailed(
+        [Issue("csv.too_many_rows", (), {"max": max_rows})], f"the export has more than {max_rows} rows"
+    )
+
+
+def _counted(items: Iterator[T], max_rows: int) -> Iterator[T]:
+    """`items`, stopped with 422 `csv.too_many_rows` at the first one past `max_rows` (spec §11.2)."""
+    for count, item in enumerate(items, start=1):
+        if count > max_rows:
+            raise too_many_rows(max_rows)
+        yield item
+
+
+def _pages(read: Callable[[str | None], Page[T]]) -> Iterator[T]:
+    cursor: str | None = None
+    while True:
+        page = read(cursor)
+        yield from page.items
+        if (cursor := page.next_cursor) is None:
+            return
+
+
+class Records:
+    """The records an export names, each read once through the session, as the user may see them. A resource that
+    has gone since reads as None."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+        self._resources: dict[uuid.UUID, ResourceOut | None] = {}
+        self._types: dict[uuid.UUID, ResourceTypeOut] = {}
+        self._calendars: dict[uuid.UUID, str | None] = {}
+        self._people: dict[str, str] = {}
+        self._workspaces: dict[uuid.UUID, WorkspaceOut] = {}
+
+    def resource(self, id: uuid.UUID) -> ResourceOut | None:
+        if id not in self._resources:
+            try:
+                self._resources[id] = self._session.resources.get(id)
+            except NotFound:
+                self._resources[id] = None
+        return self._resources[id]
+
+    def resource_type(self, id: uuid.UUID) -> ResourceTypeOut:
+        if id not in self._types:
+            self._types[id] = self._session.resource_types.get(id)
+        return self._types[id]
+
+    def calendar_name(self, id: uuid.UUID) -> str | None:
+        if id not in self._calendars:
+            try:
+                self._calendars[id] = self._session.calendars.get(id).name
+            except NotFound:
+                self._calendars[id] = None
+        return self._calendars[id]
+
+    def person(self, user_id: str) -> str:
+        """The name of the user's person row (M3 spec §2.1), else the user id."""
+        if user_id not in self._people:
+            page = self._session.resources.list(user_id=user_id, limit=1)
+            self._people[user_id] = page.items[0].name if page.items else user_id
+        return self._people[user_id]
+
+    def workspace(self, id: uuid.UUID) -> WorkspaceOut:
+        if id not in self._workspaces:
+            self._workspaces[id] = self._session.workspaces.get(id)
+        return self._workspaces[id]
+
+
+# --- cells ---------------------------------------------------------------------------------------------------------
+
+
+def plain(number: Decimal) -> Decimal:
+    """Without trailing zeros (`2.50` → `2.5`, `1.000000` → `1`): stored numbers come back with any scale."""
+    return number.normalize()
+
+
+def _hours(span: timedelta) -> Decimal:
+    exact = Decimal(span // timedelta(microseconds=1)) / Decimal(3_600_000_000)
+    return plain(exact.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def field_columns(types: Sequence[BookingTypeOut | ResourceTypeOut]) -> list[tuple[str, str]]:
+    """`(key, label)` for each custom field of the types, in the order of the types by name and then of their fields:
+    a key several types have is one column, titled by the first of them (spec §11.3)."""
+    columns: dict[str, str] = {}
+    for kind in sorted(types, key=lambda t: (t.name.casefold(), t.name, str(t.id))):
+        for definition in kind.field_defs:
+            columns.setdefault(definition.key, definition.label)
+    return list(columns.items())
+
+
+def field_value(value: Any, definition: FieldDef | None, options: CsvOptions) -> Cell:
+    """A custom field's value as a cell: a select's option label with titles in the language (its value for programs),
+    numbers as numbers, dates as dates; a value of a plugin's type as its text, or JSON."""
+    if value is None:
+        return None
+    kind = definition.type if definition is not None else None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int | float | Decimal):
+        return plain(value if isinstance(value, Decimal) else Decimal(str(value)))
+    if isinstance(value, str):
+        if kind == "select" and options.labels and definition is not None:
+            return next((o.label for o in definition.options or () if o.value == value), value)
+        if kind == "date":
+            try:
+                return date.fromisoformat(value)
+            except ValueError:
+                return value
+        return value
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+# --- bookings (§11.3) ----------------------------------------------------------------------------------------------
+
+
+def bookings_export(
+    session: Session,
+    options: ExportOptions,
+    *,
+    workspace_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    statuses: Sequence[str] | None,
+    booking_type_id: uuid.UUID | None,
+    resource_ids: set[uuid.UUID] | None,
+    max_rows: int,
+) -> Export:
+    """One row per booking and resource, so that a pivot table can sum amounts per person; the bookings a list read
+    gives the user."""
+    records = Records(session)
+    workspace = records.workspace(workspace_id)
+    types = list(_pages(lambda cursor: session.booking_types.list(workspace_id, limit=PAGE, cursor=cursor)))
+    by_id = {t.id: t for t in types}
+    columns = field_columns(types)
+    zone = options.zone(workspace)
+    found = _pages(
+        lambda cursor: session.bookings.list(
+            workspace_id, start=start, end=end, statuses=statuses, limit=PAGE, cursor=cursor
+        )
+    )
+
+    def rows() -> Iterator[list[Cell]]:
+        for booking in found:
+            if booking_type_id is not None and booking.booking_type_id != booking_type_id:
+                continue
+            kind = by_id.get(booking.booking_type_id)
+            for allocation in booking.resources:
+                if resource_ids is None or allocation.resource_id in resource_ids:
+                    yield _booking_row(booking, allocation.resource_id, allocation.amount, kind)
+
+    def _booking_row(
+        booking: BookingOut, resource_id: uuid.UUID, amount: Decimal | None, kind: BookingTypeOut | None
+    ) -> list[Cell]:
+        resource = records.resource(resource_id)
+        resource_type = records.resource_type(resource.resource_type_id) if resource is not None else None
+        if amount is None and resource is not None:
+            amount = resource.capacity  # the whole of it, as the engine counts it
+        status = options.text(f"status.{booking.status}") if options.csv.labels else booking.status
+        return [
+            str(booking.id),
+            workspace.name,
+            kind.name if kind is not None else str(booking.booking_type_id),
+            status,
+            booking.start.astimezone(zone),
+            booking.end.astimezone(zone),
+            _hours(booking.end - booking.start),
+            resource.name if resource is not None else str(resource_id),
+            resource_type.name if resource_type is not None else None,
+            plain(amount) if amount is not None else None,
+            resource_type.capacity_unit if resource_type is not None else None,
+            records.person(booking.booked_for) if booking.booked_for is not None else None,
+            booking.created_by,
+            booking.description,
+            str(booking.series_id) if booking.series_id is not None else None,
+            booking.created_at.astimezone(zone),
+            booking.updated_at.astimezone(zone),
+            *_field_cells(booking.fields, kind, columns, options),
+        ]
+
+    built = list(_counted(rows(), max_rows))
+    first = start.astimezone(zone).date()
+    last = (end - timedelta(microseconds=1)).astimezone(zone).date()  # `end` is exclusive
+    name = options.text("file.bookings", workspace=workspace.name, first=first.isoformat(), last=last.isoformat())
+    return Export(name, options.header("bookings", BOOKING_KEYS, columns), built)
+
+
+def _field_cells(
+    values: Mapping[str, Any],
+    kind: BookingTypeOut | ResourceTypeOut | None,
+    columns: Sequence[tuple[str, str]],
+    options: ExportOptions,
+) -> list[Cell]:
+    """The record's custom field cells; its own type's definitions decide, since two types may give one key different
+    types."""
+    definitions = {d.key: d for d in kind.field_defs} if kind is not None else {}
+    return [field_value(values.get(key), definitions.get(key), options.csv) for key, _ in columns]
+
+
+# --- resources (§11.4) ---------------------------------------------------------------------------------------------
+
+
+def tree_order(nodes: Sequence[NodeOut]) -> list[tuple[NodeOut, list[NodeOut]]]:
+    """The tree's resource nodes depth first, each level in position order, each with its ancestors from the root."""
+    children: dict[uuid.UUID | None, list[NodeOut]] = {}
+    for node in sorted(nodes, key=lambda n: (n.position, str(n.id))):
+        children.setdefault(node.parent_id, []).append(node)
+    found: list[tuple[NodeOut, list[NodeOut]]] = []
+    stack: list[tuple[NodeOut, list[NodeOut]]] = [(root, []) for root in reversed(children.get(None, []))]
+    seen: set[uuid.UUID] = set()
+    while stack:
+        node, ancestors = stack.pop()
+        if node.id in seen:
+            continue
+        seen.add(node.id)
+        if node.resource_id is not None:
+            found.append((node, ancestors))
+        stack.extend((child, [*ancestors, node]) for child in reversed(children.get(node.id, [])))
+    return found
+
+
+def resources_export(
+    session: Session, options: ExportOptions, *, workspace_id: uuid.UUID | None, max_rows: int
+) -> Export:
+    """A workspace's tree in tree order, each resource with its path; without a workspace, every resource of the
+    tenant by name, without paths."""
+    records = Records(session)
+    entries: list[tuple[ResourceOut, str]] = []
+    if workspace_id is None:
+        listed = _counted(_pages(lambda cursor: session.resources.list(limit=PAGE, cursor=cursor)), max_rows)
+        entries = [(r, "") for r in sorted(listed, key=lambda r: (r.name.casefold(), r.name, str(r.id)))]
+        name = options.text("file.all_resources")
+    else:
+        workspace = records.workspace(workspace_id)
+        for node, ancestors in _counted(iter(tree_order(session.nodes.list(workspace_id))), max_rows):
+            resource = records.resource(node.resource_id) if node.resource_id is not None else None
+            if resource is not None:
+                entries.append((resource, " / ".join(_node_name(a, records) for a in ancestors)))
+        name = options.text("file.resources", workspace=workspace.name)
+    kinds = {r.resource_type_id: records.resource_type(r.resource_type_id) for r, _ in entries}
+    columns = field_columns(list(kinds.values()))
+    rows: list[list[Cell]] = []
+    for resource, path in entries:
+        kind = kinds[resource.resource_type_id]
+        calendar_id = resource.calendar_id or kind.calendar_id  # its own, else its type's
+        rows.append(
+            [
+                str(resource.id),
+                resource.name,
+                kind.name,
+                plain(resource.capacity),
+                kind.capacity_unit,
+                records.calendar_name(calendar_id) if calendar_id is not None else None,
+                resource.user_id,
+                path or None,
+                resource.description,
+                resource.external_id,
+                *_field_cells(resource.fields, kind, columns, options),
+            ]
+        )
+    return Export(name, options.header("resources", RESOURCE_KEYS, columns), rows)
+
+
+def _node_name(node: NodeOut, records: Records) -> str:
+    if node.label is not None:
+        return node.label
+    resource = records.resource(node.resource_id) if node.resource_id is not None else None
+    return resource.name if resource is not None else ""
+
+
+# --- balances (§11.4) ----------------------------------------------------------------------------------------------
+
+
+def balances_export(
+    session: Session,
+    options: ExportOptions,
+    *,
+    quota_id: uuid.UUID,
+    day: date | None,
+    subjects: Sequence[str] | None,
+    max_rows: int,
+) -> Export:
+    """One row per subject whose numbers the user may see (M3 spec §4.5), as the quota's balances give them, by
+    name."""
+    records = Records(session)
+    quota = session.quotas.get(quota_id)
+
+    def subject_name(subject: str) -> str:
+        match quota.per:
+            case "resource":
+                try:
+                    resource = records.resource(uuid.UUID(subject))
+                except ValueError:
+                    return subject
+                return resource.name if resource is not None else subject
+            case "user":
+                return records.person(subject)
+            case _:
+                return records.workspace(quota.workspace_id).name
+
+    read = _pages(
+        lambda cursor: session.quotas.balances(quota_id, day=day, subjects=subjects, limit=PAGE, cursor=cursor)
+    )
+    named = [(subject_name(b.subject), b) for b in _counted(read, max_rows)]
+    named.sort(key=lambda entry: (entry[0].casefold(), entry[0], entry[1].subject))
+    unit = options.text(f"unit.{quota.unit}") if options.csv.labels else quota.unit
+    rows = [_balance_row(name, balance, unit) for name, balance in named]
+    period = named[0][1] if named else None
+    if period is not None and period.period_start is not None and period.period_end is not None:
+        first, last = period.period_start.isoformat(), period.period_end.isoformat()
+        name = options.text("file.balances", quota=quota.name, first=first, last=last)
+    else:
+        name = options.text("file.balances_undated", quota=quota.name)
+    return Export(name, options.header("balances", BALANCE_KEYS, ()), rows)
+
+
+def _balance_row(name: str, balance: BalanceOut, unit: str) -> list[Cell]:
+    return [
+        name,
+        balance.subject or None,
+        balance.period_start,
+        balance.period_end,
+        plain(balance.allowance) if balance.allowance is not None else None,
+        plain(balance.granted),
+        plain(balance.deducted),
+        plain(balance.used),
+        plain(balance.requested),
+        plain(balance.remaining),
+        unit,
+    ]

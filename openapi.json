@@ -16672,7 +16672,7 @@
           "plugin:csv"
         ],
         "summary": "Bookings",
-        "description": "The workspace's bookings that overlap `[from, to)` as a CSV file: one row per booking and resource, with the\nrows a list read gives the user (M4 spec §11).",
+        "description": "The workspace's bookings that overlap `[from, to)`: one row per booking and resource, with the rows a list\nread gives the user (M4 spec §11.3).",
         "operationId": "csv_bookings",
         "parameters": [
           {
@@ -16776,6 +16776,423 @@
               "title": "Resource Id"
             },
             "description": "Only the rows of these resources."
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+              "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English."
+          },
+          {
+            "name": "headers",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "labels",
+                "keys"
+              ],
+              "type": "string",
+              "description": "`labels`: column titles in the language; `keys`: stable keys, for programs.",
+              "default": "labels",
+              "title": "Headers"
+            },
+            "description": "`labels`: column titles in the language; `keys`: stable keys, for programs."
+          },
+          {
+            "name": "delimiter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "comma",
+                "semicolon"
+              ],
+              "type": "string",
+              "description": "`semicolon` is what German spreadsheets expect.",
+              "default": "comma",
+              "title": "Delimiter"
+            },
+            "description": "`semicolon` is what German spreadsheets expect."
+          },
+          {
+            "name": "decimal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "point",
+                    "comma"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`.",
+              "title": "Decimal"
+            },
+            "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`."
+          },
+          {
+            "name": "guard",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`.",
+              "title": "Guard"
+            },
+            "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`."
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "examples": [
+                    "Europe/Berlin"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The zone of the times (IANA), by default the workspace's.",
+              "title": "Time Zone"
+            },
+            "description": "The zone of the times (IANA), by default the workspace's."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/csv/resources": {
+      "get": {
+        "tags": [
+          "plugin:csv"
+        ],
+        "summary": "Resources",
+        "description": "A workspace's resources in tree order, each with its path (`Erlangen / Lab A`), or every resource of the\ntenant by name (M4 spec §11.4).",
+        "operationId": "csv_resources",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The workspace whose tree to export, in tree order; without it, the tenant's resources.",
+              "title": "Workspace Id"
+            },
+            "description": "The workspace whose tree to export, in tree order; without it, the tenant's resources."
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+              "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English."
+          },
+          {
+            "name": "headers",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "labels",
+                "keys"
+              ],
+              "type": "string",
+              "description": "`labels`: column titles in the language; `keys`: stable keys, for programs.",
+              "default": "labels",
+              "title": "Headers"
+            },
+            "description": "`labels`: column titles in the language; `keys`: stable keys, for programs."
+          },
+          {
+            "name": "delimiter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "comma",
+                "semicolon"
+              ],
+              "type": "string",
+              "description": "`semicolon` is what German spreadsheets expect.",
+              "default": "comma",
+              "title": "Delimiter"
+            },
+            "description": "`semicolon` is what German spreadsheets expect."
+          },
+          {
+            "name": "decimal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "point",
+                    "comma"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`.",
+              "title": "Decimal"
+            },
+            "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`."
+          },
+          {
+            "name": "guard",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`.",
+              "title": "Guard"
+            },
+            "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`."
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "examples": [
+                    "Europe/Berlin"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The zone of the times (IANA), by default the workspace's.",
+              "title": "Time Zone"
+            },
+            "description": "The zone of the times (IANA), by default the workspace's."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/csv/balances": {
+      "get": {
+        "tags": [
+          "plugin:csv"
+        ],
+        "summary": "Balances",
+        "description": "The quota's balances for the period that contains `date`: one row per subject whose numbers the user may\nsee, by name (M4 spec §11.4).",
+        "operationId": "csv_balances",
+        "parameters": [
+          {
+            "name": "quota_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Quota Id"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A day of the period to export (`YYYY-MM-DD`); default: today in the workspace's zone.",
+              "title": "Date"
+            },
+            "description": "A day of the period to export (`YYYY-MM-DD`); default: today in the workspace's zone."
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these subjects.",
+              "title": "Subject"
+            },
+            "description": "Only these subjects."
           },
           {
             "name": "locale",

@@ -480,7 +480,7 @@ The built-in plugin `csv` serves, signed in:
 |---|---|
 | `GET /v1/plugins/csv/bookings?workspace_id&from&to` | one per booking and resource |
 | `GET /v1/plugins/csv/resources?workspace_id` | one per resource in the workspace's tree; without `workspace_id`, every resource of the tenant |
-| `GET /v1/plugins/csv/balances?quota_id&on` | one per quota subject, as `GET /v1/quotas/{id}/balances` gives them |
+| `GET /v1/plugins/csv/balances?quota_id&date` | one per quota subject, as `GET /v1/quotas/{id}/balances` gives them (its `date` and `subject` too) |
 
 - The bookings route also takes `status` (repeatable), `booking_type_id` and `resource_id` (repeatable) to filter. The
   window rules are the list API's: both ends with offsets, at most 400 days (M1 §5.4).
@@ -530,8 +530,8 @@ One row per booking and resource, so a pivot table can sum amounts per person.
 
 - Resources: `resource_id`, `name`, `type`, `capacity`, `unit`, `calendar`, `user_id`, `path` (the tree path, such as
   `Erlangen / Lab A`), `description`, `external_id`, and `field.<key>` for each field of the resource types.
-- Balances: `subject` (the person's name, or the subject id), `period_start`, `period_end`, `allowance`, `granted`,
-  `deducted`, `used`, `requested`, `remaining` and `unit`. Private subjects follow M3 §4.5.
+- Balances: `subject` (the person's name, or the subject id), `subject_id`, `period_start`, `period_end`,
+  `allowance`, `granted`, `deducted`, `used`, `requested`, `remaining` and `unit`. Private subjects follow M3 §4.5.
 
 ### 11.5 Settings
 

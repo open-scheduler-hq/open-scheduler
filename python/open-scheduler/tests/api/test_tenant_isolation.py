@@ -878,6 +878,19 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/plugins/csv/bookings", params={"workspace_id": a.workspace, **window}))
 
 
+@check("GET", "/plugins/csv/resources")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/plugins/csv/resources", params={"workspace_id": a.workspace}))
+    tenant = b.get("/v1/plugins/csv/resources", params={"headers": "keys"})  # globex's own: none
+    assert (tenant.status_code, tenant.text.splitlines()[1:]) == (200, [])
+    assert a.resource not in tenant.text
+
+
+@check("GET", "/plugins/csv/balances")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/plugins/csv/balances", params={"quota_id": a.quota}))
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 
