@@ -11,8 +11,6 @@ dependencies = [
     "uvicorn>=0.34",
     # Starlette's SessionMiddleware signs the demo cookie with it.
     "itsdangerous>=2.2",
-    # The demo plugin matches a ticket field's pattern, an admin's, with a time limit (`re` has none).
-    "regex>=2024.11.6",
 ]
 
 [project.scripts]
@@ -36,7 +34,6 @@ dev = [
     "ruff>=0.15",
     "pyright>=1.1.400",
     "httpx2>=2.17",
-    "types-regex>=2024.11.6",
 ]
 
 [tool.ruff]

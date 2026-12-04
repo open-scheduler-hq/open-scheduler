@@ -1240,19 +1240,28 @@ which must hear the record's `deleted` event and `workspace.deleted`: deleting a
 **Field types.** `field_types()` returns `CustomFieldType(name, check, settings)`. A field definition names the type,
 and its `settings`, a JSON object of at most 4 KiB, are checked against the type's Pydantic model (422, paths under
 `field_defs.<i>.settings`); a type without a model takes none. Writes run `check(value, settings)` on each value that
-isn't None, after the core's checks for unknown keys and required values, and answer its `(code, params)` with 422 at
-`fields.<key>`. Settings come from an admin, so treat them as input: a regular expression from an admin can run for
-ages on some text, which is why the ticket type below takes a project's key, and the demo's `demo.ticket`, which takes
-a pattern, matches it with a time limit.
+isn't None, after the core's checks for unknown keys and required values and its cap (a value of a plugin's type is JSON
+of at most 16 KiB, as metadata is), and answer its `(code, params)` with 422 at `fields.<key>`. Settings come from an
+admin, so treat them as input: a regular expression from an admin can take ages, or gigabytes, to compile or to match,
+which is why the ticket type below takes a project's key, and the demo's `demo.ticket` takes a pattern of its own that
+one pass matches.
 
 **Rule kinds.** `rule_kinds()` returns `RuleKind(name, params, check)`. A booking type's `rules` take
 `{"kind": "plugin", "name": …, "on_violation": …, "params": {…}}` next to the core's; the params, at most 4 KiB, are
-checked against the kind's model and stored as it gives them. `check` gets a `RuleCheck`: the `BookingCheck`
-(`rule.booking`), the parsed `params`, whether the rule rejects, and its index in the list. It runs with the type's
-other rules, in list order, on every check of a booking of the type: creates, updates, dry runs and each occurrence of
-a series. So use `stored` to look only at what the change moves, as the core's rules do, and a booking made before the
-rule, or saved with `override_rules`, stays editable. Its findings are rule findings: they reject or warn as the rule
-says, and `override_rules` can override them.
+checked against the kind's model and stored as it gives them (as sent, if the model refuses its own output). `check`
+gets a `RuleCheck`: the `BookingCheck` (`rule.booking`), the parsed `params`, whether the rule rejects, and its index in
+the list. It runs with the type's other rules, in list order, whenever the core checks a booking of the type: on
+creates, dry runs, each occurrence of a series, and updates that change the times, resources or amounts, the type, or
+whom it's for. A rule sees no description or field values (a field type checks those), and an update of only those, or
+of the status, runs no rule; nor do approving, declining and cancelling. As the core's rules do, use `stored` to look
+only at what the change moves, so a booking made before the rule, or saved with `override_rules`, stays editable. Its
+findings are rule findings: they reject or warn as the rule says, and `override_rules` can override them.
+
+A finding's params reach the person booking as they are, except for names the core reads: `booking_ids`, a list of
+booking ids, is cut to the bookings that person may see, with the others counted in `private` and `other_workspaces`;
+`resource_id`, one of the booking's resources, gains its `resource_name`; and a finding that names a `quota_id` with a
+`subject` keeps only the quota's id, name and period when that person may not see the subject's numbers. So name other
+bookings only under `booking_ids`, never by their title, owner or reason.
 
 **Messages.** `messages()` returns texts for the plugin's own codes, by locale: keys in its namespace, each with an
 English text, in ICU message syntax filled in from the params. A check may also return a core code, such as
@@ -1372,9 +1381,9 @@ with model.session(tenant_id="default", user=alice) as s:  # a process without t
 
 **When a plugin is gone,** or its new version refuses settings or params it took before, what it added stays and reads
 as before. Its fields keep their definitions and values but are read-only: a write keeps the stored value, sending
-another is 422 `field.type_unavailable`, and `required` isn't enforced. Its rules stay on their types, and a change a
-rule can see (times, resources, the type, whom it's for or its status) is `rule.unavailable`, rejecting or warning as
-the rule says, which `override_rules` can override; a change no rule sees, such as a new description, passes. An admin
+another is 422 `field.type_unavailable`, and `required` isn't enforced. Its rules stay on their types, and a change that
+runs the rules (times, resources or amounts, the type, or whom it's for) is `rule.unavailable`, rejecting or warning as
+the rule says, which `override_rules` can override; a change that runs none, such as a new description, passes. An admin
 can still edit such a type: a field definition or rule sent back as stored passes, while a new one naming the type or
 kind is `field.unknown_type` or `rule.unknown_kind`. The demo host's plugin adds the field type `demo.ticket` and the
 rule kind `demo.weekdays`, with English and German texts, in [`plugin.py`](../examples/fastapi/src/demo_host/plugin.py).

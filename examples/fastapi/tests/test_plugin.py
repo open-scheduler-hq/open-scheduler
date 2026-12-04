@@ -364,16 +364,29 @@ def test_the_plugin_lists_its_types_kinds_and_texts(host: TestClient) -> None:
     }
 
 
-def test_a_slow_pattern_refuses_the_ticket_rather_than_hold_the_server() -> None:
-    """An admin writes the pattern: one that backtracks for ages gives up after a moment (Python's `re` would hang)."""
-    slow = TicketSettings(pattern=r"(a|aa)+\1$")
-    start = time.perf_counter()
-    assert check_ticket("a" * 99 + "b", slow) == ("demo.ticket.invalid", {"pattern": slow.pattern})
-    assert time.perf_counter() - start < 1
-    assert check_ticket("OPS-12", TicketSettings()) is None
-    assert check_ticket("OPS-12" + "1" * 95, TicketSettings()) is not None  # longer than 100 characters
-    with pytest.raises(ValidationError, match="not a regular expression"):
-        TicketSettings(pattern="(")
+def test_a_ticket_pattern_is_letters_digits_and_text_not_a_regular_expression() -> None:
+    """An admin writes the pattern, so it's no regular expression, which some make slow or huge to compile or match:
+    `A` is a capital letter, `9` a digit, `+` after either one or more of them, any other character itself."""
+    default = TicketSettings()
+    assert default.pattern == "A+-9+"
+    assert [check_ticket(ticket, default) for ticket in ("OPS-12", "APO-7", "WEB-42")] == [None, None, None]
+    refused = ("demo.ticket.invalid", {"pattern": "A+-9+"})
+    for wrong in ("12", "ops-12", "OPS-", "OPS-12x", "OPS--12", "OPS-12" + "1" * 95, 12):  # 101 characters, a number
+        assert check_ticket(wrong, default) == refused, wrong
+    three = TicketSettings(pattern="AAA-9+")
+    assert (check_ticket("APO-7", three), check_ticket("AP-7", three) is None) == (None, False)
+    braces = TicketSettings(pattern="A{3}")  # a capital letter between braces, not three of them
+    assert (check_ticket("B{3}", braces), check_ticket("AAA", braces) is None) == (None, False)
+
+
+def test_a_ticket_pattern_that_one_pass_couldnt_match_is_refused() -> None:
+    """A `+` follows `A` or `9`, and a run can't be followed by what it would take, so one pass matches any pattern;
+    a pattern has at most 40 characters."""
+    for broken in ("A+A", "A+B-9", "9+9", "9+5", "A++", "+A", "-+", "A" * 41, ""):
+        with pytest.raises(ValidationError):
+            TicketSettings(pattern=broken)
+    huge_as_regex = TicketSettings(pattern="((a{300}){300}){300}")  # gigabytes to compile as a regular expression
+    assert check_ticket(huge_as_regex.pattern, huge_as_regex) is None  # here it's text, which matches itself
 
 
 def test_without_the_plugin_the_sample_has_no_tickets_and_no_weekdays_rule(database_url: str) -> None:

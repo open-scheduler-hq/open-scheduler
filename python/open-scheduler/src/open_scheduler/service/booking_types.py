@@ -247,8 +247,20 @@ def _dump_rule(rule: RuleIn, kinds: Mapping[str, RuleKind]) -> dict[str, Any]:
     kind = kinds.get(rule.name) if isinstance(rule, PluginRuleIn) else None
     if kind is not None:
         with contextlib.suppress(ValidationError):
-            item["params"] = kind.params.model_validate(item["params"]).model_dump(mode="json")
+            item["params"] = _model_params(kind, item["params"])
     return item
+
+
+def _model_params(kind: RuleKind, params: dict[str, Any]) -> dict[str, Any]:
+    """`params` as the kind's model gives them, by alias, if the model takes that form back; else as sent, which it
+    took. A model with a computed field, or aliases it doesn't dump by, may not take its own dump, and params it
+    refuses would make the rule `rule.unavailable` on every booking."""
+    given = kind.params.model_validate(params).model_dump(mode="json", by_alias=True)
+    try:
+        kind.params.model_validate(given)
+    except ValidationError:
+        return params
+    return given
 
 
 def _step_issues(minute_step: int) -> list[Issue]:

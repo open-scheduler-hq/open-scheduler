@@ -62,12 +62,20 @@ def test_the_guide_tells_plugin_authors_what_the_m4_spec_asks_it_to() -> None:
 
 
 def test_the_guide_tells_plugin_authors_about_field_types_rule_kinds_and_texts() -> None:
-    guide = GUIDE.read_text(encoding="utf-8")
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())  # a paragraph's line breaks are spaces
     assert "**Field types.**" in guide and "**Rule kinds.**" in guide and "**Messages.**" in guide  # M4 spec part B
     assert guide.count("at most 4 KiB") >= 2  # M4 spec §7 and §8: settings and params
+    assert "a value of a plugin's type is JSON of at most 16 KiB" in guide  # as metadata is (review I3)
     assert "field.type_unavailable" in guide and "rule.unavailable" in guide  # M4 spec §7, §8: a plugin that's gone
     assert "field.unknown_type" in guide and "rule.unknown_kind" in guide  # and editing its types
     assert "use `stored` to look only at what the change moves" in guide  # the plan's ruling 7
+    # When rules run: as the code decides (service/bookings.py), not on every update (review M5).
+    assert "updates that change the times, resources or amounts, the type, or whom it's for" in guide
+    assert "approving, declining and cancelling" in guide and "A rule sees no description or field values" in guide
+    assert "on every check of a booking of the type" not in guide and "whom it's for or its status" not in guide
+    # The params the core reads, and what reaches the person booking (review I4).
+    assert "name other bookings only under `booking_ids`" in guide
+    assert "`resource_name`" in guide and "a `quota_id` with a `subject`" in guide
     assert "falling back key by key" in guide  # M4 spec §9.2
-    assert "matches it with a time limit" in guide  # settings are an admin's input
+    assert "a pattern of its own that one pass matches" in guide  # settings are an admin's input (review I1)
     assert "`demo.ticket`" in guide and "`demo.weekdays`" in guide  # the demo plugin's, linked

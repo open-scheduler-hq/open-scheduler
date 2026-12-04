@@ -367,12 +367,13 @@ Preset roles are data (M3 §3.2): a plugin installed later can't change roles th
 - `FieldDef.type` takes a core type or an active plugin's. A field definition gains `settings` (a JSON object of at
   most 4 KiB), checked against the type's model, and refused for types that take none (`value.invalid`, reason
   `settings_not_allowed`). An unknown type is 422 `field.unknown_type` at `field_defs.<i>.type`.
-- Values are checked by the type's `check`, after the core's checks for unknown keys and required values (M1 §2.3).
-  A value is stored as given.
-- **A type that is no longer active:** its fields keep their definitions and their values, and responses show them.
-  A write keeps such a field's stored value, as for fields the user can't see (M3 §4.3), whether the request leaves it
-  out or sends it unchanged. Sending a different value is 422 `field.type_unavailable` at `fields.<key>`. The field's
-  `required` isn't enforced, and the other fields stay writable.
+- Values are checked by the type's `check`, after the core's checks for unknown keys and required values (M1 §2.3) and
+  its cap: a value of a plugin's type is JSON of at most 16 KiB, as metadata is (`value.invalid` with `max_bytes`, or
+  reason `not_json`), so a type's check needn't guard the database. A value is stored as given.
+- **A type that is no longer active** (or whose model now refuses a field's stored settings): its fields keep their
+  definitions and their values, and responses show them. A write keeps such a field's stored value, as for fields the
+  user can't see (M3 §4.3), whether the request leaves it out or sends it unchanged. Sending a different value is 422
+  `field.type_unavailable` at `fields.<key>`. The field's `required` isn't enforced, and the other fields stay writable.
 - In OpenAPI, `FieldDef.type` becomes a string with the core types in its description, so TypeScript's `FieldType` is
   `string`.
 - The engine stays plain Python: `validate_field_defs()` and `validate_values()` take the registered types as an
@@ -390,15 +391,17 @@ Preset roles are data (M3 §3.2): a plugin installed later can't change roles th
   {"kind": "plugin", "name": "demo.weekdays", "on_violation": "reject", "params": {"days": ["sat", "sun"]}}
   ```
 
-  `params` is checked against the kind's model (422, paths `rules.<i>.params.<param>`). An unknown name is 422
-  `rule.unknown_kind` at `rules.<i>.name`.
+  `params` is checked against the kind's model (422, paths `rules.<i>.params.<param>`) and stored as the model gives
+  them, by alias, if the model takes that form back, else as sent. An unknown name is 422 `rule.unknown_kind` at
+  `rules.<i>.name`.
 - `rule_check` holds the `BookingCheck` (M1 §8.2) and the rule's parsed `params`, whether it rejects, and its index in
   the list.
 - Plugin kinds run with the type's other rules, in list order, inside the built-in rules check: after the capacity
   check, before blocked periods and quotas. Their findings are `kind="rule"` and `overridable`, like the built-in kinds
   (M3 §3.7). They run for dry runs and for each occurrence of a series, as the built-in kinds do.
-- **A kind that is no longer active** rejects with `rule.unavailable`, which `override_rules` can override. A removed
-  plugin never switches a rule off without anyone noticing, as M1 decided for incompatible plugins.
+- **A kind that is no longer active** (or whose model now refuses a rule's stored params) gives `rule.unavailable`,
+  which rejects or warns as the rule's `on_violation` says, and which `override_rules` can override. A removed plugin
+  never switches a rule off without anyone noticing, as M1 decided for incompatible plugins.
 - Codes from plugin kinds are in the plugin's namespace, or are core `booking.*` codes the kind reuses.
 - In OpenAPI, `RuleIn` gains `PluginRuleIn` (`kind: "plugin"`, `name`, `on_violation`, `params`), so the union keeps
   its `kind` discriminator and TypeScript still narrows on it. Responses give a plugin rule's `params` as stored and
@@ -764,7 +767,7 @@ New error codes:
 | `field.unknown_type` | 422 | a field definition names a type no active plugin has |
 | `field.type_unavailable` | 422 | a write sets a field whose plugin is no longer active |
 | `rule.unknown_kind` | 422 | a rule names a kind no active plugin has |
-| `rule.unavailable` | finding (rejects, overridable) | a stored rule's plugin is no longer active |
+| `rule.unavailable` | finding (rejects or warns, per `on_violation`; overridable) | a stored rule's plugin is no longer active, or its model refuses the rule's params |
 | `csv.too_many_rows` | 422 | an export over the row limit |
 
 The plugin's own codes are in its namespace. Template errors use `value.invalid` and the services' codes, with paths

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from open_scheduler.api import create_app
+from open_scheduler.plugins import CustomFieldType, hookimpl
 from open_scheduler.storage import Database
 
 from ..plugins.kinds import KINDS
@@ -86,3 +87,33 @@ def test_without_the_plugin_a_field_is_read_only(db: Database, hooks: HeaderHook
         assert problem(response, 422, "validation_failed")["errors"] == [
             {"code": "field.type_unavailable", "path": ["fields", "ticket"], "params": {"type": "kinds.code"}}
         ]
+
+
+def anything(value: object, settings: object) -> tuple[str, dict[str, object]] | None:  # pyright: ignore[reportUnusedParameter]
+    return None
+
+
+class BlobsPlugin:
+    """A field type whose check takes any value: only the core's cap limits it."""
+
+    OPEN_SCHEDULER_NAME = "blobs"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def field_types(self) -> list[CustomFieldType]:
+        return [CustomFieldType("blobs.anything", anything)]
+
+
+def test_a_plugin_fields_value_is_json_of_at_most_16_kib(db: Database, hooks: HeaderHooks) -> None:
+    """As metadata is: a type's check needn't guard the database against a value of megabytes."""
+    blob = {"key": "blob", "label": "Blob", "type": "blobs.anything"}
+    with client_with(db, hooks, BlobsPlugin()) as alice:
+        room = lab(alice, field_defs=[blob])
+        fits = "x" * 16_000
+        assert book(alice, room, at(9), at(10), fields={"blob": fits})["fields"] == {"blob": fits}
+        body = problem(
+            alice.post("/v1/bookings", json=booking_body(room, at(11), at(12), fields={"blob": "x" * 17_000})),
+            422,
+            "validation_failed",
+        )
+        assert body["errors"] == [{"code": "value.invalid", "path": ["fields", "blob"], "params": {"max_bytes": 16384}}]

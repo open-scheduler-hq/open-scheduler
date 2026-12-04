@@ -213,7 +213,7 @@ def test_a_base_exception_ends_the_claiming_loop_and_a_new_worker_can_start(
     monkeypatch.setattr(worker.Worker, "_claim", exit_once)
     scheduler.start_worker(poll_every=LONG)
     eventually(lambda: not scheduler.worker_running)
-    assert "the worker stopped claiming jobs" in caplog.text
+    eventually(lambda: "the worker stopped claiming jobs" in caplog.text)  # logged as the thread ends, just after
     scheduler.start_worker(poll_every=timedelta(milliseconds=50))
     assert scheduler.worker_running
     queue(scheduler.db, n=1)

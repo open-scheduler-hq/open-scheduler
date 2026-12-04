@@ -368,9 +368,16 @@ def _split(
 
 
 def _ids(value: object) -> list[uuid.UUID] | None:
+    """The bookings a finding names. A plugin's finding may list anything: an entry that isn't an id names none."""
     if not isinstance(value, list | tuple | set | frozenset):
         return None
-    return [uuid.UUID(str(id)) for id in cast(Iterable[object], value)]
+    ids: list[uuid.UUID] = []
+    for item in cast(Iterable[object], value):
+        try:
+            ids.append(uuid.UUID(str(item)))
+        except ValueError:
+            continue
+    return ids
 
 
 def _listed(params: Mapping[str, object], split: SplitIds | None) -> dict[str, object]:

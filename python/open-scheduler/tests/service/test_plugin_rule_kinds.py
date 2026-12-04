@@ -7,8 +7,10 @@ rules are `rule.unavailable`, and the type still reads and keeps them.
 from typing import Any, Literal
 
 import pytest
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from open_scheduler.errors import NotFound, SeriesRejected, ValidationFailed
+from open_scheduler.plugins import RuleCheck, RuleKind, RuleViolation, hookimpl
 from open_scheduler.schemas import (
     BookingIn,
     BookingPatch,
@@ -174,3 +176,85 @@ def test_moving_only_the_description_doesnt_trigger_the_rule(db: Database) -> No
         with pytest.raises(ValidationFailed) as error:
             s.bookings.update(made.id, BookingPatch(start=at(10, TUESDAY)))
         assert problems(error.value) == [OUTSIDE]
+
+
+class MinDays(BaseModel):
+    """Params by an alias, as a model for a JSON API often names them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_days: int = Field(alias="minDays", ge=1)
+
+
+class WithHours(BaseModel):
+    """A computed field joins the model's dump, which `extra="forbid"` then refuses."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: int = Field(ge=1)
+
+    @computed_field
+    @property
+    def hours(self) -> int:
+        return self.days * 24
+
+
+seen: list[object] = []
+
+
+def note(rule: RuleCheck) -> list[RuleViolation]:
+    seen.append(rule.params)
+    return []
+
+
+class ShapesPlugin:
+    OPEN_SCHEDULER_NAME = "shapes"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def rule_kinds(self) -> list[RuleKind]:
+        return [RuleKind("shapes.aliased", MinDays, note), RuleKind("shapes.computed", WithHours, note)]
+
+
+def test_a_kind_whose_model_doesnt_take_its_own_dump_still_runs(db: Database) -> None:
+    """Review I2: params are stored as the kind's model gives them only if the model takes that form back, else as
+    sent; either way the kind's check runs, rather than `rule.unavailable` on every booking."""
+    rules = [
+        PluginRuleIn(kind="plugin", name="shapes.aliased", params={"minDays": 2}),
+        PluginRuleIn(kind="plugin", name="shapes.computed", params={"days": 2}),
+    ]
+    with session(db, ShapesPlugin()) as s:
+        pager, kind = on_call(s, *rules)
+        assert [rule.params for rule in kind.rules if isinstance(rule, PluginRuleIn)] == [{"minDays": 2}, {"days": 2}]
+        seen.clear()
+        assert book(s, kind, at(9, TUESDAY), at(17, TUESDAY), pager).warnings == []
+        assert seen == [MinDays.model_validate({"minDays": 2}), WithHours(days=2)]
+
+
+class NoParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def name_a_booking(rule: RuleCheck) -> list[RuleViolation]:  # pyright: ignore[reportUnusedParameter]
+    return [RuleViolation("names.found", {"booking_ids": ["not-a-uuid"]}, ("start",))]
+
+
+class NamesPlugin:
+    OPEN_SCHEDULER_NAME = "names"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def rule_kinds(self) -> list[RuleKind]:
+        return [RuleKind("names.found", NoParams, name_a_booking)]
+
+
+def test_booking_ids_that_arent_ids_name_no_booking(db: Database) -> None:
+    """The core lists a finding's `booking_ids` as the user may see them (M3 spec §4.4); an entry that isn't an id
+    names no booking, rather than a 500."""
+    with session(db, NamesPlugin()) as s:
+        pager, kind = on_call(s, PluginRuleIn(kind="plugin", name="names.found", params={}))
+        with pytest.raises(ValidationFailed) as error:
+            book(s, kind, at(9, TUESDAY), at(17, TUESDAY), pager)
+        assert problems(error.value) == [
+            ("names.found", ("start",), {"booking_ids": [], "private": 0, "other_workspaces": 0})
+        ]

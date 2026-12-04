@@ -177,9 +177,10 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 
   The plugin also adds a type of custom field and a kind of booking rule, with texts for their codes in English and
   German: `GET /scheduler/v1/plugins?locale=de` lists them. Each allocation in Projects has its project's ticket, such
-  as `APO-7`, in a field of the type `demo.ticket`: the API shows it, the timeline doesn't yet. The field's pattern is
-  a setting, a regular expression an admin writes, which the plugin matches with a time limit. Signed in as Alice,
-  saving `12` as an allocation's ticket answers 422 with the plugin's code, `demo.ticket.invalid`, at `fields.ticket`.
+  as `APO-7`, in a field of the type `demo.ticket`: the API shows it, the timeline doesn't yet. The field's pattern is a
+  setting an admin writes, such as `A+-9+` (capital letters, a dash, digits): not a regular expression, which an admin
+  could make slow or huge, but a pattern of the plugin's own that one pass matches. Signed in as Alice, saving `12` as
+  an allocation's ticket answers 422 with the plugin's code, `demo.ticket.invalid`, at `fields.ticket`.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

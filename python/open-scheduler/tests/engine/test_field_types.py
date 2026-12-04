@@ -204,3 +204,26 @@ def test_model_issues_follow_the_request_body_codes() -> None:
     )
     [issue] = model_issues(WeekdayParams, "mon", ())
     assert (issue.code, issue.path, issue.params["reason"]) == ("value.invalid", (), "model_type")
+
+
+def test_a_plugin_types_value_is_json_of_at_most_16_kib_before_its_check_sees_it() -> None:
+    """Review I3: the core caps a plugin type's value as it caps every value a member writes (text 10,000 characters,
+    metadata 16 KiB); a larger value, or one that isn't JSON, never reaches the plugin's check."""
+    seen: list[object] = []
+
+    def anything(value: object, settings: object) -> tuple[str, dict[str, object]] | None:  # pyright: ignore[reportUnusedParameter]
+        seen.append(value)
+        return None
+
+    types = {"kinds.anything": CustomFieldType("kinds.anything", anything)}
+    defs = [FieldDef(key="blob", label="Blob", type="kinds.anything")]
+    fits = {"rows": ["x" * 100] * 150}  # about 15 KiB as JSON
+    assert validate_values(defs, {"blob": fits}, types) == []
+    too_large = {"rows": ["x" * 100] * 170}  # about 17 KiB
+    assert validate_values(defs, {"blob": too_large}, types) == [
+        Issue("value.invalid", ("fields", "blob"), {"max_bytes": 16 * 1024})
+    ]
+    assert validate_values(defs, {"blob": {1, 2}}, types) == [
+        Issue("value.invalid", ("fields", "blob"), {"reason": "not_json"})
+    ]
+    assert seen == [fits]

@@ -23,6 +23,7 @@ __all__ = [
     "CORE_TYPES",
     "MAX_SETTINGS_BYTES",
     "MAX_TEXT_LENGTH",
+    "MAX_VALUE_BYTES",
     "CustomFieldType",
     "FieldDef",
     "FieldOption",
@@ -38,6 +39,7 @@ __all__ = [
 
 MAX_TEXT_LENGTH = 10_000
 MAX_SETTINGS_BYTES: Final = 4 * 1024
+MAX_VALUE_BYTES: Final = 16 * 1024  # a plugin type's value, as JSON (metadata's cap)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -83,15 +85,22 @@ class FieldOption(BaseModel):
     label: str = Field(min_length=1, max_length=200)
 
 
+def _json_size(value: object) -> int | None:
+    """`value`'s size in bytes as compact UTF-8 JSON, or None if it isn't JSON (NaN and infinities aren't)."""
+    try:
+        return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode())
+    except (TypeError, ValueError):
+        return None
+
+
 def json_object_check(what: LiteralString) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """A validator for a JSON object (no NaN or infinities) of at most `MAX_SETTINGS_BYTES`: a field type's `settings`,
     a plugin rule's `params`. `what` names it in the error."""
 
     def check(value: dict[str, Any]) -> dict[str, Any]:
-        try:
-            size = len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode())
-        except (TypeError, ValueError) as error:
-            raise PydanticCustomError("value.invalid", f"{what} must be JSON") from error
+        size = _json_size(value)
+        if size is None:
+            raise PydanticCustomError("value.invalid", f"{what} must be JSON")
         if size > MAX_SETTINGS_BYTES:
             raise PydanticCustomError(
                 "value.invalid", f"{what} are larger than {{max_bytes}} bytes", {"max_bytes": MAX_SETTINGS_BYTES}
@@ -267,8 +276,9 @@ def _check_value(definition: FieldDef, value: object) -> Issue | None:
 def validate_values(
     defs: Sequence[FieldDef], values: Mapping[str, object], types: Mapping[str, CustomFieldType] | None = None
 ) -> list[Issue]:
-    """Check `fields` against `field_defs`. `None` and a missing key both mean "no value". A plugin type's value goes
-    to its check; an unavailable field is neither required nor checked (`kept_values` keeps its value)."""
+    """Check `fields` against `field_defs`. `None` and a missing key both mean "no value". A plugin type's value is
+    JSON of at most `MAX_VALUE_BYTES`, then goes to its check; an unavailable field is neither required nor checked
+    (`kept_values` keeps its value)."""
     active = types or {}
     issues: list[Issue] = []
     defined = {d.key for d in defs}
@@ -284,13 +294,25 @@ def validate_values(
         if custom is None:
             issue = _check_value(definition, value)
         else:
-            field_type, settings = custom
-            found = field_type.check(value, settings)
-            issue = None if found is None else Issue(found[0], ("fields", definition.key), dict(found[1]))
+            issue = _plugin_value_issue(definition.key, value)
+            if issue is None:
+                field_type, settings = custom
+                found = field_type.check(value, settings)
+                issue = None if found is None else Issue(found[0], ("fields", definition.key), dict(found[1]))
         if issue is not None:
             issues.append(issue)
     issues.extend(Issue("field.unknown", ("fields", key)) for key in values if key not in defined)
     return issues
+
+
+def _plugin_value_issue(key: str, value: object) -> Issue | None:
+    """The core caps a plugin type's value as it caps every value a member writes, before the type's check sees it."""
+    size = _json_size(value)
+    if size is None:
+        return Issue("value.invalid", ("fields", key), {"reason": "not_json"})
+    if size > MAX_VALUE_BYTES:
+        return Issue("value.invalid", ("fields", key), {"max_bytes": MAX_VALUE_BYTES})
+    return None
 
 
 def kept_values(

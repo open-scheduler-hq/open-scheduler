@@ -11,7 +11,8 @@ your own would add them.
 - **An event handler**, `demo.decisions`, run by the worker: it comments on a booking when someone approves or
   declines it. It hears each event at least once, so it keeps the event's id and comments once.
 - **A field type**, `demo.ticket`: a ticket such as `ABC-123`. Each field's `pattern` setting says what a ticket looks
-  like; an admin writes it, so it's matched with a time limit. Projects' Allocation type has a `ticket` field.
+  like (`A+-9+`: capital letters, a dash, digits). An admin writes it, so it's no regular expression, which an admin
+  could make slow or huge, but a pattern that one pass matches. Projects' Allocation type has a `ticket` field.
 - **A rule kind**, `demo.weekdays`: bookings only on some weekdays (`days`), in the workspace's zone. Like the core's
   rules, it looks only at what a change moves. On-call's shifts lie on Saturdays and Sundays.
 - **Texts** for its codes, in English and German, which `GET /v1/plugins?locale=` gives clients.
@@ -22,15 +23,14 @@ The demo host and `demo-seed` run it. A worker of its own, and the migrations, n
     uv run open-scheduler worker --plugin demo_host.plugin:plugin
 """
 
-import contextlib
 import uuid
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-import regex
 from open_scheduler.errors import NotFound
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.permissions import decide
@@ -167,36 +167,60 @@ DECISIONS = EventHandler("demo.decisions", _comment_on_decision, events=("bookin
 # --- part B: a field type, a rule kind, and their texts ---------------------------------------------------------------
 
 MAX_TICKET = 100  # characters
-MATCH_SECONDS = 0.05  # a pattern slower than this on a ticket refuses it, rather than hold the server
+
+# What `A` and `9` stand for in a ticket's pattern; any other character stands for itself.
+CLASSES: dict[str, Callable[[str], bool]] = {
+    "A": lambda char: "A" <= char <= "Z",  # a capital letter
+    "9": lambda char: "0" <= char <= "9",  # a digit
+}
+
+
+def _fits(token: str, char: str) -> bool:
+    """Whether `char` is what one character of a pattern stands for."""
+    test = CLASSES.get(token)
+    return test(char) if test else char == token
 
 
 class TicketSettings(BaseModel):
-    """A ticket field's settings: `pattern`, a regular expression that a whole ticket matches."""
+    """A ticket field's settings: `pattern`, what a whole ticket looks like. `A` stands for a capital letter, `9` for a
+    digit, a `+` after either for one or more of them, and any other character for itself: `A+-9+` describes
+    `ABC-123`. An admin writes it, so it isn't a regular expression, which some patterns make slow or huge to compile
+    or to match. A run can't be followed by what it would take, so one pass matches every pattern."""
 
     model_config = ConfigDict(extra="forbid")
 
-    pattern: str = Field(default=r"[A-Z][A-Z0-9]*-[0-9]+", min_length=1, max_length=200)
+    pattern: str = Field(default="A+-9+", min_length=1, max_length=40)
 
     @field_validator("pattern")
     @classmethod
-    def _compiles(cls, value: str) -> str:
-        try:
-            regex.compile(value)
-        except regex.error as error:  # not a ValueError, which is what Pydantic answers with a 422
-            raise ValueError(f"not a regular expression: {error}") from None
+    def _one_pass(cls, value: str) -> str:
+        for at, char in enumerate(value):
+            if char == "+" and (at == 0 or value[at - 1] not in CLASSES):
+                raise ValueError("a + follows A or 9 only")
+            if at >= 2 and value[at - 1] == "+" and _fits(value[at - 2], char):
+                raise ValueError(f"{value[at - 2]}+ would take the {char} after it")
         return value
 
 
+def _matches(pattern: str, value: str) -> bool:
+    """Whether `pattern` describes the whole `value`, in one pass: a run takes all it can, since what follows it can't
+    take any of that."""
+    at = i = 0
+    while i < len(pattern):
+        token, run = pattern[i], pattern[i + 1 : i + 2] == "+"
+        if at == len(value) or not _fits(token, value[at]):
+            return False
+        at += 1
+        while run and at < len(value) and _fits(token, value[at]):
+            at += 1
+        i += 2 if run else 1
+    return at == len(value)
+
+
 def check_ticket(value: object, settings: TicketSettings) -> tuple[str, dict[str, object]] | None:
-    """A string of at most 100 characters that the pattern matches as a whole. An admin writes the pattern, and some
-    take forever on some text, so it's matched with a time limit (`re` has none): too slow, and the ticket is
-    refused."""
-    if isinstance(value, str) and len(value) <= MAX_TICKET:
-        with contextlib.suppress(TimeoutError):
-            # The stubs type `timeout` with `_typeshed.FloatInt`, which pyright's typeshed doesn't have yet (pyright
-            # 1.1.414): drop the ignore once it does.
-            if regex.fullmatch(settings.pattern, value, timeout=MATCH_SECONDS) is not None:  # pyright: ignore[reportUnknownMemberType]
-                return None
+    """A string of at most 100 characters that the pattern describes as a whole."""
+    if isinstance(value, str) and len(value) <= MAX_TICKET and _matches(settings.pattern, value):
+        return None
     return "demo.ticket.invalid", {"pattern": settings.pattern}
 
 
