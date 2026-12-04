@@ -1424,8 +1424,9 @@ element takes another one, made with `createRegistry()`, in its `registry` prope
 `{ name, register(registry) }`, and `registry.use(plugin)` calls `register`. There, `registry.add(point, contribution)`
 adds a contribution and returns a function that removes it; one with the `id` of another at the same point replaces it.
 A contribution names its `plugin`, for the console, and may name in `requires` the server plugin it goes with: then it
-shows only where `GET /v1/plugins` lists that plugin. The element follows the registry, so a plugin can register before
-or after the element is on the page. The points:
+shows only where `GET /v1/plugins` lists that plugin. If that request fails, the element keeps the plugins it had (none,
+the first time) and asks again when it reloads, as `reload()` and a restarted stream do. The element follows the
+registry, so a plugin can register before or after the element is on the page. The points:
 
 | Point | Contribution | Shows |
 |---|---|---|
@@ -1446,10 +1447,12 @@ The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), 
 button that closed it or null, and `reload()`. A booking's `ctx` also holds the `booking`, its `type`, and what the user
 may do with it (`allowed`: `update`, `delete`, `cancel`, `approve`). The booking, the type and the workspace are copies:
 changing them changes nothing. A dialog's `body` is text, which shows as paragraphs, or nodes the plugin builds, such as
-a text box it reads once the dialog answers.
+a text box it reads once the dialog answers. Buttons among those nodes run the plugin's handlers and never answer the
+dialog; Enter in a one-line field answers it with its primary action.
 
 The texts come from the server plugins (`GET /v1/plugins?locale=`), then from the registry, and a key in the registry
-wins. A param that is a list, such as `days: ["sat", "sun"]`, reads as a list in the user's language ("Saturday and
+wins. The registry's English texts also stand in where the language has none, but never in place of a text the core has
+in that language: rewording a core text in English only leaves the German one as it is. A param that is a list, such as `days: ["sat", "sun"]`, reads as a list in the user's language ("Saturday and
 Sunday", "Samstag und Sonntag"; joined with "or" for `field.invalid_option`). Each item reads as the text
 `<code>.<param>.<item>` if there is one, such as `demo.weekdays.outside.days.sat`, or else as it is. With the `tickets`
 and `chat` plugins above, this one shows a shift's ticket under its name and shares a booking in the chat from its menu:

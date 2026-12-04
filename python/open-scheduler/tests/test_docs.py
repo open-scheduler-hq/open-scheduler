@@ -94,3 +94,6 @@ def test_the_guide_tells_ui_plugin_authors_what_the_m4_spec_asks_it_to() -> None
     assert "`<code>.<param>.<item>`" in guide  # §9.3: a list param's items
     assert "one registry per page" in guide  # the bundle and the package share `defaultRegistry`
     assert "static/plugin-ui.js" in guide  # the demo's UI plugin, linked
+    assert "asks again when it reloads" in guide  # a failed `GET /v1/plugins` keeps what the element had
+    assert "never answer the dialog" in guide  # buttons a plugin puts in a dialog's body
+    assert "never in place of a text the core has in that language" in guide  # English rewordings of core texts

@@ -80,6 +80,30 @@ describe('openDialog', () => {
     expect(root.querySelector('dialog')).toBeNull();
   });
 
+  it('leaves the buttons in its body to their own handlers: none of them answers it, not even a submit button', async () => {
+    let copies = 0;
+    const copy = document.createElement('button'); // no type: in the dialog's form, it would submit it
+    copy.textContent = 'Copy';
+    copy.addEventListener('click', () => copies++);
+    const send = document.createElement('button');
+    send.type = 'submit';
+    send.textContent = 'Send';
+    const nested = document.createElement('div');
+    nested.append(document.createElement('button'));
+    const answer = openDialog(root, {
+      title: 'T',
+      body: [copy, send, nested],
+      actions: [{ id: 'add', text: 'Add', primary: true }],
+    });
+    expect([copy.type, nested.querySelector('button')?.type, send.type]).toEqual(['button', 'button', 'submit']);
+    copy.click();
+    expect(copies).toBe(1);
+    dialog().querySelector('form')?.requestSubmit(send);
+    expect(dialog().open).toBe(true);
+    submit(); // Enter in a field
+    expect(await answer).toBe('add');
+  });
+
   it('answers the primary action when its form is submitted (Enter), and stays open without one', async () => {
     const answer = openDialog(root, {
       title: 'T',

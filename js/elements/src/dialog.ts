@@ -9,7 +9,8 @@ let dialogs = 0;
 
 /**
  * Opens the dialog in `host` and answers the id of the action whose button closed it, the primary action's when the
- * form is submitted (Enter in a field), or `null` when it closes any other way (Escape).
+ * form is submitted (Enter in a field), or `null` when it closes any other way (Escape). Buttons in the body are the
+ * plugin's: they run its handlers and never answer the dialog (one without a type is made a plain button).
  */
 export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOptions): Promise<string | null> {
   const document = host.ownerDocument ?? globalThis.document;
@@ -26,6 +27,7 @@ export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOption
   const parts: readonly (string | Node)[] = options.body === undefined ? [] : [options.body].flat();
   for (const part of parts) {
     if (typeof part !== 'string') {
+      plainButtons(part);
       body.append(part);
       continue;
     }
@@ -36,8 +38,10 @@ export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOption
   const buttons = document.createElement('div');
   buttons.className = 'os-dialog-buttons';
   let answer: string | null = null;
+  let primaryButton: HTMLButtonElement | undefined;
   for (const action of options.actions) {
     const button = document.createElement('button');
+    if (action.primary) primaryButton ??= button;
     button.type = action.primary ? 'submit' : 'button';
     button.className = action.primary ? 'os-dialog-primary' : 'os-dialog-action';
     button.textContent = action.text;
@@ -54,7 +58,9 @@ export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOption
   return new Promise((resolve) => {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      if (!primary) return; // Enter in a field, with no primary action: stay open
+      // Enter in a field answers with the primary action (none: it stays open); a submit button of the plugin's doesn't.
+      const submitter = (event as SubmitEvent).submitter ?? null;
+      if (!primary || (submitter !== null && submitter !== primaryButton)) return;
       answer = primary.id;
       dialog.close();
     });
@@ -69,4 +75,11 @@ export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOption
     host.append(dialog);
     dialog.showModal();
   });
+}
+
+/** A button without a type of its own submits the form it's in: in the dialog's body, it's a plain button. */
+function plainButtons(node: Node): void {
+  const buttons: Element[] = node.nodeName === 'BUTTON' ? [node as Element] : [];
+  if ('querySelectorAll' in node) buttons.push(...(node as ParentNode).querySelectorAll('button'));
+  for (const button of buttons) if (!button.hasAttribute('type')) button.setAttribute('type', 'button');
 }

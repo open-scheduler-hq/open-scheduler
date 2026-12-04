@@ -26,6 +26,13 @@ function serve(handler: (request: Request) => Response | Promise<Response>) {
   };
 }
 
+/** The server's plugins, from a request that must succeed. */
+async function plugins(client: ReturnType<typeof serve>['client'], locale: 'en' | 'de'): Promise<ServerPlugins> {
+  const answer = await loadServerPlugins(client, locale);
+  if (answer === null) throw new Error('the request failed');
+  return answer;
+}
+
 describe('loadServerPlugins', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -35,9 +42,9 @@ describe('loadServerPlugins', () => {
     const { client, requests } = serve(() =>
       jsonResponse([plugin('demo', { 'demo.a': 'A' }), plugin('lab', { 'lab.b': 'B' })]),
     );
-    const plugins = await loadServerPlugins(client, 'de');
-    expect([...plugins.names]).toEqual(['demo', 'lab']);
-    expect(plugins.messages).toEqual({ 'demo.a': 'A', 'lab.b': 'B' });
+    const read = await plugins(client, 'de');
+    expect([...read.names]).toEqual(['demo', 'lab']);
+    expect(read.messages).toEqual({ 'demo.a': 'A', 'lab.b': 'B' });
     const url = new URL(requests[0]?.url ?? '');
     expect(url.pathname).toBe('/scheduler/v1/plugins');
     expect(url.searchParams.get('locale')).toBe('de');
@@ -59,10 +66,10 @@ describe('loadServerPlugins', () => {
       },
     ],
     ['an answer that isn’t a list', () => jsonResponse({ plugins: [] })],
-  ])('takes %s as no plugins, and warns', async (_, handler) => {
+  ])('answers null for %s, so the caller keeps what it had, and warns', async (_, handler) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { client } = serve(handler);
-    expect(await loadServerPlugins(client, 'en')).toBe(NO_SERVER_PLUGINS);
+    expect(await loadServerPlugins(client, 'en')).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -70,9 +77,9 @@ describe('loadServerPlugins', () => {
     const { client } = serve(() =>
       jsonResponse([null, { name: 7 }, { ...plugin('demo'), messages: { 'demo.a': 'A', 'demo.b': 3 } }]),
     );
-    const plugins = await loadServerPlugins(client, 'en');
-    expect([...plugins.names]).toEqual(['demo']);
-    expect(plugins.messages).toEqual({ 'demo.a': 'A' });
+    const read = await plugins(client, 'en');
+    expect([...read.names]).toEqual(['demo']);
+    expect(read.messages).toEqual({ 'demo.a': 'A' });
   });
 });
 
@@ -102,6 +109,20 @@ describe('pluginMessages', () => {
     const en = createTranslator('en', { messages: pluginMessages(r, SERVER_EN, 'en') });
     expect([de.t('demo.b'), de.t('ui-x.a')]).toEqual(['B (server, de)', 'A (de)']);
     expect([en.t('demo.b'), en.t('ui-x.a')]).toEqual(['B (host)', 'A']);
+  });
+
+  it('keeps the locale’s own text of a core key over the registry’s English rewording of it', () => {
+    const r = createRegistry();
+    const entries = { 'ui.busy': 'Occupied', 'ui-x.only': 'Only in English' };
+    r.add('messages', { id: 'en', plugin: 'ui', locale: 'en', entries });
+    const de = createTranslator('de', { messages: pluginMessages(r, NO_SERVER_PLUGINS, 'de') });
+    expect(de.t('ui.busy')).toBe('Belegt'); // the built-in German text
+    expect(de.t('ui-x.only')).toBe('Only in English'); // English stands in for a text the locale lacks
+    const en = createTranslator('en', { messages: pluginMessages(r, NO_SERVER_PLUGINS, 'en') });
+    expect(en.t('ui.busy')).toBe('Occupied');
+    r.add('messages', { id: 'de', plugin: 'ui', locale: 'de', entries: { 'ui.busy': 'Besetzt' } });
+    const reworded = createTranslator('de', { messages: pluginMessages(r, NO_SERVER_PLUGINS, 'de') });
+    expect(reworded.t('ui.busy')).toBe('Besetzt'); // a rewording in the locale wins
   });
 
   it('reads a contribution’s locale by its language', () => {

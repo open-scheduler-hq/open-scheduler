@@ -1,8 +1,7 @@
 /* <os-timeline>'s own styles, inside its shadow root after Bryntum's CSS. Hosts size the element from outside, e.g.
    `os-timeline { height: 80vh; }`. */
 :host {
-  display: flex;
-  flex-direction: column;
+  display: block;
   position: relative;
   height: 600px;
 }
@@ -11,11 +10,17 @@
   display: none;
 }
 
-/* The timeline takes the height the toolbar leaves; on a host made `display: block` from outside, all of it. */
+/* The toolbar, then the timeline, which takes the height left: a column inside the element, so the `display` a page
+   gives the element (block, grid, …) doesn't change how the two share it. */
+.os-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .os-root {
   flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
 }
 
 /* Busy blocks: load from other workspaces, never details. Grey and hatched, so they don't read as bookings. */

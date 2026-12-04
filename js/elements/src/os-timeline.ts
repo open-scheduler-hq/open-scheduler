@@ -204,6 +204,9 @@ export class OsTimeline extends HTMLElement {
   /** The server's plugins and their texts in the element's locale (spec §10.3); a newer request wins. */
   #serverPlugins: ServerPlugins = NO_SERVER_PLUGINS;
   #pluginsToken = 0;
+  /** The `api-base` they came from, and whether the last request for them failed (a reload asks again). */
+  #pluginsFrom: string | undefined;
+  #pluginsFailed = false;
   /** Bumped when plugins' texts may have changed; the translator holds those of `#translatorTexts`. */
   #textsVersion = 0;
   #translatorTexts = -1;
@@ -258,8 +261,12 @@ export class OsTimeline extends HTMLElement {
     this.#root.adoptedStyleSheets = [styleSheet()];
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';
-    this.#root.append(this.#container);
-    this.#toolbar = new Toolbar(this.#root, this.#container);
+    // The toolbar and the timeline share a column of their own, whatever `display` the page gives the element.
+    const frame = this.ownerDocument.createElement('div');
+    frame.className = 'os-frame';
+    frame.append(this.#container);
+    this.#root.append(frame);
+    this.#toolbar = new Toolbar(frame, this.#container);
     this.#offline = this.ownerDocument.createElement('div');
     this.#offline.className = 'os-offline';
     this.#offline.setAttribute('role', 'status');
@@ -316,6 +323,8 @@ export class OsTimeline extends HTMLElement {
     this.#unsubscribe = undefined;
     this.#pluginsToken++;
     this.#serverPlugins = NO_SERVER_PLUGINS;
+    this.#pluginsFrom = undefined;
+    this.#pluginsFailed = false;
     this.#workspaceActions = [];
     // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
@@ -669,15 +678,28 @@ export class OsTimeline extends HTMLElement {
 
   // --- UI plugins (M4 spec §10) ------------------------------------------------------------------------------
 
-  /** The server's plugins and their texts in `locale`; then what shows from them follows. */
+  /**
+   * The server's plugins and their texts in `locale`; then what shows from them follows. A request that fails keeps
+   * what the element had from the same API (their texts perhaps in the language before), and a reload asks again.
+   */
   async #loadPlugins(locale: Locale): Promise<void> {
     const controller = this.#controller;
+    const from = this.#options?.apiBase;
     if (!controller) return;
     const token = ++this.#pluginsToken;
     const plugins = await loadServerPlugins(controller.client, locale);
     if (token !== this.#pluginsToken) return;
-    this.#serverPlugins = plugins;
+    this.#pluginsFailed = plugins === null;
+    if (plugins === null && from === this.#pluginsFrom) return;
+    this.#serverPlugins = plugins ?? NO_SERVER_PLUGINS; // another API's plugins aren't this one's
+    this.#pluginsFrom = from;
     this.#textsChanged();
+  }
+
+  /** Asks for the server's plugins again if the last request failed: on a reload, and when the stream resyncs. */
+  #retryPlugins(): void {
+    const options = this.#options;
+    if (this.#pluginsFailed && options) void this.#loadPlugins(options.locale);
   }
 
   /** The registry changed: what shows from it follows, once however many contributions changed together. */
@@ -810,6 +832,7 @@ export class OsTimeline extends HTMLElement {
    * the bars the user is busy with.
    */
   async #requestLoad(kind: 'range' | 'reload'): Promise<void> {
+    if (kind === 'reload') this.#retryPlugins();
     if (this.#busy()) {
       this.#deferredLoad = kind === 'reload' || this.#deferredLoad === 'reload' ? 'reload' : 'range';
       return;
@@ -1353,6 +1376,7 @@ export class OsTimeline extends HTMLElement {
     const options = this.#options;
     const visible = this.#visible;
     if (controller !== this.#controller || !options || !visible) throw new Error('the timeline changed');
+    this.#retryPlugins();
     if (!(await this.#load(loadWindow(options.view, visible)))) throw new Error('the timeline did not load');
     const seq = controller.lastSeq;
     if (seq === undefined) throw new Error('the timeline did not load');
