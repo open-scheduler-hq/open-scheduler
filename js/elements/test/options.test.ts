@@ -19,6 +19,7 @@ describe('readOptions', () => {
         credentials: 'same-origin',
         timeZone: null,
         live: true,
+        controls: true,
       },
     });
   });
@@ -38,6 +39,7 @@ describe('readOptions', () => {
       credentials: 'include',
       'time-zone': ' Asia/Kolkata ',
       live: 'false',
+      controls: 'off',
     };
     expect(readOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -49,6 +51,7 @@ describe('readOptions', () => {
         credentials: 'include',
         timeZone: 'Asia/Kolkata',
         live: false,
+        controls: false,
       },
     });
   });
@@ -72,11 +75,22 @@ describe('readOptions', () => {
   });
 
   it('falls back to the defaults for values it does not know', () => {
-    const attributes = { 'api-base': '/s', workspace: 'w1', view: 'day', credentials: 'omit', locale: 'fr' };
+    const attributes = { 'api-base': '/s', workspace: 'w1', view: 'decade', credentials: 'omit', locale: 'fr' };
     expect(readOptions(reader(attributes), TODAY)).toMatchObject({
       options: { view: 'month', credentials: 'same-origin', locale: 'en' },
     });
     expect(readOptions(reader({ ...attributes, view: 'WEEK' }), TODAY)).toMatchObject({ options: { view: 'week' } });
+    for (const view of ['day', 'week', 'month', 'year'] as const) {
+      expect(readOptions(reader({ ...attributes, view: view.toUpperCase() }), TODAY)).toMatchObject({
+        options: { view },
+      });
+    }
+    expect(readOptions(reader(attributes), TODAY)).toMatchObject({ options: { controls: true } });
+    for (const off of ['off', 'false', 'OFF']) {
+      expect(readOptions(reader({ ...attributes, controls: off }), TODAY)).toMatchObject({
+        options: { controls: false },
+      });
+    }
   });
 });
 

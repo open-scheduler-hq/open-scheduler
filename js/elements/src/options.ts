@@ -1,7 +1,8 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
 import type { Locale } from '@open-scheduler/core';
 
-export type View = 'week' | 'month';
+export type View = 'day' | 'week' | 'month' | 'year';
+export const VIEWS: readonly View[] = ['day', 'week', 'month', 'year'];
 
 export interface TimelineOptions {
   /** Where the host mounted the API. */
@@ -16,6 +17,8 @@ export interface TimelineOptions {
   timeZone: string | null;
   /** Whether to follow the workspace's changes as they happen (M3 spec §6.6): on unless `false` or `off`. */
   live: boolean;
+  /** Whether the toolbar shows our controls (navigation, grouping, filter): on unless `false` or `off`. */
+  controls: boolean;
 }
 
 export const ATTRIBUTES = [
@@ -27,6 +30,7 @@ export const ATTRIBUTES = [
   'credentials',
   'time-zone',
   'live',
+  'controls',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -59,11 +63,12 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       apiBase: text('api-base'),
       workspaceId: text('workspace'),
       locale: parseLocale(read('locale')),
-      view: text('view').toLowerCase() === 'week' ? 'week' : 'month',
+      view: VIEWS.find((view) => view === text('view').toLowerCase()) ?? 'month',
       date: parseDate(read('date'), today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       live: !['false', 'off'].includes(text('live').toLowerCase()),
+      controls: !['false', 'off'].includes(text('controls').toLowerCase()),
     },
   };
 }

@@ -69,6 +69,7 @@
   "ui.busy_load": "In anderen Arbeitsbereichen gebucht: {load, number}",
   "ui.private": "Privat",
   "ui.other_workspace": "Arbeitsbereich: {name}",
+  "ui.nav.week_title": "Woche {week}, {year}",
   "ui.group.no_value": "Ohne {label}",
   "ui.group_not_bookable": "Eine Gruppe kann nicht gebucht werden. Verwenden Sie eine ihrer Ressourcen.",
   "ui.close": "Schließen",

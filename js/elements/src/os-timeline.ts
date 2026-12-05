@@ -87,6 +87,7 @@ import { drawnDraft, type FormRequest, type OpenForm, openBookingForm } from './
 import { OsBookingForm } from './form/os-booking-form';
 import { endingProblem, Throttle } from './live';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
+import { viewPreset } from './presets';
 import { covers, loadWindow, type Range, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, dialogTexts, EDIT_ITEM, ITEM_RIGHTS, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
@@ -97,10 +98,6 @@ import { Toolbar } from './toolbar';
 
 export type HeaderSource = () => Record<string, string> | Promise<Record<string, string>>;
 
-const PRESETS: Record<View, { base: string; tickWidth?: number }> = {
-  week: { base: 'dayAndWeek' },
-  month: { base: 'dayAndMonth', tickWidth: 40 },
-};
 const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
 /** Bryntum's `En` starts weeks on Sunday and `De` on Monday; the week view follows. */
 const WEEK_STARTS: Record<Locale, number> = { en: 0, de: 1 };
@@ -388,7 +385,7 @@ export class OsTimeline extends HTMLElement {
     if (!this.#scheduler) {
       this.#scheduler = this.#createScheduler(options.view, visible);
     } else if (moved) {
-      this.#scheduler.viewPreset = { ...PRESETS[options.view], options: {} };
+      this.#scheduler.viewPreset = { ...viewPreset(options.view, this.#container.clientWidth), options: {} };
       void this.#scheduler.scrollToDate(visible.start, { block: 'start' });
     }
     if (moved || this.#loaded === undefined) this.#visible = visible;
@@ -452,7 +449,7 @@ export class OsTimeline extends HTMLElement {
       infiniteScroll: true,
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
-      viewPreset: PRESETS[view],
+      viewPreset: viewPreset(view, this.#container.clientWidth),
       startDate: visible.start,
       endDate: visible.end,
       visibleDate: { date: visible.start, block: 'start' },

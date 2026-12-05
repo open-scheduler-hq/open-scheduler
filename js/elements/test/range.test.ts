@@ -1,5 +1,6 @@
+import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { covers, loadWindow, MAX_WINDOW_DAYS, visibleRange } from '../src/range';
+import { covers, isoWeek, loadWindow, MAX_WINDOW_DAYS, periodTitle, step, visibleRange } from '../src/range';
 
 const DAY = 86_400_000;
 const day = (year: number, month: number, date: number, hours = 0) => new Date(year, month - 1, date, hours);
@@ -51,5 +52,66 @@ describe('covers', () => {
 
   it('is false when nothing has been loaded yet', () => {
     expect(covers(undefined, window)).toBe(false);
+  });
+});
+
+describe('the day and year views (M5 spec §10)', () => {
+  it('shows the day of the date, and the year of the date', () => {
+    expect(visibleRange('day', day(2027, 3, 28, 15), 1)).toEqual({ start: day(2027, 3, 28), end: day(2027, 3, 29) });
+    expect(visibleRange('year', day(2027, 12, 31, 23), 1)).toEqual({ start: day(2027, 1, 1), end: day(2028, 1, 1) });
+    expect(visibleRange('year', day(2028, 1, 1), 1)).toEqual({ start: day(2028, 1, 1), end: day(2029, 1, 1) });
+  });
+
+  it('loads a year within the server’s limit', () => {
+    const leap = visibleRange('year', day(2028, 6, 1), 1);
+    const window = loadWindow('year', leap);
+    expect(window.start <= leap.start && leap.end <= window.end).toBe(true);
+    expect((window.end.getTime() - window.start.getTime()) / DAY).toBeLessThanOrEqual(MAX_WINDOW_DAYS + 1);
+    const today = visibleRange('day', day(2027, 3, 28), 1);
+    expect(covers(loadWindow('day', today), today)).toBe(true);
+  });
+});
+
+describe('step: Back and Forward', () => {
+  it('moves by the view’s period from the period that holds the date', () => {
+    expect(step('day', day(2027, 3, 28, 10), 1, 1)).toEqual({ start: day(2027, 3, 29), end: day(2027, 3, 30) });
+    expect(step('day', day(2027, 3, 1), -1, 1)).toEqual({ start: day(2027, 2, 28), end: day(2027, 3, 1) });
+    expect(step('week', day(2026, 12, 16), 1, 1)).toEqual({ start: day(2026, 12, 21), end: day(2026, 12, 28) });
+    expect(step('week', day(2026, 12, 16), -1, 0)).toEqual({ start: day(2026, 12, 6), end: day(2026, 12, 13) });
+    expect(step('month', day(2027, 1, 31), 1, 1)).toEqual({ start: day(2027, 2, 1), end: day(2027, 3, 1) });
+    expect(step('month', day(2027, 1, 15), -1, 1)).toEqual({ start: day(2026, 12, 1), end: day(2027, 1, 1) });
+    expect(step('year', day(2027, 7, 4), -1, 1)).toEqual({ start: day(2026, 1, 1), end: day(2027, 1, 1) });
+    expect(step('week', day(2026, 12, 16), 0, 1)).toEqual(visibleRange('week', day(2026, 12, 16), 1));
+  });
+});
+
+describe('isoWeek', () => {
+  it('numbers weeks as ISO 8601 does, with the year they belong to', () => {
+    expect(isoWeek(day(2026, 12, 28))).toEqual({ week: 53, year: 2026 });
+    expect(isoWeek(day(2027, 1, 3))).toEqual({ week: 53, year: 2026 });
+    expect(isoWeek(day(2027, 1, 4))).toEqual({ week: 1, year: 2027 });
+    expect(isoWeek(day(2027, 1, 12))).toEqual({ week: 2, year: 2027 });
+    expect(isoWeek(day(2024, 12, 30))).toEqual({ week: 1, year: 2025 });
+  });
+});
+
+describe('periodTitle', () => {
+  const en = createTranslator('en');
+  const de = createTranslator('de');
+
+  it('names the period in the element’s language', () => {
+    expect(periodTitle('day', visibleRange('day', day(2027, 1, 12), 1), en)).toBe('Tuesday, January 12, 2027');
+    expect(periodTitle('month', visibleRange('month', day(2027, 1, 12), 1), en)).toBe('January 2027');
+    expect(periodTitle('year', visibleRange('year', day(2027, 1, 12), 1), en)).toBe('2027');
+    expect(periodTitle('week', visibleRange('week', day(2027, 1, 12), 0), en)).toBe('Week 2, 2027');
+    expect(periodTitle('day', visibleRange('day', day(2027, 1, 12), 1), de)).toBe('Dienstag, 12. Januar 2027');
+    expect(periodTitle('month', visibleRange('month', day(2027, 1, 12), 1), de)).toBe('Januar 2027');
+    expect(periodTitle('week', visibleRange('week', day(2027, 1, 12), 1), de)).toBe('Woche 2, 2027');
+  });
+
+  it('numbers a week by its Thursday, whatever day it starts on', () => {
+    expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 0), en)).toBe('Week 53, 2026');
+    expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 1), en)).toBe('Week 53, 2026');
+    expect(periodTitle('week', visibleRange('week', day(2027, 1, 3), 0), en)).toBe('Week 1, 2027'); // Sun 3 – Sat 9
   });
 });

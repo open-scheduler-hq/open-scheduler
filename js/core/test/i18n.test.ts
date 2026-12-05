@@ -95,6 +95,7 @@ const UI = [
   'ui.busy_load',
   'ui.private',
   'ui.other_workspace',
+  'ui.nav.week_title',
   'ui.group.no_value',
   'ui.group_not_bookable',
   'ui.close',
@@ -211,6 +212,8 @@ const UI = [
 const SAMPLE_PARAMS = {
   type: 'kinds.code',
   label: 'Department',
+  week: 2,
+  year: '2027',
   resource_id: 'r1',
   resource_name: 'Microscope',
   start: '2026-12-14T09:00:00Z',
