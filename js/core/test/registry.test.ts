@@ -4,6 +4,8 @@ import {
   type BarTextContribution,
   createRegistry,
   defaultRegistry,
+  editorFor,
+  type FieldEditorContribution,
   type MessagesContribution,
   type UiPlugin,
 } from '../src/registry';
@@ -113,5 +115,38 @@ describe('the registry', () => {
 
   it('has one default registry, which the package exports', () => {
     expect(fromIndex).toBe(defaultRegistry);
+  });
+});
+
+describe('field editors', () => {
+  function editor(id: string, type: string, requires?: string): FieldEditorContribution {
+    return {
+      id,
+      plugin: 'test',
+      type,
+      ...(requires === undefined ? {} : { requires }),
+      create: () => {
+        throw new Error('not built here');
+      },
+    };
+  }
+
+  it('uses the last editor added for a type, and the one before once it goes', () => {
+    const registry = createRegistry();
+    registry.add('fieldEditors', editor('a', 'demo.ticket'));
+    const remove = registry.add('fieldEditors', editor('b', 'demo.ticket'));
+    registry.add('fieldEditors', editor('c', 'demo.other'));
+    expect(editorFor(registry, 'demo.ticket')?.id).toBe('b');
+    remove();
+    expect(editorFor(registry, 'demo.ticket')?.id).toBe('a');
+    expect(editorFor(registry, 'text')).toBeUndefined();
+  });
+
+  it('leaves out an editor whose server plugin is off', () => {
+    const registry = createRegistry();
+    registry.add('fieldEditors', editor('a', 'text'));
+    registry.add('fieldEditors', editor('b', 'text', 'demo'));
+    expect(editorFor(registry, 'text', new Set())?.id).toBe('a');
+    expect(editorFor(registry, 'text', new Set(['demo']))?.id).toBe('b');
   });
 });

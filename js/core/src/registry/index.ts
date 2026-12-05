@@ -5,7 +5,7 @@
  * merging), with no change here.
  */
 import type { ApiClient } from '../api/client';
-import type { Booking, BookingAction, BookingType, Workspace, WorkspaceAction } from '../api/types';
+import type { Booking, BookingAction, BookingType, FieldDef, Workspace, WorkspaceAction } from '../api/types';
 import type { Translator } from '../i18n';
 
 export interface Contribution {
@@ -43,13 +43,43 @@ export interface ActionContribution<C> extends Contribution {
   run(ctx: C): void | Promise<void>;
 }
 
-/** The points in M4 (spec §10.2), each with its contribution's shape. */
+/** What a field editor gets besides its field: the form's language, and whether it may change the value. */
+export interface FieldEditorContext {
+  readonly locale: string;
+  readonly translator: Translator;
+  /** The translator's `t`: a message in the form's language. */
+  t(code: string, params?: Readonly<Record<string, unknown>>): string;
+  readonly readOnly: boolean;
+}
+
+/** An editor for one field of a booking, which the form shows (M5 spec §5.1). */
+export interface FieldEditor {
+  /** What the form shows. */
+  readonly element: HTMLElement;
+  /** The field's JSON value: what the form loads, and what it sends. */
+  value: unknown;
+  focus(): void;
+  /** Calls `listener` whenever the user changes the value. */
+  onChange(listener: () => void): void;
+  /** Called when the form drops the editor. */
+  destroy?(): void;
+}
+
+/** A field type's editor: the last one added for a type is used (M5 spec §5.1). */
+export interface FieldEditorContribution extends Contribution {
+  /** The field type it edits, such as `demo.ticket`. */
+  readonly type: string;
+  create(field: FieldDef, context: FieldEditorContext): FieldEditor;
+}
+
+/** The points of M4 (spec §10.2) and M5 (`fieldEditors`, M5 spec §5.1), each with its contribution's shape. */
 export interface Points {
   messages: MessagesContribution;
   barText: BarTextContribution;
   tooltipLines: TooltipLinesContribution;
   bookingActions: ActionContribution<BookingContext>;
   toolbarActions: ActionContribution<ViewContext>;
+  fieldEditors: FieldEditorContribution;
 }
 
 export type Point = keyof Points;
@@ -182,6 +212,18 @@ export function createRegistry(): Registry {
     },
   };
   return registry;
+}
+
+/**
+ * The editor for a field type: the last one added for it, leaving out those whose server plugin `active` lacks
+ * (M5 spec §5.1). Undefined when there is none: the form then uses its own.
+ */
+export function editorFor(
+  registry: Registry,
+  type: string,
+  active?: ReadonlySet<string>,
+): FieldEditorContribution | undefined {
+  return registry.list('fieldEditors', active).findLast((contribution) => contribution.type === type);
 }
 
 /** The registry `<os-timeline>` reads unless it's given another. */

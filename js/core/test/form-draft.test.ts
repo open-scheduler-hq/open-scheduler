@@ -1,0 +1,229 @@
+/** The booking form's draft (M5 spec §4): what a new booking sends, and what an edit sends of what changed. */
+import { describe, expect, it } from 'vitest';
+import type { BookingType } from '../src/api/types';
+import {
+  changedPatch,
+  createInput,
+  defaultBookedFor,
+  fallbackText,
+  fallbackValue,
+  isComplete,
+  newDraft,
+  privateKeys,
+  saveLabel,
+  storedDraft,
+  switchType,
+} from '../src/form/draft';
+import { B1, booking, R1, R2, TYPE, timeline } from './fixtures';
+
+const BERLIN = 'Europe/Berlin';
+const at = (iso: string) => new Date(iso);
+const base = timeline().booking_types[0] as BookingType;
+
+function type(overrides: Partial<BookingType>): BookingType {
+  return { ...base, ...overrides };
+}
+
+const meeting = type({
+  id: 'meeting',
+  granularity: 'minute',
+  minute_step: 30,
+  default_amount: 1,
+  field_defs: [
+    { key: 'room', label: 'Room', type: 'text', required: true },
+    { key: 'agenda', label: 'Agenda', type: 'text', private: true, required: true },
+  ],
+});
+const leave = type({
+  id: 'leave',
+  granularity: 'day',
+  default_amount: null,
+  approval: 'required',
+  field_defs: [{ key: 'room', label: 'Room', type: 'text' }],
+});
+
+describe('a new booking', () => {
+  it('starts with the type asked for, else the first, and its default amount', () => {
+    const draft = newDraft([leave, meeting], {
+      bookingTypeId: 'meeting',
+      resources: [{ resourceId: R1 }, { resourceId: R2, amount: 3 }],
+      start: at('2027-01-18T08:00:00Z'),
+      end: at('2027-01-18T09:00:00Z'),
+    });
+    expect(draft.bookingTypeId).toBe('meeting');
+    expect(draft.resources).toEqual([
+      { resourceId: R1, amount: 1 },
+      { resourceId: R2, amount: 3 },
+    ]);
+    expect(
+      newDraft([leave, meeting], { start: at('2027-01-18T08:00:00Z'), end: at('2027-01-19T08:00:00Z') }).bookingTypeId,
+    ).toBe('leave');
+  });
+
+  it('sends what was filled in, and whom it’s for only when the user chose', () => {
+    const draft = {
+      ...newDraft([meeting], {
+        resources: [{ resourceId: R1 }],
+        start: at('2027-01-18T08:00:00Z'),
+        end: at('2027-01-18T09:00:00Z'),
+      }),
+      fields: { room: 'R1', agenda: '', extra: null },
+      description: '  ',
+    };
+    expect(createInput(draft)).toStrictEqual({
+      booking_type_id: 'meeting',
+      start: '2027-01-18T08:00:00.000Z',
+      end: '2027-01-18T09:00:00.000Z',
+      resources: [{ resource_id: R1, amount: 1 }],
+      fields: { room: 'R1' },
+    });
+    expect(createInput({ ...draft, bookedFor: null, confirm: true, overrideRules: true })).toMatchObject({
+      booked_for: null,
+      status: 'confirmed',
+      override_rules: true,
+    });
+  });
+});
+
+describe('switching the type', () => {
+  it('re-snaps the times, resets the amounts and keeps the fields both types have', () => {
+    const draft = {
+      ...newDraft([meeting], {
+        resources: [{ resourceId: R1, amount: 5 }],
+        start: at('2027-01-18T08:00:00Z'),
+        end: at('2027-01-18T09:00:00Z'),
+      }),
+      fields: { room: 'R1', agenda: 'Plans' },
+      confirm: true,
+    };
+    const switched = switchType(draft, leave, BERLIN);
+    expect(switched.bookingTypeId).toBe('leave');
+    expect(switched.resources).toEqual([{ resourceId: R1, amount: null }]);
+    expect(switched.fields).toEqual({ room: 'R1' });
+    expect([switched.start.toISOString(), switched.end.toISOString()]).toEqual([
+      '2027-01-17T23:00:00.000Z',
+      '2027-01-18T23:00:00.000Z',
+    ]);
+    expect(switched.confirm).toBe(true);
+    expect(switchType(switched, meeting, BERLIN).confirm).toBe(false); // meetings need no approval
+  });
+});
+
+describe('an edit', () => {
+  const stored = booking({
+    start: '2026-12-14T09:07:00Z', // off the grid
+    end: '2026-12-14T11:00:00Z',
+    fields: { room: 'R1', agenda: 'Secret' },
+    booked_for: 'alice',
+  });
+
+  it('sends nothing when nothing changed, an untouched off-grid start included', () => {
+    expect(changedPatch(storedDraft(stored), stored)).toStrictEqual({});
+  });
+
+  it('sends only what changed, and the fields whole', () => {
+    const draft = { ...storedDraft(stored), end: at('2026-12-14T12:00:00Z'), fields: { room: 'R2', agenda: 'Secret' } };
+    expect(changedPatch(draft, stored)).toStrictEqual({
+      end: '2026-12-14T12:00:00.000Z',
+      fields: { room: 'R2', agenda: 'Secret' },
+    });
+  });
+
+  it('never sends a private field the user can’t see', () => {
+    const hidden = new Set(['agenda']);
+    const draft = { ...storedDraft({ ...stored, fields: { room: 'R1' } }), fields: { room: 'R2' } };
+    expect(changedPatch(draft, { ...stored, fields: { room: 'R1' } }, hidden)).toStrictEqual({
+      fields: { room: 'R2' },
+    });
+    expect(
+      changedPatch({ ...storedDraft(stored), fields: { room: 'R1', agenda: 'Leaked?' } }, stored, hidden),
+    ).toStrictEqual({});
+  });
+
+  it('sends whom it’s for only when the user changed it, and resources when they differ', () => {
+    expect(changedPatch({ ...storedDraft(stored), bookedFor: 'alice' }, stored)).toStrictEqual({});
+    expect(changedPatch({ ...storedDraft(stored), bookedFor: null }, stored)).toStrictEqual({ booked_for: null });
+    const reordered = { ...storedDraft(stored), resources: [...storedDraft(stored).resources].reverse() };
+    expect(changedPatch(reordered, stored)).toStrictEqual({});
+    const halved = { ...storedDraft(stored), resources: [{ resourceId: R1, amount: 50 }] };
+    expect(changedPatch(halved, stored)).toStrictEqual({ resources: [{ resource_id: R1, amount: 50 }] });
+  });
+
+  it('confirms and overrides only when asked', () => {
+    expect(changedPatch({ ...storedDraft(stored), confirm: true, overrideRules: true }, stored)).toStrictEqual({
+      status: 'confirmed',
+      override_rules: true,
+    });
+  });
+
+  it('reads the stored booking', () => {
+    expect(storedDraft(stored)).toMatchObject({
+      bookingTypeId: TYPE,
+      bookedFor: undefined,
+      description: 'Calibration',
+    });
+    expect(B1).toBe(stored.id);
+  });
+});
+
+describe('private fields', () => {
+  it('are the keys the type marks private', () => {
+    expect(privateKeys(meeting)).toEqual(['agenda']);
+    expect(privateKeys(leave)).toEqual([]);
+    expect(privateKeys(undefined)).toEqual([]);
+  });
+});
+
+describe('complete', () => {
+  const draft = newDraft([meeting], {
+    resources: [{ resourceId: R1 }],
+    start: at('2027-01-18T08:00:00Z'),
+    end: at('2027-01-18T09:00:00Z'),
+  });
+
+  it('needs a resource, times in order and every required field the user sees', () => {
+    expect(isComplete(draft, meeting)).toBe(false);
+    expect(isComplete({ ...draft, fields: { room: 'R1', agenda: 'x' } }, meeting)).toBe(true);
+    expect(isComplete({ ...draft, fields: { room: 'R1' } }, meeting, new Set(['agenda']))).toBe(true);
+    expect(isComplete({ ...draft, fields: { room: 'R1', agenda: 'x' }, resources: [] }, meeting)).toBe(false);
+    expect(isComplete({ ...draft, fields: { room: 'R1', agenda: 'x' }, end: draft.start }, meeting)).toBe(false);
+    expect(isComplete({ ...draft, fields: { room: 'R1', agenda: 'x' } }, leave)).toBe(false); // another type
+  });
+});
+
+describe('whom it’s for', () => {
+  const users: Record<string, string> = { [R1]: 'bob' };
+  const userOf = (id: string) => users[id] ?? null;
+
+  it('is the user of the only resource that is a user, else the creator', () => {
+    expect(defaultBookedFor([{ resourceId: R1, amount: null }], userOf, 'alice')).toBe('bob');
+    expect(defaultBookedFor([{ resourceId: R2, amount: null }], userOf, 'alice')).toBe('alice');
+    users[R2] = 'chris';
+    expect(
+      defaultBookedFor(
+        [
+          { resourceId: R1, amount: null },
+          { resourceId: R2, amount: null },
+        ],
+        userOf,
+        'alice',
+      ),
+    ).toBe('alice');
+  });
+});
+
+describe('the save button and the fallback editor', () => {
+  it('reads “Send request” when the dry run says the booking would wait', () => {
+    expect(saveLabel('requested')).toBe('request');
+    expect(saveLabel('confirmed')).toBe('save');
+    expect(saveLabel(undefined)).toBe('save');
+  });
+
+  it('sends the stored value unchanged, JSON as JSON, and any other text as a string', () => {
+    const stored = { ticket: 'APO-7' };
+    expect(fallbackValue(fallbackText(stored), stored, fallbackText(stored))).toBe(stored);
+    expect(fallbackValue('{"a":1}', stored, fallbackText(stored))).toEqual({ a: 1 });
+    expect(fallbackValue('APO-8', stored, fallbackText(stored))).toBe('APO-8');
+    expect(fallbackText(undefined)).toBe('');
+  });
+});

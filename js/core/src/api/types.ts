@@ -8,6 +8,7 @@ export type ResourceType = Schemas['ResourceTypeOut'];
 export type Resource = Schemas['ResourceOut'];
 export type TreeNode = Schemas['NodeOut'];
 export type BookingType = Schemas['BookingTypeOut'];
+export type FieldDef = Schemas['FieldDef'];
 export type BookingRule = BookingType['rules'][number];
 export type Granularity = BookingType['granularity'];
 export type Booking = Schemas['BookingOut'];
