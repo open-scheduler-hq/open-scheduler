@@ -181,7 +181,7 @@ def test_the_guide_tells_hosts_about_filtering_and_views() -> None:
         assert f"| `{event}` |" in timeline  # §2.1
     section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
     assert "### Views, filtering and grouping" in section
-    for words in ("Today", "Back", "Forward", "Week 53, 2026", "at least 3 px", "400 days"):
+    for words in ("Today", "Back", "Forward", "Woche 53, 2026", "at least 3 px", "400 days"):
         assert words in section  # §10
     for prop in ("filter", "groupBy"):
         assert f"`{prop}`" in section  # §8.2, §9

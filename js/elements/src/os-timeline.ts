@@ -248,6 +248,8 @@ export class OsTimeline extends HTMLElement {
   #view: View = 'month';
   /** The filter and the grouping (M5 spec §8, §9). The element doesn't store them; a page that wants them does. */
   #filter: Filter = {};
+  /** The workspace whose read the filter was last checked against: another one keeps only what it knows. */
+  #filterWorkspace: string | undefined;
   #groupBy: GroupBy = 'tree';
   /** The rows collapsed in each grouping, for the element's life; the grouping whose rows the stores hold. */
   readonly #collapsed = new Map<GroupBy, Set<string>>();
@@ -471,10 +473,14 @@ export class OsTimeline extends HTMLElement {
     }
     if (options.live) this.#startLive();
     else this.#stopLive();
-    // `view` and `date` move the view; another language keeps the period the user is on (its weeks may start elsewhere).
-    const moved =
-      before === undefined || before.view !== options.view || before.date.getTime() !== options.date.getTime();
+    // `view` and `date` move the view, unless they name the view and the day it shows already: a page that copies
+    // os-view-change into them keeps the user where they scrolled. Another language keeps the period the user is on
+    // (its weeks may start elsewhere).
     const anchor = this.#anchor();
+    const shown = options.view === this.#view && anchor !== undefined && isoDate(anchor) === isoDate(options.date);
+    const moved =
+      (before === undefined || before.view !== options.view || before.date.getTime() !== options.date.getTime()) &&
+      !shown;
     if (!this.#scheduler) {
       this.#view = options.view;
       const visible = visibleRange(options.view, options.date, this.#weekStart());
@@ -554,7 +560,7 @@ export class OsTimeline extends HTMLElement {
       infiniteScroll: view !== 'year',
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
-      viewPreset: viewPreset(view, this.#axisWidth()),
+      viewPreset: viewPreset(view),
       startDate: visible.start,
       endDate: visible.end,
       visibleDate: { date: visible.start, block: 'start' },
@@ -941,6 +947,7 @@ export class OsTimeline extends HTMLElement {
       this.#repaintRanges();
       this.#startLive();
       this.#renderToolbar();
+      if (read) this.#keepKnownFilter(read);
       this.#applyFilter(); // the rows' bars are known now
       this.#renderControls();
       this.#viewSoon();
@@ -1005,12 +1012,6 @@ export class OsTimeline extends HTMLElement {
     return WEEK_STARTS[this.#options?.locale ?? 'en'];
   }
 
-  /** The width the time axis has: what the year's day ticks share. */
-  #axisWidth(): number {
-    const axis = this.#scheduler?.timeAxisSubGridElement as HTMLElement | undefined;
-    return axis?.clientWidth || Math.max(0, this.#container.clientWidth - NAME_COLUMN_WIDTH);
-  }
-
   /**
    * The moment the view's period is taken from: the year's start, else half a tick into the visible range, so a tick
    * scrolled partly out of view doesn't count.
@@ -1031,7 +1032,7 @@ export class OsTimeline extends HTMLElement {
     this.#view = view;
     const yearly = view === 'year';
     if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
-    if (changed) scheduler.viewPreset = { ...viewPreset(view, this.#axisWidth()), options: {} };
+    if (changed) scheduler.viewPreset = { ...viewPreset(view), options: {} };
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
     else void scheduler.scrollToDate(range.start, { block: 'start' });
     this.#visible = range;
@@ -1161,6 +1162,32 @@ export class OsTimeline extends HTMLElement {
   }
 
   /** The user changed the filter in the panel. */
+  /**
+   * A read of another workspace keeps the parts of the filter it knows: the text, "Only mine", and its own fields
+   * and types. Other workspaces' types and fields would hide everything, for a reason the panel can't show; the page
+   * hears what's left.
+   */
+  #keepKnownFilter(read: Timeline): void {
+    const before = this.#filterWorkspace;
+    this.#filterWorkspace = read.workspace.id;
+    if (before === undefined || before === read.workspace.id) return;
+    const filter = this.#filter;
+    const keys = new Set([...filterFields(read).map((field) => field.key), ...textFieldKeys(read)]);
+    const types = new Set(read.booking_types.map((type) => type.id));
+    const fields = Object.entries(filter.fields ?? {}).filter(([key]) => keys.has(key));
+    const bookingTypes = (filter.bookingTypes ?? []).filter((id) => types.has(id));
+    const kept = cleanFilter({
+      text: filter.text,
+      mine: filter.mine,
+      ...(fields.length > 0 ? { fields: Object.fromEntries(fields) } : {}),
+      ...(bookingTypes.length > 0 ? { bookingTypes } : {}),
+    });
+    if (JSON.stringify(kept) === JSON.stringify(cleanFilter(filter))) return; // the same, in the same order
+    this.#filter = kept;
+    this.#panel.sync(kept);
+    emit(this, 'os-filter-change', { filter: structuredClone(kept) as Filter });
+  }
+
   #userFilter(filter: Filter): void {
     this.#filter = filter;
     this.#applyFilter();
@@ -1649,14 +1676,23 @@ export class OsTimeline extends HTMLElement {
     }
     if (existing) existing.set(event);
     else eventStore.add({ ...event, startDate, endDate });
-    const wanted = new Map(rows.assignments.map((row) => [row.id, row.resourceId]));
+    const wanted = new Map(rows.assignments.map((row) => [String(row.id), String(row.resourceId)]));
+    // A row stays when the server has it, by id, on the same resource. A drag moves its row to the new resource in
+    // place, keeping the old id, so that row goes too and the server's takes its place.
     const stale = (
       assignmentStore.query((record: Model) => String((record as AssignmentModel).eventId) === id) as AssignmentModel[]
     ).filter((assignment) => wanted.get(String(assignment.id)) !== String(assignment.resourceId));
-    // The new rows first: a bar that loses its last row is gone (Bryntum's removeUnassignedEvent), so a booking moved
-    // to another resource keeps one throughout.
-    assignmentStore.add(rows.assignments.filter((row) => !assignmentStore.getById(row.id)));
-    if (stale.length > 0) assignmentStore.remove(stale);
+    // Bryntum removes a bar whose last row goes (removeUnassignedEvent, read at each removal and not in its types;
+    // docs/bryntum.md): not while its rows change.
+    const unassigned = eventStore as unknown as { removeUnassignedEvent: boolean };
+    const removes = unassigned.removeUnassignedEvent;
+    unassigned.removeUnassignedEvent = false;
+    try {
+      if (stale.length > 0) assignmentStore.remove(stale);
+      assignmentStore.add(rows.assignments.filter((row) => !assignmentStore.getById(row.id)));
+    } finally {
+      unassigned.removeUnassignedEvent = removes;
+    }
     // Past the engine, which may still hold Bryntum's own version of the edit (docs/bryntum.md).
     if (existing) await putTimes(scheduler.project as ProjectModelCommunity, existing, startDate, endDate);
   }

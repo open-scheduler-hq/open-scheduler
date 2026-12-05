@@ -116,6 +116,33 @@ test('done-when 8: the filter keeps a department, hides a type, or shows only Al
   await expect(filterButton(page)).toBeFocused();
 });
 
+test('another workspace keeps the parts of the filter it knows, and the page hears what it dropped', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  await listen(page, 'os-filter-change');
+  // Projects' department and its only type, and a text: nothing of Projects matches "micro".
+  await page.locator('os-timeline').evaluate((element) => {
+    (element as HTMLElement & { filter: unknown }).filter = {
+      text: 'micro',
+      fields: { department: ['engineering'] },
+      bookingTypes: [],
+    };
+  });
+  await expect(treeRows(page)).toHaveCount(0);
+  await expect(filterButton(page)).toHaveText('Filter (3)');
+  // Lab equipment has neither: the text stays, and the rest goes.
+  // Laptops holds the microscope kit, a booking whose description matches.
+  await showWorkspace(page, 'Lab equipment', ['Erlangen', 'Lab A', 'Microscope 1', 'Microscope 2', 'Laptops']);
+  await expect(filterButton(page)).toHaveText('Filter (1)');
+  await expect
+    .poll(async () => (await heard<{ filter: unknown }>(page, 'os-filter-change')).at(-1)?.filter)
+    .toEqual({ text: 'micro' });
+  const scan = await booking(page, 'Lab equipment', 'Microscopy training', await rowId(page, 'Microscope 1'));
+  await expect(await bar(page, scan, 'Microscope 1')).toBeVisible();
+});
+
 test('with "Only mine", a booking for Bob made elsewhere shows in his window, and one for Alice doesn’t', async ({
   page,
   browser,

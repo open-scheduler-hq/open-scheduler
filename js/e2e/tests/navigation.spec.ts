@@ -72,22 +72,59 @@ test('done-when 10: Lab equipment’s day view shows hours; Back, Forward and To
   await expect(title(page)).toHaveText(today);
 });
 
+test('a page that copies os-view-change into view and date keeps the user where they scrolled', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2026-12-14');
+  await listen(page);
+  await page.locator('os-timeline').evaluate((element) => {
+    element.addEventListener('os-view-change', (event) => {
+      const { view, date } = (event as CustomEvent<{ view: string; date: string }>).detail;
+      element.setAttribute('view', view);
+      element.setAttribute('date', date);
+    });
+  });
+  const visibleStart = () =>
+    page.evaluate(() => {
+      const bryntum = (globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } })
+        .bryntum;
+      const scheduler = bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true) as {
+        visibleDateRange: { startDate: Date };
+      };
+      return scheduler.visibleDateRange.startDate.getTime();
+    });
+  await page.waitForTimeout(600); // the first render's report, which is no change, comes 200 ms after the load
+  const first = await visibleStart();
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 300; // three days on
+  });
+  await expect.poll(visibleStart).not.toBe(first);
+  const scrolled = await visibleStart();
+  await expect.poll(async () => (await lastView(page))?.date).toBe('2026-12-16');
+  await page.waitForTimeout(600); // a second report would come 200 ms after a move
+  expect(await visibleStart()).toBe(scrolled);
+  expect(await page.evaluate(() => (window as unknown as { views: unknown[] }).views.length)).toBe(1);
+});
+
 test('the week and month views move by a week and a month, and the title follows, in either language', async ({
   page,
 }) => {
   await open(page, 'locale=en&view=week&date=2026-12-16');
+  await expect(title(page)).toHaveText('Week 50, 2026');
+  // The title numbers the week as the time axis's header does, from the locale's first day of the week.
+  const headerWeek = page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /w\.\s?50\b/ });
+  await expect(headerWeek.first()).toBeVisible();
+  await control(page, 'forward').click();
   await expect(title(page)).toHaveText('Week 51, 2026');
   await control(page, 'forward').click();
-  await expect(title(page)).toHaveText('Week 52, 2026');
-  await control(page, 'forward').click();
-  await expect(title(page)).toHaveText('Week 53, 2026'); // Sunday 27 to Saturday 2 January: ISO week 53
-  await control(page, 'view').selectOption('month');
-  await expect(title(page)).toHaveText('December 2026');
-  await control(page, 'forward').click();
-  await expect(title(page)).toHaveText('January 2027');
+  await expect(title(page)).toHaveText('Week 52, 2026'); // Sunday 27 December to Saturday 2 January
   await page.locator('#locale').selectOption('de');
-  await expect(title(page)).toHaveText('Januar 2027');
+  await expect(title(page)).toHaveText('Woche 53, 2026'); // Monday 28 December to Sunday 3 January: ISO week 53
   await expect(control(page, 'today')).toHaveText('Heute');
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('Dezember 2026');
+  await control(page, 'forward').click();
+  await expect(title(page)).toHaveText('Januar 2027');
+  await page.locator('#locale').selectOption('en');
+  await expect(title(page)).toHaveText('January 2027');
 });
 
 test('done-when 10: Vacation’s year view shows twelve months in days, and no read asks for more than 400 days', async ({
@@ -117,19 +154,36 @@ test('done-when 10: Vacation’s year view shows twelve months in days, and no r
   }
 });
 
-test('the year view keeps its day ticks at least 3 px wide in a narrow element, fits a wide one, and doesn’t scroll on', async ({
+test('the year view fits its element as it widens and narrows, and below 3 px a day it scrolls, without scrolling on', async ({
   page,
 }) => {
-  await open(page, 'locale=en&view=year&date=2026-12-16');
+  await open(page, 'locale=en&view=month&date=2026-12-16');
   const element = page.locator('os-timeline');
   const days = page.locator('os-timeline .b-sch-header-row').last().locator('.b-sch-header-time-axis-cell');
   const axis = page.locator('os-timeline .b-grid-sub-grid-normal');
-  await element.evaluate((node) => {
-    (node as HTMLElement).style.width = '300px';
-  });
+  const overflow = () => axis.evaluate((node) => node.scrollWidth - node.clientWidth);
+  const width = async (pixels: number | null) => {
+    if (pixels) await page.setViewportSize({ width: Math.max(1400, pixels + 200), height: 800 });
+    await element.evaluate(
+      (node, value) => {
+        (node as HTMLElement).style.width = value;
+      },
+      pixels ? `${pixels}px` : '',
+    );
+    if (!pixels) await page.setViewportSize({ width: 1400, height: 800 });
+  };
+  // Made wide, the year still fits once the element narrows.
+  await width(4000);
+  await control(page, 'view').selectOption('year');
   await expect(title(page)).toHaveText('2026');
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await width(null);
+  await expect.poll(overflow).toBeLessThanOrEqual(1);
+
+  // In 300 px, the days stay at least 3 px wide and the view scrolls; at its end it's still the one year.
+  await width(300);
   await expect.poll(async () => (await days.first().boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(3);
-  // It scrolls, and at its end it is still the one year: no infinite scroll.
+  expect(await overflow()).toBeGreaterThan(1);
   await axis.evaluate((node) => {
     node.scrollLeft = node.scrollWidth;
   });
@@ -138,14 +192,8 @@ test('the year view keeps its day ticks at least 3 px wide in a narrow element, 
   );
   await expect(page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /2027$/ })).toHaveCount(0);
   await expect(title(page)).toHaveText('2026');
-
-  await element.evaluate((node) => {
-    (node as HTMLElement).style.width = '4000px';
-  });
-  await page.setViewportSize({ width: 4200, height: 800 });
-  await control(page, 'back').click(); // a new year takes the new width
+  await control(page, 'back').click();
   await expect(title(page)).toHaveText('2025');
-  await expect.poll(async () => axis.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('in New York, Today is New York’s day, though the workspace keeps Berlin time', async ({ page }) => {

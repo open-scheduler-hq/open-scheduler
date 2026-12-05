@@ -1,6 +1,15 @@
 import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { covers, isoDate, isoWeek, loadWindow, MAX_WINDOW_DAYS, periodTitle, step, visibleRange } from '../src/range';
+import {
+  covers,
+  isoDate,
+  loadWindow,
+  MAX_WINDOW_DAYS,
+  periodTitle,
+  step,
+  visibleRange,
+  weekNumber,
+} from '../src/range';
 
 const DAY = 86_400_000;
 const day = (year: number, month: number, date: number, hours = 0) => new Date(year, month - 1, date, hours);
@@ -85,13 +94,21 @@ describe('step: Back and Forward', () => {
   });
 });
 
-describe('isoWeek', () => {
-  it('numbers weeks as ISO 8601 does, with the year they belong to', () => {
-    expect(isoWeek(day(2026, 12, 28))).toEqual({ week: 53, year: 2026 });
-    expect(isoWeek(day(2027, 1, 3))).toEqual({ week: 53, year: 2026 });
-    expect(isoWeek(day(2027, 1, 4))).toEqual({ week: 1, year: 2027 });
-    expect(isoWeek(day(2027, 1, 12))).toEqual({ week: 2, year: 2027 });
-    expect(isoWeek(day(2024, 12, 30))).toEqual({ week: 1, year: 2025 });
+describe('weekNumber', () => {
+  it('numbers Monday weeks as ISO 8601 does, with the year they belong to', () => {
+    expect(weekNumber(day(2026, 12, 28), 1)).toEqual({ week: 53, year: 2026 });
+    expect(weekNumber(day(2027, 1, 3), 1)).toEqual({ week: 53, year: 2026 });
+    expect(weekNumber(day(2027, 1, 4), 1)).toEqual({ week: 1, year: 2027 });
+    expect(weekNumber(day(2027, 1, 12), 1)).toEqual({ week: 2, year: 2027 });
+    expect(weekNumber(day(2024, 12, 30), 1)).toEqual({ week: 1, year: 2025 });
+  });
+
+  it('numbers Sunday weeks as Bryntum’s headers do: by their fourth day, a Wednesday', () => {
+    expect(weekNumber(day(2026, 12, 16), 0)).toEqual({ week: 50, year: 2026 }); // the header's "w.50"
+    expect(weekNumber(day(2026, 6, 14), 0)).toEqual({ week: 24, year: 2026 });
+    expect(weekNumber(day(2026, 12, 29), 0)).toEqual({ week: 52, year: 2026 }); // Sun 27 – Sat 2
+    expect(weekNumber(day(2027, 1, 3), 0)).toEqual({ week: 1, year: 2027 }); // Sun 3 – Sat 9
+    expect(weekNumber(day(2027, 1, 2), 0)).toEqual({ week: 52, year: 2026 });
   });
 });
 
@@ -109,9 +126,10 @@ describe('periodTitle', () => {
     expect(periodTitle('week', visibleRange('week', day(2027, 1, 12), 1), de)).toBe('Woche 2, 2027');
   });
 
-  it('numbers a week by its Thursday, whatever day it starts on', () => {
-    expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 0), en)).toBe('Week 53, 2026');
-    expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 1), en)).toBe('Week 53, 2026');
+  it('numbers a week as the time axis’s header does: by its fourth day, from the day it starts on', () => {
+    expect(periodTitle('week', visibleRange('week', day(2026, 12, 16), 0), en)).toBe('Week 50, 2026');
+    expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 0), en)).toBe('Week 52, 2026');
+    expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 1), de)).toBe('Woche 53, 2026'); // ISO
     expect(periodTitle('week', visibleRange('week', day(2027, 1, 3), 0), en)).toBe('Week 1, 2027'); // Sun 3 – Sat 9
   });
 });

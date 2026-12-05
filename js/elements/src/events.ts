@@ -25,7 +25,10 @@ export interface OsTimelineEventMap {
    * view's period is taken from, as the `date` attribute takes it; `start` and `end` are the visible range.
    */
   'os-view-change': { view: View; date: string; start: Date; end: Date; groupBy: GroupBy };
-  /** The user changed the filter (M5 spec §8.2). The element doesn't keep it: a page that wants it does. */
+  /**
+   * The user changed the filter (M5 spec §8.2), or another workspace dropped the parts it doesn't have. The element
+   * doesn't keep it: a page that wants it does.
+   */
   'os-filter-change': { filter: Filter };
 }
 

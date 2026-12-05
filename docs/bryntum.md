@@ -408,15 +408,17 @@ from the data's `expanded`, so we keep each grouping's collapsed group ids ourse
 
 **A bar that loses its last row goes.** The event store's `removeUnassignedEvent` (on by default) removes an event
 when its last assignment is removed. A booking moved to another resource elsewhere arrives as a new assignment and a
-stale one: add the new one first, then remove the stale one, or the event is gone and the new assignment points at
-nothing. A drag in the same window doesn't hit this, since Bryntum changes the assignment's `resourceId` in place.
+stale one, so removing the stale one first loses the bar. Adding the new one first doesn't work either: a drag moves
+its assignment to the new resource in place, keeping the old id, and a second assignment of the event to the same
+resource throws `Duplicate assignment`. So we turn the flag off while a bar's rows change (Bryntum reads it at each
+removal; it isn't in the TypeScript types), remove the stale rows, add the server's, and turn it back on.
 
 **The day and year views.** `hourAndDay` gives 24 hour ticks for a day's span. For a year we build our own preset:
 
 ```ts
 { id: 'os-year', tickWidth: 3, mainHeaderLevel: 0, shiftUnit: 'year', shiftIncrement: 1,
   timeResolution: { unit: 'day', increment: 1 },
-  headers: [{ unit: 'month', dateFormat: 'MMM YYYY' }, { unit: 'week', dateFormat: 'WW' }, { unit: 'day', dateFormat: '' }] }
+  headers: [{ unit: 'month', dateFormat: 'MMM YYYY' }, { unit: 'week', dateFormat: 'WW' }, { unit: 'day', dateFormat: ' ' }] }
 ```
 
 - **The lowest header row sets the tick**: with weeks at the bottom the ticks are weeks, whatever `timeResolution`
@@ -425,7 +427,8 @@ nothing. A drag in the same window doesn't hit this, since Bryntum changes the a
   main, a year from January 1 starts on the Sunday before. With the month row main it's January 1 to January 1,
   365 ticks.
 - **Ticks narrower than the view stretch** to fill it (3 px asked, 3.09 px drawn on a 1,145 px axis); wider ones
-  scroll (`tickSize = 10` gave a 3,710 px scroll width).
+  scroll (`tickSize = 10` gave a 3,710 px scroll width). Bryntum fits them again when the element's width changes, so
+  the year asks for 3 px and lets Bryntum widen them: a width computed when the view opens doesn't follow a resize.
 - **`infiniteScroll` can change on a live scheduler.** With it on, `setTimeSpan` widens the span to a buffer of
   years (4,207 days asked for one year); off, the span is the one set. Switching back on and to `dayAndWeek` works.
 
@@ -465,4 +468,4 @@ nothing. A drag in the same window doesn't hit this, since Bryntum changes the a
 | 2026-12-05 | 8.0.2 | M5 spike: Core widgets (`DateField`, `TimeField`, a multi-select `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in a custom element's shadow root inside a modal `<dialog>` in another shadow root; 50 fields added and destroyed; the same widgets under happy-dom | Throwaway page, headless Chromium (Playwright 1.65); a throwaway Vitest file | **All pass in Chromium**: the picker and the list open in a `.b-float-root` inside the form's shadow root, above the dialog, and take clicks; Escape closes the picker, not the dialog; the widget count is unchanged after the 50 fields. **Under happy-dom widgets can't be built** |
 | 2026-12-05 | 8.0.2 | M5 part A: `eventEdit: false` with drawing and double clicks opening our form from `eventAutoCreated`, our Edit menu item, the provisional event removed on close; `DateField` and `TimeField` in the form (labels, steps, read-only) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a `DateField` drops attributes set on its input when its value changes (we use `ariaLabel`); a removed bar fades for ~200 ms and takes no drag meanwhile; a double click's start is floored to the resolution |
 | 2026-12-05 | 8.0.2 | M5 part C spike: a tree store's `filterBy` with matches deep in it; `reapplyFilterOnAdd`/`reapplyFilterOnUpdate` on add, update and a data load; the event store during a drag and an aborted drag; a year preset with week and day bottom rows, `mainHeaderLevel`, tick widths of 3 and 10 px; `hourAndDay` for a day; `infiniteScroll` switched off and on at runtime | A throwaway Vitest file under happy-dom (stores only, with a `matchMedia` stub); Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as above.** Ancestors of a match stay; the flags reapply on add, update and load; no store change mid-drag; the year needs a day row and `mainHeaderLevel: 0` for 365 day ticks from January 1 |
-| 2026-12-05 | 8.0.2 | M5 part C: regrouping with `resourceStore.loadDataAsync`; the filter reapplied after live changes; filtered-out records in `getById`, `allRecords` and `traverse`; `expandAll`/`collapseAll`; a live move of a booking to another resource | Playwright against the demo host (`globalThis.bryntum.query`) and the end-to-end suite, headless Chromium | **All pass.** Found: `removeUnassignedEvent` removed a booking moved to another resource in other windows when its stale assignment went first (since M3); the new assignment now goes in first |
+| 2026-12-05 | 8.0.2 | M5 part C: regrouping with `resourceStore.loadDataAsync`; the filter reapplied after live changes; filtered-out records in `getById`, `allRecords` and `traverse`; `expandAll`/`collapseAll`; a live move of a booking to another resource | Playwright against the demo host (`globalThis.bryntum.query`) and the end-to-end suite, headless Chromium | **All pass.** Found: `removeUnassignedEvent` removed a booking moved to another resource in other windows when its stale assignment went first (since M3); adding the new one first throws `Duplicate assignment` after a drag (the review found it), so the flag is off while a bar's rows change |

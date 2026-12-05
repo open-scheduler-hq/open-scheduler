@@ -4,16 +4,14 @@
  */
 import type { View } from './options';
 
-/** The narrowest a year's day tick may be; narrower, the view would scroll instead. */
+/**
+ * The narrowest a year's day tick may be. Bryntum widens narrower ticks to fill the time axis, and fits them again
+ * as the element's width changes; when they'd be narrower, the view scrolls.
+ */
 export const MIN_YEAR_TICK = 3;
 
-/** A day tick's width for `days` days to fit `timeAxisWidth`, at least `MIN_YEAR_TICK`. */
-export function yearTickWidth(timeAxisWidth: number, days: number): number {
-  return Math.max(MIN_YEAR_TICK, Math.floor(timeAxisWidth / days));
-}
-
-/** The preset for `view`; the year's ticks fit `timeAxisWidth`. */
-export function viewPreset(view: View, timeAxisWidth: number): Record<string, unknown> {
+/** The preset for `view`. */
+export function viewPreset(view: View): Record<string, unknown> {
   switch (view) {
     case 'day':
       return { base: 'hourAndDay' };
@@ -24,7 +22,7 @@ export function viewPreset(view: View, timeAxisWidth: number): Record<string, un
     case 'year':
       return {
         id: 'os-year',
-        tickWidth: yearTickWidth(timeAxisWidth, 366),
+        tickWidth: MIN_YEAR_TICK,
         // The lowest row sets the tick, the main row the span's rounding: an empty day row under months and weeks.
         mainHeaderLevel: 0,
         shiftUnit: 'year',

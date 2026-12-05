@@ -74,17 +74,22 @@ export function step(view: View, date: Date, count: number, weekStartDay: number
   return visibleRange(view, moved, weekStartDay);
 }
 
-/** The ISO 8601 week of a date's calendar day, and the year it belongs to. */
-export function isoWeek(date: Date): { week: number; year: number } {
+/**
+ * The number of the week that holds `date`, with weeks starting on `weekStartDay` (0 is Sunday), and the year it
+ * belongs to. As Bryntum's time axis numbers them (`DateHelper.getWeekNumber`): a week belongs to the year of its
+ * fourth day, and week 1 is the first with four days in the year. With Monday weeks that is ISO 8601.
+ */
+export function weekNumber(date: Date, weekStartDay: number): { week: number; year: number } {
   const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  day.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7)); // the Thursday of its week
-  const yearStart = Date.UTC(day.getUTCFullYear(), 0, 1);
-  return { week: Math.ceil(((day.getTime() - yearStart) / DAY_MS + 1) / 7), year: day.getUTCFullYear() };
+  const fourth = new Date(day.getTime() + (((weekStartDay - day.getUTCDay() - 7) % 7) + 3) * DAY_MS);
+  const yearStart = Date.UTC(fourth.getUTCFullYear(), 0, 1);
+  return { week: Math.floor((fourth.getTime() - yearStart) / DAY_MS / 7) + 1, year: fourth.getUTCFullYear() };
 }
 
 /**
- * The period's title in the translator's language: the day's full date, "Week 2, 2027" (the ISO week of the week's
- * Thursday, whatever day it starts on), "January 2027" or "2027".
+ * The period's title in the translator's language: the day's full date, "Week 2, 2027" (numbered as the time axis's
+ * header numbers it, from the day the week starts on), "January 2027" or "2027". A week's range starts on its first
+ * day.
  */
 export function periodTitle(view: View, range: Range, translator: Translator): string {
   const format = (options: Intl.DateTimeFormatOptions) =>
@@ -92,8 +97,7 @@ export function periodTitle(view: View, range: Range, translator: Translator): s
   if (view === 'day') return format({ weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   if (view === 'month') return format({ year: 'numeric', month: 'long' });
   if (view === 'year') return format({ year: 'numeric' });
-  const thursday = addDays(range.start, (4 - range.start.getDay() + 7) % 7);
-  const { week, year } = isoWeek(thursday);
+  const { week, year } = weekNumber(range.start, range.start.getDay());
   return translator.t('ui.nav.week_title', { week, year: String(year) });
 }
 

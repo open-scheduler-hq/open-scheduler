@@ -27,6 +27,7 @@ import {
   sheet,
   sheetForm,
   showWorkspace,
+  toast,
   VACATION_ROWS,
 } from './helpers';
 
@@ -84,7 +85,14 @@ test('a sick leave Alice moves moves in Chris\'s window too, as his "Absent" blo
   await expect.poll(async () => (await box(block)).x - before.x, { timeout: SOON }).toBeCloseTo(DAY, 0);
 });
 
-test("a booking Alice drags to another microscope moves there in Bob's window too", async ({ page, browser }) => {
+test("a booking Alice drags to another microscope moves there, saved, and in Bob's window too", async ({
+  page,
+  browser,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
   await open(page, WEEK);
   const scan = await create(page, {
     workspace: 'Lab equipment',
@@ -100,12 +108,43 @@ test("a booking Alice drags to another microscope moves there in Bob's window to
   const bob = await newWindow(browser, 'Bob', WEEK);
   await expect(await bar(bob, scan, 'Microscope 2')).toBeVisible();
 
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    (window as unknown as { heard: string[] }).heard = heard;
+    for (const type of ['os-booking-saved', 'os-booking-rejected', 'os-error']) {
+      document.addEventListener(type, () => heard.push(type));
+    }
+  });
   const from = await center(await bar(page, scan, 'Microscope 2'));
   const moved = nextWrite(page, 'PATCH');
   await drag(page, from, { x: from.x, y: (await center(await row(page, 'Microscope 1'))).y });
   expect((await moved).status()).toBe(200);
+  // In Alice's window: saved, on its new row, with no message and no error.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard))
+    .toEqual(['os-booking-saved']);
+  await expect(await bar(page, scan, 'Microscope 1')).toBeVisible();
+  await expect(await bar(page, scan, 'Microscope 2')).toHaveCount(0);
+  await expect(toast(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
   await expect(await bar(bob, scan, 'Microscope 1')).toBeVisible({ timeout: SOON });
   await expect(await bar(bob, scan, 'Microscope 2')).toHaveCount(0);
+
+  // Changed elsewhere, Alice's bar follows, though its row kept its first id through the drag: onto both microscopes,
+  // then back onto Microscope 2 alone.
+  const onto = async (names: string[]) => {
+    const resources = [];
+    for (const name of names) resources.push({ resource_id: await rowId(page, name) });
+    const changed = await page.request.patch(`/scheduler/v1/bookings/${scan.id}`, { data: { resources } });
+    expect(changed.status(), await changed.text()).toBe(200);
+  };
+  await onto(['Microscope 1', 'Microscope 2']);
+  await expect(await bar(page, scan, 'Microscope 2')).toBeVisible({ timeout: SOON });
+  await expect(await bar(page, scan, 'Microscope 1')).toBeVisible();
+  await onto(['Microscope 2']);
+  await expect(await bar(page, scan, 'Microscope 1')).toHaveCount(0, { timeout: SOON });
+  await expect(await bar(page, scan, 'Microscope 2')).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("a request Alice approves shows approved in Chris's window", async ({ page, browser }) => {

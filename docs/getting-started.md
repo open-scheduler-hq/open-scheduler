@@ -578,7 +578,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
 | `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
 | `os-view-change` | `{ view, date, start, end, groupBy }`: the user (or the page) moved the view, or grouped the rows another way (section 16) |
-| `os-filter-change` | `{ filter }`: the user changed the filter (section 16) |
+| `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 
 ```js
 document.querySelector('os-timeline').addEventListener('os-booking-saved', (event) => {
@@ -1982,15 +1982,18 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
 
 - **Back and Forward** move by the view's length, and **Today** moves to the period that holds today in the zone
   shown (the `time-zone` attribute's, or the workspace's).
-- **The title** names the period: "Wednesday, December 16, 2026", "Week 51, 2026", "December 2026", "2026". A week
-  takes its ISO number and year from its Thursday, so 28 December 2026 to 3 January 2027 is "Week 53, 2026".
+- **The title** names the period: "Wednesday, December 16, 2026", "Week 50, 2026", "December 2026", "2026". A week
+  is numbered as the time axis's header numbers it: it starts on the locale's first day, belongs to the year of its
+  fourth day, and week 1 is the first with four days in the year. With German's Monday weeks that is ISO 8601, so
+  28 December 2026 to 3 January 2027 is "Woche 53, 2026".
 - **Scrolling:** the day, week and month views scroll on without end, and the title follows what's visible. The year
   view doesn't: Back and Forward move by a year, so a read never asks for more than its limit of 400 days.
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
   doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
   `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), the visible range as
-  `start` and `end`, and the `groupBy`. The first render isn't a change. The demo page keeps `view` and `date` in its
-  address this way, so a reload comes back to the same place.
+  `start` and `end`, and the `groupBy`. The first render isn't a change. Attributes that name the view and the day
+  already shown change nothing, so a page may copy each event back into `view` and `date` without undoing the user's
+  scroll. The demo page keeps `view` and `date` in its address this way, so a reload comes back to the same place.
 
 **Filtering.** The Filter button shows how many parts of the filter are in use and opens a panel with a search box,
 one list for each `select` field of the workspace's resources that isn't private (with "None" for resources without a
@@ -2016,9 +2019,11 @@ interface Filter {
 - **Changes** that arrive while a filter is set, live or from the user, are filtered too: a booking moved onto a
   hidden row brings the row in, and a resource renamed into the search shows. A drop onto a row that the filter would
   then hide saves first; the filter applies after it.
+- **Another workspace** keeps the text, "Only mine", and the fields and types it has too; it drops the rest, which
+  would hide everything for a reason the panel can't show.
 - **The page keeps it.** The element doesn't store the filter: `os-filter-change` reports each change the user makes,
-  and a page that wants to keep the filter keeps it. A value that isn't a filter counts as none, and a property set
-  before the element is defined applies once it is.
+  and what another workspace dropped, and a page that wants to keep the filter keeps it. A value that isn't a filter
+  counts as none, and a property set before the element is defined applies once it is.
 
 ```js
 const timeline = document.querySelector('os-timeline');
