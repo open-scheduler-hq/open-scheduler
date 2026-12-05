@@ -42,7 +42,7 @@ def test_one_users_last_booking_goes_to_exactly_one_of_two_resources(scheduler: 
             lambda other: days_off(other, office, office.bob, JAN_4),
         ],
     )
-    assert results == ["ValidationFailed", "ok"]
+    assert results == ["RuleRejected", "ok"]  # the quota rule: a `ValidationFailed` (422) of its own class
 
 
 def test_a_booking_and_a_grant_on_one_quota_both_finish(scheduler: Scheduler, s: SchedulerSession) -> None:

@@ -19,9 +19,10 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..engine.fields import Issue, validate_values
 from ..engine.localtime import zone
-from ..errors import AssignmentExists, ExternalIdTaken, NotFound, UserIdTaken, ValidationFailed
+from ..errors import AssignmentExists, Conflict, ExternalIdTaken, NotFound, RuleRejected, UserIdTaken, ValidationFailed
 from ..schemas import (
     BlockedPeriodIn,
+    BookingIn,
     BookingTypeIn,
     BookingTypePatch,
     CalendarIn,
@@ -135,6 +136,32 @@ def _api_rules(rules: object) -> object:
     return renamed
 
 
+def _api_allocations(entries: object) -> tuple[object, frozenset[int]]:
+    """A sample's `resources` as the API takes them: a resource's id alone (a bare `$ref`) → `{"resource_id": id}`,
+    `{"resource": id, "amount": n}` → `{"resource_id": id, "amount": n}`; and which entries were bare."""
+    if not isinstance(entries, list):
+        return entries, frozenset()
+    allocations: list[object] = []
+    bare: set[int] = set()
+    for index, entry in enumerate(cast(list[object], entries)):
+        if isinstance(entry, str):
+            allocations.append({"resource_id": entry})
+            bare.add(index)
+        elif isinstance(entry, dict):
+            fields = cast(dict[str, object], entry)
+            allocations.append({("resource_id" if key == "resource" else key): v for key, v in fields.items()})
+        else:
+            allocations.append(entry)
+    return allocations, frozenset(bare)
+
+
+def _allocations_back(path: Path_, bare: frozenset[int]) -> Path_:
+    """A path into a sample's API `resources`, back to its template `resources`."""
+    if len(path) < 3 or path[0] != "resources" or not isinstance(path[1], int) or path[2] != "resource_id":
+        return path
+    return ("resources", path[1]) if path[1] in bare else ("resources", path[1], "resource", *path[3:])
+
+
 class Loader:
     """One application of a template: `run()` once."""
 
@@ -169,6 +196,8 @@ class Loader:
             self._quotas()
             self._blocked_periods()
             self._assignments()
+            if self._data.samples:
+                self._bookings()
             return TemplateAppliedOut(
                 workspace=workspace, refs=dict(self._refs), warnings=self._warnings, dry_run=self._data.dry_run
             )
@@ -338,6 +367,34 @@ class Loader:
                 out = self._session.role_assignments.create(data)
             self._remember(raw, out.id)
 
+    def _bookings(self) -> None:
+        """The sample bookings, best effort (spec §13.3): each in a savepoint, so one that a rule or the capacity check
+        rejects is rolled back alone and left out with a warning; the write carries on. A mistake of the template's
+        (a field value its type refuses, an unknown resource) fails the apply as any other item's would."""
+        for path, raw in self._items("bookings"):
+            data, back = self._made(BookingIn, "bookings", raw, path)
+            with self._at(path, back):
+                try:
+                    with self._ctx.savepoint():
+                        written = self._session.bookings.create(data)
+                except Conflict as error:  # the capacity check
+                    self._left_out(path, [Issue(error.code, (), error.params)])
+                    continue
+                except RuleRejected as error:  # a rule, a blocked period or a quota
+                    self._left_out(path, error.issues)
+                    continue
+            self._warnings += [
+                TemplateWarningOut(path=list(path), code=w.code, params=w.params, left_out=False)
+                for w in written.warnings
+            ]
+            self._remember(raw, written.id)
+
+    def _left_out(self, path: Path_, issues: Sequence[Issue]) -> None:
+        self._warnings += [
+            TemplateWarningOut(path=list(path), code=issue.code, params=dict(issue.params), left_out=True)
+            for issue in issues
+        ]
+
     # --- one item ---------------------------------------------------------------------------------------------------
 
     def _ws(self) -> uuid.UUID:
@@ -381,6 +438,9 @@ class Loader:
             api[renames.get(key, key)] = value
         if section == "booking_types" and "rules" in api:
             api["rules"] = _api_rules(api["rules"])
+        bare: frozenset[int] = frozenset()
+        if section == "bookings" and "resources" in api:
+            api["resources"], bare = _api_allocations(api["resources"])
         if section in _IN_WORKSPACE and workspace:
             api["workspace_id"] = str(self._ws())
         api.update(extra or {})
@@ -389,6 +449,8 @@ class Loader:
         def back(where: Path_) -> Path_:
             if where and where[0] in reverse:
                 where = (reverse[where[0]], *where[1:])
+            if section == "bookings":
+                return _allocations_back(where, bare)
             return _rules_back(where, kept) if section == "booking_types" else where
 
         try:

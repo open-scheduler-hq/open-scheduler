@@ -18,6 +18,7 @@ __all__ = [
     "LastAdmin",
     "NotFound",
     "RoleNameTaken",
+    "RuleRejected",
     "SchedulerError",
     "SeriesRejected",
     "Stale",
@@ -163,3 +164,9 @@ class ValidationFailed(SchedulerError):
         self.issues = list(issues)
         first = self.issues[0] if self.issues else None
         super().__init__(detail or (f"{first.code} at {list(first.path)}" if first else "the request is invalid"))
+
+
+class RuleRejected(ValidationFailed):
+    """A booking's rules rejected it (its type's, a blocked period's, a quota's or a plugin's): 422, as any
+    `ValidationFailed`, one issue per broken rule. Its own class, so a caller can tell the rules' answer from a
+    mistake in the request, as applying a template does for its sample bookings (M4 spec §13.3)."""

@@ -17,7 +17,7 @@ from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, v
 from ..engine.localtime import zone
 from ..engine.quotas import QuotaSpec
 from ..engine.rules import Granularity
-from ..errors import Conflict, ValidationFailed
+from ..errors import Conflict, RuleRejected
 from ..plugins import BookingCheck, Finding
 from ..schemas import (
     AllocationIn,
@@ -307,7 +307,7 @@ def check(
     broken = [f for f in rejecting if f.kind == "rule"]
     if broken:
         splits = _split(visibility, workspace_id, broken, "booking_ids")
-        raise ValidationFailed(
+        raise RuleRejected(
             [
                 Issue(f.code, f.path, _with_name(_listed(f.params, split), resources))
                 for f, split in zip(broken, splits, strict=True)
