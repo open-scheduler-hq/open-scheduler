@@ -914,6 +914,11 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/templates/demo.nothing"))  # no pack has it, in any tenant
 
 
+@check("GET", "/workspaces/{workspace_id}/template")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/template", params={"resources": "true"}))
+
+
 @check("GET", "/plugins/csv/bookings")
 def _(b: TestClient, a: Seed) -> None:
     window = {"from": "2026-12-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}

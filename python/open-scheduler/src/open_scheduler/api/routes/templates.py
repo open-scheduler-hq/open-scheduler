@@ -1,5 +1,7 @@
-"""Workspace templates (M4 spec §13.4): the packs' templates, for any signed-in user."""
+"""Workspace templates (M4 spec §13.4): the packs' templates, for any signed-in user; applying one; exporting a
+workspace as one."""
 
+import uuid
 from typing import Annotated, Any
 
 from fastapi import Query, Response
@@ -52,3 +54,27 @@ def apply_template(s: Session, body: TemplateApplyIn, response: Response) -> Tem
     if body.dry_run:
         response.status_code = 200
     return applied
+
+
+@templates.get("/workspaces/{workspace_id}/template", responses=problems())
+def export_workspace(
+    s: Session,
+    workspace_id: uuid.UUID,
+    resources: Annotated[
+        bool, Query(description="The tree's resources too, with the fields you may see, and their nodes.")
+    ] = False,
+    locale: Annotated[
+        str | None,
+        Query(
+            min_length=2,
+            max_length=35,
+            pattern=LOCALE_PATTERN,
+            description="Write every name, label and description as localized text in this language, like `de`.",
+        ),
+    ] = None,
+) -> dict[str, Any]:
+    """The workspace's setup as a template, for `workspace.admin`: the workspace, its booking types, quotas (without
+    people's allowances and grants), blocked periods and the tree's groups, and the resource types and calendars its
+    resources use, with their ids, so applying it in this tenant uses them again. Never bookings. Without `resources`,
+    a group under a resource's node takes its place, and a blocked period on a resource's node is left out."""
+    return s.templates.export(workspace_id, resources=resources, locale=locale)

@@ -913,6 +913,14 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/templates/demo.nothing", status=404)
 
 
+@probe("GET", "/workspaces/{workspace_id}/template")
+def _(frank: TestClient, s: Seed) -> None:
+    """Frank administers the clinic but may not see resources' private fields: Bob's note isn't in the export."""
+    exported = ask(frank, "GET", f"/workspaces/{s.clinic}/template", status=200, params={"resources": "true"})
+    assert {r["name"]: r.get("fields") for r in exported["resources"]} == {"Bob": {"team": "A"}, "Locum": {"team": "B"}}
+    ask(frank, "GET", f"/workspaces/{s.lab}/template", status=403)  # a viewer there
+
+
 # --- exports (M4 spec §11.1): the rows a list read gives -----------------------------------------------------------
 
 

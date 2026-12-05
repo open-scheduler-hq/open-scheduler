@@ -36,6 +36,7 @@ MEETING: dict[str, Any] = {
     "workspace": {"name": {"en": "Rooms", "de": "Räume"}, "time_zone": "Europe/Berlin"},
     "resource_types": [{"ref": "room", "name": {"en": "Room", "de": "Raum"}}],
     "resources": [{"ref": "a", "type": {"$ref": "room"}, "name": "Room A", "capacity": {"$param": "seats"}}],
+    "tree": [{"label": "Building A", "children": [{"resource": {"$ref": "a"}}]}],
 }
 DESKS: dict[str, Any] = {"format": 1, "name": "Desks", "workspace": {"name": "Desks"}}
 
@@ -175,3 +176,40 @@ def test_a_document_over_1_mib_or_nested_too_deep_is_refused(alice: TestClient) 
 def test_applying_needs_a_signed_in_user(alice: TestClient) -> None:
     response = alice.post("/v1/templates/apply", json={"template": DESKS}, headers={"X-User": ""})
     problem(response, 401, "unauthenticated")
+
+
+def test_a_workspace_exports_as_a_template_that_applies_again(alice: TestClient) -> None:
+    made = call(
+        alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
+    )
+    path = f"/workspaces/{made['workspace']['id']}/template"
+    exported = call(alice, "GET", path, status=200, params={"resources": "true"})
+    room, a = made["refs"]["room"], made["refs"]["a"]
+    assert [(r["id"], r["type"]) for r in exported["resources"]] == [(a, {"$ref": "room"})]
+    assert [t["id"] for t in exported["resource_types"]] == [room]
+    again = call(alice, "POST", "/templates/apply", {"template": exported}, status=201)
+    assert again["refs"]["room"] == room  # the type and the room are used again, not made
+    assert (
+        call(alice, "GET", f"/workspaces/{again['workspace']['id']}/template", status=200, params={"resources": True})
+        == exported
+    )
+    without = call(alice, "GET", path, status=200)
+    assert without["resources"] == [] and without["tree"] == [{"label": "Building A"}]
+
+
+def test_an_export_in_a_locale_and_a_malformed_locale(alice: TestClient) -> None:
+    made = call(
+        alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
+    )
+    path = f"/workspaces/{made['workspace']['id']}/template"
+    assert call(alice, "GET", path, status=200, params={"locale": "de"})["workspace"]["name"] == {"de": "Rooms"}
+    problem(alice.get(f"/v1{path}", params={"locale": "d"}), 422, "validation_failed")
+
+
+def test_an_export_needs_workspace_admin_and_a_known_workspace(alice: TestClient, hooks: HeaderHooks) -> None:
+    made = call(alice, "POST", "/templates/apply", {"template": DESKS}, status=201)
+    path = f"/v1/workspaces/{made['workspace']['id']}/template"
+    problem(alice.get(path, headers={"X-User": ""}), 401, "unauthenticated")
+    problem(alice.get("/v1/workspaces/00000000-0000-4000-8000-000000000000/template"), 404, "not_found")
+    hooks.deny.add("workspace.admin")
+    problem(alice.get(path), 403, "forbidden")

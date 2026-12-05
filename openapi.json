@@ -17576,6 +17576,115 @@
         }
       }
     },
+    "/v1/workspaces/{workspace_id}/template": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "Export Workspace",
+        "description": "The workspace's setup as a template, for `workspace.admin`: the workspace, its booking types, quotas (without\npeople's allowances and grants), blocked periods and the tree's groups, and the resource types and calendars its\nresources use, with their ids, so applying it in this tenant uses them again. Never bookings. Without `resources`,\na group under a resource's node takes its place, and a blocked period on a resource's node is left out.",
+        "operationId": "export_workspace",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "resources",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "The tree's resources too, with the fields you may see, and their nodes.",
+              "default": false,
+              "title": "Resources"
+            },
+            "description": "The tree's resources too, with the fields you may see, and their nodes."
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 35,
+                  "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Write every name, label and description as localized text in this language, like `de`.",
+              "title": "Locale"
+            },
+            "description": "Write every name, label and description as localized text in this language, like `de`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Export Workspace"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/csv/bookings": {
       "get": {
         "tags": [

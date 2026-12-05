@@ -2,6 +2,7 @@
 the server, not to a tenant: every tenant sees the same ones."""
 
 import copy
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from ..engine.fields import Issue
@@ -10,6 +11,7 @@ from ..schemas import TemplateAppliedOut, TemplateApplyIn, TemplateSummaryOut
 from ..templates import check_document, localized, parameter_defs
 from .context import Context
 from .template_apply import Loader
+from .template_export import Exporter
 
 if TYPE_CHECKING:
     from . import SchedulerSession
@@ -61,3 +63,10 @@ class Templates:
                 raise ValidationFailed(issues)
             document = data.template
         return Loader(self._session, self._ctx, document, data).run()
+
+    def export(self, workspace_id: uuid.UUID, *, resources: bool = False, locale: str | None = None) -> dict[str, Any]:
+        """The workspace's setup as a template (M4 spec §13.4), for `workspace.admin`: the workspace, its booking types,
+        quotas (without people's allowances and grants), blocked periods and the tree's groups, and the resource types
+        and calendars its resources use. `resources`: the resources and their nodes too, with the fields the user may
+        see. `locale`: every text as `{locale: text}`. Never bookings."""
+        return Exporter(self._session, self._ctx, workspace_id, resources=resources, locale=locale).run()
