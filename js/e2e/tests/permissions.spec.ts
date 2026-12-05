@@ -15,6 +15,7 @@ import {
   HOUR,
   open,
   row,
+  sheet,
   showWorkspace,
   THIS_WEEK,
   toast,
@@ -23,10 +24,6 @@ import {
 
 /** Monday 2027-01-25 to Sunday: a week no other test books in. */
 const FAR_WEEK = 'locale=en&view=week&date=2027-01-25';
-
-function editor(page: Page): Locator {
-  return page.locator('os-timeline .b-event-editor');
-}
 
 function menuItem(page: Page, name: string): Locator {
   return page.locator('os-timeline .b-menu').getByRole('menuitem', { name, exact: true });
@@ -63,8 +60,8 @@ test('on Projects, Dana can neither move a bar nor draw a booking', async ({ pag
   const friday = (before?.x ?? 0) + 4 * DAY;
   await drag(page, { x: friday + 9 * HOUR, y }, { x: friday + 13 * HOUR, y });
   await page.mouse.dblclick(friday + DAY + 12 * HOUR, y); // Saturday noon
-  await page.waitForTimeout(500); // the editor would be open by now
-  await expect(editor(page)).toBeHidden();
+  await page.waitForTimeout(500); // the form would be open by now
+  await expect(sheet(page)).toHaveCount(0);
   expect(sent.count).toBe(0);
 });
 

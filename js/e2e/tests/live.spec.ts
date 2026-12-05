@@ -15,6 +15,7 @@ import {
   create,
   DAY,
   drag,
+  formField,
   HOUR,
   newWindow,
   nextWrite,
@@ -23,6 +24,8 @@ import {
   requestsTo,
   row,
   rowId,
+  sheet,
+  sheetForm,
   showWorkspace,
   VACATION_ROWS,
 } from './helpers';
@@ -176,10 +179,10 @@ test('a change elsewhere leaves a new booking Alice is typing alone, and loads o
   });
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const tuesdayNoon = (await box(await bar(page, thursday, 'Alice'))).x - 2 * DAY + 12 * HOUR;
-  const editor = page.locator('os-timeline .b-event-editor');
+  const form = sheetForm(page);
   await page.mouse.dblclick(tuesdayNoon, (await center(await row(page, 'Chris'))).y);
-  await expect(editor).toBeVisible();
-  const description = editor.locator('[data-ref="descriptionField"] textarea');
+  await expect(form.locator('h2')).toBeVisible();
+  const description = formField(form, 'description');
   await description.fill('Typed before the change');
 
   const loads = requestsTo(page.context(), '/timeline');
@@ -188,13 +191,13 @@ test('a change elsewhere leaves a new booking Alice is typing alone, and loads o
     data: { name: 'Made elsewhere', time_zone: 'Europe/Berlin' },
   });
   expect(made.status(), await made.text()).toBe(201);
-  await page.waitForTimeout(SOON); // the load would have closed the editor by now
-  await expect(editor).toBeVisible();
+  await page.waitForTimeout(SOON); // the load would have replaced the drawn bar by now
+  await expect(form).toBeVisible();
   await expect(description).toHaveValue('Typed before the change');
   expect(loads.sent).toBe(0);
 
-  await editor.getByRole('button', { name: 'Cancel' }).click();
-  await expect(editor).toBeHidden();
+  await formField(form, 'close').click();
+  await expect(sheet(page)).toHaveCount(0);
   await expect.poll(() => loads.sent, { timeout: SOON }).toBe(1); // the load that waited
 });
 

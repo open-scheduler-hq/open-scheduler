@@ -1,5 +1,6 @@
 /**
- * What the end-to-end tests share: the demo page, its rows and bars, the API behind it, and the mouse.
+ * What the end-to-end tests share: the demo page, its rows and bars, the booking form, the API behind it, and the
+ * mouse.
  *
  * The sample data lies around Wednesday 2026-12-16 (examples/fastapi/README.md). Its workspaces keep Berlin time, and
  * the timeline shows it. The week view draws a day as 100 px. Bookings are found through the API by their description,
@@ -73,6 +74,16 @@ export async function rowId(page: Page, name: string): Promise<string> {
 
 export async function row(page: Page, name: string): Promise<Locator> {
   return page.locator(`os-timeline .b-grid-sub-grid-normal .b-grid-row[data-id="${await rowId(page, name)}"]`);
+}
+
+/** Where a day starts on screen in the week view, found by its header's text, such as `Mo 01`, for a week with no bar. */
+export async function dayStart(page: Page, label: string): Promise<number> {
+  const cells = page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: new RegExp(`^${label}$`) });
+  for (const cell of await cells.all()) {
+    const found = await cell.boundingBox();
+    if (found && found.width > 0 && found.x > 0) return found.x;
+  }
+  throw new Error(`no day "${label}" on screen`);
 }
 
 /** A booking's bar on one resource's row. */
@@ -194,8 +205,74 @@ export async function drag(page: Page, from: Point, to: Point): Promise<void> {
   await page.mouse.up();
 }
 
+/** The answer to the next write to a booking that isn't a dry run (the form checks as the user types). */
 export function nextWrite(page: Page, method: 'POST' | 'PATCH') {
-  return page.waitForResponse((response) => response.request().method() === method);
+  return page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === method &&
+      url.pathname.startsWith('/scheduler/v1/bookings') &&
+      !url.searchParams.has('dry_run')
+    );
+  });
+}
+
+/** The sheet a booking opens in over the timeline (M5 spec §6), and the form in it. */
+export function sheet(page: Page): Locator {
+  return page.locator('os-timeline dialog.os-sheet');
+}
+
+export function sheetForm(page: Page): Locator {
+  return sheet(page).locator('os-booking-form');
+}
+
+/** Opens a bar's booking in the form: a double click, then the form shows its title. */
+export async function openForm(page: Page, target: Locator): Promise<Locator> {
+  await target.dblclick();
+  const form = sheetForm(page);
+  await expect(form.locator('h2')).toBeVisible();
+  return form;
+}
+
+/** One of the form's controls by its name: `type`, `booked-for`, `confirm`, `description`, `amount`, `save`, … */
+export function formField(form: Locator, name: string): Locator {
+  return form.locator(`[name="${name}"]`);
+}
+
+/** The form's lines about its last check: refusals, conflicts, warnings and what each quota is used for. */
+export function formLines(form: Locator): Locator {
+  return form.locator('.osf-lines p');
+}
+
+/** A resource in the form's picker, by its name. */
+export function pick(form: Locator, name: string): Locator {
+  return form
+    .locator('.osf-option')
+    .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })
+    .locator('input');
+}
+
+/**
+ * A time row of the form: its date (Bryntum's DateField: Shift+ArrowUp is a day later), its half-day choice, and
+ * its time (Bryntum's TimeField: ArrowUp in the hour is an hour later; the model puts it on the type's grid).
+ */
+export function when(form: Locator, edge: 'start' | 'end') {
+  const row = form.locator(`.osf-time[data-edge="${edge}"]`);
+  return {
+    date: row.locator('.osf-date input'),
+    half: row.locator(`select[name="${edge}-half"]`),
+    time: row.locator('.osf-clock'),
+    hour: row.locator('.osf-clock bry-time input').first(),
+  };
+}
+
+/** Saves the form, and answers the booking as the server saved it: `POST` makes one, `PATCH` changes one. */
+export async function saveForm(form: Locator, method: 'POST' | 'PATCH'): Promise<Booking> {
+  const written = nextWrite(form.page(), method);
+  await formField(form, 'save').click();
+  const response = await written;
+  expect(response.status(), await response.text()).toBe(method === 'POST' ? 201 : 200);
+  return (await response.json()) as Booking;
 }
 
 export function toast(page: Page): Locator {

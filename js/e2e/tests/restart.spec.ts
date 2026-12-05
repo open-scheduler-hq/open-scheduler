@@ -13,12 +13,15 @@ import {
   closeWindows,
   create,
   DAY,
+  formField,
   HOUR,
   newWindow,
   open,
   type Requests,
   requestsTo,
   row,
+  sheet,
+  sheetForm,
   showWorkspace,
   VACATION_ROWS,
 } from './helpers';
@@ -99,21 +102,21 @@ test('a new booking Alice is typing stays open through restarts, and the timelin
   });
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const tuesdayNoon = (await box(await bar(page, thursday, 'Alice'))).x - 2 * DAY + 12 * HOUR;
-  const editor = page.locator('os-timeline .b-event-editor');
+  const form = sheetForm(page);
   await page.mouse.dblclick(tuesdayNoon, (await center(await row(page, 'Chris'))).y);
-  await expect(editor).toBeVisible();
-  const description = editor.locator('[data-ref="descriptionField"] textarea');
+  await expect(form.locator('h2')).toBeVisible();
+  const description = formField(form, 'description');
   await description.fill('Typed across restarts');
 
   const loads = requestsTo(page.context(), '/timeline');
   const streams = requestsTo(page.context(), '/stream');
   await page.waitForTimeout(3 * MAX_AGE); // the stream restarted at least once
-  await expect(editor).toBeVisible();
+  await expect(form).toBeVisible();
   await expect(description).toHaveValue('Typed across restarts');
   expect(loads.sent).toBe(0); // the restart's load waits
 
-  await editor.getByRole('button', { name: 'Cancel' }).click();
-  await expect(editor).toBeHidden();
+  await formField(form, 'close').click();
+  await expect(sheet(page)).toHaveCount(0);
   await expect.poll(() => loads.sent, { timeout: SOON }).toBeGreaterThanOrEqual(1);
   await expect.poll(() => streams.sent, { timeout: SOON }).toBeGreaterThanOrEqual(1); // and the stream goes on
   expect(streams.urls[0]?.searchParams.get('after')).toMatch(/^\d+$/);

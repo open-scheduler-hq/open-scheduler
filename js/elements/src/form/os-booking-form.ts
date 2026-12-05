@@ -780,14 +780,21 @@ class FormView {
     const changed = ({ userAction }: { userAction?: boolean }) => {
       if (userAction) this.#picked(edge);
     };
-    const date = new DateField({ appendTo: dateHolder, cls: 'osf-date', clearable: false, onChange: changed });
-    date.input?.setAttribute('aria-label', caption.textContent);
+    // Named through `ariaLabel`: Bryntum renders the input again on a change, dropping attributes set on it.
+    const label = caption.textContent;
+    const date = new DateField({
+      appendTo: dateHolder,
+      cls: 'osf-date',
+      clearable: false,
+      ariaLabel: label,
+      onChange: changed,
+    });
     let half: HTMLSelectElement | undefined;
     let time: TimeField | undefined;
     if (granularity === 'half_day') {
       half = this.#el('select');
       half.name = `${edge}-half`;
-      half.setAttribute('aria-label', caption.textContent);
+      half.setAttribute('aria-label', label);
       for (const [value, code] of [
         ['am', 'ui.form.morning'],
         ['pm', 'ui.form.afternoon'],
@@ -801,8 +808,14 @@ class FormView {
       partHolder.append(half);
     } else if (granularity !== 'day') {
       const step = granularity === 'minute' ? `${this.#model.type?.minute_step ?? 1}m` : '15m';
-      time = new TimeField({ appendTo: partHolder, cls: 'osf-clock', step, clearable: false, onChange: changed });
-      time.input?.setAttribute('aria-label', caption.textContent);
+      time = new TimeField({
+        appendTo: partHolder,
+        cls: 'osf-clock',
+        step,
+        clearable: false,
+        ariaLabel: label,
+        onChange: changed,
+      });
     }
     return { edge, element, date, ...(half ? { half } : {}), ...(time ? { time } : {}) };
   }

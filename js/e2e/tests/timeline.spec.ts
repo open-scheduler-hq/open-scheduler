@@ -9,11 +9,16 @@ import {
   center,
   DAY,
   drag,
+  formField,
   HOUR,
   nextWrite,
   open,
+  pick,
   row,
   rowId,
+  saveForm,
+  sheet,
+  sheetForm,
   showWorkspace,
   THIS_WEEK,
   toast,
@@ -30,7 +35,9 @@ test('signing in shows the Lab equipment tree', async ({ page }) => {
   await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Microscope 2', 'Laptops']);
 });
 
-test('a booking drawn on a free row is created, with the type and its default amount', async ({ page }) => {
+test('a booking drawn on a free row opens the form, and Save creates it with the type and its default amount', async ({
+  page,
+}) => {
   await open(page, THIS_WEEK);
   const service = await booking(page, 'Lab equipment', 'Annual service'); // Microscope 2, Thursday 8:00 to 18:00
   const box = await (await bar(page, service, 'Microscope 2')).boundingBox();
@@ -39,41 +46,74 @@ test('a booking drawn on a free row is created, with the type and its default am
   const y = (await center(await row(page, 'Microscope 2'))).y;
   await drag(page, { x: friday + 9 * HOUR, y }, { x: friday + 13 * HOUR, y });
 
-  const editor = page.locator('os-timeline .b-event-editor');
-  await expect(editor).toBeVisible();
-  await expect(editor.locator('.b-combo input')).toHaveValue('Booking');
-  await expect(editor.locator('.b-number-field input')).toHaveValue('1');
-  await editor.locator('textarea').fill('Drawn in the test');
-  const created = nextWrite(page, 'POST');
-  await editor.getByRole('button', { name: 'Save' }).click();
-  expect((await created).status()).toBe(201);
-  await expect(editor).toBeHidden();
+  const form = sheetForm(page);
+  await expect(form.locator('h2')).toHaveText('New booking');
+  await expect(form.locator('select[name="type"] option:checked')).toHaveText('Booking');
+  await expect(pick(form, 'Microscope 2')).toBeChecked();
+  await expect(formField(form, 'save')).toBeInViewport(); // the whole form fits in its sheet
+  await formField(form, 'description').fill('Drawn in the test');
+  await saveForm(form, 'POST');
+  await expect(sheet(page)).toHaveCount(0);
 
   const saved = await booking(page, 'Lab equipment', 'Drawn in the test');
   expect([saved.start.slice(0, 10), saved.end.slice(0, 10)]).toEqual(['2026-12-18', '2026-12-18']); // Friday
   expect(saved.resources).toEqual([{ resource_id: await rowId(page, 'Microscope 2'), amount: 1 }]);
   await expect(await bar(page, saved, 'Microscope 2')).toBeVisible();
   await expect(page.locator('#events li').first()).toContainText('os-booking-saved');
+  await expect(page.locator('os-timeline .b-sch-event-wrap[data-event-id^="_generated"]')).toHaveCount(0);
 });
 
-test('a double click opens the editor on a resource row, and nothing on a group row', async ({ page }) => {
+test('a drawn booking that is closed unsaved leaves the timeline, and nothing is sent', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  const service = await booking(page, 'Lab equipment', 'Annual service');
+  const box = await (await bar(page, service, 'Microscope 2')).boundingBox();
+  if (!box) throw new Error('no service bar');
+  const saturday = box.x - 8 * HOUR + 2 * DAY;
+  const y = (await center(await row(page, 'Microscope 2'))).y;
+  const drawn = page.locator('os-timeline .b-sch-event-wrap[data-event-id^="_generated"]');
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && !url.searchParams.has('dry_run')) sent.push(url.pathname);
+  });
+  await drag(page, { x: saturday + 9 * HOUR, y }, { x: saturday + 11 * HOUR, y });
+  await expect(sheetForm(page).locator('h2')).toHaveText('New booking');
+  await expect(drawn).toHaveCount(1); // the bar stays while the form is open
+  await formField(sheetForm(page), 'close').click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(drawn).toHaveCount(0);
+  expect(sent).toEqual([]);
+});
+
+test('a double click opens the form on a resource row, for one step of the grid, and nothing on a group row', async ({
+  page,
+}) => {
   await open(page, THIS_WEEK);
   const service = await booking(page, 'Lab equipment', 'Annual service'); // Microscope 2, Thursday 8:00 to 18:00
   const box = await (await bar(page, service, 'Microscope 2')).boundingBox();
   if (!box) throw new Error('no service bar');
   const saturdayNoon = box.x - 8 * HOUR + 2 * DAY + 12 * HOUR;
-  const editor = page.locator('os-timeline .b-event-editor');
 
   await page.mouse.dblclick(saturdayNoon, (await center(await row(page, 'Lab A'))).y);
-  await page.waitForTimeout(500); // the editor would be open by now
-  await expect(editor).toBeHidden();
+  await page.waitForTimeout(500); // the form would be open by now
+  await expect(sheet(page)).toHaveCount(0);
   const groupBars = page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${await rowId(page, 'Lab A')}"]`);
   await expect(groupBars).toHaveCount(0);
 
-  await page.mouse.dblclick(saturdayNoon, (await center(await row(page, 'Microscope 2'))).y);
-  await expect(editor).toBeVisible();
-  await editor.getByRole('button', { name: 'Cancel' }).click();
-  await expect(editor).toBeHidden();
+  // Half past: Bryntum puts a double-clicked booking's start on the hour before, a pixel either way.
+  await page.mouse.dblclick(saturdayNoon + HOUR / 2, (await center(await row(page, 'Microscope 2'))).y);
+  const form = sheetForm(page);
+  await expect(form.locator('h2')).toHaveText('New booking');
+  await expect(pick(form, 'Microscope 2')).toBeChecked();
+  const clock = form.locator('.osf-clock bry-time input');
+  await expect(clock).toHaveCount(4); // the hour and the minute, of the start and of the end
+  await expect(clock.nth(0)).toHaveValue('12');
+  await expect(clock.nth(1)).toHaveValue('00');
+  await expect(clock.nth(2)).toHaveValue('12'); // one step of the type's 30-minute grid later
+  await expect(clock.nth(3)).toHaveValue('30');
+  await formField(form, 'close').click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.locator('os-timeline .b-sch-event-wrap[data-event-id^="_generated"]')).toHaveCount(0);
 });
 
 test('a booking moved to a free time stays there', async ({ page }) => {

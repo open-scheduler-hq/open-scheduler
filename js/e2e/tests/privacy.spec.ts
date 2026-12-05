@@ -39,13 +39,13 @@ async function restyle(page: Page, property: string, value: string): Promise<voi
     });
 }
 
-/** Opens neither the editor nor the menu: the bar is read-only. */
+/** Opens neither the form nor the menu: the bar is inert. */
 async function expectInert(page: Page, target: Locator): Promise<void> {
   await target.click({ button: 'right' });
   await target.dblclick();
   await page.waitForTimeout(500); // what would open has had time to
   await expect(page.locator('os-timeline .b-menu')).toBeHidden();
-  await expect(page.locator('os-timeline .b-event-editor')).toBeHidden();
+  await expect(page.locator('os-timeline dialog.os-sheet')).toHaveCount(0);
 }
 
 test('Chris sees Bob\'s sick day as an "Absent" block, which he can neither open nor read', async ({ page }) => {
