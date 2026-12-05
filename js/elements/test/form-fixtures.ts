@@ -126,7 +126,7 @@ export function formRead(extra: Partial<Timeline> = {}): Timeline {
         approval: 'required',
         default_amount: 100,
         field_defs: [
-          { key: 'reason', label: 'Reason', type: 'text', private: true },
+          { key: 'reason', label: 'Reason', type: 'text', private: true, required: true },
           { key: 'note', label: 'Note', type: 'text' },
         ],
       }),

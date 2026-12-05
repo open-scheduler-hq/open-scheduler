@@ -10,12 +10,15 @@ import type { ApiClient } from './client';
 export interface ServerPlugins {
   /** The active plugins' names. */
   readonly names: ReadonlySet<string>;
+  /** The field types the active plugins bring (M4 spec §7): a field of another plugin's type can't be edited. */
+  readonly fieldTypes: ReadonlySet<string>;
   /** Their texts, in the locale they were read in. */
   readonly messages: Messages;
 }
 
 export const NO_SERVER_PLUGINS: ServerPlugins = Object.freeze({
   names: new Set<string>(),
+  fieldTypes: new Set<string>(),
   messages: Object.freeze({}),
 });
 
@@ -42,14 +45,18 @@ export async function loadServerPlugins(client: ApiClient, locale: Locale): Prom
     return null;
   }
   const names = new Set<string>();
+  const fieldTypes = new Set<string>();
   const texts: [string, string][] = [];
   for (const plugin of data as unknown[]) {
     if (!isRecord(plugin) || typeof plugin.name !== 'string') continue;
     names.add(plugin.name);
+    if (Array.isArray(plugin.field_types)) {
+      for (const type of plugin.field_types) if (typeof type === 'string') fieldTypes.add(type);
+    }
     if (!isRecord(plugin.messages)) continue;
     for (const [code, text] of Object.entries(plugin.messages)) if (typeof text === 'string') texts.push([code, text]);
   }
-  return { names, messages: Object.fromEntries(texts) }; // fromEntries: any key is a key, even `__proto__`
+  return { names, fieldTypes, messages: Object.fromEntries(texts) }; // fromEntries: any key is a key, even `__proto__`
 }
 
 function read(client: ApiClient, locale: Locale) {

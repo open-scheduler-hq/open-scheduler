@@ -13,11 +13,16 @@ import {
   createTranslator,
   defaultRegistry,
   type Edge,
+  type FieldEditor,
   type Granularity,
   type Locale,
+  loadServerPlugins,
+  NO_SERVER_PLUGINS,
   type PickerValue,
   type Problem,
+  pluginMessages,
   type Registry,
+  type ServerPlugins,
   type Timeline,
   TimelineController,
   type Translator,
@@ -25,7 +30,8 @@ import {
 import { ensureIconFont, styleSheet } from '../assets';
 import { emit } from '../events';
 import type { HeaderSource } from '../os-timeline';
-import { FormModel } from './model';
+import { buildField, type FieldSlot } from './fields';
+import { type ForChoice, FormModel } from './model';
 import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormInit, readFormOptions } from './options';
 import { amountShown, matching, type PickerItem, pickerItems } from './resources';
 import own from './styles.css?inline';
@@ -256,14 +262,24 @@ export class OsBookingForm extends HTMLElement {
     this.#model = model;
     this.#translator = createTranslator(locale);
     this.#frame.replaceChildren(this.#note(this.#t('ui.form.loading')));
-    await model.load();
+    // The server's plugins: their texts, and the field types they bring (M4 spec §7). Null: they couldn't be read.
+    const [plugins] = await Promise.all([loadServerPlugins(controller.client, locale), model.load()]);
     if (token !== this.#token) return;
-    this.#translator = createTranslator(locale, controller.zone ? { timeZone: controller.zone } : {});
+    this.#translator = createTranslator(locale, {
+      ...(controller.zone ? { timeZone: controller.zone } : {}),
+      messages: pluginMessages(this.#registry, plugins ?? NO_SERVER_PLUGINS, locale),
+    });
     if (model.state === 'failed') {
       this.#showFailure(model.problem);
       return;
     }
-    this.#view = new FormView(this.#frame, model, this.#translator, () => this.#close());
+    this.#view = new FormView(this.#frame, model, {
+      translator: this.#translator,
+      registry: this.#registry,
+      serverPlugins: plugins ?? undefined,
+      locale,
+      close: () => this.#close(),
+    });
     this.#unsubscribe = model.subscribe(() => this.#view?.sync());
   }
 
@@ -305,10 +321,48 @@ export class OsBookingForm extends HTMLElement {
   }
 }
 
+interface ViewOptions {
+  readonly translator: Translator;
+  readonly registry: Registry;
+  /** Undefined when they couldn't be read. */
+  readonly serverPlugins: ServerPlugins | undefined;
+  readonly locale: Locale;
+  readonly close: () => void;
+}
+
+/** A custom field's editor on Bryntum's `DateField`, so its format follows the locale as the times do. */
+function dateEditor(readOnly: boolean, document: Document): FieldEditor {
+  const element = document.createElement('div');
+  element.className = 'osf-cell';
+  const listeners = new Set<() => void>();
+  const field = new DateField({
+    appendTo: element,
+    clearable: true,
+    readOnly,
+    onChange: ({ userAction }: { userAction?: boolean }) => {
+      if (userAction) for (const listener of listeners) listener();
+    },
+  });
+  return {
+    element,
+    get value() {
+      return field.value instanceof Date ? dateText(field.value) : null;
+    },
+    set value(value: unknown) {
+      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) field.value = localDate(value);
+      else field.clear();
+    },
+    focus: () => field.focus(),
+    onChange: (listener) => listeners.add(listener),
+    destroy: () => field.destroy(),
+  };
+}
+
 /** The form's controls, bound to its model. */
 class FormView {
   readonly #model: FormModel;
   readonly #translator: Translator;
+  readonly #view: ViewOptions;
   readonly #document: Document;
   readonly #items: PickerItem[];
   readonly #swatch: HTMLSpanElement;
@@ -323,13 +377,23 @@ class FormView {
   #rows: TimeRow[] = [];
   #granularity: Granularity | undefined;
   readonly #zoneNote: HTMLParagraphElement;
+  readonly #forField: HTMLLabelElement;
+  readonly #for: HTMLSelectElement;
+  #forKey = '';
+  readonly #confirmField: HTMLLabelElement;
+  readonly #confirm: HTMLInputElement;
+  readonly #fields: HTMLDivElement;
+  #slots: FieldSlot[] = [];
+  #fieldsKey = '';
   readonly #description: HTMLTextAreaElement;
   readonly #feedback: HTMLDivElement;
   readonly #save: HTMLButtonElement;
 
-  constructor(frame: HTMLFormElement, model: FormModel, translator: Translator, close: () => void) {
+  constructor(frame: HTMLFormElement, model: FormModel, view: ViewOptions) {
     this.#model = model;
-    this.#translator = translator;
+    this.#translator = view.translator;
+    this.#view = view;
+    const { translator, close } = view;
     this.#document = frame.ownerDocument;
     const t = (code: string) => translator.t(code);
     this.#items = pickerItems(model.timeline);
@@ -367,6 +431,26 @@ class FormView {
     this.#times = this.#fieldset(t('ui.form.when'), 'osf-when');
     this.#zoneNote = this.#el('p', 'osf-note');
 
+    this.#forField = this.#labelled(t('ui.form.for'));
+    this.#for = this.#el('select');
+    this.#for.name = 'booked-for';
+    this.#for.addEventListener('change', () => {
+      const choice = this.#model.forChoices[Number(this.#for.value)];
+      if (choice) this.#model.setBookedFor(choice.value);
+    });
+    this.#forField.append(this.#for);
+
+    this.#confirmField = this.#el('label', 'osf-check');
+    this.#confirm = this.#el('input');
+    this.#confirm.type = 'checkbox';
+    this.#confirm.name = 'confirm';
+    this.#confirm.addEventListener('change', () => model.setConfirm(this.#confirm.checked));
+    const confirmText = this.#el('span');
+    confirmText.textContent = t('ui.form.confirm_now');
+    this.#confirmField.append(this.#confirm, confirmText);
+
+    this.#fields = this.#el('div', 'osf-fields');
+
     const descriptionField = this.#labelled(t('ui.description'));
     this.#description = this.#el('textarea');
     this.#description.name = 'description';
@@ -388,7 +472,18 @@ class FormView {
     closeButton.addEventListener('click', close);
     buttons.append(this.#save, closeButton);
 
-    frame.replaceChildren(head, typeField, resources, this.#times, descriptionField, this.#feedback, buttons);
+    frame.replaceChildren(
+      head,
+      typeField,
+      resources,
+      this.#times,
+      this.#forField,
+      this.#confirmField,
+      this.#fields,
+      descriptionField,
+      this.#feedback,
+      buttons,
+    );
     this.sync();
   }
 
@@ -473,6 +568,11 @@ class FormView {
     }
     this.#syncAmounts();
     this.#syncTimes();
+    this.#syncFor();
+    this.#confirmField.hidden = !model.showConfirm;
+    this.#confirm.checked = draft.confirm;
+    this.#confirm.disabled = readOnly;
+    this.#syncFields();
     const text = draft.description ?? '';
     if (this.#description.value !== text && !this.#focused(this.#description)) this.#description.value = text;
     this.#description.readOnly = readOnly;
@@ -640,6 +740,81 @@ class FormView {
     row.element.remove();
   }
 
+  /** "For" (spec §4.3 item 4): its choices, built again when they change. */
+  #syncFor(): void {
+    const model = this.#model;
+    this.#forField.hidden = !model.showFor;
+    if (!model.showFor) return;
+    const choices = model.forChoices;
+    const key = JSON.stringify(choices);
+    if (key !== this.#forKey) {
+      this.#forKey = key;
+      this.#for.replaceChildren(
+        ...choices.map((choice: ForChoice, index) => {
+          const option = this.#el('option');
+          option.value = String(index);
+          option.textContent = 'code' in choice ? this.#t(choice.code) : choice.label;
+          return option;
+        }),
+      );
+    }
+    const current = model.bookedFor;
+    this.#for.value = String(choices.findIndex((choice) => choice.value === current));
+    this.#for.disabled = model.readOnly;
+  }
+
+  /** The custom fields (spec §4.3 item 6): one editor each, built again when the type or what's hidden changes. */
+  #syncFields(): void {
+    const model = this.#model;
+    const defs = model.fieldDefs;
+    const key = `${model.type?.id ?? ''}|${defs.map((def) => def.key).join(',')}|${model.readOnly}`;
+    if (key === this.#fieldsKey) return;
+    this.#fieldsKey = key;
+    for (const slot of this.#slots) slot.destroy();
+    const context = {
+      locale: this.#view.locale,
+      translator: this.#translator,
+      t: (code: string, params?: Readonly<Record<string, unknown>>) => this.#translator.t(code, params),
+      readOnly: model.readOnly,
+    };
+    this.#slots = defs.map((def) =>
+      buildField(def, {
+        registry: this.#view.registry,
+        serverPlugins: this.#view.serverPlugins,
+        initial: model.draft.fields[def.key],
+        context,
+        document: this.#document,
+        builtins: { date: (_, { readOnly }, document) => dateEditor(readOnly, document) },
+      }),
+    );
+    this.#fields.replaceChildren(
+      ...this.#slots.map((slot) => {
+        const row = this.#el('div', 'osf-field');
+        row.dataset.key = slot.def.key;
+        const caption = this.#el('span');
+        caption.id = `osf-field-${slot.def.key}`;
+        caption.textContent = slot.def.label;
+        if (slot.def.required) {
+          const mark = this.#el('span', 'osf-required');
+          mark.textContent = ' *';
+          mark.title = this.#t('ui.form.required');
+          caption.append(mark);
+          slot.editor.element.setAttribute('aria-required', 'true');
+        }
+        slot.editor.element.setAttribute('aria-labelledby', caption.id);
+        row.append(caption, slot.editor.element);
+        for (const text of [slot.def.description, slot.note && this.#t(slot.note)]) {
+          if (!text) continue;
+          const note = this.#el('p', 'osf-note');
+          note.textContent = text;
+          row.append(note);
+        }
+        slot.editor.onChange(() => model.setField(slot.def.key, slot.read()));
+        return row;
+      }),
+    );
+  }
+
   #syncFeedback(): void {
     const problem = this.#model.saveProblem;
     if (!problem) {
@@ -654,5 +829,7 @@ class FormView {
   destroy(): void {
     for (const row of this.#rows) this.#destroyRow(row);
     this.#rows = [];
+    for (const slot of this.#slots) slot.destroy();
+    this.#slots = [];
   }
 }

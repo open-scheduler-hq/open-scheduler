@@ -251,3 +251,138 @@ describe('saving', () => {
     expect(model.draft.resources).toEqual([{ resourceId: SCOPE, amount: null }]);
   });
 });
+
+describe('custom fields', () => {
+  const leave = storedBooking({
+    booking_type_id: LEAVE,
+    start: '2027-01-17T23:00:00Z',
+    end: '2027-01-18T23:00:00Z',
+    resources: [{ resource_id: ANA, amount: 100 }],
+    fields: { note: 'Trip' },
+  });
+
+  async function editing(allowed: string[]) {
+    const read = formRead({ bookings: [leave], allowed: { [B1]: allowed as never } });
+    const model = new FormModel({
+      controller: serving(read).controller,
+      timeline: read,
+      init: { bookingId: B1 },
+      now: NOW,
+    });
+    await model.load();
+    return model;
+  }
+
+  it('shows a new booking’s private fields, since its maker may see them', async () => {
+    const model = new FormModel({
+      controller: serving().controller,
+      timeline: formRead(),
+      init: { bookingTypeId: LEAVE, resources: [{ resourceId: ANA }] },
+      now: NOW,
+    });
+    await model.load();
+    expect(model.fieldDefs.map((field) => field.key)).toEqual(['reason', 'note']);
+    expect(model.complete).toBe(false); // the reason is required
+    model.setField('reason', 'Doctor');
+    expect(model.complete).toBe(true);
+  });
+
+  it('hides an edit’s private fields without view_private: not shown, not sent, not required', async () => {
+    const model = await editing(['update']);
+    expect(model.fieldDefs.map((field) => field.key)).toEqual(['note']);
+    expect(model.complete).toBe(true);
+    model.setField('note', 'Longer trip');
+    model.setField('reason', 'Leaked?');
+    expect(model.changed).toBe(true);
+    expect(changedFields(model)).toStrictEqual({ note: 'Longer trip' });
+  });
+
+  it('shows them with view_private', async () => {
+    const model = await editing(['update', 'view_private']);
+    expect(model.fieldDefs.map((field) => field.key)).toEqual(['reason', 'note']);
+  });
+});
+
+function changedFields(model: FormModel): unknown {
+  return model.patch().fields;
+}
+
+describe('whom it’s for', () => {
+  async function fresh(actions: string[], init = {}) {
+    const read = formRead({ actions: actions as never });
+    const model = new FormModel({ controller: serving(read).controller, timeline: read, init, now: NOW });
+    await model.load();
+    return model;
+  }
+
+  it('shows only with book_others', async () => {
+    expect((await fresh(['book'])).showFor).toBe(false);
+    expect((await fresh(['book', 'book_others'])).showFor).toBe(true);
+  });
+
+  it('offers me, the workspace’s people, and nobody', async () => {
+    const model = await fresh(['book', 'book_others']);
+    expect(model.forChoices).toEqual([
+      { value: 'alice', code: 'ui.form.me' },
+      { value: 'ana', label: 'Ana' },
+      { value: 'ben', label: 'Ben' },
+      { value: null, code: 'ui.form.nobody' },
+    ]);
+  });
+
+  it('follows the resources as the server would, until the user picks someone', async () => {
+    const model = await fresh(['book', 'book_others'], { bookingTypeId: LEAVE });
+    expect(model.bookedFor).toBe('alice');
+    model.setResources([ANA]);
+    expect(model.bookedFor).toBe('ana');
+    model.setResources([ANA, BEN]);
+    expect(model.bookedFor).toBe('alice');
+    expect(model.draft.bookedFor).toBeUndefined(); // the server decides
+    model.setBookedFor('ben');
+    model.setResources([ANA]);
+    expect([model.bookedFor, model.draft.bookedFor]).toEqual(['ben', 'ben']);
+    model.setBookedFor(null);
+    expect(model.bookedFor).toBeNull();
+  });
+
+  it('keeps a stored value that isn’t among the choices, shown by its id', async () => {
+    const read = formRead({ actions: ['book', 'book_others'], bookings: [storedBooking({ booked_for: 'zoe' })] });
+    const model = new FormModel({
+      controller: serving(read).controller,
+      timeline: read,
+      init: { bookingId: B1 },
+      now: NOW,
+    });
+    await model.load();
+    expect(model.bookedFor).toBe('zoe');
+    expect(model.forChoices.at(-1)).toEqual({ value: 'zoe', label: 'zoe' });
+  });
+});
+
+describe('confirm now', () => {
+  async function fresh(actions: string[], bookingTypeId: string) {
+    const read = formRead({ actions: actions as never });
+    const model = new FormModel({
+      controller: serving(read).controller,
+      timeline: read,
+      init: { bookingTypeId, resources: [{ resourceId: ANA }] },
+      now: NOW,
+    });
+    await model.load();
+    return model;
+  }
+
+  it('shows for a type that needs approval, to a user who may approve', async () => {
+    expect((await fresh(['book', 'approve'], LEAVE)).showConfirm).toBe(true);
+    expect((await fresh(['book'], LEAVE)).showConfirm).toBe(false);
+    expect((await fresh(['book', 'approve'], LAB)).showConfirm).toBe(false);
+  });
+
+  it('sends status confirmed when ticked', async () => {
+    const model = await fresh(['book', 'approve'], LEAVE);
+    model.setField('reason', 'Doctor');
+    model.setConfirm(true);
+    expect(model.draft.confirm).toBe(true);
+    expect(model.input().status).toBe('confirmed');
+  });
+});

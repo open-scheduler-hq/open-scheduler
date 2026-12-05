@@ -7,9 +7,8 @@
   color: #1f1f1f;
 }
 
-:host([hidden]),
-.osf [hidden] {
-  display: none !important;
+:host([hidden]) {
+  display: none;
 }
 
 .osf {
@@ -105,6 +104,25 @@
   background: #f2f2f2;
 }
 
+.osf-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.osf-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.osf-fields:empty {
+  display: none;
+}
+
+.osf-required {
+  color: #b00020;
+}
+
 .osf-empty {
   padding: 4px 8px;
   color: #5a5a5a;
@@ -195,4 +213,10 @@
   .osf-time > span {
     grid-column: 1 / -1;
   }
+}
+
+/* Whatever the form hides (rows the search leaves out, controls the user may not use): last, and more specific than
+   the rules above that give these elements a display. */
+.osf [hidden] {
+  display: none;
 }

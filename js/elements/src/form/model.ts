@@ -5,13 +5,17 @@
 import {
   type Booking,
   type BookingAction,
+  type BookingInput,
+  type BookingPatch,
   type BookingType,
   browserZone,
   changedPatch,
   createInput,
   type Draft,
+  defaultBookedFor,
   type Edge,
   type EditResult,
+  type FieldDef,
   fromPicker,
   gridOf,
   isComplete,
@@ -59,6 +63,11 @@ export interface FormModelOptions {
 }
 
 export type FormState = 'loading' | 'ready' | 'failed';
+
+/** A choice of "For" (spec §4.3 item 4): a user id, or null for nobody; `code` is a text code, `label` a name. */
+export type ForChoice =
+  | { readonly value: string | null; readonly code: 'ui.form.me' | 'ui.form.nobody' }
+  | { readonly value: string; readonly label: string };
 
 /** A save's answer: `created` tells a new booking from an edit. */
 export type SaveResult =
@@ -271,6 +280,85 @@ export class FormModel {
     this.#set({ ...this.draft, description: text });
   }
 
+  /** A custom field's value; an empty one (null, empty text) is left out when saving. */
+  setField(key: string, value: unknown): void {
+    this.#set({ ...this.draft, fields: { ...this.draft.fields, [key]: value } });
+  }
+
+  /** "For", picked by the user: from now on it no longer follows the resources. */
+  setBookedFor(user: string | null): void {
+    this.#set({ ...this.draft, bookedFor: user });
+  }
+
+  /** "Confirm now". */
+  setConfirm(confirm: boolean): void {
+    this.#set({ ...this.draft, confirm });
+  }
+
+  /** The type's fields the user sees, in its order (spec §4.3 item 6). */
+  get fieldDefs(): readonly FieldDef[] {
+    const hidden = this.hidden;
+    return (this.type?.field_defs ?? []).filter((field) => !hidden.has(field.key));
+  }
+
+  /** Whether "For" shows: with `book_others` (spec §4.3 item 4). */
+  get showFor(): boolean {
+    return this.actions.includes('book_others');
+  }
+
+  /** Whom the booking is for, as the form shows it: the user's pick, the stored value, or the server's default. */
+  get bookedFor(): string | null {
+    const draft = this.draft;
+    if (draft.bookedFor !== undefined) return draft.bookedFor;
+    if (this.stored) return this.stored.booked_for;
+    const users = new Map(this.timeline.resources.map((resource) => [resource.id, resource.user_id]));
+    return defaultBookedFor(draft.resources, (id) => users.get(id), this.timeline.user.id);
+  }
+
+  /**
+   * "Me", the workspace's resources that are users (by their names), and "Nobody"; a stored value that isn't among
+   * them stays, shown by its id.
+   */
+  get forChoices(): readonly ForChoice[] {
+    const me = this.timeline.user.id;
+    const people = new Map<string, string>();
+    for (const resource of this.timeline.resources) {
+      if (resource.user_id && resource.user_id !== me && !people.has(resource.user_id)) {
+        people.set(resource.user_id, resource.name);
+      }
+    }
+    const choices: ForChoice[] = [
+      { value: me, code: 'ui.form.me' },
+      ...[...people].map(([value, label]) => ({ value, label })),
+      { value: null, code: 'ui.form.nobody' },
+    ];
+    const current = this.bookedFor;
+    if (current !== null && !choices.some((choice) => choice.value === current)) {
+      choices.push({ value: current, label: current });
+    }
+    return choices;
+  }
+
+  /**
+   * Whether "Confirm now" shows: for a type that needs approval, to a user who may approve, on a new booking or one
+   * that waits (spec §4.3 item 5).
+   */
+  get showConfirm(): boolean {
+    if (this.type?.approval !== 'required' || !this.actions.includes('approve')) return false;
+    return !this.stored || this.stored.status === 'requested';
+  }
+
+  /** The body a new booking sends. */
+  input(): BookingInput {
+    return createInput(this.draft, this.hidden);
+  }
+
+  /** The body an edit sends: what changed. */
+  patch(): BookingPatch {
+    if (!this.stored) throw new Error('A new booking has no patch.');
+    return changedPatch(this.draft, this.stored, this.hidden);
+  }
+
   #set(draft: Draft): void {
     this.#draft = draft;
     this.saveProblem = undefined;
@@ -284,19 +372,16 @@ export class FormModel {
 
   /** Whether there's anything to save: always for a new booking; for an edit, a change. */
   get changed(): boolean {
-    if (!this.stored) return true;
-    return Object.keys(changedPatch(this.draft, this.stored, this.hidden)).length > 0;
+    return !this.stored || Object.keys(this.patch()).length > 0;
   }
 
   /** Creates the booking, or sends an edit's changes (spec §4.4). */
   async save(): Promise<SaveResult> {
-    const draft = this.draft;
     const stored = this.stored;
+    const sending = stored ? this.controller.update(stored.id, this.patch()) : this.controller.create(this.input());
     this.saving = true;
     this.#changed();
-    const result = stored
-      ? await this.controller.update(stored.id, changedPatch(draft, stored, this.hidden))
-      : await this.controller.create(createInput(draft, this.hidden));
+    const result = await sending;
     this.saving = false;
     this.saveProblem = result.ok ? undefined : result.problem;
     this.#changed();

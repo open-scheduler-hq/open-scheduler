@@ -50,6 +50,17 @@ describe('loadServerPlugins', () => {
     expect(url.searchParams.get('locale')).toBe('de');
   });
 
+  it('knows the field types the active plugins bring', async () => {
+    const { client } = serve(() =>
+      jsonResponse([
+        { ...plugin('demo'), field_types: ['demo.ticket'] },
+        { ...plugin('lab'), field_types: [7, 'lab.x'] },
+      ]),
+    );
+    expect([...(await plugins(client, 'en')).fieldTypes]).toEqual(['demo.ticket', 'lab.x']);
+    expect([...NO_SERVER_PLUGINS.fieldTypes]).toEqual([]);
+  });
+
   it('takes a server without the route (404) as one without plugins, quietly', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { client } = serve(() => jsonResponse(problem(404, 'not_found'), 404));
@@ -84,8 +95,16 @@ describe('loadServerPlugins', () => {
 });
 
 describe('pluginMessages', () => {
-  const SERVER_DE: ServerPlugins = { names: new Set(['demo']), messages: { 'demo.b': 'B (server, de)' } };
-  const SERVER_EN: ServerPlugins = { names: new Set(['demo']), messages: { 'demo.b': 'B (server, en)' } };
+  const SERVER_DE: ServerPlugins = {
+    names: new Set(['demo']),
+    fieldTypes: new Set(),
+    messages: { 'demo.b': 'B (server, de)' },
+  };
+  const SERVER_EN: ServerPlugins = {
+    names: new Set(['demo']),
+    fieldTypes: new Set(),
+    messages: { 'demo.b': 'B (server, en)' },
+  };
 
   function registry() {
     const r = createRegistry();

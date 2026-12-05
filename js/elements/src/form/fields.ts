@@ -1,0 +1,213 @@
+/**
+ * The booking form's field editors (M5 spec §5): the last editor a UI plugin registered for a field's type, else the
+ * built-in one for a core type, else the fallback, a JSON text field. Building one never throws, and reading one never
+ * loses a value: an editor that fails is replaced by the fallback, or keeps the value it started with, and the
+ * registry logs it once (M4 spec §10.2).
+ */
+import {
+  editorFor,
+  type FieldDef,
+  type FieldEditor,
+  type FieldEditorContext,
+  type FieldEditorContribution,
+  fallbackText,
+  fallbackValue,
+  type Registry,
+  type ServerPlugins,
+} from '@open-scheduler/core';
+
+/** The types every server has (M4 spec §7); any other type is a server plugin's. */
+export const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select'] as const;
+export type CoreType = (typeof CORE_TYPES)[number];
+
+export type BuiltinEditor = (field: FieldDef, context: FieldEditorContext, document: Document) => FieldEditor;
+
+export interface FieldOptions {
+  readonly registry: Registry;
+  /** The server's plugins; undefined when they couldn't be read, so no type is taken as unavailable. */
+  readonly serverPlugins: ServerPlugins | undefined;
+  /** The field's value as the form opened: the stored one, or the draft's. */
+  readonly initial: unknown;
+  readonly context: FieldEditorContext;
+  readonly document: Document;
+  /** Built-in editors to use instead of these, e.g. the form's date editor on Bryntum's `DateField`. */
+  readonly builtins?: Partial<Record<CoreType, BuiltinEditor>>;
+}
+
+/** A field's editor in the form. */
+export interface FieldSlot {
+  readonly def: FieldDef;
+  readonly editor: FieldEditor;
+  readonly source: 'core' | 'registry' | 'fallback';
+  /** A note to show under the field, as a text code: the editor isn't installed, or the type's plugin is off. */
+  readonly note: 'ui.form.editor_missing' | 'ui.form.field_unavailable' | undefined;
+  /** The editor's value; the value it started with when it can't be read. */
+  read(): unknown;
+  destroy(): void;
+}
+
+function isCore(type: string): type is CoreType {
+  return (CORE_TYPES as readonly string[]).includes(type);
+}
+
+/** An editor around one native control. */
+function control<E extends HTMLInputElement | HTMLSelectElement>(
+  element: E,
+  event: 'input' | 'change',
+  read: () => unknown,
+  write: (value: unknown) => void,
+  readOnly: boolean,
+): FieldEditor {
+  element.disabled = readOnly;
+  return {
+    element,
+    get value() {
+      return read();
+    },
+    set value(value: unknown) {
+      write(value);
+    },
+    focus: () => element.focus(),
+    onChange: (listener) => element.addEventListener(event, listener),
+  };
+}
+
+function input(document: Document, type: string): HTMLInputElement {
+  const element = document.createElement('input');
+  element.type = type;
+  return element;
+}
+
+const BUILTINS: Record<CoreType, BuiltinEditor> = {
+  text: (_, context, document) => {
+    const element = input(document, 'text');
+    return control(
+      element,
+      'input',
+      () => (element.value === '' ? null : element.value),
+      (value) => {
+        element.value = value === null || value === undefined ? '' : String(value);
+      },
+      context.readOnly,
+    );
+  },
+  number: (_, context, document) => {
+    const element = input(document, 'number');
+    element.step = 'any';
+    return control(
+      element,
+      'input',
+      () =>
+        element.value === '' ? null : Number.isFinite(element.valueAsNumber) ? element.valueAsNumber : element.value,
+      (value) => {
+        element.value = typeof value === 'number' ? String(value) : '';
+      },
+      context.readOnly,
+    );
+  },
+  boolean: (_, context, document) => {
+    const element = input(document, 'checkbox');
+    return control(
+      element,
+      'change',
+      () => element.checked,
+      (value) => {
+        element.checked = value === true;
+      },
+      context.readOnly,
+    );
+  },
+  date: (_, context, document) => {
+    const element = input(document, 'date');
+    return control(
+      element,
+      'input',
+      () => (element.value === '' ? null : element.value),
+      (value) => {
+        element.value = typeof value === 'string' ? value : '';
+      },
+      context.readOnly,
+    );
+  },
+  select: (field, context, document) => {
+    const element = document.createElement('select');
+    for (const { value, label } of [{ value: '', label: '' }, ...(field.options ?? [])]) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      element.append(option);
+    }
+    return control(
+      element,
+      'change',
+      () => (element.value === '' ? null : element.value),
+      (value) => {
+        element.value = typeof value === 'string' ? value : '';
+      },
+      context.readOnly,
+    );
+  },
+};
+
+/** The fallback (spec §5.2): the value as JSON; unchanged text sends the value it started with. */
+function fallback(initial: unknown, context: FieldEditorContext, document: Document): FieldEditor {
+  const element = input(document, 'text');
+  const startText = fallbackText(initial);
+  element.value = startText;
+  element.spellcheck = false;
+  return control(
+    element,
+    'input',
+    () => fallbackValue(element.value, initial, startText),
+    (value) => {
+      element.value = fallbackText(value);
+    },
+    context.readOnly,
+  );
+}
+
+/** Builds the editor of one field; never throws. */
+export function buildField(def: FieldDef, options: FieldOptions): FieldSlot {
+  const { registry, serverPlugins, initial, document } = options;
+  const unavailable = !isCore(def.type) && serverPlugins !== undefined && !serverPlugins.fieldTypes.has(def.type);
+  const context: FieldEditorContext = unavailable ? { ...options.context, readOnly: true } : options.context;
+  let editor: FieldEditor | undefined;
+  let source: FieldSlot['source'] = 'fallback';
+  let contribution: FieldEditorContribution | undefined;
+  const wanted = editorFor(registry, def.type, serverPlugins?.names);
+  if (wanted) {
+    editor = registry.attempt(wanted, () => {
+      const built = wanted.create(def, context);
+      if (initial !== undefined) built.value = initial;
+      return built;
+    });
+    if (editor) {
+      source = 'registry';
+      contribution = wanted;
+    }
+  }
+  if (!editor && isCore(def.type)) {
+    const build = options.builtins?.[def.type] ?? BUILTINS[def.type];
+    editor = build(def, context, document);
+    if (initial !== undefined) editor.value = initial;
+    source = 'core';
+  }
+  if (!editor) editor = fallback(initial, context, document);
+  const built = editor;
+  const note = unavailable ? 'ui.form.field_unavailable' : source === 'fallback' ? 'ui.form.editor_missing' : undefined;
+  return {
+    def,
+    editor: built,
+    source,
+    note,
+    read: () => {
+      if (!contribution) return built.value;
+      const read = registry.attempt(contribution, () => ({ value: built.value }));
+      return read ? read.value : initial;
+    },
+    destroy: () => {
+      if (contribution) registry.attempt(contribution, () => built.destroy?.());
+      else built.destroy?.();
+    },
+  };
+}
