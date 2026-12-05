@@ -168,9 +168,10 @@ def test_done_when_4_a_stream_ends_when_the_token_stops_passing(engine: Engine) 
     room = lab(engine.client("ann", "scheduler-admins"))
     scheduler_of(engine.api).hub.max_age = timedelta(seconds=30)
     now = int(time.time())
-    viewer = engine.client("vic", "staff", iat=now - 60, exp=now - 28)  # inside the 30-second leeway for 2 s more
-    began = time.monotonic()
+    expires = now - 25  # expired, but inside the 30-second leeway for 4 to 5 seconds more: room for a slow machine
+    viewer = engine.client("vic", "staff", iat=now - 60, exp=expires)
     response = viewer.get(f"/v1/workspaces/{room.workspace}/stream")
     assert response.status_code == 200
     assert frames(response) == [{"event": "restart", "data": '{"reason":"max_age"}'}]
-    assert 1.0 < time.monotonic() - began < 4.0
+    ended = time.time()  # at the token's last moment (exp plus the leeway), not the hub's 30 seconds
+    assert expires + 30 - 0.5 < ended < expires + 30 + 3.0
