@@ -56,7 +56,7 @@ uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:p
 | [`src/demo_host/templates/meeting_rooms.json`](src/demo_host/templates/meeting_rooms.json) | write a template (the guide's ["Templates"](../../docs/getting-started.md#15-templates)): a workspace with its calendar, a resource type, two rooms in a group, a booking type with rules, a role for everyone and two sample meetings, in English and German, with a parameter for the rooms' seats; the plugin's `templates()` gives it |
 | [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules and fields (the plugin's among them, when it's active), a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; make a request in Bob's name, with a webhook to the inbox just before it; and make Meeting rooms from the plugin's template, as if at noon on `--today` |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
-| [`static/form.html`](static/form.html) | put `<os-booking-form>` on a plain page: a workspace picker from `GET /v1/workspaces?include=actions`, a new booking or the one the address names (`?booking=…`), English/German, its DOM events |
+| [`static/form.html`](static/form.html) | put `<os-booking-form>` on a plain page: a workspace picker from `GET /v1/workspaces?include=actions`, a new booking or the booking or series the address names (`?booking=…`, `?series=…`), English/German, its DOM events |
 | [`static/plugin-ui.js`](static/plugin-ui.js) | write a UI plugin: for `<os-timeline>`, a line under a bar's name and in its tooltip, an item in the booking menu that opens a dialog and calls the plugin's routes; for `<os-booking-form>`, an editor for the plugin's field type `demo.ticket`; texts in English and German. Both pages load it unless their address says `?ui-plugins=off` |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
 
@@ -206,6 +206,14 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   under the field ("A ticket looks like ABC-123") before you save, and `APO-12` is saved. The address then names the
   booking, so reloading opens it again. With `?ui-plugins=off`, the ticket shows as JSON text (`"APO-12"`), with a note
   that its editor isn't installed, and saving keeps it as it was.
+- **Repeating bookings:** signed in as Bob, draw a booking on Microscope 1 in Lab equipment and pick Weekly in its
+  Repeat section: the form lists the dates it would make, and names any that collide with a booking already there, with
+  the reason. "Don't save" refuses the whole series; "Skip those dates" saves the rest, and the timeline shows them.
+  Signed in as Alice, double-click a date of the microscopy training: it opens on its own, with a note that it's part of
+  a series, and a change there changes that date only. "Edit the series" opens the series: a new description changes
+  every date that hasn't started; ticking another weekday says, before you save, that the series ends and a new one
+  starts with the new schedule. Signed in as Dana, the series opens read-only. On the form's own page, `?series=…` opens
+  a series.
 - **The UI plugin:** in Projects, each allocation's ticket shows under its name and in its tooltip. Right-click a
   booking and pick "Comments…": a dialog lists its comments and adds one. Chris, a viewer there, reads them, but adding
   one is refused with the server's reason. Open the page with `?ui-plugins=off` to see the timeline without it: no

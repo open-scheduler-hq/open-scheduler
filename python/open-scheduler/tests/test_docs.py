@@ -156,3 +156,17 @@ def test_the_guide_tells_hosts_about_the_form_what_the_m5_spec_asks() -> None:
         assert f"| `{action}` |" in guide  # §3.2: the list of actions gains them
     assert "hides those parts of the UI, and nothing more" in guide  # §3.2: what a strict `authorize` hides
     assert "`view_private`" in section  # §3.3
+
+
+def test_the_guide_tells_hosts_about_series_in_the_form() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
+    assert "### Repeating bookings" in section  # M5 spec §7
+    assert "| `series` |" in section  # the attribute that opens a series
+    for event in ("os-series-saved", "os-series-deleted"):
+        assert f"| `{event}` |" in section
+    for words in ("If some dates collide", "Skip those dates", "Edit the series", "a new series"):
+        assert words in section  # §7.2, §7.3
+    rest = guide[guide.index("## The REST API") :]
+    assert "`POST /v1/series?dry_run=true`" in rest and "`PATCH /v1/series/{id}?dry_run=true`" in rest  # §7.1
+    assert "`series_allowed`" in rest  # §7.1

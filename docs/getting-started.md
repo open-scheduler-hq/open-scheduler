@@ -1842,6 +1842,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 | `api-base` | where you mounted the API (required) | |
 | `workspace` | the workspace's id (required) | |
 | `booking` | the booking to open; without it, the form makes a new one | |
+| `series` | a series to open instead (see "Repeating bookings" below) | |
 | `booking-type` | a new booking's type | the workspace's first |
 | `resources` | a new booking's resources: ids, separated by commas | none |
 | `start` | a new booking's start: ISO 8601 with its offset, such as `2026-12-14T09:00:00+01:00` | now, on the type's grid |
@@ -1862,6 +1863,8 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 |---|---|
 | `os-booking-saved` | `{ booking, warnings, created }`: Save, or a status button such as Approve; the form then shows the saved booking |
 | `os-booking-deleted` | `{ id }` |
+| `os-series-saved` | `{ series, created }`: a new series, a change to one (after a schedule change, `series` is the new series), or a series' status button; `series` holds its bookings and the dates it skipped |
+| `os-series-deleted` | `{ id }`: the series and its dates that hadn't started are gone |
 | `os-close` | `{}`: the user pressed Close; nothing was saved since the last `os-booking-saved`. In the timeline's dialog, Escape closes the form too |
 | `os-error` | `{ problem, message }`: the form couldn't load, e.g. the booking is gone |
 
@@ -1923,6 +1926,39 @@ may do there, from `book`, `book_others`, `approve`, `override` and `admin`; it 
 `user`, and, in each booking's `allowed`, `view_private` where the type has private fields and the user may see them.
 These are hints for the UI, each asked of your `authorize` hook (section 9); every write is still checked as before.
 
+### Repeating bookings
+
+A new booking, and a series (section 7), show a **Repeat** section after the description:
+
+| Choice | Rule |
+|---|---|
+| Doesn't repeat | none: a single booking |
+| Daily, every N days | `FREQ=DAILY;INTERVAL=N` |
+| Weekly on the days ticked, every N weeks | `FREQ=WEEKLY;INTERVAL=N;BYDAY=…` |
+| Monthly on day D | `FREQ=MONTHLY;BYMONTHDAY=D` |
+| Custom rule | the rule as text, for any rule section 7 accepts |
+
+- **The end:** after a number of times (`COUNT`), or on a date (`UNTIL`, the last day in the series' zone). A series
+  needs one. A new series' days are in the workspace's zone, as the server reads them.
+- **If some dates collide:** "Don't save" (`on_conflict: fail`, the default) refuses the whole series; "Skip those
+  dates" (`skip`) saves the others.
+- **The check** is a dry run of the series. It lists the dates the series would make, each skipped date with its
+  reason, and each warning once; after a `series.rejected`, each refused date with its reason. Save makes the series
+  with `POST /v1/series`.
+- **A series** opens with the `series` attribute, or from one of its bookings with "Edit the series". Its type can't
+  change. The form sends only what changed, with `PATCH /v1/series/{id}`. A change to the fields, the description, the
+  resources or "For" changes every date that hasn't started. A change to the schedule (the rule, the times, the
+  dates) ends the series before its next date and starts a new series there with the new schedule: the form says so
+  before you save, and then holds the new series. A rule the choices can't show stays as text, and is sent back only
+  if you edit it.
+- **The buttons** follow the timeline read's `series_allowed`: Approve and Decline, "Cancel the series", and "Delete the
+  series", which asks first and deletes the dates that haven't started.
+- **A booking of a series** opens on its own, with a note that it's part of a series: a change there changes that date
+  only (section 7).
+
+`<os-timeline>` reads its range again after the form saves or deletes a series, and dispatches the form's
+`os-series-saved` and `os-series-deleted` itself.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
@@ -1937,12 +1973,18 @@ These are hints for the UI, each asked of your `authorize` hook (section 9); eve
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as
   `booking.conflict`. `@open-scheduler/core` turns them into English or German messages.
 - Every booking has a `version`, which is also its `ETag`. Send `If-Match: "3"` with a `PATCH` or `DELETE` to change it
-  only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`.
+  only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`. Series work the same way.
+- `?dry_run=true` checks a write and keeps nothing: `POST /v1/bookings?dry_run=true`,
+  `PATCH /v1/bookings/{id}?dry_run=true`, `POST /v1/series?dry_run=true` and `PATCH /v1/series/{id}?dry_run=true`
+  answer what the write would, as 200 and without an `ETag`.
+- The timeline read's `allowed` says what the user may do with each booking in it, and `series_allowed` what they may
+  do with each series that has a booking in it: `update`, `delete`, `cancel` and `approve`, each asked of your
+  `authorize` hook on the series' template.
 
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
 [its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md),
-M3's in [its spec](specs/2026-12-03-m3-permissions-events.md), and M4's in
-[its spec](specs/2026-12-03-m4-plugins-data-out.md).
+M3's in [its spec](specs/2026-12-03-m3-permissions-events.md), M4's in
+[its spec](specs/2026-12-03-m4-plugins-data-out.md), and M5's in [its spec](specs/2026-12-05-m5-ui-depth.md).
 
 ## Working on Open Scheduler
 
