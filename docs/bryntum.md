@@ -573,6 +573,37 @@ tree row would change the tree that drops and filters work on). It uses only wha
 - **Rows are wider than the viewport.** A row's element spans the whole time axis (with infinite scroll, thousands of
   pixels to the left): positions come from `getCoordinateFromDate`, as for the ranges, never from the row's box.
 
+## Language, phones, touch and themes (M5 part F)
+
+- **Bryntum's locales for English:** `En` (weeks from Sunday, month before day) and `EnGb` (Monday, day before month)
+  ship in Community, for core, grid, scheduler and calendar. A locale's `weekStartDay` is only its default: Bryntum
+  knows three first days, so `<os-timeline>`, `<os-calendar>` and every `DateField` picker get the tag's own
+  (`en-IN` writes the day first but starts on Sunday).
+- **What `Intl` says in Chromium:** `Intl.Locale('en-GB').getWeekInfo().firstDay` is 1, `en-IN` and `en` 7,
+  `en-US-u-fw-mon` 1. The pseudo-locale `en-XA` is the world's default, 1, and formats dates as plain `en`. Firefox has
+  neither `getWeekInfo()` nor `weekInfo`, hence our table.
+- **Touch, in a shadow root (Playwright, 390 × 844, `hasTouch`, CDP touch events):**
+
+  | Gesture | What Bryntum does |
+  |---|---|
+  | Tap on a bar | `pointerdown`/`pointerup` and a `click` whose `pointerType` is `touch`: `eventClick`, and the bar is selected. No `dblclick` |
+  | Tap on an empty spot | no `click` at all, so nothing happens |
+  | Hold 700 ms (`EventHelper.longPressTime`) | a synthesized `contextmenu` on the touched element: `eventContextMenu`, then the booking menu |
+  | Hold 200 ms (`DragHelper.touchStartDelay`), then move | a drag: `beforeEventDrag`, `eventDragStart`, `eventDrop` on release |
+  | Move at once | the view scrolls |
+
+  The synthesized `contextmenu` isn't `composed`: it never reaches the page's `document`, so listen inside the shadow
+  root. Bryntum sets its touch listeners on every document root (the shadow root and the page). A probe right after
+  other touches once saw neither the menu nor the drag, and a fresh page saw both: tests start each gesture on a quiet
+  page.
+- **Themes.** `svalbard-light.css` and `svalbard-dark.css` set fixed colors and `--b-widget-color-scheme` (`light`,
+  `dark`). `svalbard.css` uses `light-dark()` pairs and doesn't set it, and `.b-widget` takes `color-scheme:
+  var(--b-widget-color-scheme)`. So with `svalbard.css` alone a widget inherits the page's `color-scheme` (`normal`
+  means light), whatever the system says. With `:host { color-scheme: var(--b-widget-color-scheme, light dark) }`
+  it follows `prefers-color-scheme` both ways. Each file scopes its variables to `:root, :host`, so two elements on
+  one page can show two themes. Swapping the theme's sheet in `adoptedStyleSheets` repaints at once, with no refresh.
+  Our own colors don't follow by themselves: they need dark values of their own.
+
 ## Where to look things up
 
 - API docs: <https://bryntum.com/docs/> (for example
@@ -611,3 +642,4 @@ tree row would change the tree that drops and filters work on). It uses only wha
 | 2026-12-05 | 8.0.2 | M5 part D: `<os-calendar>` and `<os-list>` in the demo; Calendar's `eventRenderer` in `modeDefaults` returning a DomConfig, `eventTooltip`'s `renderer` and tools, `listRangeMenu: null`, `allDay` for whole days, `weekStartDay`; Grid's FilterBar with our filter and live rows; drags refused and accepted, drawing, a change during a drag (412) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a returned string is HTML-encoded; the tooltip's Delete removes the record without the server; the agenda's gear changes its range; a timed entry of whole days shows as a block in each day |
 | 2026-12-05 | 8.0.2 | M5 part E spike: `resourceMargin` set to `{ start: 10, end: 18 }`, `null` and `{ start: 10, end: 10 }` at runtime; a 14 px child at the bottom of every row's `.os-ranges` layer, group rows included; the schedule tooltip's `getText` over it and over a group row; `refreshRows()` after it | Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as in "The utilization strip (M5 part E)".** Found: `null` keeps the old margin; the tip's text isn't asked again within a row unless the time changes |
 | 2026-12-05 | 8.0.2 | M5 part E review fix: the schedule tooltip's `hoverTip.getHtml` wrapped per pointer move; `lastResourceId` reset when the strip's bucket or the range under the pointer changes | Playwright against the e2e host, `zone=America/New_York` (`utilization.spec.ts`) | **As in "Making the tip's text again".** The tip's text follows the bucket inside one resolution step |
+| 2026-12-05 | 8.0.2 | M5 part F spike: touch gestures on `<os-timeline>` (tap, tap on empty, hold, hold and move, swipe) in a 390 px page with touch; `svalbard.css`, `svalbard-dark.css` and a `color-scheme` rule adopted at runtime under `emulateMedia`; `Intl` week data and the `en-XA` format | Throwaway Playwright script against the demo host, headless Chromium, CDP touch events; listeners on the scheduler through `globalThis.bryntum.query` | **As above.** Found: the long-press `contextmenu` isn't composed; `svalbard.css` needs a `color-scheme` from us to follow the system |
