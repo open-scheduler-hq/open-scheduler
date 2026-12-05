@@ -22,6 +22,11 @@ import type {
   OtherWorkspace,
   PrivateBooking,
   Problem,
+  Series,
+  SeriesAction,
+  SeriesInput,
+  SeriesPatch,
+  SeriesWrite,
   Timeline,
   Warning,
   Workspace,
@@ -48,6 +53,9 @@ export interface Failure {
 
 export type EditResult = { ok: true; booking: BookingWrite; warnings: Warning[] } | Failure;
 export type RemoveResult = { ok: true; id: string } | Failure;
+/** A series write: the series (the new one after a schedule change), its occurrences and those it skipped. */
+export type SeriesResult = { ok: true; series: SeriesWrite } | Failure;
+export type SeriesReadResult = { ok: true; series: Series } | Failure;
 export type StatusAction = 'approve' | 'decline' | 'cancel';
 
 /**
@@ -118,6 +126,11 @@ const MAX_WINDOW_MS = 400 * 24 * HOUR_MS;
  * type has some, as the server does) unless `sees` says the host hides them (`seesPrivate`). Approving it needs more,
  * so it waits for that load.
  */
+/** What the user may do with a series they made, until a load asks the server (as `makerAllowed` for a booking). */
+export function seriesMakerAllowed(): SeriesAction[] {
+  return ['update', 'delete', 'cancel'];
+}
+
 export function makerAllowed(type: Pick<BookingType, 'field_defs'> | undefined, sees = true): BookingAction[] {
   const made: BookingAction[] = ['update', 'delete', 'cancel'];
   const hasPrivate = (type?.field_defs ?? []).some((def) => def.private === true);
@@ -200,6 +213,8 @@ export class TimelineController {
   #bookings = new Map<string, Booking>();
   #types = new Map<string, BookingType>();
   #allowed = new Map<string, readonly BookingAction[]>();
+  /** What the user may do with each series: the last load's `series_allowed`, and what writes since gave. */
+  #seriesAllowed = new Map<string, readonly SeriesAction[]>();
   #privates = new Map<string, PrivateBooking>();
   #others = new Map<string, OtherShown>();
   /** The resources of the workspace's tree, from the last load. */
@@ -310,6 +325,7 @@ export class TimelineController {
     this.#bookings = new Map(timeline.bookings.map((booking) => [booking.id, booking]));
     this.#types = new Map(timeline.booking_types.map((type) => [type.id, type]));
     this.#allowed = new Map(timeline.bookings.map((booking) => [booking.id, timeline.allowed[booking.id] ?? []]));
+    this.#seriesAllowed = new Map(Object.entries(timeline.series_allowed ?? {}));
     this.#workspace = timeline.workspace;
     this.#workspaceZone = timeline.workspace.time_zone;
     this.#read = timeline;
@@ -681,6 +697,114 @@ export class TimelineController {
       this.#forget(booking.id, booking.version, new Changes());
     }
     return { ok: true, booking, shown };
+  }
+
+  /**
+   * Creates a series (M2 spec §7.3), or checks one (`dryRun`). The controller keeps none of its occurrences: a view
+   * reloads after a series write (M5 part B's ruling), which also brings what the write removed.
+   */
+  async createSeries(input: SeriesInput, options: WriteOptions = {}): Promise<SeriesResult> {
+    const { dryRun = false, signal } = options;
+    const result = await this.#seriesWrite(() =>
+      this.client.POST('/v1/series', {
+        params: { query: dryRun ? { dry_run: true } : {} },
+        body: input,
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    if (result.ok && !dryRun) this.#seriesAllowed.set(result.series.id, seriesMakerAllowed());
+    return result;
+  }
+
+  /**
+   * Changes a series (M2 spec §7.4) against `options.version`, the version the user saw; or checks the change. A
+   * schedule change answers a new series, which keeps the old one's rights until the next load.
+   */
+  async updateSeries(id: string, patch: SeriesPatch, options: WriteOptions = {}): Promise<SeriesResult> {
+    const { dryRun = false, signal, version } = options;
+    const result = await this.#seriesWrite(() =>
+      this.client.PATCH('/v1/series/{series_id}', {
+        params: { path: { series_id: id }, query: dryRun ? { dry_run: true } : {}, header: ifMatch(version) },
+        body: patch,
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    if (result.ok && !dryRun && result.series.id !== id) {
+      this.#seriesAllowed.set(result.series.id, this.seriesAllowed(id));
+    }
+    return result;
+  }
+
+  async getSeries(id: string): Promise<SeriesReadResult> {
+    let answer: Answer<Series>;
+    try {
+      answer = await this.client.GET('/v1/series/{series_id}', { params: { path: { series_id: id } } });
+    } catch (error) {
+      return failure(networkProblem(error));
+    }
+    if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
+    return { ok: true, series: answer.data };
+  }
+
+  /** Deletes a series' occurrences that haven't started, and the series (M2 spec §7.4). */
+  async removeSeries(id: string, options: VersionOption = {}): Promise<RemoveResult> {
+    let answer: Answer<unknown>;
+    try {
+      answer = await this.client.DELETE('/v1/series/{series_id}', {
+        params: { path: { series_id: id }, header: ifMatch(options.version) },
+      });
+    } catch (error) {
+      return failure(networkProblem(error));
+    }
+    if (!answer.response.ok) return failure(problemFromResponse(answer.response, answer.error));
+    this.#seriesAllowed.delete(id);
+    return { ok: true, id };
+  }
+
+  /** Approves every requested occurrence that hasn't started. */
+  approveSeries(id: string, comment?: string, options: VersionOption = {}): Promise<SeriesResult> {
+    return this.#actOnSeries('approve', id, comment, options.version);
+  }
+
+  /** Declines every requested occurrence that hasn't started. */
+  declineSeries(id: string, comment?: string, options: VersionOption = {}): Promise<SeriesResult> {
+    return this.#actOnSeries('decline', id, comment, options.version);
+  }
+
+  /** Cancels every requested or confirmed occurrence that hasn't started. */
+  cancelSeries(id: string, comment?: string, options: VersionOption = {}): Promise<SeriesResult> {
+    return this.#actOnSeries('cancel', id, comment, options.version);
+  }
+
+  /** What the user may do with a series: the last load's answer, else what a write since gave; else nothing. */
+  seriesAllowed(id: string): readonly SeriesAction[] {
+    return this.#seriesAllowed.get(id) ?? [];
+  }
+
+  async #actOnSeries(action: StatusAction, id: string, comment?: string, version?: number): Promise<SeriesResult> {
+    const text = comment?.trim() ?? '';
+    const init = {
+      params: { path: { series_id: id }, header: ifMatch(version) },
+      ...(text === '' ? {} : { body: { comment: text } }),
+    };
+    return this.#seriesWrite(
+      {
+        approve: () => this.client.POST('/v1/series/{series_id}/approve', init),
+        decline: () => this.client.POST('/v1/series/{series_id}/decline', init),
+        cancel: () => this.client.POST('/v1/series/{series_id}/cancel', init),
+      }[action],
+    );
+  }
+
+  async #seriesWrite(send: () => Promise<Answer<SeriesWrite>>): Promise<SeriesResult> {
+    let answer: Answer<SeriesWrite>;
+    try {
+      answer = await send();
+    } catch (error) {
+      return failure(networkProblem(error));
+    }
+    if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
+    return { ok: true, series: answer.data };
   }
 
   /** Sends a write; remembers what it saved (not what a dry run checked). */
