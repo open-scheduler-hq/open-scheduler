@@ -232,6 +232,33 @@ export async function center(locator: Locator): Promise<Point> {
   return { x: x + width / 2, y: y + height / 2 };
 }
 
+/** The bars a resource's row shows: Bryntum keeps a removed bar's element for reuse, marked `b-released`. */
+export async function rowBars(page: Page, resource: string): Promise<Locator> {
+  const resourceId = await rowId(page, resource);
+  return page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${resourceId}"]:not(.b-released)`);
+}
+
+/**
+ * A bar's center once the timeline has stopped moving bars. A bar added or removed lays its row out again a frame or
+ * more later, animated for 200 ms (`b-animating`): a bar measured before then is where it was, and a drag from there
+ * starts beside it.
+ */
+export async function stillCenter(page: Page, locator: Locator): Promise<Point> {
+  let last: Point | undefined;
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const moving = await page.locator('os-timeline .b-animating').count();
+      const now = await center(locator);
+      const still = moving === 0 && last !== undefined && now.x === last.x && now.y === last.y;
+      last = now;
+      return still;
+    })
+    .toBe(true);
+  if (!last) throw new Error('not on screen');
+  return last;
+}
+
 export async function drag(page: Page, from: Point, to: Point): Promise<void> {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();

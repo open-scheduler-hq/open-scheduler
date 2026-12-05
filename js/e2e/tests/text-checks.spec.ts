@@ -17,8 +17,10 @@ import {
   openPage,
   resourceId,
   row,
+  rowBars,
   sheet,
   sheetForm,
+  stillCenter,
   stripCell,
   toast,
   workspaceId,
@@ -109,14 +111,18 @@ async function timelineTour(page: Page, language: Language): Promise<Tour> {
   await pressEscape(page);
   await expect(sheet(page)).toHaveCount(0);
 
+  const bars = await rowBars(page, 'Microscope 1');
+  const shown = await bars.count();
   const monday = await center(target); // where the bar is now: the form may have scrolled the view
   await page.mouse.dblclick(monday.x - DAY, monday.y);
   await expect(sheetForm(page).locator('h2')).toBeVisible();
   await tour.look('new booking’s form');
   await pressEscape(page);
   await expect(sheet(page)).toHaveCount(0);
+  // The double-clicked bar goes once the sheet has closed, and Cell imaging moves back up the row it shared.
+  await expect(bars).toHaveCount(shown);
 
-  const before = await center(target);
+  const before = await stillCenter(page, target);
   await drag(page, before, { x: before.x + DAY, y: before.y }); // on Wednesday the microscope kit has it
   await expect(toast(page).first()).toBeVisible();
   await tour.look('refused drag’s toast');

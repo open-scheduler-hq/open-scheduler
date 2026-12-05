@@ -1,4 +1,4 @@
-import { BookingForm, Timeline } from '@open-scheduler/react';
+import { BookingForm, Timeline, type TimelineProps } from '@open-scheduler/react';
 import { useEffect, useState } from 'react';
 import { type DemoUser, readSession, readWorkspaces, type Session, signIn, signOut, type Workspace } from './demo';
 
@@ -8,6 +8,20 @@ const API = '/scheduler';
 function isoDay(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+type View = NonNullable<TimelineProps['view']>;
+
+/**
+ * Whether `day` is in the period of `view` that the timeline names by `date`, its first day (`os-view-change`): the
+ * same year, month or day, or the 7 days of the week from `date`. Both are `YYYY-MM-DD` in the timeline's zone.
+ */
+function samePeriod(view: View, date: string, day: string): boolean {
+  if (view === 'year') return date.slice(0, 4) === day.slice(0, 4);
+  if (view === 'month') return date.slice(0, 7) === day.slice(0, 7);
+  if (view === 'day') return date === day;
+  const days = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000);
+  return days >= 0 && days < 7;
 }
 
 export function App() {
@@ -79,6 +93,7 @@ function Planner({ user, onSignOut, onSignedOut }: PlannerProps) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState('');
   const [day, setDay] = useState(() => isoDay(new Date()));
+  const [view, setView] = useState<View>('month');
   const [booking, setBooking] = useState(false);
   const [status, setStatus] = useState('');
 
@@ -146,9 +161,15 @@ function Planner({ user, onSignOut, onSignedOut }: PlannerProps) {
             workspace={workspace.id}
             locale={navigator.language}
             theme="auto"
+            view={view}
             date={day}
-            // The toolbar's Back, Forward and Today move the day too.
-            onViewChange={(event) => setDay(event.detail.date)}
+            // The toolbar's view picker, Back, Forward and Today move the view and the day too. The timeline names its
+            // period by the period's first day, so a day in the period stays as picked: a new booking starts on it.
+            onViewChange={(event) => {
+              const { view, date } = event.detail;
+              setView(view);
+              setDay((picked) => (samePeriod(view, date, picked) ? picked : date));
+            }}
             onError={(event) => {
               if (event.detail.problem.status === 401) onSignedOut();
               else setStatus(event.detail.message);
@@ -169,7 +190,7 @@ function Planner({ user, onSignOut, onSignedOut }: PlannerProps) {
             workspace={workspace.id}
             locale={navigator.language}
             theme="auto"
-            // A new booking starts at 9 on the day the timeline shows (the type's grid may round it, e.g. to the day).
+            // A new booking starts at 9 on the day picked (the type's grid may round it, e.g. to the day).
             start={`${day}T09:00`}
             onBookingSaved={() => {
               setBooking(false);

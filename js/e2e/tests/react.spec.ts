@@ -5,7 +5,7 @@
  * test uses.
  */
 import { expect, type Page, test } from '@playwright/test';
-import { type Booking, PROJECTS_ROWS, rowId, treeRows } from './helpers';
+import { type Booking, nextWrite, PROJECTS_ROWS, rowId, treeRows } from './helpers';
 
 /** The example's own server (playwright.config.ts): `vite preview`, which proxies the demo host. */
 const EXAMPLE = `http://127.0.0.1:${process.env.OS_E2E_REACT_PORT}`;
@@ -14,6 +14,34 @@ async function signIn(page: Page, user: string): Promise<void> {
   await page.goto(`${EXAMPLE}/`);
   await page.getByRole('button', { name: user, exact: true }).click();
   await expect(page.getByText(`Signed in as ${user}`)).toBeVisible();
+}
+
+/** What `os-view-change` tells the page. */
+interface ViewChange {
+  view: string;
+  date: string;
+}
+
+/**
+ * The detail of the timeline's next `os-view-change` with `view` (when given) and a date starting with `date`, once
+ * the page has had two frames to act on it (the example sets its own state from it, and React renders that a task
+ * later).
+ */
+function viewChange(page: Page, want: { view?: string; date?: string }): Promise<ViewChange> {
+  return page.evaluate(
+    (want) =>
+      new Promise<ViewChange>((done) => {
+        const timeline = document.querySelector('os-timeline');
+        const heard = (event: Event) => {
+          const { view, date } = (event as CustomEvent<ViewChange>).detail;
+          if ((want.view && view !== want.view) || !date.startsWith(want.date ?? '')) return;
+          timeline?.removeEventListener('os-view-change', heard);
+          requestAnimationFrame(() => requestAnimationFrame(() => done({ view, date })));
+        };
+        timeline?.addEventListener('os-view-change', heard);
+      }),
+    want,
+  );
 }
 
 test('done-when 17: the React example signs in, shows Projects with Alice’s bars, and books from its dialog', async ({
@@ -29,8 +57,29 @@ test('done-when 17: the React example signs in, shows Projects with Alice’s ba
   const alice = await rowId(page, 'Alice');
   await expect(timeline.locator(`.b-sch-event-wrap[data-resource-id="${alice}"]`).first()).toBeVisible();
 
-  // A booking from the dialog, on the day the timeline shows.
-  await page.getByRole('banner').getByLabel('Day').fill('2027-11-08');
+  // The timeline shows the month around the day picked and reports the month's first; the picker keeps the day, also
+  // one late in the month that the 1400 px view doesn't reach.
+  const day = page.getByRole('banner').getByLabel('Day');
+  let reported = viewChange(page, { date: '2027-08' });
+  await day.fill('2027-08-31');
+  expect((await reported).date).toBe('2027-08-01');
+  await expect(timeline.locator('.os-period')).toHaveText('August 2027');
+  expect(await day.inputValue()).toBe('2027-08-31');
+
+  // The timeline's own view picker: Day stays Day.
+  const view = timeline.getByRole('combobox', { name: 'View' });
+  reported = viewChange(page, { view: 'day' });
+  await view.selectOption({ label: 'Day' });
+  await reported;
+  expect(await view.inputValue()).toBe('day');
+
+  // A booking from the dialog, on the day picked, which the day view shows (not the 1st of November, All Saints' Day,
+  // when Alice is away).
+  reported = viewChange(page, { view: 'day', date: '2027-11-08' });
+  await day.fill('2027-11-08');
+  await reported;
+  expect(await view.inputValue()).toBe('day');
+  expect(await day.inputValue()).toBe('2027-11-08');
   await page.getByRole('button', { name: 'New booking' }).click();
   const dialog = page.locator('dialog[open]');
   const form = dialog.locator('os-booking-form');
@@ -42,10 +91,7 @@ test('done-when 17: the React example signs in, shows Projects with Alice’s ba
     .locator('input')
     .check();
   await form.locator('[name="description"]').fill('Booked from React');
-  const written = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/scheduler/v1/bookings',
-  );
+  const written = nextWrite(page, 'POST');
   await form.locator('[name="save"]').click();
   const response = await written;
   expect(response.status(), await response.text()).toBe(201);
