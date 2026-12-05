@@ -401,6 +401,8 @@ def _(frank: TestClient, s: Seed) -> None:
     assert [b["fields"] for b in timeline["others"]] == [{}]  # the training, without its topic
     assert timeline["busy"] != []  # the checkup
     assert set(timeline["allowed"]) == {b["id"] for b in timeline["bookings"]}
+    people = {id for b in timeline["bookings"] for id in (b["created_by"], b["booked_for"]) if id is not None}
+    assert {user["id"] for user in timeline["users"]} <= people
 
 
 # --- resource types, resources and calendars: tenant-wide, Frank only reads -------------------------------------
@@ -553,6 +555,12 @@ def _(frank: TestClient, s: Seed) -> None:
 def _(frank: TestClient, s: Seed) -> None:
     clinic = ask(frank, "GET", "/bookings", status=200, params={"workspace_id": s.clinic, **WINDOW})
     assert s.meeting_booking in ids(clinic)
+    # The names and what Frank may do cover the bookings he sees, and nobody only private data names (Zed).
+    named = ask(
+        frank, "GET", "/bookings", status=200, params={"workspace_id": s.clinic, **WINDOW, "include": "allowed,users"}
+    )
+    assert set(named["allowed"]) == set(ids(named))
+    assert ZED not in {user["id"] for user in named["users"]}
     assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(clinic))
     assert ask(frank, "GET", "/bookings", status=200, params={"workspace_id": s.lab, **WINDOW})["items"] != []
     in_series = {"workspace_id": s.clinic, "series_id": s.private_series, **WINDOW}

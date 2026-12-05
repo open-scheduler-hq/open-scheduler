@@ -1207,6 +1207,14 @@ class BookingOut(_Out):
     recurrence_id: datetime | None  # an occurrence's start as the rule produced it
 
 
+class BookingPage(Page[BookingOut]):
+    """A page of bookings; with `include=allowed`, what the user may do with each (as the timeline says), and with
+    `include=users`, the names of their people (M5 spec §12.4, §12.5)."""
+
+    allowed: dict[uuid.UUID, list[BookingAction]] | None = None
+    users: list[UserOut] | None = None
+
+
 class WarningOut(_Out):
     """`overridden`: the finding would have rejected the booking, which `override_rules` saved anyway (M3 spec
     §3.7)."""
@@ -1534,6 +1542,8 @@ class TimelineOut(_Out):
     actions: list[WorkspaceAction]  # what the host's hook allows in the workspace
     allowed: dict[uuid.UUID, list[BookingAction]]  # for each booking listed, what the hook allows on it
     series_allowed: dict[uuid.UUID, list[SeriesAction]]  # for each series with an occurrence listed (M5 spec §7.1)
+    # The names of the people of `bookings` (creators and booked for) the host's `get_user` knows (M5 spec §12.5)
+    users: list[UserOut]
     last_seq: int  # the log's last seq, read first: the timeline holds at least the events up to it (M3 spec §6.1)
 
 

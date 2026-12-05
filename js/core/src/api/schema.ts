@@ -373,7 +373,9 @@ export interface paths {
          * List Bookings
          * @description A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one
          *     of `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.
-         *     Every status by default.
+         *     Every status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook
+         *     allows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and
+         *     people booked for, from the host's `get_user`.
          */
         get: operations["list_bookings"];
         put?: never;
@@ -1677,6 +1679,23 @@ export interface components {
             /** Recurrence Id */
             recurrence_id: string | null;
         };
+        /**
+         * BookingPage
+         * @description A page of bookings; with `include=allowed`, what the user may do with each (as the timeline says), and with
+         *     `include=users`, the names of their people (M5 spec §12.4, §12.5).
+         */
+        BookingPage: {
+            /** Items */
+            items: components["schemas"]["BookingOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Allowed */
+            allowed?: {
+                [key: string]: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
+            } | null;
+            /** Users */
+            users?: components["schemas"]["UserOut"][] | null;
+        };
         /** BookingPatch */
         BookingPatch: {
             /** Booking Type Id */
@@ -2764,13 +2783,6 @@ export interface components {
         Page_BlockedPeriodOut_: {
             /** Items */
             items: components["schemas"]["BlockedPeriodOut"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
-        /** Page[BookingOut] */
-        Page_BookingOut_: {
-            /** Items */
-            items: components["schemas"]["BookingOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -4056,6 +4068,8 @@ export interface components {
             series_allowed: {
                 [key: string]: ("update" | "delete" | "cancel" | "approve")[];
             };
+            /** Users */
+            users: components["schemas"]["UserOut"][];
             /** Last Seq */
             last_seq: number;
         };
@@ -6955,6 +6969,8 @@ export interface operations {
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */
                 cursor?: string | null;
+                /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
+                include?: string | null;
             };
             header?: never;
             path?: never;
@@ -6968,7 +6984,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_BookingOut_"];
+                    "application/json": components["schemas"]["BookingPage"];
                 };
             };
             /** @description Unauthorized */

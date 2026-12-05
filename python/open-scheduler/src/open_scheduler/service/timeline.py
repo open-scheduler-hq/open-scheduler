@@ -73,6 +73,7 @@ from .convert import (
     workspace_out,
 )
 from .series import series_actions, template_draft
+from .users import name_users
 from .visibility import Visibility, private_block
 
 __all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place", "workspace_actions"]
@@ -300,6 +301,8 @@ def build_timeline(
                 series.id: series_actions(ctx, template_draft(series, ctx.plugins.field_types))
                 for series in _listed_series(s, listed)
             },
+            # Only `bookings`' people: private blocks and other workspaces' bookings name nobody (M5 spec §12.5).
+            users=name_users(ctx.hooks, ctx.tenant_id, (id for b in listed for id in (b.created_by, b.booked_for))),
             last_seq=last_seq,
         )
 

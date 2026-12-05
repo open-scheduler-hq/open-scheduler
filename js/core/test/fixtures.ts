@@ -175,6 +175,7 @@ export function timeline(): Timeline {
     actions: ['book', 'admin'],
     allowed: { [B1]: ['update', 'delete', 'cancel'] },
     series_allowed: {},
+    users: [],
     last_seq: 0,
   };
 }

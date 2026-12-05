@@ -197,7 +197,7 @@ def test_a_booking_the_user_may_not_view_is_403_and_left_out_of_lists(client: Te
     listed = call(
         client, "GET", "/bookings", status=200, params={"workspace_id": room.workspace, "from": at(0), "to": at(23)}
     )
-    assert listed == {"items": [], "next_cursor": None}
+    assert listed == {"items": [], "next_cursor": None, "allowed": None, "users": None}  # no `include`: no maps
     hooks.deny = set()
     assert call(client, "GET", f"/bookings/{booking['id']}", status=200)["id"] == booking["id"]
 

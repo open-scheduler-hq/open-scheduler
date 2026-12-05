@@ -9,6 +9,7 @@ from fastapi import Query, Response
 from ...schemas import (
     BookingIn,
     BookingOut,
+    BookingPage,
     BookingPatch,
     BookingStatusName,
     BookingWrite,
@@ -20,11 +21,13 @@ from ..routing import (
     Cursor,
     ExternalIdFilter,
     IfMatch,
+    Include,
     Limit,
     OptionalTimeFrom,
     OptionalTimeTo,
     Session,
     expected_version,
+    included,
     make_router,
     no_content,
     problems,
@@ -62,10 +65,13 @@ def list_bookings(
     series_id: SeriesFilter = None,
     limit: Limit = 100,
     cursor: Cursor = None,
-) -> Page[BookingOut]:
+    include: Include = None,
+) -> BookingPage:
     """A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one
     of `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.
-    Every status by default."""
+    Every status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook
+    allows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and
+    people booked for, from the host's `get_user`."""
     return s.bookings.list(
         workspace_id,
         start=start,
@@ -75,6 +81,7 @@ def list_bookings(
         series_id=series_id,
         limit=limit,
         cursor=cursor,
+        include=included(include, ("allowed", "users")),
     )
 
 

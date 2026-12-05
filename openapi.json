@@ -781,6 +781,75 @@
         ],
         "title": "BookingOut"
       },
+      "BookingPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BookingOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "allowed": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "update",
+                      "delete",
+                      "cancel",
+                      "approve",
+                      "view_private"
+                    ]
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UserOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "BookingPage",
+        "description": "A page of bookings; with `include=allowed`, what the user may do with each (as the timeline says), and with\n`include=users`, the names of their people (M5 spec §12.4, §12.5)."
+      },
       "BookingPatch": {
         "properties": {
           "booking_type_id": {
@@ -3710,33 +3779,6 @@
           "items"
         ],
         "title": "Page[BlockedPeriodOut]"
-      },
-      "Page_BookingOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/BookingOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "Page[BookingOut]"
       },
       "Page_BookingTypeOut_": {
         "properties": {
@@ -7297,6 +7339,13 @@
             "type": "object",
             "title": "Series Allowed"
           },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/UserOut"
+            },
+            "type": "array",
+            "title": "Users"
+          },
           "last_seq": {
             "type": "integer",
             "title": "Last Seq"
@@ -7321,6 +7370,7 @@
           "actions",
           "allowed",
           "series_allowed",
+          "users",
           "last_seq"
         ],
         "title": "TimelineOut",
@@ -11779,7 +11829,7 @@
           "bookings"
         ],
         "summary": "List Bookings",
-        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default.",
+        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.",
         "operationId": "list_bookings",
         "parameters": [
           {
@@ -11925,6 +11975,25 @@
               "title": "Cursor"
             },
             "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4).",
+              "title": "Include"
+            },
+            "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4)."
           }
         ],
         "responses": {
@@ -11933,7 +12002,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_BookingOut_"
+                  "$ref": "#/components/schemas/BookingPage"
                 }
               }
             }

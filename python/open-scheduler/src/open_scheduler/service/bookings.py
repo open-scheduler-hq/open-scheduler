@@ -9,7 +9,7 @@ before the check, so autoflush can't leak the new values into the queries the ch
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -20,7 +20,16 @@ from ..engine.fields import Issue, kept_values, visible_values
 from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, transition, updated_status
 from ..errors import NotFound, Stale, ValidationFailed
 from ..ids import uuid7
-from ..schemas import BookingIn, BookingOut, BookingPatch, BookingWrite, Page, StatusChangeOut, WarningOut
+from ..schemas import (
+    BookingIn,
+    BookingOut,
+    BookingPage,
+    BookingPatch,
+    BookingWrite,
+    Page,
+    StatusChangeOut,
+    WarningOut,
+)
 from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
 from . import access, events
@@ -49,6 +58,8 @@ from .context import (
 from .convert import booking_out, status_change_out, workspace_out
 from .event_facts import facts, of_booking, pair
 from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, write_usage
+from .timeline import booking_actions
+from .users import name_users
 from .visibility import Visibility
 
 __all__ = ["Bookings"]
@@ -430,10 +441,12 @@ class Bookings:
         series_id: uuid.UUID | None = None,
         limit: int = 100,
         cursor: str | None = None,
-    ) -> Page[BookingOut]:
+        include: Collection[str] = (),
+    ) -> BookingPage:
         """A workspace's bookings overlapping `[start, end)`, with `external_id`, with one of `statuses` (M2 spec
         §5.4), or of the series `series_id` (§7.5): at least one of the four; together they all apply. Every status
-        comes back unless `statuses` says."""
+        comes back unless `statuses` says. `include` adds, for the page's bookings, `allowed` (what the user may do
+        with each, as the timeline says) and `users` (the names of their people) (M5 spec §12.4, §12.5)."""
         check_filters(external_id=external_id)
         known = {status.value for status in BookingStatus}
         if statuses is not None and any(status not in known for status in statuses):
@@ -468,7 +481,20 @@ class Bookings:
                 prime=visibility.prime_rows,
             )
             items = [visibility.redacted(b, defs[b.booking_type_id]) for b in page.items]
-            return Page[BookingOut](items=items, next_cursor=page.next_cursor)
+            allowed = None
+            if "allowed" in include:
+
+                def sees_private(booking: BookingOut) -> bool:
+                    """As the timeline asks: the type has private fields and the user may see them."""
+                    found = defs[booking.booking_type_id]
+                    return any(d.private for d in found) and visibility.booking_fields(booking, found)
+
+                allowed = {b.id: booking_actions(self._ctx, b, view_private=sees_private(b)) for b in page.items}
+            users = None
+            if "users" in include:
+                people = (id for b in items for id in (b.created_by, b.booked_for))
+                users = name_users(self._ctx.hooks, self._ctx.tenant_id, people)
+            return BookingPage(items=items, next_cursor=page.next_cursor, allowed=allowed, users=users)
 
 
 def _booked_for(

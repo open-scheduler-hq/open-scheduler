@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from open_scheduler.permissions import PERMISSIONS
 
-from .build import at, call, create, error_items, lab, problem
+from .build import at, book, call, create, error_items, lab, problem
 
 SERIES = {"start": at(11), "end": at(12), "rule": "FREQ=DAILY;COUNT=2"}
 
@@ -168,7 +168,7 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "resources": get("/resources"),
         "nodes": get(f"/workspaces/{a.workspace}/nodes"),
         "booking_types": get("/booking-types", workspace_id=a.workspace),
-        "bookings": get("/bookings", workspace_id=a.workspace, **window),
+        "bookings": get("/bookings", workspace_id=a.workspace, include="allowed,users", **window),
         "booking": get(f"/bookings/{a.booking}"),
         "timeline": get(f"/workspaces/{a.workspace}/timeline", **window),
         "calendars": get("/calendars"),
@@ -393,8 +393,13 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "external_id": "b-1"}))
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "status": "confirmed"}))
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "series_id": a.series}))
+    included = {"workspace_id": a.workspace, "status": "confirmed", "include": "allowed,users"}
+    not_found(b.get("/v1/bookings", params=included))
     own = lab(b, "Globex")
     assert ids(b.get("/v1/bookings", params={"workspace_id": own.workspace, "series_id": a.series})) == set()
+    mine = book(b, own, at(9), at(10))
+    page = call(b, "GET", "/bookings", status=200, params={**included, "workspace_id": own.workspace})
+    assert (list(page["allowed"]), page["users"]) == ([mine["id"]], [{"id": "bob", "display_name": "Bob"}])
 
 
 @check("POST", "/bookings")
