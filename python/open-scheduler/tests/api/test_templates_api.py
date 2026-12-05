@@ -170,7 +170,14 @@ def test_a_document_over_1_mib_or_nested_too_deep_is_refused(alice: TestClient) 
 
     found = problem(nested(100), 422, "validation_failed")
     assert [e["params"]["reason"] for e in found["errors"]] == ["too_deep"]
-    problem(nested(10_000), 400, "bad_request")  # deeper than the server parses JSON: as any body it can't read
+    # Deeper than some Pythons parse JSON (3.11 stops near 1,000 levels; 3.15 reads 10,000): a body the server can't
+    # read is 400, as any; one it reads is refused by the depth check.
+    response = nested(10_000)
+    if response.status_code == 400:
+        problem(response, 400, "bad_request")
+    else:
+        found = problem(response, 422, "validation_failed")
+        assert [e["params"]["reason"] for e in found["errors"]] == ["too_deep"]
 
 
 def test_applying_needs_a_signed_in_user(alice: TestClient) -> None:
