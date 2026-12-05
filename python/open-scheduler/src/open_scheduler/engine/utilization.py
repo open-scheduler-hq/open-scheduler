@@ -1,0 +1,189 @@
+"""Utilization (M5 spec §13): how much of a resource's capacity its shared bookings use, bucket by bucket.
+
+Plain Python, without a database: the caller gives one resource's capacity, its working time, its away loads (bookings
+whose type blocks `everywhere`) and its booked loads (`shared`), and the buckets. At each moment:
+
+- **available** is `max(0, capacity − away)`;
+- the resource is **present** when it works and available is above 0. A moment it's wholly away leaves the measure, as
+  a holiday does, so a month's numbers are its days' numbers added up.
+
+Per bucket, `present` is the length of the present time, and `available` and `booked` integrate available ÷ capacity
+and booked ÷ capacity over it, all in hours. So they're shares of capacity over time, and resources with different
+units add up. The integrals are exact (`Fraction`): a bucket split in two gives parts that add up to the whole.
+"""
+
+from bisect import bisect_right
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from enum import StrEnum
+from fractions import Fraction
+from zoneinfo import ZoneInfo
+
+from .intervals import Interval, clip
+from .localtime import at, local_date
+
+__all__ = [
+    "Load",
+    "Measure",
+    "ResourceLoads",
+    "State",
+    "Step",
+    "measure",
+    "utilization_buckets",
+]
+
+_HOUR = timedelta(hours=1)
+_ZERO = Fraction(0)
+
+
+class Step(StrEnum):
+    """A bucket's length: a day, a week or a month in the workspace's zone."""
+
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+
+
+class State(StrEnum):
+    """`off`: no working time in the bucket; `away`: working time, but never present; else `working`."""
+
+    OFF = "off"
+    AWAY = "away"
+    WORKING = "working"
+
+
+@dataclass(frozen=True, slots=True)
+class Load:
+    """A booking's load on the resource from `start` to `end` (UTC), in the resource's capacity unit."""
+
+    start: datetime
+    end: datetime
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceLoads:
+    """One resource: its capacity, its working time (UTC intervals), and its away and booked loads."""
+
+    capacity: Decimal
+    working: Sequence[Interval]
+    away: Sequence[Load]
+    booked: Sequence[Load]
+
+
+@dataclass(frozen=True, slots=True)
+class Measure:
+    """One bucket's numbers, in hours (spec §13.2)."""
+
+    state: State
+    present: Fraction
+    available: Fraction
+    booked: Fraction
+
+    @property
+    def ratio(self) -> Fraction | None:
+        """`booked ÷ available` while working; above 1 is over-allocation."""
+        return self.booked / self.available if self.state is State.WORKING else None
+
+
+def utilization_buckets(
+    start: datetime, end: datetime, step: Step, tz: ZoneInfo, week_start: int = 1
+) -> list[Interval]:
+    """The days, weeks (from `week_start`, 1 Monday to 7 Sunday) or months of `tz` that meet `[start, end)`, clipped
+    to it, as UTC intervals."""
+    if not 1 <= week_start <= 7:
+        raise ValueError(f"week_start must be 1–7, not {week_start}")
+    if end <= start:
+        return []
+    day = _bucket_start(local_date(start, tz), step, week_start)
+    found: list[Interval] = []
+    while (first := at(day, 0, tz)) < end:
+        day = _next(day, step)
+        last = at(day, 0, tz)
+        piece = (max(first, start), min(last, end))
+        if piece[0] < piece[1]:
+            found.append(piece)
+    return found
+
+
+def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
+    """Each bucket's numbers for one resource."""
+    capacity = Fraction(loads.capacity)
+    times, away, booked = _steps(loads.away, loads.booked)
+    found: list[Measure] = []
+    for start, end in buckets:
+        pieces = clip(loads.working, start, end)
+        present = available = used = _ZERO
+        for first, last in pieces:
+            for begin, finish, away_now, booked_now in _segments(first, last, times, away, booked):
+                left = capacity - away_now
+                if left <= 0:
+                    continue
+                hours = Fraction((finish - begin) // timedelta(microseconds=1), _HOUR // timedelta(microseconds=1))
+                present += hours
+                available += hours * left / capacity
+                used += hours * booked_now / capacity
+        state = State.OFF if not pieces else State.AWAY if present == 0 else State.WORKING
+        found.append(Measure(state, present, available, used))
+    return found
+
+
+def _bucket_start(day: date, step: Step, week_start: int) -> date:
+    if step is Step.WEEK:
+        return day - timedelta(days=(day.isoweekday() - week_start) % 7)
+    if step is Step.MONTH:
+        return day.replace(day=1)
+    return day
+
+
+def _next(day: date, step: Step) -> date:
+    if step is Step.WEEK:
+        return day + timedelta(days=7)
+    if step is Step.MONTH:
+        return date(day.year + day.month // 12, day.month % 12 + 1, 1)
+    return day + timedelta(days=1)
+
+
+def _steps(away: Sequence[Load], booked: Sequence[Load]) -> tuple[list[datetime], list[Fraction], list[Fraction]]:
+    """Away and booked as step functions: from `times[i]` on, until the next time, they're `away[i]` and `booked[i]`."""
+    changes: dict[datetime, tuple[Fraction, Fraction]] = {}
+    for loads, which in ((away, 0), (booked, 1)):
+        for load in loads:
+            if load.start >= load.end:
+                continue
+            amount = Fraction(load.amount)
+            for moment, sign in ((load.start, 1), (load.end, -1)):
+                pair = list(changes.get(moment, (_ZERO, _ZERO)))
+                pair[which] += sign * amount
+                changes[moment] = (pair[0], pair[1])
+    times = sorted(changes)
+    away_steps: list[Fraction] = []
+    booked_steps: list[Fraction] = []
+    away_now = booked_now = _ZERO
+    for moment in times:
+        away_now += changes[moment][0]
+        booked_now += changes[moment][1]
+        away_steps.append(away_now)
+        booked_steps.append(booked_now)
+    return times, away_steps, booked_steps
+
+
+def _segments(
+    start: datetime, end: datetime, times: list[datetime], away: list[Fraction], booked: list[Fraction]
+) -> list[tuple[datetime, datetime, Fraction, Fraction]]:
+    """`[start, end)` cut where away or booked changes, each part with its away and booked."""
+    index = bisect_right(times, start) - 1
+    found: list[tuple[datetime, datetime, Fraction, Fraction]] = []
+    moment = start
+    while moment < end:
+        following = times[index + 1] if index + 1 < len(times) else end
+        finish = min(following, end)
+        if index >= 0:
+            found.append((moment, finish, away[index], booked[index]))
+        else:
+            found.append((moment, finish, _ZERO, _ZERO))
+        moment = finish
+        index += 1
+    return found
