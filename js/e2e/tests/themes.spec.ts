@@ -50,7 +50,10 @@ async function expectLight(locator: Locator, what: string): Promise<void> {
 }
 
 async function setTheme(page: Page, element: string, theme: string): Promise<void> {
-  await page.locator(element).first().evaluate((node, value) => node.setAttribute('theme', value), theme);
+  await page
+    .locator(element)
+    .first()
+    .evaluate((node, value) => node.setAttribute('theme', value), theme);
 }
 
 const NAME_CELL = 'os-timeline .b-grid-sub-grid-locked .b-grid-row .b-grid-cell';
@@ -124,17 +127,20 @@ test('a theme change repaints its own element only: a second timeline on the pag
 
 /** The background of a probe with `classes`, put in `element`'s shadow root: what our rules paint it. */
 function paint(page: Page, element: string, html: string): Promise<string> {
-  return page.locator(element).first().evaluate((host, markup) => {
-    const root = host.shadowRoot as ShadowRoot;
-    const holder = document.createElement('div');
-    holder.innerHTML = markup;
-    root.append(holder);
-    const probe = holder.querySelector('[data-probe]') as HTMLElement;
-    const style = getComputedStyle(probe);
-    const painted = `${style.backgroundColor} ${style.backgroundImage} ${style.color}`;
-    holder.remove();
-    return painted;
-  }, html);
+  return page
+    .locator(element)
+    .first()
+    .evaluate((host, markup) => {
+      const root = host.shadowRoot as ShadowRoot;
+      const holder = document.createElement('div');
+      holder.innerHTML = markup;
+      root.append(holder);
+      const probe = holder.querySelector('[data-probe]') as HTMLElement;
+      const style = getComputedStyle(probe);
+      const painted = `${style.backgroundColor} ${style.backgroundImage} ${style.color}`;
+      holder.remove();
+      return painted;
+    }, html);
 }
 
 test('done-when 16: privacy, busy and pending blocks and the utilization strip have dark colors of their own', async ({
