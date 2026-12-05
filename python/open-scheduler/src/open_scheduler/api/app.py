@@ -35,6 +35,7 @@ from .routes.bookings import bookings
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
+from .routes.me import me
 from .routes.plugins import plugins as plugins_router
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
@@ -106,6 +107,7 @@ def create_app(
 
     v1 = APIRouter(prefix=API_PREFIX)
     routers = (
+        me,
         workspaces,
         resource_types,
         resources,

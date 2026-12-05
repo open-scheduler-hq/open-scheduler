@@ -36,6 +36,8 @@ PERMISSIONS: tuple[str, ...] = (
 )
 
 _MEMBER = ("workspace.view", "booking.book_own")
+# The workspace actions that, like booking, need `workspace.view` and a booking permission.
+_WORKSPACE_BOOKING = frozenset({"workspace.book", "workspace.book_others", "workspace.approve", "workspace.override"})
 
 # The preset roles, in this order, with their permissions in `PERMISSIONS`' order. No preset short of `owner` sees
 # private data (part B): a tenant gives that through a role of its own.
@@ -99,6 +101,8 @@ def decide(check: AuthCheck) -> bool:
     - `tenant.admin`, `workspace.view`, `workspace.admin`: the permission of that name; `tenant.admin` only
       tenant-wide (`workspace_id` None).
     - `workspace.book`: `workspace.view`, and `booking.book_own` or `booking.book_any`.
+    - `workspace.book_others`, `.approve`, `.override`, what a UI may offer in the workspace (M5 spec §3.2):
+      `workspace.view`, and `booking.book_any`; `booking.approve` or `booking.self_approve`; `booking.override_rules`.
     - `booking.create`, `.update`, `.delete`, `.cancel`: `workspace.view`, and `booking.book_any`, or
       `booking.book_own` and the booking is their own.
     - `booking.approve`: `workspace.view`, and `booking.approve` for a booking they aren't involved in, or
@@ -155,7 +159,7 @@ def decide(check: AuthCheck) -> bool:
         return "workspace.view" in held and "booking.view_private" in held
     if action == "workspace.view_private":
         return "workspace.view" in held and "booking.view_private" in held
-    if action != "workspace.book" and not action.startswith("booking."):
+    if action not in _WORKSPACE_BOOKING and not action.startswith("booking."):
         return False
     if "workspace.view" not in held:
         return False
@@ -164,6 +168,12 @@ def decide(check: AuthCheck) -> bool:
     involved = facts is None or facts.involved
     if action == "workspace.book":
         return "booking.book_own" in held or "booking.book_any" in held
+    if action == "workspace.book_others":
+        return "booking.book_any" in held
+    if action == "workspace.approve":
+        return "booking.approve" in held or "booking.self_approve" in held
+    if action == "workspace.override":
+        return "booking.override_rules" in held
     if action in _BOOKING_WRITES:
         return "booking.book_any" in held or ("booking.book_own" in held and own)
     if action == "booking.approve":

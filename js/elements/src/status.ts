@@ -7,7 +7,7 @@ import type { BookingAction, StatusAction } from '@open-scheduler/core';
 
 export const STATUS_ACTIONS: readonly StatusAction[] = ['approve', 'decline', 'cancel'];
 
-const BOOKING_ACTIONS: readonly BookingAction[] = ['update', 'delete', 'cancel', 'approve'];
+const BOOKING_ACTIONS: readonly BookingAction[] = ['update', 'delete', 'cancel', 'approve', 'view_private'];
 
 export type Offered = Record<StatusAction, boolean>;
 

@@ -88,7 +88,12 @@ def test_the_timeline_says_what_the_user_may_do(client: TestClient, hooks: Heade
     path, window = f"/workspaces/{room.workspace}/timeline", {"from": at(0), "to": at(23)}
     view = call(client, "GET", path, status=200, params=window)
     everything = ["update", "delete", "cancel", "approve"]
-    assert (view["actions"], view["allowed"]) == (["book", "admin"], {booking["id"]: everything})
-    hooks.deny = {"workspace.admin", "booking.delete"}
+    hints = ["book", "book_others", "approve", "override", "admin"]
+    assert (view["actions"], view["allowed"]) == (hints, {booking["id"]: everything})
+    assert view["user"] == {"id": "alice", "display_name": "Alice"}
+    hooks.deny = {"workspace.admin", "booking.delete", "workspace.override"}
     view = call(client, "GET", path, status=200, params=window)
-    assert (view["actions"], view["allowed"]) == (["book"], {booking["id"]: ["update", "cancel", "approve"]})
+    assert (view["actions"], view["allowed"]) == (
+        ["book", "book_others", "approve"],
+        {booking["id"]: ["update", "cancel", "approve"]},
+    )

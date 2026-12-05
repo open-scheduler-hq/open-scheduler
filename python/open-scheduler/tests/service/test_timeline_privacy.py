@@ -114,6 +114,24 @@ def test_each_booking_shows_once_as_what_the_user_may_see(clinic: Clinic, day: D
     assert ids(alice.others) == [day.training.id, day.course.id]
 
 
+def test_the_timeline_says_whose_private_fields_the_user_may_see(
+    setup: SchedulerSession, clinic: Clinic, day: Day, as_: Users
+) -> None:
+    """`view_private` in `allowed`, for bookings of types with private fields alone (M5 spec §3.3), and the user."""
+    public = book(setup, clinic.event, at(18), at(19), clinic.alice, fields={"agenda": "Open", "room": "R2"})
+
+    def sees(name: str) -> set[uuid.UUID]:
+        timeline = view(as_(name), clinic)
+        assert timeline.user.id == name
+        return {b.id for b in timeline.bookings if "view_private" in timeline.allowed[b.id]}
+
+    assert sees("bob") == {day.bob_sick.id}  # his own; not Chris's meeting
+    assert sees("chris") == {day.meeting.id, day.chris_sick.id}
+    assert sees("alice") == {day.bob_sick.id, day.meeting.id, day.chris_sick.id}  # never the event's: none private
+    assert sees("dana") == set()
+    assert "view_private" not in view(as_("alice"), clinic).allowed[public.id]
+
+
 def test_bookings_and_others_are_redacted_like_any_booking(clinic: Clinic, day: Day, as_: Users) -> None:
     [meeting] = view(as_("bob"), clinic).bookings[1:]
     assert meeting.fields == {"room": "R1"}  # the agenda is private, and Bob isn't involved

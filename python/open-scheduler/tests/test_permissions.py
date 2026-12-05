@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from open_scheduler.hooks import ACTIONS, AuthCheck, BookingFacts, User
-from open_scheduler.permissions import PERMISSIONS, decide
+from open_scheduler.permissions import PERMISSIONS, PRESETS, decide
 from open_scheduler.schemas import PrincipalOut, QuotaOut, QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
 
 ALICE = User(id="alice")
@@ -19,6 +19,7 @@ WS = uuid.UUID(int=1)
 T = datetime(2026, 12, 1, tzinfo=UTC)
 BOOKING_WRITES = ("booking.create", "booking.update", "booking.delete", "booking.cancel")
 MEMBER = ("workspace.view", "booking.book_own")
+WORKSPACE_BOOKING = ("workspace.book", "workspace.book_others", "workspace.approve", "workspace.override")
 
 
 def role(*permissions: str) -> RoleOut:
@@ -152,6 +153,36 @@ def test_overriding_rules_needs_override_rules() -> None:
     assert not decide(check("booking.override", *without("workspace.view")))
 
 
+@pytest.mark.parametrize(
+    ("preset", "hints"),
+    [
+        ("viewer", (False, False, False)),
+        ("member", (False, False, False)),
+        ("planner", (True, False, False)),
+        ("approver", (False, True, False)),
+        ("admin", (True, True, True)),
+        ("owner", (True, True, True)),
+    ],
+)
+def test_the_workspace_hints_follow_the_presets(preset: str, hints: tuple[bool, bool, bool]) -> None:
+    """`workspace.book_others`, `.approve` and `.override` tell a UI what to offer (M5 spec §3.2)."""
+    asked = ("workspace.book_others", "workspace.approve", "workspace.override")
+    assert tuple(decide(check(action, *PRESETS[preset])) for action in asked) == hints
+
+
+def test_the_workspace_hints_need_viewing_and_their_permission() -> None:
+    assert decide(check("workspace.book_others", "workspace.view", "booking.book_any"))
+    assert decide(check("workspace.approve", "workspace.view", "booking.approve"))
+    assert decide(check("workspace.approve", "workspace.view", "booking.self_approve"))
+    assert decide(check("workspace.override", "workspace.view", "booking.override_rules"))
+    for action in ("workspace.book_others", "workspace.approve", "workspace.override"):
+        assert action in ACTIONS  # so a plugin's rule never answers it
+        assert not decide(check(action, *without("workspace.view")))
+    assert not decide(check("workspace.book_others", *without("booking.book_any")))
+    assert not decide(check("workspace.approve", *without("booking.approve", "booking.self_approve")))
+    assert not decide(check("workspace.override", *without("booking.override_rules")))
+
+
 def test_writing_a_role_needs_tenant_admin_and_every_permission_of_the_role() -> None:
     admin = ("tenant.admin", "workspace.view", "workspace.admin")
     assert decide(check("role.write", *admin, workspace_id=None, target=role("workspace.view")))
@@ -265,7 +296,7 @@ def test_more_permissions_never_refuse_what_fewer_allowed(asked: AuthCheck, more
 
 @given(checks())
 def test_without_workspace_view_nothing_is_booked_or_approved(asked: AuthCheck) -> None:
-    if asked.action.startswith("booking.") or asked.action == "workspace.book":
+    if asked.action.startswith("booking.") or asked.action in WORKSPACE_BOOKING:
         assert not decide(replace(asked, permissions=asked.permissions - {"workspace.view"}))
 
 

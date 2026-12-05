@@ -63,6 +63,7 @@ __all__ = [
     "CalendarOut",
     "CalendarPatch",
     "ChosenStatus",
+    "CurrentUserOut",
     "DurationRuleIn",
     "EventOut",
     "EventPage",
@@ -84,6 +85,7 @@ __all__ = [
     "LiveReloadOp",
     "LocalDate",
     "LocaleTag",
+    "MeOut",
     "NodeIn",
     "NodeOut",
     "NodePatch",
@@ -148,6 +150,7 @@ __all__ = [
     "TimeZoneName",
     "TimelineOut",
     "UsageOut",
+    "UserOut",
     "UtcDateTime",
     "WarningOut",
     "WebhookAttemptOut",
@@ -162,6 +165,7 @@ __all__ = [
     "WorkspaceAction",
     "WorkspaceIn",
     "WorkspaceOut",
+    "WorkspacePage",
     "WorkspacePatch",
     "event_patterns_match",
     "is_event_pattern",
@@ -420,6 +424,38 @@ class Page(BaseModel, Generic[T]):
     next_cursor: str | None = None
 
 
+# What a UI may offer, as the host's hook decides (M3 spec §3.8, M5 spec §3.2): `workspace.<name>` for a workspace's,
+# `booking.<name>` for a booking's (`approve` covers declining). `view_private`: the user may see the booking's private
+# fields, listed only for bookings of types that have some (M5 spec §3.3).
+WorkspaceAction = Literal["book", "book_others", "approve", "override", "admin"]
+BookingAction = Literal["update", "delete", "cancel", "approve", "view_private"]
+
+
+# --- users (M5 spec §3.1) ---------------------------------------------------------------------------------------------
+
+
+class UserOut(_Out):
+    """A user as UIs name them: the id and the name the host gives (empty when it gives none)."""
+
+    id: str
+    display_name: str
+
+
+class CurrentUserOut(_Out):
+    """The calling user, as the host's `get_current_user` gives them."""
+
+    id: str
+    display_name: str
+    groups: list[str]
+
+
+class MeOut(_Out):
+    """`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`."""
+
+    user: CurrentUserOut
+    tenant_admin: bool
+
+
 # --- workspaces ---------------------------------------------------------------------------------------------------
 
 
@@ -450,6 +486,12 @@ class WorkspaceOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class WorkspacePage(Page[WorkspaceOut]):
+    """A page of workspaces; with `include=actions`, what the user may do in each (M5 spec §3.2)."""
+
+    actions: dict[uuid.UUID, list[WorkspaceAction]] | None = None
 
 
 # --- resource types -----------------------------------------------------------------------------------------------
@@ -1434,10 +1476,6 @@ class BusyBlock(_Out):
     load: Number
 
 
-WorkspaceAction = Literal["book", "admin"]  # `workspace.book`, `workspace.admin`
-BookingAction = Literal["update", "delete", "cancel", "approve"]  # `booking.<name>`; `approve` covers declining
-
-
 class PrivateBookingOut(_Out):
     """A booking the user may not view, as the timeline shows it (M3 spec §4.7): where, when, and its type's
     `private_label` (empty: the UI's word for "Private"). `id` is derived from the booking's id (a name-based UUID): the
@@ -1472,6 +1510,7 @@ class TimelineOut(_Out):
     of `busy`."""
 
     workspace: WorkspaceOut
+    user: UserOut  # the caller (M5 spec §3.3)
     nodes: list[NodeOut]
     resources: list[ResourceOut]
     resource_types: list[ResourceTypeOut]

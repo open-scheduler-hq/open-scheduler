@@ -107,6 +107,7 @@ export function timeline(): Timeline {
       created_at: STAMP,
       updated_at: STAMP,
     },
+    user: { id: 'alice', display_name: 'Alice' },
     nodes: [
       node('n-r1', GROUP, 1, R1, null),
       node(GROUP, null, 0, null, 'Imaging'),

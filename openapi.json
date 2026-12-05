@@ -2090,6 +2090,33 @@
         "type": "object",
         "title": "CalendarPatch"
       },
+      "CurrentUserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "groups"
+        ],
+        "title": "CurrentUserOut",
+        "description": "The calling user, as the host's `get_current_user` gives them."
+      },
       "DurationRuleIn": {
         "properties": {
           "kind": {
@@ -2957,7 +2984,8 @@
                 "update",
                 "delete",
                 "cancel",
-                "approve"
+                "approve",
+                "view_private"
               ]
             },
             "type": "array",
@@ -3152,6 +3180,24 @@
         ],
         "title": "LiveReloadOp",
         "description": "Load the timeline again (at most once a second) and go on. `reason`: the kind of record whose change the ops\ndon't carry (`workspace`, `node`, `booking_type`, …), or `busy` when another workspace's booking changed its load\non the tree."
+      },
+      "MeOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/CurrentUserOut"
+          },
+          "tenant_admin": {
+            "type": "boolean",
+            "title": "Tenant Admin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "tenant_admin"
+        ],
+        "title": "MeOut",
+        "description": "`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`."
       },
       "NodeIn": {
         "properties": {
@@ -4064,33 +4110,6 @@
           "items"
         ],
         "title": "Page[WebhookOut]"
-      },
-      "Page_WorkspaceOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/WorkspaceOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "Page[WorkspaceOut]"
       },
       "PermissionOut": {
         "properties": {
@@ -7091,6 +7110,9 @@
           "workspace": {
             "$ref": "#/components/schemas/WorkspaceOut"
           },
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/NodeOut"
@@ -7180,6 +7202,9 @@
               "type": "string",
               "enum": [
                 "book",
+                "book_others",
+                "approve",
+                "override",
                 "admin"
               ]
             },
@@ -7194,7 +7219,8 @@
                   "update",
                   "delete",
                   "cancel",
-                  "approve"
+                  "approve",
+                  "view_private"
                 ]
               },
               "type": "array"
@@ -7213,6 +7239,7 @@
         "type": "object",
         "required": [
           "workspace",
+          "user",
           "nodes",
           "resources",
           "resource_types",
@@ -7289,6 +7316,25 @@
         ],
         "title": "UsageOut",
         "description": "What a booking uses of a quota for one subject in one period (`period_start`/`period_end` None for a quota\nwithout periods)."
+      },
+      "UserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "UserOut",
+        "description": "A user as UIs name them: the id and the name the host gives (empty when it gives none)."
       },
       "WarningOut": {
         "properties": {
@@ -8056,6 +8102,61 @@
         ],
         "title": "WorkspaceOut"
       },
+      "WorkspacePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "actions": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "book",
+                      "book_others",
+                      "approve",
+                      "override",
+                      "admin"
+                    ]
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "WorkspacePage",
+        "description": "A page of workspaces; with `include=actions`, what the user may do in each (M5 spec §3.2)."
+      },
       "WorkspacePatch": {
         "properties": {
           "name": {
@@ -8253,13 +8354,75 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/me": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Get Me",
+        "description": "Who the user is, as the host gives them, and whether they may administer the tenant (`tenant.admin`). What they\nmay do in each workspace is in `GET /v1/workspaces?include=actions`.",
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces": {
       "get": {
         "tags": [
           "workspaces"
         ],
         "summary": "List Workspaces",
-        "description": "The workspaces the user may view.",
+        "description": "The workspaces the user may view. `include=actions` adds `actions`: for each workspace of the page, what the\nhost's hook allows the user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each\nwrite is still checked.",
         "operationId": "list_workspaces",
         "parameters": [
           {
@@ -8311,6 +8474,25 @@
               ],
               "title": "External Id"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4).",
+              "title": "Include"
+            },
+            "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4)."
           }
         ],
         "responses": {
@@ -8319,7 +8501,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_WorkspaceOut_"
+                  "$ref": "#/components/schemas/WorkspacePage"
                 }
               }
             }

@@ -14,9 +14,21 @@ from ...schemas import (
     ResourceTypePatch,
     WorkspaceIn,
     WorkspaceOut,
+    WorkspacePage,
     WorkspacePatch,
 )
-from ..routing import Cursor, ExternalIdFilter, Limit, Session, UserIdFilter, make_router, no_content, problems
+from ..routing import (
+    Cursor,
+    ExternalIdFilter,
+    Include,
+    Limit,
+    Session,
+    UserIdFilter,
+    included,
+    make_router,
+    no_content,
+    problems,
+)
 
 __all__ = ["resource_types", "resources", "workspaces"]
 
@@ -30,10 +42,17 @@ resources = make_router("resources")
 
 @workspaces.get("/workspaces", responses=problems())
 def list_workspaces(
-    s: Session, limit: Limit = 100, cursor: Cursor = None, external_id: ExternalIdFilter = None
-) -> Page[WorkspaceOut]:
-    """The workspaces the user may view."""
-    return s.workspaces.list(limit=limit, cursor=cursor, external_id=external_id)
+    s: Session,
+    limit: Limit = 100,
+    cursor: Cursor = None,
+    external_id: ExternalIdFilter = None,
+    include: Include = None,
+) -> WorkspacePage:
+    """The workspaces the user may view. `include=actions` adds `actions`: for each workspace of the page, what the
+    host's hook allows the user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each
+    write is still checked."""
+    asked = included(include, ("actions",))
+    return s.workspaces.list(limit=limit, cursor=cursor, external_id=external_id, include_actions="actions" in asked)
 
 
 @workspaces.post("/workspaces", status_code=201, responses=problems(409, 415))

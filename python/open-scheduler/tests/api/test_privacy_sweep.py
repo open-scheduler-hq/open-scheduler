@@ -342,6 +342,13 @@ def probe(method: str, path: str) -> Callable[[Probe], Probe]:
 @probe("GET", "/workspaces")
 def _(frank: TestClient, s: Seed) -> None:
     assert sorted(ids(ask(frank, "GET", "/workspaces", status=200))) == sorted([s.clinic, s.lab])
+    page = ask(frank, "GET", "/workspaces?include=actions", status=200)
+    assert sorted(page["actions"]) == sorted([s.clinic, s.lab])
+
+
+@probe("GET", "/me")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", "/me", status=200)["user"]["id"] == "frank"  # only who they are
 
 
 @probe("POST", "/workspaces")

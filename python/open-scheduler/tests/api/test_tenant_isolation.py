@@ -162,7 +162,7 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
 
     window = {"from": at(0), "to": at(23)}
     return {
-        "workspaces": get("/workspaces"),
+        "workspaces": get("/workspaces", include="actions"),
         "workspace": get(f"/workspaces/{a.workspace}"),
         "resource_types": get("/resource-types"),
         "resources": get("/resources"),
@@ -230,6 +230,12 @@ def reference_not_found(response: httpx.Response, *path: str | int) -> None:
 def _(b: TestClient, a: Seed) -> None:
     assert ids(b.get("/v1/workspaces")) == set()
     assert ids(b.get("/v1/workspaces", params={"external_id": "ws-1"})) == set()
+    assert b.get("/v1/workspaces", params={"include": "actions"}).json()["actions"] == {}
+
+
+@check("GET", "/me")
+def _(b: TestClient, a: Seed) -> None:
+    assert call(b, "GET", "/me", status=200)["user"]["id"] == "bob"  # the caller, nothing of acme's
 
 
 @check("POST", "/workspaces")

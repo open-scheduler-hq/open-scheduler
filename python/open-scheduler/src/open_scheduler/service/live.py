@@ -221,8 +221,10 @@ class _Looking:
         if after is not None and known_after is not None:
             facts = asked(self._ctx.user.id, after, known_after)
             if now == "bookings":
-                shown = self._redacted(after, known_after, facts)
-                allowed = booking_actions(self._ctx, shown, facts=facts)
+                keys: list[str] = known_after["private_keys"]
+                sees = self._visibility.private_fields(after, keys, facts=facts)
+                shown = self._redacted(after, known_after, facts, sees=sees)
+                allowed = booking_actions(self._ctx, shown, facts=facts, view_private=bool(keys) and sees)
                 ops.append(LiveBookingOp(op="booking", booking=shown, allowed=allowed))
             elif now == "private_bookings":
                 block = private_block(after, known_after["label"])
@@ -247,10 +249,13 @@ class _Looking:
         viewable = partial(self._visibility.booking, booking, facts=facts)
         return place(self._viewer.workspace.id, self._viewer.tree, booking, known["blocks"], viewable)
 
-    def _redacted(self, booking: BookingOut, known: Mapping[str, Any], facts: BookingFacts) -> BookingOut:
-        """The booking without the private fields the user may not see (M3 spec §4.6)."""
+    def _redacted(
+        self, booking: BookingOut, known: Mapping[str, Any], facts: BookingFacts, *, sees: bool | None = None
+    ) -> BookingOut:
+        """The booking without the private fields the user may not see (M3 spec §4.6); `sees`, when the caller has
+        asked already."""
         keys: list[str] = known["private_keys"]
-        if self._visibility.private_fields(booking, keys, facts=facts):
+        if sees if sees is not None else self._visibility.private_fields(booking, keys, facts=facts):
             return booking
         return booking.model_copy(update={"fields": {k: v for k, v in booking.fields.items() if k not in keys}})
 

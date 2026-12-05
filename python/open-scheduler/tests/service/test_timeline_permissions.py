@@ -19,6 +19,7 @@ from .test_authorization import ALICE, Recorder
 from .test_decide_flows import DecideHooks, give
 
 EVERYTHING = ["update", "delete", "cancel", "approve"]
+HINTS = ["book", "book_others", "approve", "override", "admin"]
 CHANGES = ["update", "delete", "cancel"]
 
 
@@ -42,7 +43,7 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
     hooks.checks.clear()
     view = s.timeline(ws.id, start=at(0), end=at(0, day=1))
     assert (view.actions, view.allowed) == (
-        ["book", "admin"],
+        HINTS,
         {confirmed.id: EVERYTHING, request.id: EVERYTHING},  # an edit can send a confirmed one back for approval
     )
     asked = [(check.action, getattr(check.target, "id", None)) for check in hooks.checks]
@@ -51,6 +52,9 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
         ("booking.view", confirmed.id),  # who sees what comes first (M3 spec §4.7)
         ("booking.view", request.id),
         ("workspace.book", ws.id),
+        ("workspace.book_others", ws.id),
+        ("workspace.approve", ws.id),
+        ("workspace.override", ws.id),
         ("workspace.admin", ws.id),
         *[(f"booking.{action}", confirmed.id) for action in EVERYTHING],
         *[(f"booking.{action}", request.id) for action in EVERYTHING],
@@ -63,7 +67,7 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
     hooks.allow = lambda check: check.action not in ("workspace.admin", "booking.delete", "booking.approve")
     view = s.timeline(ws.id, start=at(0), end=at(0, day=1))
     assert (view.actions, view.allowed) == (
-        ["book"],
+        ["book", "book_others", "approve", "override"],
         {confirmed.id: ["update", "cancel"], request.id: ["update", "cancel"]},
     )
     hooks.allow = lambda check: check.action == "workspace.view" or getattr(check.target, "id", None) == request.id
@@ -75,7 +79,7 @@ def test_the_hook_answers_for_the_workspace_and_each_booking(s: SchedulerSession
 def test_an_empty_timeline_allows_nothing_per_booking(s: SchedulerSession) -> None:
     ws = workspace(s)
     view = s.timeline(ws.id, start=at(0), end=at(0, day=1))
-    assert (view.actions, view.allowed) == (["book", "admin"], {})
+    assert (view.actions, view.allowed) == (HINTS, {})
 
 
 def test_viewers_members_and_owners_get_what_the_presets_give(db: Database) -> None:
@@ -96,7 +100,7 @@ def test_viewers_members_and_owners_get_what_the_presets_give(db: Database) -> N
         give(setup, presets["viewer"], "eve", ws)
         hookless = setup.timeline(ws.id, start=at(0), end=at(0, day=1))
         assert (hookless.actions, hookless.allowed) == (
-            ["book", "admin"],
+            HINTS,
             {hers.id: EVERYTHING, his.id: EVERYTHING},
         )
 
@@ -110,7 +114,7 @@ def test_viewers_members_and_owners_get_what_the_presets_give(db: Database) -> N
     assert timeline("eve") == ([], {hers.id: [], his.id: []})
     assert timeline("bob") == (["book"], {hers.id: [], his.id: CHANGES})  # not his own approval
     assert timeline("alice") == (
-        ["book", "admin"],
+        HINTS,
         {hers.id: EVERYTHING, his.id: EVERYTHING},
     )
     with pytest.raises(Forbidden):

@@ -5,7 +5,7 @@ import uuid
 
 from sqlalchemy import delete, select
 
-from ..schemas import Page, WorkspaceIn, WorkspaceOut, WorkspacePatch
+from ..schemas import WorkspaceIn, WorkspaceOut, WorkspacePage, WorkspacePatch
 from ..storage.models import (
     BlockedPeriod,
     Booking,
@@ -25,6 +25,7 @@ from . import events
 from .booking_status import drop_history
 from .context import Context, check_filters, ensure_external_id_free, get_or_404, paginate
 from .convert import workspace_out
+from .timeline import workspace_actions
 
 __all__ = ["Workspaces"]
 
@@ -34,15 +35,21 @@ class Workspaces:
         self._ctx = ctx
 
     def list(
-        self, *, limit: int = 100, cursor: str | None = None, external_id: str | None = None
-    ) -> Page[WorkspaceOut]:
-        """The workspaces the user may view (`workspace.view`)."""
+        self,
+        *,
+        limit: int = 100,
+        cursor: str | None = None,
+        external_id: str | None = None,
+        include_actions: bool = False,
+    ) -> WorkspacePage:
+        """The workspaces the user may view (`workspace.view`); with `include_actions`, what the hook allows the user
+        in each, as hints for a UI (M5 spec §3.2)."""
         check_filters(external_id=external_id)
         with self._ctx.read() as s:
             base = select(Workspace)
             if external_id is not None:
                 base = base.where(Workspace.external_id == external_id)
-            return paginate(
+            page = paginate(
                 s,
                 base,
                 Workspace,
@@ -51,6 +58,8 @@ class Workspaces:
                 convert=workspace_out,
                 keep=lambda w: self._ctx.allowed("workspace.view", w),
             )
+            actions = {w.id: workspace_actions(self._ctx, w) for w in page.items} if include_actions else None
+            return WorkspacePage(items=page.items, next_cursor=page.next_cursor, actions=actions)
 
     def get(self, id: uuid.UUID) -> WorkspaceOut:
         with self._ctx.read() as s:

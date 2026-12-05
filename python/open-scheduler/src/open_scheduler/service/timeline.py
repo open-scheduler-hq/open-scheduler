@@ -44,7 +44,9 @@ from ..schemas import (
     OtherWorkspaceOut,
     ResourceOut,
     TimelineOut,
+    UserOut,
     WorkspaceAction,
+    WorkspaceOut,
 )
 from ..storage.models import (
     BlockedPeriod,
@@ -70,9 +72,15 @@ from .convert import (
 )
 from .visibility import Visibility, private_block
 
-__all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place"]
+__all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place", "workspace_actions"]
 
-_WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (("book", "workspace.book"), ("admin", "workspace.admin"))
+_WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (
+    ("book", "workspace.book"),
+    ("book_others", "workspace.book_others"),
+    ("approve", "workspace.approve"),
+    ("override", "workspace.override"),
+    ("admin", "workspace.admin"),
+)
 _BOOKING_ACTIONS: tuple[BookingAction, ...] = ("update", "delete", "cancel", "approve")
 _BLOCKING = frozenset({Blocks.EVERYWHERE.value, Blocks.SHARED.value})
 
@@ -100,11 +108,22 @@ def place(
     return "others" if viewable() else "busy"
 
 
-def booking_actions(ctx: Context, booking: BookingOut, *, facts: BookingFacts | None = None) -> list[BookingAction]:
+def workspace_actions(ctx: Context, workspace: WorkspaceOut) -> list[WorkspaceAction]:
+    """What the hook allows the user in the workspace, as hints for a UI (M3 spec §3.8, M5 spec §3.2)."""
+    return [name for name, action in _WORKSPACE_ACTIONS if ctx.allowed(action, workspace)]
+
+
+def booking_actions(
+    ctx: Context, booking: BookingOut, *, facts: BookingFacts | None = None, view_private: bool = False
+) -> list[BookingAction]:
     """What the user may do with a booking the timeline lists in `bookings`: each check with `facts`, or else the facts
     derived from the rows (`Visibility.prime` read them); without hooks, everything is allowed and nothing is
-    derived."""
-    return [name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)]
+    derived. `view_private` is listed when the caller says the booking's type has private fields and the user may see
+    them, which the caller has already asked to hide them (M5 spec §3.3)."""
+    names: list[BookingAction] = [
+        name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)
+    ]
+    return [*names, "view_private"] if view_private else names
 
 
 def busy_blocks(
@@ -209,6 +228,12 @@ def build_timeline(
             for b in [*found, *elsewhere]
         }
         listed = [visibility.redacted(b, booking_defs[b.booking_type_id]) for b in found if placed[b.id] == "bookings"]
+
+        def sees_private(booking: BookingOut) -> bool:
+            """Whether the booking's type has private fields and the user may see them: the answer `redacted` had."""
+            defs = booking_defs[booking.booking_type_id]
+            return any(d.private for d in defs) and visibility.booking_fields(booking, defs)
+
         labels = {t.id: t.private_label for t in booking_types}
         private = [private_block(b, labels[b.booking_type_id]) for b in found if placed[b.id] == "private_bookings"]
         shown = [visibility.redacted(o, other_defs[o.booking_type_id]) for o in elsewhere if placed[o.id] == "others"]
@@ -250,6 +275,7 @@ def build_timeline(
 
         return TimelineOut(
             workspace=workspace_view,
+            user=UserOut(id=ctx.user.id, display_name=ctx.user.display_name),
             nodes=[node_out(n) for n in nodes],
             resources=[_shown_resource(visibility, r, resource_defs[r.resource_type_id]) for r in resources],
             resource_types=[resource_type_out(t) for t in resource_types],
@@ -265,8 +291,8 @@ def build_timeline(
             busy=busy,
             non_working=off,
             blocked_periods=[blocked_period_out(p) for p in blocked],
-            actions=[name for name, action in _WORKSPACE_ACTIONS if ctx.allowed(action, workspace_view)],
-            allowed={b.id: booking_actions(ctx, b) for b in listed},
+            actions=workspace_actions(ctx, workspace_view),
+            allowed={b.id: booking_actions(ctx, b, view_private=sees_private(b)) for b in listed},
             last_seq=last_seq,
         )
 

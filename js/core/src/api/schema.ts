@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Me
+         * @description Who the user is, as the host gives them, and whether they may administer the tenant (`tenant.admin`). What they
+         *     may do in each workspace is in `GET /v1/workspaces?include=actions`.
+         */
+        get: operations["get_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces": {
         parameters: {
             query?: never;
@@ -13,7 +34,9 @@ export interface paths {
         };
         /**
          * List Workspaces
-         * @description The workspaces the user may view.
+         * @description The workspaces the user may view. `include=actions` adds `actions`: for each workspace of the page, what the
+         *     host's hook allows the user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each
+         *     write is still checked.
          */
         get: operations["list_workspaces"];
         put?: never;
@@ -2052,6 +2075,18 @@ export interface components {
             external_id?: string | null;
         };
         /**
+         * CurrentUserOut
+         * @description The calling user, as the host's `get_current_user` gives them.
+         */
+        CurrentUserOut: {
+            /** Id */
+            id: string;
+            /** Display Name */
+            display_name: string;
+            /** Groups */
+            groups: string[];
+        };
+        /**
          * DurationRuleIn
          * @description A booking lasts at least `min` and at most `max` (at least one of them), added in the workspace's zone.
          */
@@ -2405,7 +2440,7 @@ export interface components {
             op: "booking";
             booking: components["schemas"]["BookingOut"];
             /** Allowed */
-            allowed: ("update" | "delete" | "cancel" | "approve")[];
+            allowed: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
         };
         /**
          * LiveBookingRemovedOp
@@ -2504,6 +2539,15 @@ export interface components {
             op: "reload";
             /** Reason */
             reason: string;
+        };
+        /**
+         * MeOut
+         * @description `GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`.
+         */
+        MeOut: {
+            user: components["schemas"]["CurrentUserOut"];
+            /** Tenant Admin */
+            tenant_admin: boolean;
         };
         /**
          * NodeIn
@@ -2815,13 +2859,6 @@ export interface components {
         Page_WebhookOut_: {
             /** Items */
             items: components["schemas"]["WebhookOut"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
-        /** Page[WorkspaceOut] */
-        Page_WorkspaceOut_: {
-            /** Items */
-            items: components["schemas"]["WorkspaceOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -3968,6 +4005,7 @@ export interface components {
          */
         TimelineOut: {
             workspace: components["schemas"]["WorkspaceOut"];
+            user: components["schemas"]["UserOut"];
             /** Nodes */
             nodes: components["schemas"]["NodeOut"][];
             /** Resources */
@@ -3993,10 +4031,10 @@ export interface components {
             /** Blocked Periods */
             blocked_periods: components["schemas"]["BlockedPeriodOut"][];
             /** Actions */
-            actions: ("book" | "admin")[];
+            actions: ("book" | "book_others" | "approve" | "override" | "admin")[];
             /** Allowed */
             allowed: {
-                [key: string]: ("update" | "delete" | "cancel" | "approve")[];
+                [key: string]: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
             };
             /** Last Seq */
             last_seq: number;
@@ -4020,6 +4058,16 @@ export interface components {
             period_end: string | null;
             /** Amount */
             amount: number;
+        };
+        /**
+         * UserOut
+         * @description A user as UIs name them: the id and the name the host gives (empty when it gives none).
+         */
+        UserOut: {
+            /** Id */
+            id: string;
+            /** Display Name */
+            display_name: string;
         };
         /**
          * WarningOut
@@ -4341,6 +4389,20 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * WorkspacePage
+         * @description A page of workspaces; with `include=actions`, what the user may do in each (M5 spec §3.2).
+         */
+        WorkspacePage: {
+            /** Items */
+            items: components["schemas"]["WorkspaceOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Actions */
+            actions?: {
+                [key: string]: ("book" | "book_others" | "approve" | "override" | "admin")[];
+            } | null;
+        };
         /** WorkspacePatch */
         WorkspacePatch: {
             /** Name */
@@ -4412,6 +4474,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_workspaces: {
         parameters: {
             query?: {
@@ -4420,6 +4538,8 @@ export interface operations {
                 /** @description `next_cursor` of the previous page. */
                 cursor?: string | null;
                 external_id?: string | null;
+                /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
+                include?: string | null;
             };
             header?: never;
             path?: never;
@@ -4433,7 +4553,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_WorkspaceOut_"];
+                    "application/json": components["schemas"]["WorkspacePage"];
                 };
             };
             /** @description Unauthorized */

@@ -101,6 +101,25 @@ Session = Annotated[SchedulerSession, Depends(_session)]
 Limit = Annotated[int, Query(ge=1, le=1000, description="Page size (1–1000).")]
 Cursor = Annotated[str | None, Query(description="`next_cursor` of the previous page.")]
 ExternalIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
+Include = Annotated[
+    str | None,
+    Query(max_length=200, description="What to add to the page, comma-separated (M5 spec §3.2, §12.4)."),
+]
+
+
+def included(value: str | None, known: tuple[str, ...]) -> set[str]:
+    """The values of an `include` parameter; 422 `value.invalid` at `include` for one that isn't among `known`."""
+    if value is None:
+        return set()
+    values = {part.strip() for part in value.split(",")}
+    unknown = sorted(values - set(known))
+    if unknown:
+        raise ValidationFailed(
+            [Issue("value.invalid", ("include",), {"reason": "unknown_include", "value": unknown[0]})]
+        )
+    return values
+
+
 UserIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
 TimeFrom = Annotated[UtcDateTime, Query(alias="from", description="Window start, with an offset (e.g. `Z`).")]
 TimeTo = Annotated[UtcDateTime, Query(alias="to", description="Window end (exclusive), at most 400 days after `from`.")]

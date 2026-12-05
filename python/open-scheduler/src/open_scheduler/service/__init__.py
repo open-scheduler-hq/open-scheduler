@@ -23,7 +23,7 @@ from sqlalchemy import Engine
 from ..hooks import ACTIONS, AllowAll, Hooks, User, UserLookup, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins
-from ..schemas import PluginOut, TimelineOut
+from ..schemas import CurrentUserOut, MeOut, PluginOut, TimelineOut
 from ..storage import Database, OSSession
 from . import events, jobs
 from .blocked_periods import BlockedPeriods
@@ -87,6 +87,17 @@ class SchedulerSession:
     @property
     def user(self) -> User:
         return self._ctx.user
+
+    def me(self) -> MeOut:
+        """Who the user is, as the host's `get_current_user` gave them, and whether the hook allows them
+        `tenant.admin` (M5 spec §3.1)."""
+        user = self._ctx.user
+        with self._ctx.read():
+            tenant_admin = self._ctx.allowed("tenant.admin", None)
+        return MeOut(
+            user=CurrentUserOut(id=user.id, display_name=user.display_name, groups=list(user.groups)),
+            tenant_admin=tenant_admin,
+        )
 
     def timeline(
         self, workspace_id: uuid.UUID, *, start: datetime, end: datetime, locale: str | None = None

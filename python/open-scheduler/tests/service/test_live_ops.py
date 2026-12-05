@@ -19,6 +19,7 @@ from open_scheduler.errors import EventsExpired, Forbidden, NotFound
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     BlockedPeriodIn,
+    BookingAction,
     BookingPatch,
     BookingTypeOut,
     BookingTypePatch,
@@ -181,7 +182,26 @@ def test_what_the_user_may_do_comes_with_the_booking(
     book(setup, team.meeting, at(9), at(10), team.room)
     book(setup, team.meeting, at(11), at(12), team.room, booked_for="vera")
     allowed = [op.allowed for found in watch(vera, team.team, start) for op in found if isinstance(op, LiveBookingOp)]
-    assert allowed == [["update", "delete", "cancel"], EVERY_ACTION]
+    assert allowed == [["update", "delete", "cancel", "view_private"], [*EVERY_ACTION, "view_private"]]
+
+
+def test_the_op_says_whether_the_user_may_see_the_bookings_private_fields(
+    setup: SchedulerSession, vera: SchedulerSession, rules: Rules, team: Team
+) -> None:
+    """`view_private` for a booking of a type with private fields, as in the timeline (M5 spec §3.3)."""
+    start = now(setup)
+    book(setup, team.meeting, at(9), at(10), team.room, fields={"agenda": "Plans", "room": "A"})
+    book(setup, team.sick, at(11), at(12), team.room)  # a type without private fields
+
+    def allowed() -> list[list[BookingAction]]:
+        return [op.allowed for found in watch(vera, team.team, start) for op in found if isinstance(op, LiveBookingOp)]
+
+    assert allowed() == [[*EVERY_ACTION, "view_private"], EVERY_ACTION]
+    rules.checks.clear()
+    rules.refuse["booking.view_private"] = always
+    assert allowed() == [EVERY_ACTION, EVERY_ACTION]
+    asked = [check.action for check in rules.checks if check.action == "booking.view_private"]
+    assert asked == ["booking.view_private"]  # once, for the meeting: hiding its fields and the hint share it
 
 
 def test_a_private_booking_is_a_block_that_changes_only_when_it_moves(
