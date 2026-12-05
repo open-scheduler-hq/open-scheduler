@@ -31,6 +31,8 @@ postgres = ["psycopg[binary]>=3.2"]
 # Bearer JWTs for open_scheduler.identity (M6). PyJWT is MIT; cryptography is Apache-2.0 or BSD. 2.10.0 compares the
 # issuer as a substring, so the floor is 2.10.1.
 jwt = ["PyJWT[crypto]>=2.10.1"]
+# The engine's server, for `open-scheduler serve` and open_scheduler.server.serve (M6 part B). uvicorn is BSD-3.
+server = ["uvicorn>=0.34"]
 
 [project.scripts]
 open-scheduler = "open_scheduler.cli:main"

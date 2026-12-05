@@ -29,3 +29,17 @@ def test_pyjwt_floor_checks_the_issuer_exactly() -> None:
     """PyJWT 2.10.0 compares `iss` with the expected issuer as a substring (`"acm"` passes for `"acme"`); 2.10.1 fixed
     it (review of the M6 part A plan, C1). The library also compares the issuer itself."""
     assert floor("pyjwt", extra="jwt") >= Version("2.10.1")
+
+
+def test_the_server_extra_is_uvicorn_under_a_bsd_license() -> None:
+    """The engine's server (M6 spec §3.8): BSD-3, a license the project may depend on."""
+    from importlib.metadata import metadata
+
+    assert floor("uvicorn", extra="server") >= Version("0.34")
+    found = metadata("uvicorn")
+    licenses = [
+        *found.get_all("License-Expression", []),
+        *found.get_all("License", []),
+        *found.get_all("Classifier", []),
+    ]
+    assert any("BSD" in text for text in licenses), licenses

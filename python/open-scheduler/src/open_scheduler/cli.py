@@ -8,8 +8,9 @@
     open-scheduler worker --plugin my_host.plugins:plugin                    # run the jobs until stopped
     open-scheduler openapi > openapi.json                                     # print the OpenAPI document
 
-`--url` falls back to the OPEN_SCHEDULER_DATABASE_URL environment variable, so the URL (and its password) need not
-appear in the shell history or the process list; `--retention` to OPEN_SCHEDULER_EVENT_RETENTION, then 30d. The
+`--url` falls back to the OPEN_SCHEDULER_DATABASE_URL environment variable, or the file OPEN_SCHEDULER_DATABASE_URL_FILE
+names (a Docker or Kubernetes secret), then OPEN_SCHEDULER_DATABASE_URL_DEFAULT, so the URL (and its password) need
+not appear in the shell history or the process list; `--retention` to OPEN_SCHEDULER_EVENT_RETENTION, then 30d. The
 worker reads its settings from the environment: OPEN_SCHEDULER_EVENT_RETENTION, OPEN_SCHEDULER_WEBHOOK_TIMEOUT and
 OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS (M3 spec §7.7).
 
@@ -20,21 +21,19 @@ must run the same plugins.
 """
 
 import argparse
-import importlib
 import logging
-import math
 import os
-import re
 import signal
 import sys
 import threading
 from collections.abc import Callable, Sequence
-from datetime import timedelta
 from typing import TYPE_CHECKING, NamedTuple, TypeVar
 
 from sqlalchemy import Engine, create_engine
 
-from . import __version__
+from . import __version__, env
+from .env import Retention as _Retention
+from .env import Timeout as _Timeout
 
 if TYPE_CHECKING:
     from .plugins import Plugins
@@ -49,7 +48,7 @@ __all__ = [
     "main",
 ]
 
-ENV_URL = "OPEN_SCHEDULER_DATABASE_URL"
+ENV_URL = env.DATABASE_URL
 ENV_RETENTION = "OPEN_SCHEDULER_EVENT_RETENTION"
 ENV_WEBHOOK_TIMEOUT = "OPEN_SCHEDULER_WEBHOOK_TIMEOUT"
 ENV_ALLOW_PRIVATE = "OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS"
@@ -57,10 +56,7 @@ ENV_PLUGINS = "OPEN_SCHEDULER_PLUGINS"
 ENV_DISABLED_PLUGINS = "OPEN_SCHEDULER_DISABLED_PLUGINS"
 _DEFAULT_RETENTION = "30d"
 _DEFAULT_WEBHOOK_TIMEOUT = "15"
-_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 T = TypeVar("T")
-_TRUE = {"1", "true", "yes", "on"}
-_FALSE = {"0", "false", "no", "off"}
 
 
 def _sized(what: str, most: int) -> Callable[[str], str]:
@@ -72,54 +68,29 @@ def _sized(what: str, most: int) -> Callable[[str], str]:
     return check
 
 
-class _Retention(NamedTuple):
-    text: str  # as written, for the report
-    delta: timedelta
+def _argument(read: Callable[[str], T]) -> Callable[[str], T]:
+    """`read` (a parser of `open_scheduler.env`) as argparse wants a type: its ValueError as ArgumentTypeError."""
+
+    def parse(value: str) -> T:
+        try:
+            return read(value)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from None
+
+    return parse
 
 
-def _retention(value: str) -> _Retention:
-    """`<n>s`, `<n>m`, `<n>h` or `<n>d`, at least an hour (M3 spec §5.4)."""
-    found = re.fullmatch(r"([0-9]{1,15})([smhd])", value)
-    if found is None:
-        raise argparse.ArgumentTypeError(f"invalid retention {value!r}: write <n>s, <n>m, <n>h or <n>d, e.g. 30d")
-    try:
-        delta = timedelta(**{_UNITS[found[2]]: int(found[1])})
-    except OverflowError:
-        raise argparse.ArgumentTypeError(f"the retention {value!r} is too long") from None
-    if delta < timedelta(hours=1):
-        raise argparse.ArgumentTypeError(f"the retention must be at least 1h, not {value!r}")
-    return _Retention(value, delta)
-
-
-def _flag(value: str) -> bool:
-    """`true` or `false`, also as 1/0, yes/no, on/off, in any case."""
-    if value.lower() in _TRUE:
-        return True
-    if value.lower() in _FALSE:
-        return False
-    raise argparse.ArgumentTypeError(f"write true or false, not {value!r}")
-
-
-class _Timeout(NamedTuple):
-    text: str  # in seconds, for the report
-    delta: timedelta
-
-
-def _webhook_timeout(value: str) -> _Timeout:
-    """Seconds, as `<n>`, `<n>s` or `<n>m`, more than 0 and at most a minute (M3 spec §7.5)."""
-    found = re.fullmatch(r"([0-9]{1,9}(?:\.[0-9]{1,6})?)([sm]?)", value)
-    if found is None:
-        raise argparse.ArgumentTypeError(f"invalid timeout {value!r}: write seconds, e.g. 15, or <n>s or <n>m")
-    seconds = float(found[1]) * (60 if found[2] == "m" else 1)
-    if not (math.isfinite(seconds) and 0 < seconds <= 60):
-        raise argparse.ArgumentTypeError(f"the timeout must be more than 0 and at most a minute, not {value!r}")
-    return _Timeout(f"{seconds:g}s", timedelta(seconds=seconds))
+_retention = _argument(env.retention)
+_flag = _argument(env.flag)
+_webhook_timeout = _argument(env.webhook_timeout)
 
 
 def _from_environment(parser: argparse.ArgumentParser, name: str, default: str, read: Callable[[str], T]) -> T:
     """The setting in the environment variable `name`, or `default`; a usage error naming the variable if invalid."""
     try:
-        return read(os.environ.get(name) or default)
+        return read(env.value(os.environ, name) or default)
+    except env.EnvError as error:
+        parser.error(str(error))
     except argparse.ArgumentTypeError as error:
         parser.error(f"{name}: {error}")
 
@@ -132,11 +103,6 @@ class _Plugins(NamedTuple):
 
     given: tuple[object, ...]  # loaded by --plugin or $OPEN_SCHEDULER_PLUGINS
     disabled: tuple[str, ...]  # named by --disable or $OPEN_SCHEDULER_DISABLED_PLUGINS
-
-
-def _items(text: str) -> list[str]:
-    """The items of a comma-separated list: spaces around them and empty ones don't count."""
-    return [item.strip() for item in text.split(",") if item.strip()]
 
 
 def _importable_here() -> None:
@@ -154,25 +120,22 @@ def _importable_here() -> None:
 def _load(parser: argparse.ArgumentParser, source: str, value: str) -> object:
     """The object `MODULE:ATTRIBUTE` names, its ATTRIBUTE dotted or not, as in an entry point; a usage error naming
     `value` and where it came from when it can't be loaded."""
-    module, colon, attribute = value.partition(":")
-    if not (module and colon and attribute):
-        parser.error(f"{source}: write MODULE:ATTRIBUTE, such as my_host.plugins:plugin, not {value!r}")
     try:
-        found: object = importlib.import_module(module)
-        for name in attribute.split("."):
-            found = getattr(found, name)
-    except Exception as error:  # a missing module or attribute, or the module's own error: it can't be loaded
-        parser.error(f"{source}: can't load {value!r}: {error}")
-    return found
+        return env.load_object(value)
+    except ValueError as error:
+        parser.error(f"{source}: {error}")
 
 
 def _plugins(parser: argparse.ArgumentParser, values: Sequence[str], disabled: Sequence[str] | None) -> _Plugins:
     """The plugins `--plugin` (else $OPEN_SCHEDULER_PLUGINS) loads, and the names `--disable` (else
     $OPEN_SCHEDULER_DISABLED_PLUGINS) switches off."""
     source = "--plugin"
-    if not values:
-        values, source = _items(os.environ.get(ENV_PLUGINS, "")), ENV_PLUGINS
-    names = disabled or _items(os.environ.get(ENV_DISABLED_PLUGINS, ""))
+    try:
+        if not values:
+            values, source = env.items(env.value(os.environ, ENV_PLUGINS) or ""), ENV_PLUGINS
+        names = disabled or env.items(env.value(os.environ, ENV_DISABLED_PLUGINS) or "")
+    except env.EnvError as error:
+        parser.error(str(error))
     if values:
         _importable_here()
     return _Plugins(tuple(_load(parser, source, value) for value in values), tuple(names))
@@ -370,17 +333,18 @@ def _counted(n: int, thing: str) -> str:
 
 def _prune(url: str, plugins: _Plugins, retention: _Retention) -> int:
     from .service import Scheduler
+    from .storage import Database
 
-    engine = create_engine(url)
+    database = Database(url)  # SQLite's foreign keys on, as for the API
     try:
         scheduler = Scheduler(
-            engine, plugins=plugins.given, disabled_plugins=plugins.disabled, event_retention=retention.delta
+            database, plugins=plugins.given, disabled_plugins=plugins.disabled, event_retention=retention.delta
         )
-        if not _up_to_date(engine, scheduler.plugins):
+        if not _up_to_date(database.engine, scheduler.plugins):
             return 1
         done = scheduler.prune_events()
     finally:
-        engine.dispose()
+        database.engine.dispose()
     if done.deleted:
         deleted, tenants = _counted(done.deleted, "event"), _counted(done.tenants, "tenant")
         print(f"deleted {deleted} older than {retention.text} in {tenants}")
@@ -397,18 +361,19 @@ class _WorkerSettings(NamedTuple):
 
 def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
     from .service import Scheduler
+    from .storage import Database
 
-    engine = create_engine(url)
+    database = Database(url)  # SQLite's foreign keys on, as for the API
     try:
         scheduler = Scheduler(
-            engine,
+            database,
             plugins=plugins.given,
             disabled_plugins=plugins.disabled,
             event_retention=settings.retention.delta,
             webhook_timeout=settings.timeout.delta,
             webhooks_allow_private_networks=settings.allow_private,
         )
-        if not _up_to_date(engine, scheduler.plugins):
+        if not _up_to_date(database.engine, scheduler.plugins):
             return 1
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         notes = [f"events kept {settings.retention.text}", f"webhook timeout {settings.timeout.text}"]
@@ -420,30 +385,34 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
         _until_stopped(scheduler.run_worker)
         print("worker stopped", flush=True)
     finally:
-        engine.dispose()
+        database.engine.dispose()
     return 0
 
 
 def _until_stopped(run: Callable[[], object]) -> None:
-    """Call `run`, with SIGTERM raising KeyboardInterrupt as Ctrl+C does, so a service manager's stop is graceful."""
+    """Call `run`, with SIGTERM and SIGINT raising KeyboardInterrupt, so a service manager's stop is graceful. SIGINT
+    too, since a process started with it ignored (a shell's background job) would otherwise not stop on it."""
     if threading.current_thread() is not threading.main_thread():
         run()
         return
-    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    stops = (signal.SIGTERM, signal.SIGINT)
+    previous = {stop: signal.signal(stop, signal.default_int_handler) for stop in stops}
     try:
         run()
     finally:
-        signal.signal(signal.SIGTERM, previous if previous is not None else signal.SIG_DFL)
+        for stop, handler in previous.items():
+            signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
 
 
 def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: bool) -> int:
     from .errors import SchedulerError
     from .service import Scheduler
+    from .storage import Database
 
-    engine = create_engine(url)
+    database = Database(url)  # SQLite's foreign keys on, as for the API
     try:
-        scheduler = Scheduler(engine, plugins=plugins.given, disabled_plugins=plugins.disabled)
-        if not _up_to_date(engine, scheduler.plugins):
+        scheduler = Scheduler(database, plugins=plugins.given, disabled_plugins=plugins.disabled)
+        if not _up_to_date(database.engine, scheduler.plugins):
             return 1
         try:
             done = scheduler.bootstrap_owner(tenant, user, reset_role=reset_role)
@@ -453,7 +422,7 @@ def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: 
             print(f"error: {reason}", file=sys.stderr)
             return 1
     finally:
-        engine.dispose()
+        database.engine.dispose()
     if done.presets_created:
         print(f"created the preset roles {_listed(done.presets_created)} in tenant {tenant}")
     if done.restored:
@@ -478,7 +447,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(render_openapi())
         return 0
     named: str = args.named
-    url: str | None = args.url or os.environ.get(ENV_URL)
+    try:
+        url: str | None = args.url or env.database_url(os.environ)
+    except env.EnvError as error:
+        parser.error(str(error))
     if not url:
         parser.error(f"{named} needs --url or the {ENV_URL} environment variable")
     values: list[str] = args.plugin

@@ -382,6 +382,8 @@ def test_the_worker_command_prunes_when_it_starts_and_stops_on_a_signal(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        # Started with SIGINT ignored, as a shell's background job (`&`) is: SIGINT still stops it.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN),  # the child has no threads yet
     )
     try:
         out = lines_of(process.stdout)
@@ -619,3 +621,46 @@ def test_a_plugin_that_cant_run_stops_the_command(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("error: two plugins are named 'notes'")
+
+
+# --- M6 part B: the database each command opens ---------------------------------------------------------------------
+
+
+def test_every_command_opens_the_database_with_sqlites_foreign_keys_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Database made from the URL turns SQLite's foreign keys on, which back the tenant guard; an engine passed in is
+    left as it is (review of the M6 part B plan, I3)."""
+    url = upgraded(tmp_path, capsys)
+    seen: list[int] = []
+
+    class Recording(Scheduler):
+        def __init__(self, db: Any, **options: Any) -> None:
+            super().__init__(db, **options)
+            with self.db.engine.connect() as connection:
+                seen.append(connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one())
+
+    monkeypatch.setattr("open_scheduler.service.Scheduler", Recording)
+    monkeypatch.setattr(Scheduler, "run_worker", lambda self, **options: None)  # pyright: ignore[reportUnknownLambdaType]
+    for name in WORKER_ENV:
+        monkeypatch.delenv(name, raising=False)
+    assert main(["roles", "bootstrap", "--url", url, "--tenant", "acme", "--user", "alice"]) == 0
+    assert main(["events", "prune", "--url", url]) == 0
+    assert main(["worker", "--url", url]) == 0
+    assert seen == [1, 1, 1]
+
+
+def test_the_database_url_may_come_from_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite:///{tmp_path / 'from-file.db'}"
+    given = tmp_path / "url"
+    given.write_text(url + "\n", encoding="utf-8")
+    monkeypatch.delenv(ENV_URL, raising=False)
+    monkeypatch.setenv(f"{ENV_URL}_FILE", str(given))
+    assert main(["db", "upgrade"]) == 0
+    assert "database is up to date" in capsys.readouterr().out
+    monkeypatch.setenv(ENV_URL, url)  # both: an error naming the variable
+    with pytest.raises(SystemExit):
+        main(["db", "upgrade"])
+    assert f"{ENV_URL}: give {ENV_URL} or {ENV_URL}_FILE, not both" in capsys.readouterr().err

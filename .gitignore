@@ -52,3 +52,6 @@ Thumbs.db
 
 # Executor workspaces (superpowers)
 .superpowers/
+
+# The engine's development key pair (just engine): never in the repository or the image
+deploy/engine/dev/
