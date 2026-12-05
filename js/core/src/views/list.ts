@@ -57,6 +57,8 @@ export interface ListOptions {
   privateName: string;
   /** A person's name, or their id; by default the read's `users`. */
   nameOf?: (id: string | null) => string;
+  /** The words for a half-day type's halves ("Morning", "Afternoon"); without them a noon edge shows its time. */
+  halfDays?: { am: string; pm: string };
 }
 
 export interface ListColumn {
@@ -294,19 +296,25 @@ function rowTimes(
   const endUtc = new Date(endIso);
   const start = wallClock(startUtc, options.zone);
   const end = wallClock(endUtc, options.zone);
-  if (type?.granularity === 'day') {
-    // A day type's days are the workspace's: its first day, and the day before its end (spec §12.1).
+  const when = new Intl.DateTimeFormat(options.locale, { dateStyle: 'medium', timeStyle: 'short' });
+  if (type?.granularity === 'day' || type?.granularity === 'half_day') {
+    // A day type's days are the workspace's: its first day, and the day its end includes (spec §12.1). A half-day
+    // type's edge at noon names its half, as the form picks it.
     const zone = read.workspace.time_zone;
     const date = new Intl.DateTimeFormat(options.locale, { dateStyle: 'medium' });
-    const lastMs = Math.max(startUtc.getTime(), endUtc.getTime() - 1);
-    return {
-      start,
-      end,
-      startText: date.format(wallClock(startUtc, zone)),
-      endText: date.format(wallClock(new Date(lastMs), zone)),
+    const edge = (utc: Date, which: 'start' | 'end'): string => {
+      const shown = wallClock(utc, zone);
+      const noon = shown.getHours() === 12 && shown.getMinutes() === 0;
+      if (type.granularity === 'half_day' && noon) {
+        const halves = options.halfDays;
+        if (!halves) return when.format(shown);
+        return `${date.format(shown)} (${which === 'start' ? halves.pm : halves.am})`;
+      }
+      const last = which === 'end' ? new Date(Math.max(startUtc.getTime(), utc.getTime() - 1)) : utc;
+      return date.format(wallClock(last, zone));
     };
+    return { start, end, startText: edge(startUtc, 'start'), endText: edge(endUtc, 'end') };
   }
-  const when = new Intl.DateTimeFormat(options.locale, { dateStyle: 'medium', timeStyle: 'short' });
   return { start, end, startText: when.format(start), endText: when.format(end) };
 }
 

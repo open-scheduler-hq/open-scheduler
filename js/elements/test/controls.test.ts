@@ -18,7 +18,7 @@ const STATE: ControlsState = {
 
 describe('Controls (M5 spec §8.2, §9, §10)', () => {
   let parent: HTMLElement;
-  let handlers: { [K in keyof ControlsHandlers]: ReturnType<typeof vi.fn> };
+  let handlers: { [K in keyof ControlsHandlers]-?: ReturnType<typeof vi.fn> };
   let controls: Controls;
   let translator = createTranslator('en');
 
@@ -119,5 +119,45 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
       'Monat',
       'Jahr',
     ]);
+  });
+});
+
+describe('Controls of the list and the inbox (M5 spec §12.2)', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  function make(navigation: boolean) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const handlers = { today: vi.fn(), back: vi.fn(), forward: vi.fn(), toggleFilter: vi.fn() };
+    const translator = createTranslator('en');
+    const controls = new Controls(parent, handlers, (code, params) => translator.t(code, params), {
+      navigation,
+      views: [],
+      grouping: false,
+    });
+    controls.render({ view: 'list', title: 'Dec 5, 2026 – Mar 4, 2027', filterCount: 1 });
+    const named = (name: string) => parent.querySelector<HTMLElement>(`[name="${name}"]`);
+    return { parent, handlers, named };
+  }
+
+  it('shows the window’s navigation, its title and the Filter in the list, without views or grouping', () => {
+    const { parent, handlers, named } = make(true);
+    expect([named('today')?.hidden, named('back')?.hidden, named('forward')?.hidden]).toEqual([false, false, false]);
+    expect(named('view')?.hidden).toBe(true);
+    expect(parent.querySelector<HTMLElement>('.os-grouping')?.hidden).toBe(true);
+    expect(parent.querySelector('.os-period')?.textContent).toBe('Dec 5, 2026 – Mar 4, 2027');
+    expect(named('filter')?.textContent).toBe('Filter (1)');
+    named('forward')?.click();
+    named('filter')?.click();
+    expect([handlers.forward.mock.calls.length, handlers.toggleFilter.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('shows the title alone in the inbox, with the Filter', () => {
+    const { parent, named } = make(false);
+    expect([named('today')?.hidden, named('back')?.hidden, named('forward')?.hidden]).toEqual([true, true, true]);
+    expect(parent.querySelector('.os-period')?.textContent).toBe('Dec 5, 2026 – Mar 4, 2027');
+    expect(named('filter')?.hidden).toBe(false);
   });
 });

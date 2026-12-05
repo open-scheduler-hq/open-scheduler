@@ -90,7 +90,7 @@ import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
-import { ATTRIBUTES, type HeaderSource, readOptions, type TimelineOptions, type View } from './options';
+import { ATTRIBUTES, type HeaderSource, readOptions, type TimelineOptions, VIEWS, type View } from './options';
 import { viewPreset } from './presets';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
@@ -246,7 +246,10 @@ export class OsTimeline extends HTMLElement {
         today: () => this.#today(),
         back: () => this.#stepBy(-1),
         forward: () => this.#stepBy(1),
-        view: (view) => this.#pickView(view),
+        view: (view) => {
+          const known = VIEWS.find((one) => one === view);
+          if (known) this.#pickView(known);
+        },
         groupBy: (groupBy) => void this.#regroup(groupBy),
         expandAll: () => void this.#tree()?.expandAll(),
         collapseAll: () => void this.#tree()?.collapseAll(),

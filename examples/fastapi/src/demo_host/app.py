@@ -129,6 +129,16 @@ def create_host(
         """<os-booking-form> on its own page (static/form.html)."""
         return FileResponse(STATIC_DIR / "form.html", headers={"Cache-Control": "no-store"})
 
+    @host.get("/demo/list", include_in_schema=False)
+    def list_page() -> FileResponse:
+        """<os-list>: a window of bookings, or one status (static/list.html)."""
+        return FileResponse(STATIC_DIR / "list.html", headers={"Cache-Control": "no-store"})
+
+    @host.get("/demo/approvals", include_in_schema=False)
+    def approvals_page() -> FileResponse:
+        """<os-list status="requested"> on Vacation: the approvals inbox (static/approvals.html)."""
+        return FileResponse(STATIC_DIR / "approvals.html", headers={"Cache-Control": "no-store"})
+
     @host.get("/demo/plugin-ui.js", include_in_schema=False)
     def ui_plugin() -> FileResponse:
         """The demo's UI plugin (static/plugin-ui.js), which the page loads unless its address says ?ui-plugins=off."""

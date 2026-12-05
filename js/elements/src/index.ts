@@ -1,12 +1,13 @@
 /**
- * @open-scheduler/elements: framework-free web components. Importing this module defines `<os-timeline>` and
- * `<os-booking-form>` and puts the built-in UI plugins on the default registry; it needs a browser (it builds on Bryntum
- * Scheduler Community, a peer dependency).
+ * @open-scheduler/elements: framework-free web components. Importing this module defines `<os-timeline>`, `<os-list>`
+ * and `<os-booking-form>` and puts the built-in UI plugins on the default registry; it needs a browser (it builds on
+ * Bryntum Scheduler and Grid Community, peer dependencies).
  */
 import { defaultRegistry } from '@open-scheduler/core';
 import { csvUi } from './builtin/csv-ui';
 import { icsUi } from './builtin/ics-ui';
 import { OsBookingForm } from './form/os-booking-form';
+import { OsList } from './os-list';
 import { OsTimeline } from './os-timeline';
 
 // The registry `<os-timeline>` reads, so a page that loads only this package (e.g. the standalone bundle) registers UI
@@ -36,11 +37,20 @@ export {
   type UiPlugin,
   type ViewContext,
 } from '@open-scheduler/core';
-export type { OsBookingFormEventMap, OsBookingFormEventName, OsTimelineEventMap, OsTimelineEventName } from './events';
+export type {
+  OsBookingFormEventMap,
+  OsBookingFormEventName,
+  OsListEventMap,
+  OsListEventName,
+  OsTimelineEventMap,
+  OsTimelineEventName,
+} from './events';
 export { type FormInit, FormModel, type FormModelOptions, type FormState, type SaveResult } from './form/model';
 export type { FormDraft } from './form/options';
 export { type FormContext, OsBookingForm } from './form/os-booking-form';
+export type { ListOptions, ListStatus } from './list-options';
 export type { HeaderSource, TimelineOptions, View } from './options';
+export { OsList } from './os-list';
 export { OsTimeline } from './os-timeline';
 /** The built-in UI plugins, for a page with a registry of its own. */
 export { csvUi, icsUi };
@@ -48,6 +58,7 @@ export { csvUi, icsUi };
 /** Defines the elements on `registry` unless they're defined already (e.g. by a second copy of this bundle). */
 export function defineElements(registry: CustomElementRegistry = customElements): void {
   if (!registry.get('os-timeline')) registry.define('os-timeline', OsTimeline);
+  if (!registry.get('os-list')) registry.define('os-list', OsList);
   if (!registry.get('os-booking-form')) registry.define('os-booking-form', OsBookingForm);
 }
 

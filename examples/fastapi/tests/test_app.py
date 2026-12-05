@@ -79,6 +79,28 @@ def test_the_form_page_shows_the_form_on_its_own(client: TestClient) -> None:
     assert "not secure" in page
 
 
+@pytest.mark.parametrize(
+    ("path", "element"),
+    [("/demo/list", "os-list"), ("/demo/approvals", "os-list")],
+)
+def test_the_list_pages_show_the_list(client: TestClient, path: str, element: str) -> None:
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-store"
+    page = response.text
+    assert 'src="/elements/os-elements.js"' in page
+    assert f"document.createElement('{element}')" in page
+    assert "import('/demo/plugin-ui.js')" in page
+    assert "not secure" in page
+
+
+def test_the_approvals_page_is_the_vacation_inbox(client: TestClient) -> None:
+    page = client.get("/demo/approvals").text
+    assert "setAttribute('status', 'requested')" in page
+    assert "Vacation" in page
+
+
 def test_the_timeline_page_links_to_the_form_page(client: TestClient) -> None:
     assert 'href="/demo/form"' in client.get("/").text
 

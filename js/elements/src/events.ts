@@ -1,4 +1,4 @@
-/** The DOM events `<os-timeline>` dispatches (M1 spec §6.3). They bubble and leave the shadow root. */
+/** The DOM events the elements dispatch (M1 spec §6.3, M5 spec §2.1). They bubble and leave the shadow root. */
 import type { BookingWrite, Filter, GroupBy, Problem, SeriesWrite, Warning } from '@open-scheduler/core';
 import type { View } from './options';
 
@@ -55,13 +55,31 @@ export interface OsBookingFormEventMap {
 
 export type OsBookingFormEventName = keyof OsBookingFormEventMap;
 
-type EventMap = OsTimelineEventMap & OsBookingFormEventMap;
+/** The DOM events `<os-list>` dispatches (M5 spec §12): the timeline's, with the list's window as its view. */
+export interface OsListEventMap {
+  'os-booking-saved': OsTimelineEventMap['os-booking-saved'];
+  'os-booking-deleted': OsTimelineEventMap['os-booking-deleted'];
+  'os-series-saved': OsTimelineEventMap['os-series-saved'];
+  'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
+  'os-booking-rejected': OsTimelineEventMap['os-booking-rejected'];
+  'os-error': OsTimelineEventMap['os-error'];
+  /**
+   * The window moved (Back, Forward, Today, or `from` and `to`), not at the first render (Decision 12): `date` is its
+   * first day, `start` and `end` the instants its first day starts and its last day ends (in the display zone),
+   * as the timeline's are. A list has no grouping.
+   */
+  'os-view-change': { view: 'list'; date: string; start: Date; end: Date };
+  'os-filter-change': OsTimelineEventMap['os-filter-change'];
+}
 
-export function emit<K extends keyof EventMap>(
-  target: EventTarget,
-  type: K,
-  detail: EventMap[K],
-): CustomEvent<EventMap[K]> {
+export type OsListEventName = keyof OsListEventMap;
+
+/** Every element's events; an event two elements send has either's detail. */
+type EventMaps = OsTimelineEventMap | OsBookingFormEventMap | OsListEventMap;
+type EventName = keyof OsTimelineEventMap | keyof OsBookingFormEventMap | keyof OsListEventMap;
+type DetailOf<K extends EventName> = EventMaps extends infer M ? (M extends Record<K, infer D> ? D : never) : never;
+
+export function emit<K extends EventName>(target: EventTarget, type: K, detail: DetailOf<K>): CustomEvent<DetailOf<K>> {
   const event = new CustomEvent(type, { detail, bubbles: true, composed: true });
   target.dispatchEvent(event);
   return event;

@@ -110,6 +110,24 @@ describe('listRows', () => {
     expect([days.typeName, days.color]).toEqual(['Vacation', '#00ff00']);
   });
 
+  it('shows a half-day type as days too, naming a half that ends or starts at noon', () => {
+    const data = read();
+    data.booking_types = data.booking_types.map((type) =>
+      type.id === AWAY ? { ...type, granularity: 'half_day' as const } : type,
+    );
+    const halves = { ...OPTIONS, zone: 'America/New_York', halfDays: { am: 'Morning', pm: 'Afternoon' } };
+    // Berlin: from midnight on Dec 22 to noon on Dec 24, then from noon on Dec 24 to midnight on Dec 25.
+    const morning = booking({ booking_type_id: AWAY, start: '2026-12-21T23:00:00Z', end: '2026-12-24T11:00:00Z' });
+    const afternoon = booking({ booking_type_id: AWAY, start: '2026-12-24T11:00:00Z', end: '2026-12-24T23:00:00Z' });
+    const first = bookingRow(data, morning, halves);
+    const second = bookingRow(data, afternoon, halves);
+    expect([first.startText, first.endText]).toEqual(['Dec 22, 2026', 'Dec 24, 2026 (Morning)']);
+    expect([second.startText, second.endText]).toEqual(['Dec 24, 2026 (Afternoon)', 'Dec 24, 2026']);
+    // Without the halves' names, a noon edge shows its time.
+    const timed = bookingRow(data, morning, { ...OPTIONS, zone: 'Europe/Berlin' });
+    expect(timed.endText).toMatch(/^Dec 24, 2026,? 12:00\sPM$/);
+  });
+
   it('names For and Created by from the read’s people, else by id; a library id shows as it is', () => {
     const row = bookingRow(read(), booking({ booked_for: 'bob', created_by: 'carol' }), OPTIONS);
     expect([row.bookedFor, row.createdBy, row.bookedForId, row.createdById]).toEqual(['Bob', 'carol', 'bob', 'carol']);

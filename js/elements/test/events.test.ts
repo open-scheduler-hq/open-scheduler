@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { emit } from '../src/events';
+import { emit, type OsListEventMap } from '../src/events';
 
 describe('emit', () => {
   it('dispatches a CustomEvent that leaves the shadow root and bubbles to the document', () => {
@@ -44,5 +44,16 @@ describe('emit', () => {
       { view: 'week', date: '2027-01-11', start, end, groupBy: 'department' },
       { filter: { mine: true } },
     ]);
+  });
+
+  it('tells the page the list’s window, without a grouping (M5 spec §12, Decision 12)', () => {
+    const target = document.createElement('div');
+    const seen: unknown[] = [];
+    target.addEventListener('os-view-change', (event) => seen.push((event as CustomEvent).detail));
+    const start = new Date(2027, 0, 1);
+    const end = new Date(2027, 1, 1);
+    const detail: OsListEventMap['os-view-change'] = { view: 'list', date: '2027-01-01', start, end };
+    emit(target, 'os-view-change', detail);
+    expect(seen).toEqual([{ view: 'list', date: '2027-01-01', start, end }]);
   });
 });

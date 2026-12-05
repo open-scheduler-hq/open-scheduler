@@ -347,7 +347,9 @@
 
 .os-toolbar-controls[hidden],
 .os-toolbar-actions[hidden],
-.os-toolbar-button[hidden] {
+.os-toolbar-button[hidden],
+.os-grouping[hidden],
+.os-nav > [hidden] {
   display: none;
 }
 
@@ -449,4 +451,30 @@
 
 .os-tip-label::after {
   content: ":";
+}
+
+/* <os-list> (M5 spec §12): the inbox's note above the rows, the type's color, the status icon. */
+.os-note {
+  margin: 0;
+  padding: 6px 10px;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  color: var(--b-text-2, #555);
+  background: var(--b-neutral-97, #f5f5f5);
+  border-bottom: 1px solid var(--b-neutral-90, #ddd);
+}
+
+.os-type-dot {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-inline-end: 0.5em;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+
+.os-status-icon {
+  margin-inline-end: 0.35em;
+  opacity: 0.75;
 }

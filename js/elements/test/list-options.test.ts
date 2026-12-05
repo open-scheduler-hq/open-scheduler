@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { LIST_ATTRIBUTES, readListOptions } from '../src/list-options';
+
+function reader(attributes: Record<string, string>) {
+  return (name: string) => attributes[name] ?? null;
+}
+
+const REQUIRED = { 'api-base': '/scheduler', workspace: 'w1' };
+
+describe('readListOptions', () => {
+  it('needs api-base and workspace, and defaults everything else', () => {
+    expect(readListOptions(reader(REQUIRED))).toEqual({
+      options: {
+        apiBase: '/scheduler',
+        workspaceId: 'w1',
+        locale: 'en',
+        credentials: 'same-origin',
+        timeZone: null,
+        live: true,
+        controls: true,
+        from: null,
+        to: null,
+        status: null,
+        mine: false,
+      },
+    });
+  });
+
+  it('names the required attributes that are missing or blank', () => {
+    expect(readListOptions(reader({}))).toEqual({ missing: ['api-base', 'workspace'] });
+    expect(readListOptions(reader({ 'api-base': ' ', workspace: 'w1' }))).toEqual({ missing: ['api-base'] });
+  });
+
+  it('reads every attribute', () => {
+    const attributes = {
+      'api-base': ' https://api.example.com/scheduler ',
+      workspace: ' w1 ',
+      locale: 'de-AT',
+      credentials: 'include',
+      'time-zone': ' Asia/Kolkata ',
+      live: 'off',
+      controls: 'false',
+      from: ' 2027-01-01 ',
+      to: '2027-01-31',
+      status: ' Requested ',
+      mine: '',
+    };
+    expect(readListOptions(reader(attributes))).toEqual({
+      options: {
+        apiBase: 'https://api.example.com/scheduler',
+        workspaceId: 'w1',
+        locale: 'de',
+        credentials: 'include',
+        timeZone: 'Asia/Kolkata',
+        live: false,
+        controls: false,
+        from: '2027-01-01',
+        to: '2027-01-31',
+        status: 'requested',
+        mine: true,
+      },
+    });
+  });
+
+  it('takes `status` only as requested or confirmed', () => {
+    const status = (value: string) => {
+      const result = readListOptions(reader({ ...REQUIRED, status: value }));
+      return 'options' in result ? result.options.status : undefined;
+    };
+    expect([status('requested'), status('confirmed'), status('declined'), status('all'), status('')]).toEqual([
+      'requested',
+      'confirmed',
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('reads `mine` as a boolean attribute: present is on, unless false or off', () => {
+    const mine = (value: string | undefined) => {
+      const result = readListOptions(reader(value === undefined ? REQUIRED : { ...REQUIRED, mine: value }));
+      return 'options' in result ? result.options.mine : undefined;
+    };
+    expect([mine(undefined), mine(''), mine('mine'), mine('true'), mine('false'), mine('OFF')]).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('keeps `from` and `to` as written, for the window to read', () => {
+    const result = readListOptions(reader({ ...REQUIRED, from: 'soon', to: '' }));
+    expect('options' in result && [result.options.from, result.options.to]).toEqual(['soon', null]);
+  });
+
+  it('observes each attribute it reads', () => {
+    expect([...LIST_ATTRIBUTES].sort()).toEqual(
+      [
+        'api-base',
+        'controls',
+        'credentials',
+        'from',
+        'live',
+        'locale',
+        'mine',
+        'status',
+        'time-zone',
+        'to',
+        'workspace',
+      ].sort(),
+    );
+  });
+});
