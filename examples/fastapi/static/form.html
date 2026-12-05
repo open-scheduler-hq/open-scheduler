@@ -107,15 +107,17 @@
         unreachable: 'Der Demo-Server ist nicht erreichbar.',
       },
     };
-    const EVENTS = ['os-booking-saved', 'os-booking-deleted', 'os-close', 'os-error'];
+    const EVENTS = ['os-booking-saved', 'os-booking-deleted', 'os-series-saved', 'os-series-deleted', 'os-close', 'os-error'];
     const $ = (id) => document.getElementById(id);
 
-    // The state lives in the address (?workspace=…&locale=de&booking=…&ui-plugins=off), so a form can be bookmarked.
+    // The state lives in the address (?workspace=…&locale=de&booking=…&series=…&ui-plugins=off), so a form can be
+    // bookmarked.
     const params = new URLSearchParams(location.search);
     const state = {
       locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
       workspace: params.get('workspace'),
       booking: params.get('booking'),
+      series: params.get('series'),
       uiPlugins: params.get('ui-plugins') !== 'off',
     };
     let user = null;
@@ -140,6 +142,7 @@
       if (state.workspace) next.set('workspace', state.workspace);
       next.set('locale', state.locale);
       if (state.booking) next.set('booking', state.booking);
+      if (state.series) next.set('series', state.series);
       if (!state.uiPlugins) next.set('ui-plugins', 'off');
       history.replaceState(null, '', `?${next}`);
       const timeline = new URLSearchParams({ locale: state.locale });
@@ -219,6 +222,7 @@
       if (!workspaces.some((workspace) => workspace.id === state.workspace)) {
         state.workspace = (workspaces.find((w) => w.book) ?? workspaces[0])?.id ?? null;
         state.booking = null;
+        state.series = null;
       }
       listWorkspaces();
       remember();
@@ -240,6 +244,7 @@
       form.setAttribute('workspace', state.workspace);
       form.setAttribute('locale', state.locale);
       if (state.booking) form.setAttribute('booking', state.booking);
+      else if (state.series) form.setAttribute('series', state.series);
       for (const type of EVENTS) form.addEventListener(type, onEvent);
       $('main').append(form);
     }
@@ -251,9 +256,16 @@
       if (event.type === 'os-booking-saved') {
         // The form now shows the saved booking; the address names it, so a reload opens it again.
         state.booking = detail.booking.id;
+        state.series = null;
         remember();
-      } else if (event.type === 'os-booking-deleted' || event.type === 'os-close') {
+      } else if (event.type === 'os-series-saved') {
+        // The same for a series (after a schedule change, the new one).
         state.booking = null;
+        state.series = detail.series.id;
+        remember();
+      } else if (event.type === 'os-booking-deleted' || event.type === 'os-series-deleted' || event.type === 'os-close') {
+        state.booking = null;
+        state.series = null;
         remember();
         showForm();
       }
@@ -261,7 +273,7 @@
 
     function log(event) {
       const { detail } = event;
-      const what = detail?.message ?? detail?.booking?.id ?? detail?.id ?? '';
+      const what = detail?.message ?? detail?.booking?.id ?? detail?.series?.id ?? detail?.id ?? '';
       const status = detail?.booking?.status ? ` ${detail.booking.status}` : '';
       const warnings = detail?.warnings?.length ? ` ⚠ ${detail.warnings.length}` : '';
       const item = document.createElement('li');
@@ -273,6 +285,7 @@
     $('workspace').addEventListener('change', () => {
       state.workspace = $('workspace').value;
       state.booking = null;
+      state.series = null;
       remember();
       showForm();
     });
@@ -284,6 +297,7 @@
     });
     $('new').addEventListener('click', () => {
       state.booking = null;
+      state.series = null;
       remember();
       showForm();
     });

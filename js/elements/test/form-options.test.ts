@@ -42,6 +42,11 @@ describe('readFormOptions', () => {
 });
 
 describe('formInit', () => {
+  it('reads the series to edit (spec §7.3)', () => {
+    const read2 = readFormOptions(read({ 'api-base': '/api', workspace: 'w', series: ' s-1 ' }));
+    expect('options' in read2 && read2.options.init).toEqual({ seriesId: 's-1' });
+  });
+
   it('lets the draft property win over the attributes', () => {
     const attributes = { bookingTypeId: 't1', resources: [{ resourceId: 'r1' }], start: new Date('2027-01-18T08:00Z') };
     expect(

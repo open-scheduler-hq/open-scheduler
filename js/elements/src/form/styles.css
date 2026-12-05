@@ -199,7 +199,8 @@
   gap: 8px;
 }
 
-.osf-buttons button {
+.osf-buttons button,
+.osf-occurrence button {
   min-height: 32px;
   padding: 4px 14px;
   border: 1px solid #c4c4c4;
@@ -219,6 +220,34 @@
 .osf-buttons button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* The Repeat section (spec §7.2): rows of a caption, a number and a word, which wrap on narrow screens. */
+.osf-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.osf .osf-inline input[type="number"] {
+  width: 6em;
+}
+
+.osf-inline > .osf-cell {
+  flex: 1 1 10em;
+}
+
+/* An occurrence's note that it belongs to a series, and "Edit the series" (spec §7.3). */
+.osf-occurrence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 4px;
+  background: #f2f2f2;
 }
 
 /* Phones: one column. */

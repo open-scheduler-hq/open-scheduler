@@ -6,7 +6,7 @@
 import { defaultRegistry } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawnDraft, openBookingForm } from '../src/form/open';
-import { fakeController, formRead, SCOPE, storedBooking } from './form-fixtures';
+import { fakeController, formRead, SCOPE, seriesWrite, storedBooking } from './form-fixtures';
 
 describe('openBookingForm', () => {
   let root: ShadowRoot;
@@ -18,22 +18,37 @@ describe('openBookingForm', () => {
     document.body.append(host);
     root = host.attachShadow({ mode: 'open' });
     heard.length = 0;
-    for (const type of ['os-booking-saved', 'os-booking-deleted', 'os-close', 'os-error']) {
+    for (const type of TYPES) {
       document.addEventListener(type, listen);
     }
   });
 
   afterEach(() => {
-    for (const type of ['os-booking-saved', 'os-booking-deleted', 'os-close', 'os-error']) {
+    for (const type of TYPES) {
       document.removeEventListener(type, listen);
     }
     document.body.replaceChildren();
   });
 
+  const TYPES = [
+    'os-booking-saved',
+    'os-booking-deleted',
+    'os-series-saved',
+    'os-series-deleted',
+    'os-close',
+    'os-error',
+  ];
+
   function open(request: Parameters<typeof openBookingForm>[0]['request']) {
     const { controller } = fakeController(() => new Response(null, { status: 404 }));
     const context = { controller, timeline: formRead() };
-    const handlers = { saved: vi.fn(), deleted: vi.fn(), failed: vi.fn() };
+    const handlers = {
+      saved: vi.fn(),
+      deleted: vi.fn(),
+      seriesSaved: vi.fn(),
+      seriesDeleted: vi.fn(),
+      failed: vi.fn(),
+    };
     const opened = openBookingForm({
       host: root,
       locale: 'de',
@@ -76,6 +91,19 @@ describe('openBookingForm', () => {
     fire(opened.form, 'os-booking-saved', detail);
     await opened.closed;
     expect(handlers.saved).toHaveBeenCalledWith(detail);
+    expect(heard).toEqual([]);
+  });
+
+  it('stops a series’ saved and deleted events the same way (spec §7.3)', async () => {
+    const saved = open({ bookingId: 'b1' });
+    const detail = { series: seriesWrite([]), created: true };
+    fire(saved.opened.form, 'os-series-saved', detail);
+    await saved.opened.closed;
+    expect(saved.handlers.seriesSaved).toHaveBeenCalledWith(detail);
+    const deleted = open({ bookingId: 'b1' });
+    fire(deleted.opened.form, 'os-series-deleted', { id: 's-1' });
+    await deleted.opened.closed;
+    expect(deleted.handlers.seriesDeleted).toHaveBeenCalledWith({ id: 's-1' });
     expect(heard).toEqual([]);
   });
 

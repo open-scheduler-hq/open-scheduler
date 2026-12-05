@@ -23,6 +23,10 @@ export interface OpenFormOptions {
   readonly saved: (detail: OsBookingFormEventMap['os-booking-saved']) => void;
   /** The form deleted the booking; the sheet then closes. */
   readonly deleted: (detail: OsBookingFormEventMap['os-booking-deleted']) => void;
+  /** The form saved a series, its changes or a status change; the sheet then closes. */
+  readonly seriesSaved: (detail: OsBookingFormEventMap['os-series-saved']) => void;
+  /** The form deleted a series; the sheet then closes. */
+  readonly seriesDeleted: (detail: OsBookingFormEventMap['os-series-deleted']) => void;
   /** The form couldn't load; it says so itself, and stays until the user closes it. */
   readonly failed: (detail: OsBookingFormEventMap['os-error']) => void;
 }
@@ -62,6 +66,14 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   });
   on('os-booking-deleted', (detail) => {
     options.deleted(detail);
+    sheet.close();
+  });
+  on('os-series-saved', (detail) => {
+    options.seriesSaved(detail);
+    sheet.close();
+  });
+  on('os-series-deleted', (detail) => {
+    options.seriesDeleted(detail);
     sheet.close();
   });
   on('os-close', () => sheet.close());

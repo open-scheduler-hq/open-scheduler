@@ -23,7 +23,9 @@ import {
   pluginMessages,
   type Registry,
   type RemoveResult,
+  type SeriesResult,
   type ServerPlugins,
+  type StatusAction,
   type StatusResult,
   type Timeline,
   TimelineController,
@@ -35,10 +37,11 @@ import { openDialog } from '../dialog';
 import { emit } from '../events';
 import type { HeaderSource } from '../os-timeline';
 import { dialogTexts, MENU_ITEMS } from '../status';
-import { feedbackLines } from './feedback';
+import { feedbackLines, seriesLines } from './feedback';
 import { buildField, type FieldSlot } from './fields';
-import { type ForChoice, type FormAction, FormModel } from './model';
+import { type ForChoice, type FormAction, FormModel, type FormSeriesAction } from './model';
 import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormInit, readFormOptions } from './options';
+import { RepeatSection } from './repeat-section';
 import { amountShown, matching, type PickerItem, pickerItems } from './resources';
 import own from './styles.css?inline';
 
@@ -305,6 +308,12 @@ export class OsBookingForm extends HTMLElement {
       removed: (result) => {
         if (result.ok) emit(this, 'os-booking-deleted', { id: result.id });
       },
+      seriesActed: (result) => {
+        if (result.ok) emit(this, 'os-series-saved', { series: result.series, created: false });
+      },
+      seriesRemoved: (result) => {
+        if (result.ok) emit(this, 'os-series-deleted', { id: result.id });
+      },
     });
     this.#unsubscribe = model.subscribe(() => this.#view?.sync());
   }
@@ -341,9 +350,10 @@ export class OsBookingForm extends HTMLElement {
     const model = this.#model;
     if (model?.state !== 'ready' || model.readOnly || model.saving || !model.complete || !model.changed) return;
     const result = await model.save();
-    if (result.ok && 'booking' in result) {
+    if (!result.ok) return;
+    if ('series' in result) emit(this, 'os-series-saved', { series: result.series, created: result.created });
+    else
       emit(this, 'os-booking-saved', { booking: result.booking, warnings: result.warnings, created: result.created });
-    }
   }
 }
 
@@ -359,6 +369,9 @@ interface ViewOptions {
   /** A status change's answer. */
   readonly acted: (result: StatusResult) => void;
   readonly removed: (result: RemoveResult) => void;
+  /** A series status change's answer. */
+  readonly seriesActed: (result: SeriesResult) => void;
+  readonly seriesRemoved: (result: RemoveResult) => void;
 }
 
 /** The status buttons' texts (spec §4.6): the menu's, and Delete. */
@@ -367,6 +380,21 @@ const ACTION_TEXTS: Readonly<Record<FormAction, string>> = {
   decline: MENU_ITEMS.decline.text,
   cancel: MENU_ITEMS.cancel.text,
   delete: 'ui.form.delete',
+};
+
+/** The series' buttons' texts (spec §7.3). */
+const SERIES_TEXTS: Readonly<Record<FormSeriesAction, string>> = {
+  approve: MENU_ITEMS.approve.text,
+  decline: MENU_ITEMS.decline.text,
+  cancel: 'ui.form.cancel_series',
+  delete: 'ui.form.delete_series',
+};
+
+/** The series' comment dialogs' titles: they act on every date that hasn't started. */
+const SERIES_TITLES: Readonly<Record<StatusAction, string>> = {
+  approve: 'ui.form.approve_series_title',
+  decline: 'ui.form.decline_series_title',
+  cancel: 'ui.form.cancel_series_title',
 };
 
 /** A custom field's editor on Bryntum's `DateField`, so its format follows the locale as the times do. */
@@ -421,7 +449,7 @@ class FormView {
       .flatMap((row): (DateField | TimeField)[] => [row.date, ...(row.time ? [row.time] : [])])
       .find((field) => field.element.classList.contains('b-open'));
     open?.hidePicker();
-    return open !== undefined;
+    return open !== undefined || this.#repeat.closePicker();
   }
   #granularity: Granularity | undefined;
   readonly #zoneNote: HTMLParagraphElement;
@@ -436,6 +464,9 @@ class FormView {
   #slots: FieldSlot[] = [];
   #fieldsKey = '';
   readonly #description: HTMLTextAreaElement;
+  readonly #repeat: RepeatSection;
+  /** An occurrence's note that it belongs to a series, with "Edit the series" (spec §7.3). */
+  readonly #occurrence: HTMLDivElement;
   readonly #feedback: HTMLDivElement;
   readonly #lines: HTMLDivElement;
   readonly #backToApproval: HTMLParagraphElement;
@@ -443,6 +474,7 @@ class FormView {
   readonly #override: HTMLInputElement;
   readonly #save: HTMLButtonElement;
   readonly #actions = new Map<FormAction, HTMLButtonElement>();
+  readonly #seriesActions = new Map<FormSeriesAction, HTMLButtonElement>();
 
   constructor(frame: HTMLFormElement, model: FormModel, view: ViewOptions) {
     this.#model = model;
@@ -522,6 +554,17 @@ class FormView {
     this.#description.addEventListener('input', () => model.setDescription(this.#description.value));
     descriptionField.append(this.#description);
 
+    this.#repeat = new RepeatSection(model, { translator, locale: view.locale, document: this.#document });
+    this.#occurrence = this.#el('div', 'osf-occurrence');
+    const occurrenceText = this.#el('p', 'osf-note');
+    occurrenceText.textContent = t('ui.form.occurrence_note');
+    const editSeries = this.#el('button');
+    editSeries.type = 'button';
+    editSeries.name = 'edit-series';
+    editSeries.textContent = t('ui.form.edit_series');
+    editSeries.addEventListener('click', () => void model.editSeries());
+    this.#occurrence.append(occurrenceText, editSeries);
+
     // What the last check or save said (spec §4.5): lines, then the back-to-approval note and "Save anyway".
     this.#feedback = this.#el('div', 'osf-feedback');
     this.#lines = this.#el('div', 'osf-lines');
@@ -552,6 +595,15 @@ class FormView {
       this.#actions.set(action, button);
       buttons.append(button);
     }
+    for (const action of ['approve', 'decline', 'cancel', 'delete'] as const) {
+      const button = this.#el('button');
+      button.type = 'button';
+      button.name = `${action}-series`;
+      button.textContent = t(SERIES_TEXTS[action]);
+      button.addEventListener('click', () => void this.#actOnSeries(action));
+      this.#seriesActions.set(action, button);
+      buttons.append(button);
+    }
     const closeButton = this.#el('button');
     closeButton.type = 'button';
     closeButton.name = 'close';
@@ -561,6 +613,7 @@ class FormView {
 
     frame.replaceChildren(
       head,
+      this.#occurrence,
       typeField,
       resources,
       this.#times,
@@ -568,6 +621,7 @@ class FormView {
       this.#confirmField,
       this.#fields,
       descriptionField,
+      this.#repeat.element,
       this.#feedback,
       buttons,
     );
@@ -644,9 +698,12 @@ class FormView {
     const type = model.type;
     const readOnly = model.readOnly;
     this.#swatch.style.setProperty('--osf-type-color', type?.color ?? 'transparent');
-    this.#title.textContent = this.#t(model.stored ? 'ui.form.edit_title' : 'ui.form.new_title');
+    this.#title.textContent = this.#t(
+      model.isSeries ? 'ui.form.series_title' : model.stored ? 'ui.form.edit_title' : 'ui.form.new_title',
+    );
+    this.#occurrence.hidden = model.occurrenceOf === undefined || model.saving;
     this.#type.value = draft.bookingTypeId;
-    this.#type.disabled = readOnly;
+    this.#type.disabled = readOnly || model.isSeries; // a series keeps its type (spec §7.3)
     this.#search.disabled = readOnly;
     const picked = new Set(draft.resources.map((r) => r.resourceId));
     for (const [id, box] of this.#options) {
@@ -663,6 +720,7 @@ class FormView {
     const text = draft.description ?? '';
     if (this.#description.value !== text && !this.#focused(this.#description)) this.#description.value = text;
     this.#description.readOnly = readOnly;
+    this.#repeat.sync();
     this.#syncFeedback();
     this.#save.hidden = readOnly;
     this.#save.textContent = this.#t(model.saveLabel);
@@ -672,6 +730,33 @@ class FormView {
       button.hidden = !offered.has(action);
       button.disabled = model.saving;
     }
+    const seriesOffered = new Set(model.seriesActions);
+    for (const [action, button] of this.#seriesActions) {
+      button.hidden = !seriesOffered.has(action);
+      button.disabled = model.saving;
+    }
+  }
+
+  /** A series button (spec §7.3): Approve, Decline and Cancel ask for a comment; Delete asks to confirm. */
+  async #actOnSeries(action: FormSeriesAction): Promise<void> {
+    const model = this.#model;
+    const { host } = this.#view;
+    if (action === 'delete') {
+      const answer = await openDialog(host, {
+        title: this.#t('ui.form.delete_series_title'),
+        actions: [
+          { id: 'back', text: this.#t('ui.back') },
+          { id: 'delete', text: this.#t('ui.form.delete_series'), primary: true },
+        ],
+      });
+      if (answer === 'delete') this.#view.seriesRemoved(await model.removeSeries());
+      return;
+    }
+    const asked = await askComment(host, {
+      ...dialogTexts(action, (code) => this.#t(code)),
+      title: this.#t(SERIES_TITLES[action]),
+    });
+    if (asked) this.#view.seriesActed(await model.actSeries(action, asked.comment));
   }
 
   /**
@@ -955,15 +1040,20 @@ class FormView {
   #syncFeedback(): void {
     const model = this.#model;
     const problem = model.saveProblem;
-    const lines = feedbackLines(problem ? { ok: false, problem, reload: false } : model.check, {
-      translator: this.#translator,
-      read: model.timeline,
-      quotas: model.quotas,
-    });
+    const context = { translator: this.#translator, read: model.timeline, quotas: model.quotas };
+    const failed = problem ? ({ ok: false, problem, reload: false } as const) : undefined;
+    const granularity = model.type?.granularity;
+    const lines = model.writesSeries
+      ? seriesLines(failed ?? model.seriesCheck, {
+          ...context,
+          days: granularity === 'day' || granularity === 'half_day',
+        })
+      : feedbackLines(failed ?? model.check, context);
     const byField = new Map<string, string[]>();
     const shown: HTMLParagraphElement[] = [];
     // A 403 while "Confirm now" is ticked says the user may not confirm: it shows under the checkbox.
-    const refusal = problem ?? (model.check && !model.check.ok ? model.check.problem : undefined);
+    const checked = model.writesSeries ? model.seriesCheck : model.check;
+    const refusal = problem ?? (checked && !checked.ok ? checked.problem : undefined);
     const confirmRefused = model.showConfirm && model.draft.confirm && refusal?.status === 403;
     const confirmTexts: string[] = [];
     for (const line of lines) {
@@ -1000,6 +1090,7 @@ class FormView {
   }
 
   destroy(): void {
+    this.#repeat.destroy();
     for (const row of this.#rows) this.#destroyRow(row);
     this.#rows = [];
     for (const slot of this.#slots) slot.destroy();

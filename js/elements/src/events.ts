@@ -1,5 +1,5 @@
 /** The DOM events `<os-timeline>` dispatches (M1 spec §6.3). They bubble and leave the shadow root. */
-import type { BookingWrite, Problem, Warning } from '@open-scheduler/core';
+import type { BookingWrite, Problem, SeriesWrite, Warning } from '@open-scheduler/core';
 
 export interface OsTimelineEventMap {
   /**
@@ -8,6 +8,13 @@ export interface OsTimelineEventMap {
    */
   'os-booking-saved': { booking: BookingWrite; warnings: Warning[]; created: boolean };
   'os-booking-deleted': { id: string };
+  /**
+   * The server accepted a series (M5 spec §7.3): a new one, its changes (after a schedule change, `series` is the new
+   * series), or a status change of its occurrences. `created` tells a new series from the rest.
+   */
+  'os-series-saved': { series: SeriesWrite; created: boolean };
+  /** The user deleted a series: its occurrences that hadn't started went with it. */
+  'os-series-deleted': { id: string };
   /** The server (or the element itself) refused an edit; the bar went back. */
   'os-booking-rejected': { problem: Problem; message: string };
   /** Something else failed, e.g. loading the timeline. */
@@ -25,6 +32,10 @@ export interface OsBookingFormEventMap {
   'os-booking-saved': OsTimelineEventMap['os-booking-saved'];
   /** The user deleted the booking from the form. */
   'os-booking-deleted': OsTimelineEventMap['os-booking-deleted'];
+  /** The server accepted the form's series, its changes or a status change of its occurrences (spec §7.3). */
+  'os-series-saved': OsTimelineEventMap['os-series-saved'];
+  /** The user deleted the series from the form. */
+  'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   /** The user asked to close the form (Close, or Escape); the host takes it away. */
   'os-close': Record<string, never>;
   /** Loading failed, e.g. the workspace couldn't be read. */

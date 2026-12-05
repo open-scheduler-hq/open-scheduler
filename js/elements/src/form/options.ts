@@ -13,6 +13,7 @@ export const FORM_ATTRIBUTES = [
   'credentials',
   'time-zone',
   'booking',
+  'series',
   'booking-type',
   'resources',
   'start',
@@ -69,6 +70,7 @@ export function readFormInit(read: (name: string) => string | null): FormInit {
   const end = instant(read('end'));
   return {
     ...(text('booking') === '' ? {} : { bookingId: text('booking') }),
+    ...(text('series') === '' ? {} : { seriesId: text('series') }),
     ...(text('booking-type') === '' ? {} : { bookingTypeId: text('booking-type') }),
     ...(resources.length === 0 ? {} : { resources: resources.map((resourceId) => ({ resourceId })) }),
     ...(start ? { start } : {}),

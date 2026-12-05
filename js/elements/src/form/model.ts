@@ -572,7 +572,7 @@ export class FormModel {
   }
 
   /** Whether the form writes a series: a series, or a new booking that repeats. */
-  get #repeats(): boolean {
+  get writesSeries(): boolean {
     return this.isSeries || (!this.stored && this.repeat.kind !== 'none');
   }
 
@@ -665,7 +665,7 @@ export class FormModel {
 
   /** A check of what the form would save: the series when it writes one, else the booking. */
   async #checkNow(signal: AbortSignal): Promise<Checked> {
-    return this.#repeats
+    return this.writesSeries
       ? { series: true, result: await this.#sendSeries({ dryRun: true, signal }) }
       : { series: false, result: await this.#send({ dryRun: true, signal }) };
   }
@@ -737,7 +737,7 @@ export class FormModel {
   async save(): Promise<SaveResult> {
     this.#checks.cancel();
     this.checking = false;
-    if (this.#repeats) return this.#saveSeries();
+    if (this.writesSeries) return this.#saveSeries();
     const stored = this.stored;
     const sentFields = this.draft.fields;
     const sending = this.#send({});

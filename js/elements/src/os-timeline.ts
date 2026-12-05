@@ -1015,6 +1015,16 @@ export class OsTimeline extends HTMLElement {
         this.#removeBooking(detail.id);
         emit(this, 'os-booking-deleted', detail);
       },
+      // A series write adds and removes occurrences its answer doesn't list: the view reads its window again. A bar
+      // drawn for a new series goes when the sheet closes; the reload brings the occurrences.
+      seriesSaved: (detail) => {
+        void this.reload().catch((error: unknown) => console.error(error));
+        emit(this, 'os-series-saved', detail);
+      },
+      seriesDeleted: (detail) => {
+        void this.reload().catch((error: unknown) => console.error(error));
+        emit(this, 'os-series-deleted', detail);
+      },
       failed: (detail) => emit(this, 'os-error', detail),
     });
     this.#sheet = sheet;
