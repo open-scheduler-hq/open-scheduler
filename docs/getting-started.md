@@ -554,11 +554,12 @@ defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@
 | `api-base` | where you mounted the API (required) | |
 | `workspace` | the workspace's id (required) | |
 | `locale` | `en` or `de` (`de-AT` and other German variants count as German) | `en` |
-| `view` | `week` or `month` | `month` |
-| `date` | the first day to show, `YYYY-MM-DD` | today |
+| `view` | `day`, `week`, `month` or `year` (section 16) | `month` |
+| `date` | a day of the period to show first, `YYYY-MM-DD` | today |
 | `time-zone` | the zone to show times in: an IANA name such as `America/New_York`, or `local` for the browser's | the workspace's |
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
 | `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
+| `controls` | the toolbar's navigation, grouping and filter (section 16); `false` or `off` hides them, for a page with its own | on |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -576,6 +577,8 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-booking-deleted` | `{ id }` |
 | `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
 | `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
+| `os-view-change` | `{ view, date, start, end, groupBy }`: the user (or the page) moved the view, or grouped the rows another way (section 16) |
+| `os-filter-change` | `{ filter }`: the user changed the filter (section 16) |
 
 ```js
 document.querySelector('os-timeline').addEventListener('os-booking-saved', (event) => {
@@ -1440,7 +1443,7 @@ registry, so a plugin can register before or after the element is on the page. T
 | `barText` | `render(ctx)`: a string, or null for none | a line under a booking's name on its bar; the first contribution with a text wins |
 | `tooltipLines` | `render(ctx)`: `[label, value]` pairs | lines in a booking's tooltip, each label in bold |
 | `bookingActions` | `{ label, visible(ctx)?, run(ctx) }` | items in the booking menu, after the core's |
-| `toolbarActions` | `{ label, visible(ctx)?, run(ctx) }` | buttons above the timeline, in a toolbar that shows only when it has one |
+| `toolbarActions` | `{ label, visible(ctx)?, run(ctx) }` | buttons in the toolbar above the timeline, after its own controls (section 16) |
 
 **Text, not HTML.** What a contribution returns shows as text, so `<b>` reads as `<b>`, and a `label` is a message key,
 which the element looks up in its language. A contribution that throws, or returns something its point doesn't take, is
@@ -1961,6 +1964,84 @@ A new booking, and a series (section 7), show a **Repeat** section after the des
 
 `<os-timeline>` reads its range again after the form saves or deletes a series, and dispatches the form's
 `os-series-saved` and `os-series-deleted` itself.
+
+### Views, filtering and grouping
+
+`<os-timeline>`'s toolbar starts with its own controls: Today, Back and Forward, the period's title, the view, "Group
+by", and the Filter button. The plugins' buttons follow (section 13). A page with controls of its own sets
+`controls="off"` and drives the element through the attributes, properties and events below, which work either way.
+
+**Views.**
+
+| `view` | Shows | Ticks |
+|---|---|---|
+| `day` | one day | hours |
+| `week` | one week, from the locale's first day | days |
+| `month` | one month | days |
+| `year` | the twelve months of a year | days, at least 3 px wide; in a narrow element the view scrolls |
+
+- **Back and Forward** move by the view's length, and **Today** moves to the period that holds today in the zone
+  shown (the `time-zone` attribute's, or the workspace's).
+- **The title** names the period: "Wednesday, December 16, 2026", "Week 51, 2026", "December 2026", "2026". A week
+  takes its ISO number and year from its Thursday, so 28 December 2026 to 3 January 2027 is "Week 53, 2026".
+- **Scrolling:** the day, week and month views scroll on without end, and the title follows what's visible. The year
+  view doesn't: Back and Forward move by a year, so a read never asks for more than its limit of 400 days.
+- **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
+  doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
+  `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), the visible range as
+  `start` and `end`, and the `groupBy`. The first render isn't a change. The demo page keeps `view` and `date` in its
+  address this way, so a reload comes back to the same place.
+
+**Filtering.** The Filter button shows how many parts of the filter are in use and opens a panel with a search box,
+one list for each `select` field of the workspace's resources that isn't private (with "None" for resources without a
+value), the workspace's booking types with their colours, "Only mine", and "Clear". The `filter` property reads and
+sets the same filter as plain data:
+
+```ts
+interface Filter {
+  text?: string;                      // resource names and booking descriptions, ignoring case and accents
+  fields?: Record<string, string[]>;  // a resource field's key and the values to keep; "" keeps resources without one
+  bookingTypes?: string[];            // the ids of the workspace's types to show; absent means all
+  mine?: boolean;                     // only the user's bookings, and the rows they're on
+}
+```
+
+- **A row** shows when it matches every part. For `text`, its name matches, or it holds a booking whose description
+  matches; it then shows all its bookings. For `fields`, its value is among the chosen values (a text field matches
+  when it contains one). For `mine`, it holds a booking the user is involved in: booked for them, made by them, or on
+  their own resource (section 9).
+- **A group row** shows while a row inside it does.
+- **A booking** shows when its type is among `bookingTypes` and, with `mine`, when the user is involved in it. Busy
+  blocks, private blocks and other workspaces' bookings belong to none of the types: they show wherever their row does.
+- **Changes** that arrive while a filter is set, live or from the user, are filtered too: a booking moved onto a
+  hidden row brings the row in, and a resource renamed into the search shows. A drop onto a row that the filter would
+  then hide saves first; the filter applies after it.
+- **The page keeps it.** The element doesn't store the filter: `os-filter-change` reports each change the user makes,
+  and a page that wants to keep the filter keeps it. A value that isn't a filter counts as none, and a property set
+  before the element is defined applies once it is.
+
+```js
+const timeline = document.querySelector('os-timeline');
+timeline.filter = JSON.parse(sessionStorage.getItem('timeline-filter') ?? '{}');
+timeline.addEventListener('os-filter-change', (event) => {
+  sessionStorage.setItem('timeline-filter', JSON.stringify(event.detail.filter));
+});
+```
+
+**Grouping.** "Group by" offers "Workspace tree" (the default), one entry for each `select` field of the workspace's
+resources that isn't private, and "None".
+
+- **By a field**, the rows form a tree of their own: one group per option of the field, in the field's order, then
+  "No <label>" (such as "No Department") for resources without a value. Empty groups don't show, and each resource
+  appears once.
+- **None** lists the workspace's resources by name.
+- **Drops:** a drop onto a resource's row goes to that resource in any grouping, and a drop onto a group row is
+  refused, as in the tree.
+- **Expand all and Collapse all** act on the current grouping. Each grouping keeps its own expanded and collapsed
+  groups for as long as the element lives.
+- **The `groupBy` property** reads and sets the grouping: `tree`, `none` or a field's key. A key that no field has,
+  or a private field's, shows the tree, with one warning in the console. Another grouping takes the rows from the
+  last read; it doesn't ask the server again.
 
 ## The REST API
 

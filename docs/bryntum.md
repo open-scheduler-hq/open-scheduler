@@ -393,6 +393,23 @@ to drive:
   row's bookings needs that call after the bookings change, since those changes are the event store's.
 - **During a drag** the event store doesn't change: nothing until the drop's finalize, and nothing for an aborted
   drag. A filter therefore applies after the drop, once the server answered.
+- **Filtered-out records are still there:** `getById` finds them, `allRecords` lists them (`records` doesn't), and
+  `traverse(fn, undefined, false, { includeFilteredOutRecords: true })` visits them. We read a row's bookings from the
+  assignment store's `allRecords`, so a filter reads what's hidden too.
+- **The filter function is kept and reapplied by Bryntum** on an add or an update. Ours closes over the bookings by
+  row as they were when we set it, so we set it again (same `id`, which replaces it) after each change of the event or
+  assignment store, in a microtask, so one live change refilters once.
+
+**Regrouping the rows** (M5 part C, "Group by"). `resourceStore.loadDataAsync(rows)` swaps the tree's rows and keeps
+the event and assignment stores: assignments point at resource ids, so the bars follow their resources into any tree.
+A group row needs an id of its own, and a resource keeps its id as its row's. The expanded state of each node comes
+from the data's `expanded`, so we keep each grouping's collapsed group ids ourselves and put them in the rows we load.
+`expandAll()` and `collapseAll()` come with the Grid's Tree feature, which a tree store turns on.
+
+**A bar that loses its last row goes.** The event store's `removeUnassignedEvent` (on by default) removes an event
+when its last assignment is removed. A booking moved to another resource elsewhere arrives as a new assignment and a
+stale one: add the new one first, then remove the stale one, or the event is gone and the new assignment points at
+nothing. A drag in the same window doesn't hit this, since Bryntum changes the assignment's `resourceId` in place.
 
 **The day and year views.** `hourAndDay` gives 24 hour ticks for a day's span. For a year we build our own preset:
 
@@ -448,3 +465,4 @@ to drive:
 | 2026-12-05 | 8.0.2 | M5 spike: Core widgets (`DateField`, `TimeField`, a multi-select `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in a custom element's shadow root inside a modal `<dialog>` in another shadow root; 50 fields added and destroyed; the same widgets under happy-dom | Throwaway page, headless Chromium (Playwright 1.65); a throwaway Vitest file | **All pass in Chromium**: the picker and the list open in a `.b-float-root` inside the form's shadow root, above the dialog, and take clicks; Escape closes the picker, not the dialog; the widget count is unchanged after the 50 fields. **Under happy-dom widgets can't be built** |
 | 2026-12-05 | 8.0.2 | M5 part A: `eventEdit: false` with drawing and double clicks opening our form from `eventAutoCreated`, our Edit menu item, the provisional event removed on close; `DateField` and `TimeField` in the form (labels, steps, read-only) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a `DateField` drops attributes set on its input when its value changes (we use `ariaLabel`); a removed bar fades for ~200 ms and takes no drag meanwhile; a double click's start is floored to the resolution |
 | 2026-12-05 | 8.0.2 | M5 part C spike: a tree store's `filterBy` with matches deep in it; `reapplyFilterOnAdd`/`reapplyFilterOnUpdate` on add, update and a data load; the event store during a drag and an aborted drag; a year preset with week and day bottom rows, `mainHeaderLevel`, tick widths of 3 and 10 px; `hourAndDay` for a day; `infiniteScroll` switched off and on at runtime | A throwaway Vitest file under happy-dom (stores only, with a `matchMedia` stub); Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as above.** Ancestors of a match stay; the flags reapply on add, update and load; no store change mid-drag; the year needs a day row and `mainHeaderLevel: 0` for 365 day ticks from January 1 |
+| 2026-12-05 | 8.0.2 | M5 part C: regrouping with `resourceStore.loadDataAsync`; the filter reapplied after live changes; filtered-out records in `getById`, `allRecords` and `traverse`; `expandAll`/`collapseAll`; a live move of a booking to another resource | Playwright against the demo host (`globalThis.bryntum.query`) and the end-to-end suite, headless Chromium | **All pass.** Found: `removeUnassignedEvent` removed a booking moved to another resource in other windows when its stale assignment went first (since M3); the new assignment now goes in first |

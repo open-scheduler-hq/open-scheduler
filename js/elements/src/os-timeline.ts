@@ -1085,7 +1085,7 @@ export class OsTimeline extends HTMLElement {
     });
   }
 
-  /** Tells the page the view, its range or the grouping changed, once the changes settle (M5 spec §13). */
+  /** Tells the page the view, its range or the grouping changed, once the changes settle (M5 spec §2.1). */
   #viewSoon(): void {
     clearTimeout(this.#viewTimer);
     this.#viewTimer = setTimeout(() => this.#reportView(), RANGE_DEBOUNCE_MS);

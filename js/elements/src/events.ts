@@ -21,7 +21,7 @@ export interface OsTimelineEventMap {
   /** Something else failed, e.g. loading the timeline. */
   'os-error': { problem: Problem; message: string };
   /**
-   * The view, its visible range or the grouping changed (M5 spec §13), not at the first render. `date` is the day the
+   * The view, its visible range or the grouping changed (M5 spec §2.1), not at the first render. `date` is the day the
    * view's period is taken from, as the `date` attribute takes it; `start` and `end` are the visible range.
    */
   'os-view-change': { view: View; date: string; start: Date; end: Date; groupBy: GroupBy };

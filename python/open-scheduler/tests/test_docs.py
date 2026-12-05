@@ -170,3 +170,22 @@ def test_the_guide_tells_hosts_about_series_in_the_form() -> None:
     rest = guide[guide.index("## The REST API") :]
     assert "`POST /v1/series?dry_run=true`" in rest and "`PATCH /v1/series/{id}?dry_run=true`" in rest  # §7.1
     assert "`series_allowed`" in rest  # §7.1
+
+
+def test_the_guide_tells_hosts_about_filtering_and_views() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    timeline = guide[guide.index("## 8. Put `<os-timeline>` on a page") : guide.index("## 9. Permissions")]
+    assert "| `view` | `day`, `week`, `month` or `year` (section 16) |" in timeline  # M5 spec §10
+    assert "| `controls` |" in timeline
+    for event in ("os-view-change", "os-filter-change"):
+        assert f"| `{event}` |" in timeline  # §2.1
+    section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
+    assert "### Views, filtering and grouping" in section
+    for words in ("Today", "Back", "Forward", "Week 53, 2026", "at least 3 px", "400 days"):
+        assert words in section  # §10
+    for prop in ("filter", "groupBy"):
+        assert f"`{prop}`" in section  # §8.2, §9
+    for part in ("text?: string", "fields?: Record<string, string[]>", "bookingTypes?: string[]", "mine?: boolean"):
+        assert part in section  # §8.1
+    for words in ("Only mine", "Clear", "No <label>", "Expand all", "Collapse all", "a drop onto a group row"):
+        assert words in section  # §8.2, §9

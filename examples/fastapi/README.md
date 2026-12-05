@@ -68,7 +68,7 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 |---|---|---|
 | Lab equipment | Erlangen → Lab A → Microscope 1, Microscope 2; Erlangen → Laptops (capacity 10) | Booking (`shared`, amount 1, `reject`; 30-minute steps, 30 minutes to 8 hours, within working time); Maintenance (`everywhere`, `reject`) |
 | Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person; needs approval); Sick leave (`everywhere`, `warn`; whole days; private, labelled "Absent", with a private note) |
-| Projects | Alice, Bob, Chris | Allocation (`shared`, amount 50 %, `warn`; whole days; a Ticket field of the plugin's type `demo.ticket`) |
+| Projects | Engineering → Alice, Bob; Design → Chris, Designer (open) | Allocation (`shared`, amount 50 %, `warn`; whole days; a Ticket field of the plugin's type `demo.ticket`) |
 | On-call | Alice, Bob | On-call (`workspace`, `warn`; Saturday and Sunday only, the plugin's rule `demo.weekdays`) |
 | Meeting rooms | Building A → Room A, Room B (8 seats each) | Meeting (`shared`, `reject`; 30-minute steps, at most 4 hours, within office hours) |
 
@@ -97,7 +97,8 @@ section](../../docs/getting-started.md#9-permissions)):
 | Dana | `viewer` in Lab equipment and Projects |
 | everyone | `viewer` in On-call; `member` in Meeting rooms |
 
-Alice's, Bob's and Chris's rows are linked to their users, so a vacation on Bob's row is his own. Vacations need
+Alice's, Bob's and Chris's rows are linked to their users, so a vacation on Bob's row is his own. "Designer (open)" is
+an open role, a person-type resource with a role and no department or user. Vacations need
 approval, which only Alice gives here: nobody approves their own; the sample's own vacations are confirmed. The quota "Annual leave" allows 25 working days of vacation a year per person. Chris works part-time and
 gets 15; Alice carries 3 days over into the next year, to take by the end of March. Three weeks on, Bob has asked for
 a week off, and his request waits for Alice.
@@ -241,6 +242,19 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   by their `external_id`. `GET /scheduler/v1/workspaces/{id}/template?resources=true` exports a workspace as a
   template: Vacation's, applied again, gives a copy with the same booking types, quota, tree and people, and no
   bookings.
+- **Views and navigation:** the toolbar's view picker has Day, Week, Month and Year. Today, ‹ and › move by the
+  view's length, and the title names the period ("Week 51, 2026"). Lab equipment's day view shows hours; Vacation's
+  year view shows the twelve months, the year-end closing and everyone's vacations at a glance. The page's address
+  follows, so a reload comes back to the same place, and the event log below the timeline lists each
+  `os-view-change`.
+- **Filtering:** in Projects, "Filter" opens a panel: tick Engineering under Department and only Alice and Bob stay,
+  under their group; "None" keeps the open role. Untick Allocation and the allocations go, but Bob's sick day, from
+  another workspace, stays on his row. "Only mine" keeps Alice's own row and bookings. The button counts what's in use,
+  "Clear" undoes it all, and the event log lists each `os-filter-change`. In Lab equipment, search for "microscopy":
+  only Microscope 1 stays, since it holds the training.
+- **Grouping:** in Projects, "Group by" Department regroups the people: Engineering, Design, and "No Department" for
+  the open role. "None" lists everyone by name. "Collapse all" and "Expand all" act on the grouping shown, and each
+  grouping keeps its own.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 
