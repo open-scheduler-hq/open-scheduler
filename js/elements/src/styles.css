@@ -333,6 +333,95 @@
   cursor: pointer;
 }
 
+/* The toolbar's two parts (M5 spec §10): our controls, then the plugins' buttons. */
+.os-toolbar-controls,
+.os-toolbar-actions,
+.os-controls,
+.os-nav,
+.os-grouping {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.os-toolbar-controls[hidden],
+.os-toolbar-actions[hidden],
+.os-toolbar-button[hidden] {
+  display: none;
+}
+
+.os-controls {
+  position: relative; /* the filter panel opens under its button */
+  gap: 16px;
+}
+
+.os-nav .os-toolbar-button[name="back"],
+.os-nav .os-toolbar-button[name="forward"] {
+  padding: 2px 8px;
+}
+
+.os-period {
+  min-width: 10em;
+  font-weight: 600;
+}
+
+.os-controls select {
+  min-height: 28px;
+  font: inherit;
+}
+
+.os-grouping label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.os-filter-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+
+.os-filter-panel fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+}
+
+.os-filter-panel input[type="search"] {
+  min-height: 28px;
+  font: inherit;
+}
+
+.os-filter-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.os-filter-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
 /* A plugin's second line on a bar (M4 spec §10.2): plain text under the name, smaller. Bryntum lays the bar's content
    out in a row, so the name and the line go in a column of their own (bar.ts); each is cut off with an ellipsis. */
 .os-bar-lines {

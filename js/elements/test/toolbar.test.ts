@@ -79,4 +79,21 @@ describe('Toolbar', () => {
     expect(bar().hidden).toBe(true);
     expect(texts()).toEqual([]);
   });
+
+  it('holds our controls before the plugins’ buttons, and shows while they show', () => {
+    const slot = toolbar.controls;
+    const ours = document.createElement('button');
+    ours.textContent = 'Today';
+    slot.append(ours);
+    expect(bar().firstElementChild).toBe(slot);
+    expect(bar().hidden).toBe(true); // the slot starts hidden
+    toolbar.showControls(true);
+    expect([bar().hidden, slot.hidden]).toEqual([false, false]);
+    toolbar.render([{ id: 'csv', text: 'CSV', run: vi.fn() }], 'Actions');
+    expect(texts()).toEqual(['Today', 'CSV']);
+    toolbar.showControls(false);
+    expect([bar().hidden, slot.hidden]).toEqual([false, true]); // the plugin's button still shows
+    toolbar.render([], 'Actions');
+    expect(bar().hidden).toBe(true);
+  });
 });

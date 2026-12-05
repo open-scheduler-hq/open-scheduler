@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+import { type BookingType, createTranslator, type Filter, type FilterField } from '@open-scheduler/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FilterPanel } from '../src/filter-panel';
+
+const FIELDS: FilterField[] = [
+  {
+    key: 'department',
+    label: 'Department',
+    options: [
+      { value: 'engineering', label: 'Engineering' },
+      { value: 'design', label: 'Design' },
+    ],
+  },
+];
+const TYPES = [
+  { id: 't-alloc', name: 'Allocation', color: '#7c3aed' },
+  { id: 't-leave', name: 'Leave', color: '#16a34a' },
+] as BookingType[];
+
+describe('FilterPanel (M5 spec §8.2)', () => {
+  let host: HTMLElement;
+  let anchor: HTMLButtonElement;
+  let panel: FilterPanel;
+  let changes: Filter[];
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.append(host);
+    anchor = document.createElement('button');
+    host.append(anchor);
+    changes = [];
+    const translator = createTranslator('en');
+    panel = new FilterPanel(
+      (filter) => changes.push(filter),
+      (code, params) => translator.t(code, params),
+    );
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  const open = (filter: Filter = {}) => panel.open(anchor, filter, { fields: FIELDS, types: TYPES });
+  const named = <T extends HTMLElement>(name: string, value?: string) => {
+    const selector = value === undefined ? `[name="${name}"]` : `[name="${name}"][value="${value}"]`;
+    const found = host.querySelector<T>(selector);
+    if (!found) throw new Error(`no ${selector}`);
+    return found;
+  };
+  const tick = (input: HTMLInputElement, on: boolean) => {
+    input.checked = on;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it('holds a search box, each field with "None", the types with their colors, "Only mine" and "Clear"', () => {
+    open();
+    expect(panel.isOpen).toBe(true);
+    expect(anchor.getAttribute('aria-expanded')).toBe('true');
+    const dialog = host.querySelector('.os-filter-panel');
+    expect(dialog?.getAttribute('role')).toBe('dialog');
+    expect(dialog?.getAttribute('aria-label')).toBe('Filter');
+    expect(named<HTMLInputElement>('filter-text').getAttribute('aria-label')).toBe('Search');
+    const values = [...host.querySelectorAll<HTMLInputElement>('[name="filter-field-department"]')];
+    expect(values.map((input) => [input.value, input.labels?.[0]?.textContent])).toEqual([
+      ['engineering', 'Engineering'],
+      ['design', 'Design'],
+      ['', 'None'],
+    ]);
+    const types = [...host.querySelectorAll<HTMLInputElement>('[name="filter-type"]')];
+    expect(types.map((input) => [input.value, input.checked])).toEqual([
+      ['t-alloc', true],
+      ['t-leave', true],
+    ]);
+    expect(host.querySelector<HTMLElement>('.os-filter-swatch')?.style.background).toContain('#7c3aed');
+    expect(named<HTMLInputElement>('filter-mine').checked).toBe(false);
+    expect(named('filter-clear').textContent).toBe('Clear');
+  });
+
+  it('reports the whole filter on each change', () => {
+    open();
+    const text = named<HTMLInputElement>('filter-text');
+    text.value = 'Ali';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    tick(named('filter-field-department', 'engineering'), true);
+    tick(named('filter-field-department', ''), true);
+    tick(named('filter-type', 't-leave'), false);
+    tick(named('filter-mine'), true);
+    expect(changes.at(-1)).toEqual({
+      text: 'Ali',
+      fields: { department: ['engineering', ''] },
+      bookingTypes: ['t-alloc'],
+      mine: true,
+    });
+    tick(named('filter-type', 't-leave'), true); // every type again: no type part
+    tick(named('filter-field-department', 'engineering'), false);
+    tick(named('filter-field-department', ''), false);
+    expect(changes.at(-1)).toEqual({ text: 'Ali', mine: true });
+    named<HTMLButtonElement>('filter-clear').click();
+    expect(changes.at(-1)).toEqual({});
+    expect([text.value, named<HTMLInputElement>('filter-mine').checked]).toEqual(['', false]);
+  });
+
+  it('shows the filter it opens with, and one set while open', () => {
+    open({ fields: { department: ['design'] }, bookingTypes: ['t-leave'], text: 'x' });
+    expect(named<HTMLInputElement>('filter-field-department', 'design').checked).toBe(true);
+    expect(named<HTMLInputElement>('filter-type', 't-alloc').checked).toBe(false);
+    expect(named<HTMLInputElement>('filter-text').value).toBe('x');
+    panel.sync({ mine: true });
+    expect([named<HTMLInputElement>('filter-mine').checked, named<HTMLInputElement>('filter-text').value]).toEqual([
+      true,
+      '',
+    ]);
+  });
+
+  it('closes on Escape, giving focus back to the button, and on a click outside', () => {
+    open();
+    const pressed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    named('filter-text').dispatchEvent(pressed);
+    expect(panel.isOpen).toBe(false);
+    expect(pressed.defaultPrevented).toBe(true);
+    expect(document.activeElement === anchor || host.contains(document.activeElement)).toBe(true);
+    expect(anchor.getAttribute('aria-expanded')).toBe('false');
+    open();
+    named('filter-text').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    expect(panel.isOpen).toBe(true); // inside
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    expect(panel.isOpen).toBe(false);
+    expect(host.querySelector('.os-filter-panel')).toBeNull();
+  });
+
+  it('opens again as a toggle on the same button', () => {
+    const spy = vi.fn();
+    panel = new FilterPanel(spy, (code) => code);
+    panel.toggle(anchor, {}, { fields: [], types: [] });
+    expect(panel.isOpen).toBe(true);
+    panel.toggle(anchor, {}, { fields: [], types: [] });
+    expect(panel.isOpen).toBe(false);
+  });
+});
