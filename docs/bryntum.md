@@ -578,7 +578,9 @@ tree row would change the tree that drops and filters work on). It uses only wha
 - **Bryntum's locales for English:** `En` (weeks from Sunday, month before day) and `EnGb` (Monday, day before month)
   ship in Community, for core, grid, scheduler and calendar. A locale's `weekStartDay` is only its default: Bryntum
   knows three first days, so `<os-timeline>`, `<os-calendar>` and every `DateField` picker get the tag's own
-  (`en-IN` writes the day first but starts on Sunday).
+  (`en-IN` writes the day first but starts on Sunday). Other languages read English texts, so we pick `EnGb` for any
+  tag that writes the day first (`fr`, `pt-BR`, `ar-EG`) and `En` for the rest (`ja`, `zh-CN`): Bryntum's date fields
+  parse typed dates in their locale's order.
 - **Changing the first day at runtime.** A Scheduler hands its `weekStartDay` to its time axis when it makes it, and the
   axis keeps its own after: a later `scheduler.weekStartDay = 0` leaves the year view's week row on Monday. Set
   `timeAxis.weekStartDay` too and rebuild the axis (`timeAxis.reconfigure({ autoAdjust: false })`, then put

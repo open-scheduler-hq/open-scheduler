@@ -10,6 +10,7 @@ export * from './form';
 export {
   canonicalLocale,
   createTranslator,
+  dateFormat,
   formatLocale,
   LOCALES,
   type Locale,
@@ -20,6 +21,7 @@ export {
   type Translator,
   type TranslatorOptions,
   weekStartDay,
+  wordsLocale,
 } from './i18n';
 export { readEvents, type SseMessage } from './live/sse';
 export {

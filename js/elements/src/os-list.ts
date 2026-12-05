@@ -34,6 +34,7 @@ import {
   compileFilter,
   createApiClient,
   type DialogOptions,
+  dateFormat,
   defaultRegistry,
   type Failure,
   type Filter,
@@ -326,7 +327,11 @@ export class OsList extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
-    this.#narrow ??= new Narrow(this.#frame, (narrow) => this.#narrowChanged(narrow));
+    this.#narrow ??= new Narrow(
+      this.#frame,
+      (narrow) => this.#narrowChanged(narrow),
+      this.#frame.classList.contains('os-narrow'),
+    );
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect();
     this.#upgrade('registry');
@@ -999,7 +1004,7 @@ export class OsList extends HTMLElement {
     const window = this.#window;
     if (!window) return '';
     const last = new Date(window.end.getTime() - DAY_MS / 2);
-    return new Intl.DateTimeFormat(this.#plugins.translator.locale, { dateStyle: 'medium' }).formatRange(
+    return dateFormat(this.#plugins.translator.locale, { dateStyle: 'medium' }).formatRange(
       window.start,
       new Date(last.getFullYear(), last.getMonth(), last.getDate()),
     );

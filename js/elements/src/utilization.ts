@@ -4,6 +4,7 @@
  * text comes from the schedule tooltip.
  */
 import {
+  dateFormat,
   type Translator,
   type Utilization,
   type UtilizationCell,
@@ -43,7 +44,7 @@ export function utilizationPeriod(
   const options: Intl.DateTimeFormatOptions =
     step === 'day' ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'long', year: 'numeric' };
   // The day itself, not an instant: formatted in UTC, it can't move to a neighbour in any zone.
-  return new Intl.DateTimeFormat(translator.locale, { ...options, timeZone: 'UTC' }).format(
+  return dateFormat(translator.locale, { ...options, timeZone: 'UTC' }).format(
     new Date(Date.UTC(year, month - 1, date)),
   );
 }

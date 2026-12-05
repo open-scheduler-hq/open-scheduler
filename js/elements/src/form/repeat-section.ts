@@ -5,6 +5,7 @@
  */
 import { DateField } from '@bryntum/core-community';
 import {
+  dateFormat,
   firstUntil,
   type OnConflict,
   type Repeat,
@@ -114,7 +115,7 @@ export class RepeatSection {
     onText.textContent = t('ui.form.repeat_on');
     this.#daysRow.append(onText);
     // Monday 2024-01-01 and the six days after it, named in the user's language.
-    const weekday = new Intl.DateTimeFormat(options.locale, { weekday: 'short', timeZone: 'UTC' });
+    const weekday = dateFormat(options.locale, { weekday: 'short', timeZone: 'UTC' });
     WEEKDAYS.forEach((day, index) => {
       const label = this.#el('label', 'osf-check');
       const box = this.#el('input');

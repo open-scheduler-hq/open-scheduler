@@ -177,6 +177,59 @@ describe('openSheet', () => {
     }
   });
 
+  it('follows the view while open: a rotated phone or a resized view moves the sheet (review I4)', async () => {
+    const view = document.createElement('div');
+    document.body.append(view);
+    let box = { left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844 };
+    view.getBoundingClientRect = () => box as DOMRect;
+    const observers: { callback: ResizeObserverCallback; targets: Element[]; connected: boolean }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly entry: (typeof observers)[number];
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { callback, targets: [], connected: true };
+          observers.push(this.entry);
+        }
+        observe(target: Element) {
+          this.entry.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.connected = false;
+        }
+      },
+    );
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    const size = (dialog: HTMLDialogElement | null) => [dialog?.style.width, dialog?.style.height];
+    try {
+      const sheet = openSheet(root, document.createElement('section'), view);
+      const dialog = root.querySelector<HTMLDialogElement>('dialog.os-sheet');
+      expect(size(dialog)).toEqual(['390px', '844px']);
+      // The phone turns: the window and the view are wide and low now.
+      box = { left: 0, top: 0, right: 844, bottom: 390, width: 844, height: 390 };
+      vi.stubGlobal('innerWidth', 844);
+      vi.stubGlobal('innerHeight', 390);
+      window.dispatchEvent(new Event('resize'));
+      expect(size(dialog)).toEqual(['844px', '390px']);
+      // The view alone changes (the page's layout moved it): its observer says so.
+      box = { left: 0, top: 100, right: 600, bottom: 390, width: 600, height: 290 };
+      const watching = observers.filter((entry) => entry.targets.includes(view) && entry.connected);
+      expect(watching).toHaveLength(1);
+      watching[0]?.callback([], {} as ResizeObserver);
+      expect([dialog?.style.top, ...size(dialog)]).toEqual(['100px', '600px', '290px']);
+      sheet.close();
+      await sheet.closed;
+      expect(watching[0]?.connected).toBe(false);
+      box = { left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 };
+      window.dispatchEvent(new Event('resize'));
+      expect(size(dialog)).toEqual(['600px', '290px']); // closed: left alone
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('stays the centred sheet over a wide view', () => {
     openSheet(root, document.createElement('section'));
     const dialog = root.querySelector<HTMLDialogElement>('dialog.os-sheet');

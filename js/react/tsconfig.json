@@ -9,5 +9,5 @@
       "@open-scheduler/elements/calendar": ["../elements/src/calendar/index.ts"]
     }
   },
-  "include": ["src", "test", "vitest.config.ts", "../elements/src/bryntum-modules.d.ts"]
+  "include": ["src", "test", "vitest.config.ts", "vitest.react18.config.ts", "../elements/src/bryntum-modules.d.ts"]
 }

@@ -3,14 +3,22 @@
  * `intl-messageformat`. Times show in the translator's time zone, by default the browser's (M2 spec §10.2). A
  * translator takes any BCP 47 tag (M5 spec §15.1): its language picks the messages, the whole tag the formats.
  */
-import { IntlMessageFormat } from 'intl-messageformat';
+import { IntlMessageFormat, type Options } from 'intl-messageformat';
 import type { Problem } from '../api/types';
 import { wallClock } from '../time/zone';
 import de from './de.json';
 import en from './en.json';
-import { canonicalLocale, formatLocale, messageLanguage, PSEUDO_LOCALE } from './locale';
+import { canonicalLocale, dateFormat, formatLocale, messageLanguage, PSEUDO_LOCALE, wordsLocale } from './locale';
 
-export { canonicalLocale, formatLocale, messageLanguage, PSEUDO_LOCALE, weekStartDay } from './locale';
+export {
+  canonicalLocale,
+  dateFormat,
+  formatLocale,
+  messageLanguage,
+  PSEUDO_LOCALE,
+  weekStartDay,
+  wordsLocale,
+} from './locale';
 
 export const LOCALES = ['en', 'de'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -91,12 +99,14 @@ function durationText(text: string, locale: string): string {
 function dateText(text: string, locale: string): string {
   const day = new Date(`${text}T00:00:00Z`);
   if (!DATE.test(text) || Number.isNaN(day.getTime())) return text;
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day);
+  return dateFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day);
 }
 
 interface Context {
-  /** The tag `Intl` formats with. */
+  /** The tag `Intl` formats numbers and dates with. */
   locale: string;
+  /** The locale of the words inside a message: units, durations, lists and plurals (`wordsLocale`). */
+  words: string;
   timeZone: string | undefined;
   /** "3 bookings": `ui.bookings_count` for `count`. */
   bookings(count: number): string;
@@ -115,7 +125,7 @@ function listText(code: string, key: string, items: readonly unknown[], context:
     return context.text(`${code}.${key}.${word}`) ?? word;
   });
   const type = ALTERNATIVES.get(code) === key ? 'disjunction' : 'conjunction';
-  return new Intl.ListFormat(context.locale, { style: 'long', type }).format(words);
+  return new Intl.ListFormat(context.words, { style: 'long', type }).format(words);
 }
 
 /** An amount in a quota's unit, such as "2.5 days", "1 Stunde" or "3 bookings"; a unit it doesn't know, as a number. */
@@ -124,8 +134,8 @@ function amountText(value: unknown, unit: unknown, context: Context): unknown {
   if (Number.isNaN(amount)) return value;
   if (unit === 'bookings') return context.bookings(amount);
   const name = typeof unit === 'string' ? AMOUNT_UNITS.get(unit) : undefined;
-  const options: Intl.NumberFormatOptions = name ? { style: 'unit', unit: name, unitDisplay: 'long' } : {};
-  return new Intl.NumberFormat(context.locale, options).format(amount);
+  if (!name) return new Intl.NumberFormat(context.locale).format(amount);
+  return new Intl.NumberFormat(context.words, { style: 'unit', unit: name, unitDisplay: 'long' }).format(amount);
 }
 
 function present(value: unknown): 'yes' | 'no' {
@@ -149,7 +159,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     hasBookings: Array.isArray(params.bookings) && params.bookings.length > 0 ? 'yes' : 'no',
   };
   for (const [key, value] of Object.entries(params)) {
-    if (typeof value === 'string' && DURATION_PARAMS.get(code) === key) values[key] = durationText(value, locale);
+    if (typeof value === 'string' && DURATION_PARAMS.get(code) === key)
+      values[key] = durationText(value, context.words);
     else if (typeof value === 'string' && DATE_PARAMS.get(code)?.includes(key)) values[key] = dateText(value, locale);
     else if (AMOUNT_PARAMS.get(code)?.includes(key)) values[key] = amountText(value, params.unit, context);
     else if (typeof value === 'string' && TIMESTAMP.test(value)) {
@@ -165,15 +176,41 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
 /** Texts already warned about: a broken text warns once, however many translators read it. */
 const warned = new Set<string>();
 
-/** Our messages are text: `<b>` in one is two characters and a letter, not rich-text markup. */
-const AS_TEXT = { ignoreTag: true } as const;
+/**
+ * How a translator's messages format (review I1): numbers with the tag, dates with the tag in the Gregorian calendar,
+ * and plurals with the words' locale, so "{count, plural, one {# booking} …}" counts in English for any English text.
+ * Our messages are text: `<b>` in one is two characters and a letter, not rich-text markup.
+ */
+function messageOptions(words: string): Options {
+  const numbers = new Map<string, Intl.NumberFormat>();
+  const dates = new Map<string, Intl.DateTimeFormat>();
+  const plurals = new Map<string, Intl.PluralRules>();
+  const cached = <T>(cache: Map<string, T>, key: unknown, make: () => T): T => {
+    const id = JSON.stringify(key);
+    let found = cache.get(id);
+    if (found === undefined) {
+      found = make();
+      cache.set(id, found);
+    }
+    return found;
+  };
+  return {
+    ignoreTag: true,
+    formatters: {
+      getNumberFormat: (locales, opts) =>
+        cached(numbers, [locales, opts], () => new Intl.NumberFormat(locales, opts as Intl.NumberFormatOptions)),
+      getDateTimeFormat: (locales, opts) => cached(dates, [locales, opts], () => dateFormat(locales as string, opts)),
+      getPluralRules: (_locales, opts) => cached(plurals, opts, () => new Intl.PluralRules(words, opts)),
+    },
+  };
+}
 
 /** `text` as an ICU message, or undefined, with a warning, when it isn't one. */
-function parse(code: string, text: unknown, locale: string): IntlMessageFormat | undefined {
+function parse(code: string, text: unknown, locale: string, options: Options): IntlMessageFormat | undefined {
   let problem: unknown = 'not text';
   if (typeof text === 'string') {
     try {
-      return new IntlMessageFormat(text, locale, undefined, AS_TEXT);
+      return new IntlMessageFormat(text, locale, undefined, options);
     } catch (error) {
       problem = error;
     }
@@ -195,13 +232,15 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
   const locale = canonicalLocale(tag);
   const language = messageLanguage(locale);
   const formats = formatLocale(locale);
+  const words = wordsLocale(locale);
+  const formatting = messageOptions(words);
   const wrap = locale === PSEUDO_LOCALE ? (text: string) => `⟦${text}⟧` : (text: string) => text;
   // A Map, so that any key is a code, even one a plain object has (`__proto__`, `constructor`).
   const catalog = new Map<string, string>(Object.entries(messages[language]));
   const compiled = new Map<string, IntlMessageFormat>();
   for (const layer of options.messages ?? []) {
     for (const [code, text] of Object.entries(layer)) {
-      const format = parse(code, text, formats);
+      const format = parse(code, text, formats, formatting);
       if (!format) continue;
       catalog.set(code, text);
       compiled.set(code, format);
@@ -211,7 +250,12 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
   function compile(code: string): IntlMessageFormat {
     let format = compiled.get(code);
     if (!format) {
-      format = new IntlMessageFormat(catalog.get(code) ?? catalog.get('unknown') ?? code, formats, undefined, AS_TEXT);
+      format = new IntlMessageFormat(
+        catalog.get(code) ?? catalog.get('unknown') ?? code,
+        formats,
+        undefined,
+        formatting,
+      );
       compiled.set(code, format);
     }
     return format;
@@ -219,6 +263,7 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
 
   const context: Context = {
     locale: formats,
+    words,
     timeZone,
     bookings: (count) => text('ui.bookings_count', { count }),
     text: (code) => (catalog.has(code) ? text(code) : undefined),
@@ -244,7 +289,7 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
       return String(compile('unknown').format({}));
     } catch {
       return String(
-        new IntlMessageFormat(messages[language].unknown ?? 'unknown', formats, undefined, AS_TEXT).format({}),
+        new IntlMessageFormat(messages[language].unknown ?? 'unknown', formats, undefined, formatting).format({}),
       );
     }
   }

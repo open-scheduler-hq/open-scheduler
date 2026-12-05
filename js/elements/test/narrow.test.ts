@@ -69,6 +69,19 @@ describe('Narrow (M5 spec §16.1)', () => {
     expect(narrow.narrow).toBe(true);
   });
 
+  it('compares its first width with what the element shows: one put back wide after it was narrow widens (review I5)', () => {
+    const changed = vi.fn();
+    const narrow = new Narrow(target, changed, true);
+    expect(narrow.narrow).toBe(true); // not measured yet: what it shows
+    observer().resize(1200);
+    expect(changed.mock.calls).toEqual([[false]]);
+    expect(narrow.narrow).toBe(false);
+    const still = vi.fn();
+    new Narrow(target, still, true);
+    observer().resize(400);
+    expect(still).not.toHaveBeenCalled();
+  });
+
   it('stops watching once disconnected', () => {
     const narrow = new Narrow(target, vi.fn());
     narrow.disconnect();

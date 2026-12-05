@@ -104,6 +104,27 @@ test.describe('a phone-sized page', () => {
     expect(shown.width).toBeGreaterThan(PHONE.width * 0.9);
   });
 
+  test('the sheet follows the element when the phone turns while it is open (review I4)', async ({ page }) => {
+    await open(page, THIS_WEEK);
+    await openForm(page, await firstBar(page));
+    const turned = { width: PHONE.height, height: PHONE.width };
+    await page.setViewportSize(turned);
+    await expect
+      .poll(async () => {
+        const element = await box(page.locator('os-timeline'));
+        const shown = await box(sheet(page));
+        const left = Math.max(0, element.x);
+        const top = Math.max(0, element.y);
+        const right = Math.min(turned.width, element.x + element.width);
+        const bottom = Math.min(turned.height, element.y + element.height);
+        return [shown.x - left, shown.y - top, shown.width - (right - left), shown.height - (bottom - top)].every(
+          (gap) => Math.abs(gap) <= 1,
+        );
+      })
+      .toBe(true);
+    expect((await box(sheet(page))).width).toBeGreaterThan(PHONE.width);
+  });
+
   test('done-when 17: the calendar page opens in the agenda', async ({ page }) => {
     await openPage(page, '/demo/calendar', 'locale=en', 'Bob', 'os-calendar');
     await expect(page.locator('os-calendar .b-agenda-view')).toBeVisible();
@@ -181,4 +202,79 @@ test('done-when 17: the year view stays when the timeline narrows', async ({ pag
   await more(page).click();
   await expect(control(page, 'view')).toHaveValue('year');
   expect(await viewChoices(page)).toEqual(['day', 'week', 'month', 'year']);
+});
+
+/** Takes `element` out of the page, gives it `width`, and puts it back where it was. */
+async function reattach(page: Page, element: string, width: string): Promise<void> {
+  await page.locator(element).evaluate((node, size) => {
+    const parent = node.parentNode;
+    const next = node.nextSibling;
+    node.remove();
+    (node as HTMLElement).style.flex = 'none';
+    (node as HTMLElement).style.width = size;
+    parent?.insertBefore(node, next);
+  }, width);
+}
+
+test('a narrow timeline put back in a wide place widens (review I5)', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  await reattach(page, 'os-timeline', '500px');
+  await expect(more(page)).toBeVisible();
+  await reattach(page, 'os-timeline', '900px');
+  await expect(more(page)).toBeHidden();
+  await expect(control(page, 'today')).toBeVisible();
+  await expect(page.locator('os-timeline .os-narrow')).toHaveCount(0);
+});
+
+test('a narrow list put back in a wide place shows its columns again (review I5)', async ({ page }) => {
+  await openPage(page, '/demo/list', 'locale=en', 'Bob', 'os-list');
+  await reattach(page, 'os-list', '500px');
+  await expect(page.locator('os-list .os-narrow')).toHaveCount(1);
+  await expect(page.locator('os-list .b-grid-header-text-content:visible')).toHaveCount(4);
+  await reattach(page, 'os-list', '1000px');
+  await expect(page.locator('os-list .os-narrow')).toHaveCount(0);
+  await expect(page.locator('os-list .b-grid-header-text-content:visible', { hasText: 'End' })).toBeVisible();
+});
+
+test('a narrow form put back in a wide place lays out wide again (review I5)', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  await page.goto('/demo/form?locale=en');
+  await page.locator('#new').click();
+  const form = page.locator('os-booking-form');
+  await expect(form.locator('h2')).toHaveText('New booking');
+  await reattach(page, 'os-booking-form', '500px');
+  await expect(form.locator('form.osf')).toHaveClass(/os-narrow/);
+  await reattach(page, 'os-booking-form', '900px');
+  await expect(form.locator('form.osf')).not.toHaveClass(/os-narrow/);
+});
+
+test('the filter panel closes when the timeline crosses 600 px, and its Clear keeps the ⋯ menu open (review)', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  const timeline = page.locator('os-timeline');
+  const panel = page.locator('os-timeline .os-filter-panel');
+  await control(page, 'filter').click();
+  await expect(panel).toBeVisible();
+  await timeline.evaluate((element) => {
+    element.style.flex = 'none';
+    element.style.width = '500px';
+  });
+  await expect(more(page)).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(control(page, 'filter')).toHaveAttribute('aria-expanded', 'false');
+
+  await more(page).click();
+  await control(page, 'filter').click();
+  await expect(panel).toBeVisible();
+  await control(page, 'filter-clear').click();
+  await expect(more(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+
+  await timeline.evaluate((element) => {
+    element.style.width = '900px';
+  });
+  await expect(more(page)).toBeHidden();
+  await expect(panel).toHaveCount(0);
+  await expect(control(page, 'filter')).toHaveAttribute('aria-expanded', 'false');
 });

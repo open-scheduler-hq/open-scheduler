@@ -3,6 +3,7 @@
  * filters by what the user reads. Plain data, without a browser.
  */
 import type { Booking, BookingAction, BookingType, FieldDef, PrivateBooking, Timeline } from '../api/types';
+import { dateFormat } from '../i18n/locale';
 import { wallClock } from '../time/zone';
 import type { CompiledFilter, FilterBooking } from '../timeline/filter';
 import { treeRows } from '../timeline/grouping';
@@ -313,12 +314,12 @@ function rowTimes(
   const endUtc = new Date(endIso);
   const start = wallClock(startUtc, options.zone);
   const end = wallClock(endUtc, options.zone);
-  const when = new Intl.DateTimeFormat(options.locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = dateFormat(options.locale, { dateStyle: 'medium', timeStyle: 'short' });
   if (type?.granularity === 'day' || type?.granularity === 'half_day') {
     // A day type's days are the workspace's: its first day, and the day its end includes (spec §12.1). A half-day
     // type's edge at noon names its half, as the form picks it.
     const zone = read.workspace.time_zone;
-    const date = new Intl.DateTimeFormat(options.locale, { dateStyle: 'medium' });
+    const date = dateFormat(options.locale, { dateStyle: 'medium' });
     const edge = (utc: Date, which: 'start' | 'end'): string => {
       const shown = wallClock(utc, zone);
       const noon = shown.getHours() === 12 && shown.getMinutes() === 0;
@@ -368,7 +369,7 @@ function fieldText(def: FieldDef | undefined, value: unknown, locale: string): s
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     if (match) {
       const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-      return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date);
+      return dateFormat(locale, { dateStyle: 'medium' }).format(date);
     }
   }
   if (typeof value === 'number') return new Intl.NumberFormat(locale).format(value);

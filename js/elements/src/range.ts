@@ -2,7 +2,7 @@
  * Which dates a view shows, which window of the timeline to load for it (spec §6.3), and how the navigation moves
  * between periods and names them (M5 spec §10).
  */
-import type { Translator } from '@open-scheduler/core';
+import { dateFormat, type Translator } from '@open-scheduler/core';
 import type { CalendarView } from './calendar-options';
 
 /** The timeline's views and the calendar's; the agenda is a month (Decision 3). */
@@ -95,8 +95,7 @@ export function weekNumber(date: Date, weekStartDay: number): { week: number; ye
  * day.
  */
 export function periodTitle(view: View, range: Range, translator: Translator): string {
-  const format = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(translator.locale, options).format(range.start);
+  const format = (options: Intl.DateTimeFormatOptions) => dateFormat(translator.locale, options).format(range.start);
   if (view === 'day') return format({ weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   if (view === 'month' || view === 'agenda') return format({ year: 'numeric', month: 'long' });
   if (view === 'year') return format({ year: 'numeric' });

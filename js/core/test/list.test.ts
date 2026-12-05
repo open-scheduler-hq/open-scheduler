@@ -111,6 +111,12 @@ describe('listRows', () => {
     expect([days.typeName, days.color]).toEqual(['Vacation', '#00ff00']);
   });
 
+  it('writes its dates in the Gregorian calendar for a tag whose own calendar is another (review)', () => {
+    const thai = bookingRow(read(), booking(), { ...OPTIONS, locale: 'th-TH' });
+    expect(thai.startText).toMatch(/2026/);
+    expect(thai.startText).not.toMatch(/2569/); // the Buddhist year
+  });
+
   it('shows a half-day type as days too, naming a half that ends or starts at noon', () => {
     const data = read();
     data.booking_types = data.booking_types.map((type) =>

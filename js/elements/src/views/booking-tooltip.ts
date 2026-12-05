@@ -3,6 +3,7 @@
  * workspace of another workspace's booking, its request and series marks, its times (a day-based type's as the days it
  * includes, M2 spec §10.4), its description and the plugins' lines. A private block says its label and times only.
  */
+import { dateFormat } from '@open-scheduler/core';
 import { markerLines, workspaceLine } from '../bar';
 import { daysText } from '../days';
 
@@ -35,7 +36,7 @@ export interface TipDeps {
 export function bookingTooltip(record: TipRecord, deps: TipDeps): string {
   const { encode, t } = deps;
   if (record.busy) return encode(t('ui.busy_load', { load: record.load }));
-  const when = new Intl.DateTimeFormat(deps.locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = dateFormat(deps.locale, { dateStyle: 'medium', timeStyle: 'short' });
   const lines = [`<strong>${encode(record.name)}</strong>`];
   if (record.kind === 'other') lines.push(...workspaceLine(record.workspaceName, t, encode));
   lines.push(...markerLines(record.status, record.seriesId, (code) => t(code), encode));

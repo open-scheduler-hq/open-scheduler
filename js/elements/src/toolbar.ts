@@ -5,7 +5,8 @@
  *
  * Narrow (M5 spec §16.1), the row is one "⋯" button whose menu holds every control and button, stacked. Escape, a
  * click outside, or anything run from it closes the menu; a button that opens a panel of its own (`aria-haspopup`:
- * Filter, the resource picker) keeps it open, and its panel shows in it.
+ * Filter, the resource picker) keeps it open, its panel shows in it, and what the user does in the panel keeps it open
+ * too.
  */
 
 export interface ToolbarItem {
@@ -13,6 +14,11 @@ export interface ToolbarItem {
   readonly id: string;
   readonly text: string;
   run(): void;
+}
+
+/** Whether `target` is in a panel a toolbar button opened (the filter's, the resource picker's): a `role="dialog"`. */
+function inPanel(target: Element | null): boolean {
+  return Boolean(target?.closest?.('[role="dialog"]'));
 }
 
 export class Toolbar {
@@ -43,13 +49,16 @@ export class Toolbar {
     this.#actions.className = 'os-toolbar-actions';
     this.#menu.append(this.#controls, this.#actions);
     this.#bar.append(this.#menu);
-    // Anything run from the open menu closes it, after it ran; a button with a panel of its own keeps it open.
+    // Anything run from the open menu closes it, after it ran; a button with a panel of its own keeps it open, and so
+    // does what the user does in that panel (Filter's Clear, its boxes).
     this.#menu.addEventListener('click', (event) => {
-      const button = (event.target as Element | null)?.closest?.('button');
-      if (button && !button.hasAttribute('aria-haspopup')) this.#close();
+      const target = event.target as Element | null;
+      const button = target?.closest?.('button');
+      if (button && !button.hasAttribute('aria-haspopup') && !inPanel(target)) this.#close();
     });
     this.#menu.addEventListener('change', (event) => {
-      if ((event.target as Element | null)?.closest?.('select')) this.#close();
+      const target = event.target as Element | null;
+      if (target?.closest?.('select') && !inPanel(target)) this.#close();
     });
     parent.insertBefore(this.#bar, before);
   }

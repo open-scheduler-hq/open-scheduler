@@ -196,7 +196,11 @@ export class OsBookingForm extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
-    this.#narrow ??= new Narrow(this.#frame, (narrow) => this.#frame.classList.toggle('os-narrow', narrow));
+    this.#narrow ??= new Narrow(
+      this.#frame,
+      (narrow) => this.#frame.classList.toggle('os-narrow', narrow),
+      this.#frame.classList.contains('os-narrow'),
+    );
     for (const name of ['getHeaders', 'registry', 'draft', 'context', 'readOnly'] as const) this.#upgrade(name);
     this.#schedule();
   }

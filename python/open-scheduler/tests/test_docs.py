@@ -240,6 +240,8 @@ def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
     language = section[section.index("### Language and region") : section.index("### Themes")]
     for words in ("`en-GB`", "`de-AT`", "`fr`", "Sunday", "Monday", "`en-XA`", "⟦", "one language per page"):
         assert words in language  # §15
+    for words in ("Gregorian", "follow the text's language", "0 bookings"):
+        assert words in language  # the M5 part F review: calendars, and the words inside an English text
     themes = section[section.index("### Themes") : section.index("### Phones and touch")]
     for words in ("`light`", "`dark`", "`auto`", "prefers-color-scheme", "`--os-surface`", "`--os-text`"):
         assert words in themes  # §16.3
@@ -259,5 +261,6 @@ def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
         "<os-timeline></os-timeline>",
         "examples/react",
         "just react-demo",
+        "`Object.is`",  # the M5 part F review: a property is set when its prop changes
     ):
         assert words in react  # §17

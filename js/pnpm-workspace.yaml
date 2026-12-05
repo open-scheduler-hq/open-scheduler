@@ -2,5 +2,6 @@ packages:
   - core
   - elements
   - react
+  - react/react18
   - e2e
   - ../examples/react

@@ -171,6 +171,25 @@ describe('Toolbar', () => {
       expect(bar().classList.contains('os-toolbar-open')).toBe(false);
     });
 
+    it('stays open for what the user does in a panel shown in it: Filter’s Clear, a box, a choice (review)', () => {
+      const { filter } = narrowToolbar();
+      more().click();
+      filter.click();
+      const panel = document.createElement('div');
+      panel.setAttribute('role', 'dialog');
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      const choice = document.createElement('select');
+      panel.append(clear, box, choice);
+      filter.after(panel);
+      clear.click();
+      box.click();
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(bar().classList.contains('os-toolbar-open')).toBe(true);
+    });
+
     it('widening shows the row again and closes the menu; the ⋯ button hides', () => {
       narrowToolbar();
       more().click();

@@ -61,7 +61,7 @@ describe('component() (M5 spec §17)', () => {
     const getHeaders = () => ({ Authorization: 'Bearer t' });
     const element = render(createElement(Timeline, { registry, getHeaders })) as HTMLElement & Record<string, unknown>;
     expect(element.registry).toBe(registry);
-    expect(element.getHeaders).toBe(getHeaders);
+    expect((element.getHeaders as () => unknown)()).toEqual({ Authorization: 'Bearer t' }); // one stable function
     expect(element.hasAttribute('registry')).toBe(false);
     expect(element.hasAttribute('get-headers')).toBe(false);
     render(createElement(Timeline, { getHeaders }));

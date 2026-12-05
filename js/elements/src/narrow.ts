@@ -7,19 +7,21 @@ export const NARROW_PX = 600;
 
 export class Narrow {
   readonly #observer: ResizeObserver;
-  #narrow: boolean | undefined;
+  #narrow: boolean;
 
-  /** Watches `target`'s width; `changed` runs when it crosses 600 px (and at first, when it starts narrow). */
-  constructor(target: Element, changed: (narrow: boolean) => void) {
+  /**
+   * Watches `target`'s width; `changed` runs when it crosses 600 px. `shown` is whether the element shows narrow now:
+   * the first width is compared with it, so an element put back in a wide place after it was narrow widens (review I5),
+   * and one that starts wide gets no call.
+   */
+  constructor(target: Element, changed: (narrow: boolean) => void, shown = false) {
+    this.#narrow = shown;
     this.#observer = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1];
       const width = entry?.contentRect.width ?? 0;
       if (width === 0) return; // not laid out: hidden, or not in the page yet
       const narrow = width < NARROW_PX;
-      if (narrow === (this.#narrow ?? false)) {
-        this.#narrow = narrow;
-        return;
-      }
+      if (narrow === this.#narrow) return;
       this.#narrow = narrow;
       changed(narrow);
     });
@@ -27,7 +29,7 @@ export class Narrow {
   }
 
   get narrow(): boolean {
-    return this.#narrow ?? false;
+    return this.#narrow;
   }
 
   disconnect(): void {

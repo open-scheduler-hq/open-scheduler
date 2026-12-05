@@ -53,3 +53,29 @@ export function weekStartDay(tag: string): number {
   const region = locale.region ?? locale.maximize().region;
   return (region === undefined ? undefined : FIRST_DAYS[region]) ?? 1;
 }
+
+/**
+ * The locale for the words inside our messages (review I1): plurals, unit names ("2 days"), durations and lists
+ * ("a, b and c") follow the messages' language, so an English text stays English for any tag. A tag of that language
+ * keeps its own (`en-GB`, `de-AT`); for another one they take the messages' language with the tag's digits (`ar-EG`
+ * writes "١ day").
+ */
+export function wordsLocale(tag: string): string {
+  const formats = formatLocale(canonicalLocale(tag));
+  const language = messageLanguage(formats);
+  try {
+    if (new Intl.Locale(formats).language === language) return formats;
+    const { numberingSystem } = new Intl.NumberFormat(formats).resolvedOptions();
+    return new Intl.Locale(language, { numberingSystem }).toString();
+  } catch {
+    return language;
+  }
+}
+
+/**
+ * A date format for `locale` in the Gregorian calendar, whatever the tag's own (`th-TH` counts Buddhist years, `ar-SA`
+ * and `fa-IR` other calendars): the elements' days, weeks and months are Gregorian, as Bryntum's are.
+ */
+export function dateFormat(locale: string | undefined, options: Intl.DateTimeFormatOptions = {}): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale, { ...options, calendar: 'gregory' });
+}

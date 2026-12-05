@@ -685,6 +685,46 @@ describe('locale tags (M5 spec §15.1)', () => {
     );
   });
 
+  it('count with the plurals of the messages’ language, not the tag’s (review I1)', () => {
+    // French and Portuguese count 0 as "one", Russian 21, and Japanese has no "one": English text needs English rules.
+    expect(createTranslator('fr').t('ui.bookings_count', { count: 0 })).toBe('0 bookings');
+    expect(createTranslator('pt-BR').t('series.rejected', { count: 0 })).toBe(
+      '0 occurrences were rejected, so nothing was saved.',
+    );
+    expect(createTranslator('ru').t('ui.bookings_count', { count: 21 })).toBe('21 bookings');
+    expect(createTranslator('ru').t('ui.form.series_more', { count: 21 })).toBe('21 more');
+    expect(createTranslator('ja').t('ui.bookings_count', { count: 1 })).toBe('1 booking');
+    expect(createTranslator('de-AT').t('ui.bookings_count', { count: 1 })).toBe('1 Buchung');
+  });
+
+  it('name units, durations and lists in the messages’ language, with the tag’s digits (review I1)', () => {
+    const uses = { name: 'Vacation', amount: 1, remaining: 2, unit: 'days' };
+    expect(createTranslator('th-TH').t('ui.form.uses', uses)).toBe(
+      'Uses 1 day of Vacation: 2 days left after this booking',
+    );
+    expect(createTranslator('ar-EG').t('ui.form.uses', uses)).toBe(
+      'Uses ١ day of Vacation: ٢ days left after this booking',
+    );
+    expect(createTranslator('fr').t('booking.too_short', { min: 'P1DT12H' })).toBe(
+      'This booking is too short: it must last at least 1 day, 12 hours.',
+    );
+    expect(createTranslator('fr').t('field.invalid_option', { options: ['a', 'b', 'c'] }, ['fields', 'size'])).toBe(
+      '“size” must be one of: a, b, or c.',
+    );
+    expect(createTranslator('de-AT').t('booking.too_short', { min: 'PT8H' })).toBe(
+      'Diese Buchung ist zu kurz: Sie muss mindestens 8 Stunden dauern.',
+    );
+  });
+
+  it('write dates in the Gregorian calendar, whatever the tag’s own (review)', () => {
+    const params = { name: 'Vacation', period_start: '2027-03-05', period_end: '2027-03-31' };
+    const thai = createTranslator('th-TH').t('ui.form.uses', { ...params, amount: 1, remaining: 2, unit: 'days' });
+    expect(thai).toMatch(/2027/);
+    expect(thai).not.toMatch(/2570/); // the Buddhist year
+    const saudi = createTranslator('ar-SA').t('ui.form.uses', { ...params, amount: 1, remaining: 2, unit: 'days' });
+    expect(saudi).toMatch(/٢٠٢٧|2027/);
+  });
+
   it('read a broken tag as English', () => {
     const translator = createTranslator('xx_YY!');
     expect(translator.locale).toBe('en');

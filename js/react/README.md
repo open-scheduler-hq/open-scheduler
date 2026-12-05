@@ -45,7 +45,11 @@ export function Plan({ workspace }: { workspace: string }) {
   text (`live={false}` writes `live="false"`, which the element reads as off), and a prop that goes away, or becomes
   `undefined` or `null`, removes its attribute.
 - **Properties** take objects: `registry`, `getHeaders` and `filter`; also `groupBy` on `Timeline`; `draft`,
-  `context` and `readOnly` on `BookingForm`.
+  `context` and `readOnly` on `BookingForm`. A property is set when its prop changes (`Object.is`), not on every
+  render, so keep an object prop the same object while it means the same (a constant, state or `useMemo`): a new
+  `filter` each render would apply it again and undo what the user picked. `getHeaders` may be a new function each
+  render: the element gets one that calls the latest. A prop that goes away resets the property once; while it's
+  `undefined` or `null`, the element keeps its own value.
 - **Events:** `on<Name>` hears `os-<name>`: `onBookingSaved` hears `os-booking-saved`, `onViewChange` hears
   `os-view-change`, `onClose` hears the form's `os-close`. Each gets the `CustomEvent`, its `detail` typed. A new
   callback on each render is fine: the element keeps one listener and calls the latest.

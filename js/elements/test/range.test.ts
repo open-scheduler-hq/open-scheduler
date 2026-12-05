@@ -157,3 +157,17 @@ describe('the calendar’s agenda (Decision 3)', () => {
     expect(loadWindow('agenda', january)).toEqual(loadWindow('month', january));
   });
 });
+
+describe('titles in the Gregorian calendar (review)', () => {
+  it('names the Gregorian year and month for a tag whose own calendar is another', () => {
+    const thai = createTranslator('th-TH');
+    expect(periodTitle('year', visibleRange('year', day(2026, 12, 5), 1), thai)).toMatch(/2026/);
+    const persian = createTranslator('fa-IR');
+    const december = periodTitle('month', visibleRange('month', day(2026, 12, 5), 1), persian);
+    expect(december).toBe(
+      new Intl.DateTimeFormat('fa-IR', { year: 'numeric', month: 'long', calendar: 'gregory' }).format(
+        day(2026, 12, 1),
+      ),
+    );
+  });
+});

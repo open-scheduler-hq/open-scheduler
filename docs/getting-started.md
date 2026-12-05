@@ -2200,14 +2200,18 @@ Every element's `locale` takes a BCP 47 tag: `en`, `en-US`, `en-GB`, `de`, `de-A
 - **Texts:** German for any German tag, English for every other, so `fr` shows English texts. Other languages are to
   come from translators.
 - **Formats:** dates, times and numbers follow the whole tag, through the browser's `Intl`: `fr` writes French dates,
-  `en-GB` puts the day before the month and `en-US` the month first.
+  `en-GB` puts the day before the month and `en-US` the month first, and `ar-EG` writes Arabic digits. Dates are always
+  in the Gregorian calendar, as the views' days and weeks are: `th-TH` writes 2027, not the Buddhist year. The words
+  inside a text follow the text's language: counts ("1 booking", "0 bookings"), units ("2 days"), durations and lists
+  ("a, b and c") are English in an English text for `fr`, `ru` or `ja` too, with the tag's digits.
 - **The first day of the week** follows the tag's region: Sunday for `en` (whose region is the US), `en-US`, `en-IN`
   and `pt-BR`; Monday for `en-GB`, `de`, `de-AT` and `fr`; Saturday for `ar-EG`. A tag without a region takes the one
   it usually means. The day applies to every view, the form's date pickers, the year view's weeks and the utilization
   strip's weeks. The browser's `Intl` says it where it can; elsewhere (Firefox) a table from CLDR's data does.
 - **Bryntum's own texts** (its date picker, its built-in menu items such as a column's menu, the FilterBar) come from
-  Bryntum's locales: German for German tags; British English for English tags of regions that write the day first,
-  such as `en-GB` and `en-IN`; US English for the rest. Bryntum keeps one language per page: with two languages on one
+  Bryntum's locales: German for German tags; British English for every other tag that writes the day before the month,
+  such as `en-GB`, `en-IN`, `fr` or `pt-BR`, so a typed date keeps the region's order; US English for the rest, such
+  as `en-US` and `ja`. Bryntum keeps one language per page: with two languages on one
   page, its texts show in the language applied last. Each element's own texts, formats and first day of the week stay
   its own.
 - **Changing `locale`** on a shown element switches its texts, formats and first day of the week at once.
@@ -2296,7 +2300,10 @@ export function Plan({ workspace }: { workspace: string }) {
   `booking-type`. A value is written as text, so `live={false}` writes `live="false"`, which reads as off. A prop that
   goes away, or becomes `undefined` or `null`, removes its attribute.
 - **Properties** take objects: `registry`, `getHeaders` and `filter`; also `groupBy` on `Timeline`, and `draft`,
-  `context` and `readOnly` on `BookingForm`.
+  `context` and `readOnly` on `BookingForm`. A property is set when its prop changes (`Object.is`), not on every
+  render: keep an object prop the same object while it means the same (a constant, state or `useMemo`), or each
+  render applies it again. `getHeaders` may be a new function each render; the element gets one that calls the
+  latest. A prop that goes away resets the property once; while it's `undefined` or `null`, the element keeps its own.
 - **Events:** `on<Name>` hears `os-<name>`: `onBookingSaved`, `onBookingDeleted`, `onBookingRejected`,
   `onSeriesSaved`, `onSeriesDeleted`, `onViewChange`, `onFilterChange` and `onError`; `onClose` on `BookingForm`;
   `onResourcesChange` on `Calendar`. Each gets the `CustomEvent`, with its `detail` typed. A new callback on every

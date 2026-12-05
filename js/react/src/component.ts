@@ -15,10 +15,18 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  version,
 } from 'react';
 
 /** Props that go on the element as React has them. */
 const PASSED = new Set(['id', 'className', 'style', 'children']);
+
+/**
+ * The prop that writes a custom element's `class`: React 19 maps `className` to it, while React 18 writes custom
+ * elements' props as attributes under their own names, so `className` would land as an attribute `classname`
+ * (review I3).
+ */
+const CLASS = Number.parseInt(version, 10) >= 19 ? 'className' : 'class';
 
 /** A layout effect in the browser; on the server nothing runs, and React wants no layout effect there. */
 const useBrowserLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
@@ -37,8 +45,11 @@ function eventOf(prop: string): string | undefined {
 interface Synced {
   node: HTMLElement | null;
   attributes: Map<string, string>;
-  properties: Set<string>;
+  /** The properties set on the element, with the value each was last set to. */
+  properties: Map<string, unknown>;
   callbacks: Map<string, (event: Event) => void>;
+  /** The last `getHeaders` the props gave, which the element's stable one calls. */
+  getHeaders: ((...args: unknown[]) => unknown) | undefined;
   listeners: Map<string, EventListener>;
 }
 
@@ -58,10 +69,14 @@ export function component<P extends object>(
     const synced = useRef<Synced>({
       node: null,
       attributes: new Map(),
-      properties: new Set(),
+      properties: new Map(),
       callbacks: new Map(),
+      getHeaders: undefined,
       listeners: new Map(),
     });
+    // The element's `getHeaders`: one function for the component's life, calling the latest the props gave, so a new
+    // inline function on each render doesn't make the element read again (review I2).
+    const getHeaders = useRef((...args: unknown[]) => synced.current.getHeaders?.(...args)).current;
     const all = props as Record<string, unknown>;
 
     const ref = useCallback(
@@ -78,7 +93,7 @@ export function component<P extends object>(
       if (!node) return;
       const element = node as unknown as Record<string, unknown>;
       const attributes = new Map<string, string>();
-      const set = new Set<string>();
+      const given = new Set<string>();
       const callbacks = new Map<string, (event: Event) => void>();
       for (const [key, value] of Object.entries(all)) {
         if (PASSED.has(key)) continue;
@@ -86,17 +101,27 @@ export function component<P extends object>(
         if (event) {
           if (typeof value === 'function') callbacks.set(event, value as (event: Event) => void);
         } else if (owned.has(key)) {
-          set.add(key);
-          if (element[key] !== value) element[key] = value;
+          given.add(key);
+          if (key === 'getHeaders')
+            state.getHeaders = typeof value === 'function' ? (value as () => unknown) : undefined;
+          setProperty(
+            element,
+            state.properties,
+            key,
+            key === 'getHeaders' && typeof value === 'function' ? getHeaders : value,
+          );
         } else if (value !== undefined && value !== null) {
           attributes.set(kebab(key), String(value));
         }
       }
       for (const name of state.attributes.keys()) if (!attributes.has(name)) node.removeAttribute(name);
       for (const [name, value] of attributes) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
-      for (const key of state.properties) if (!set.has(key)) element[key] = undefined;
+      for (const key of [...state.properties.keys()]) {
+        if (given.has(key)) continue;
+        if (key === 'getHeaders') state.getHeaders = undefined;
+        setProperty(element, state.properties, key, undefined);
+      }
       state.attributes = attributes;
-      state.properties = set;
       state.callbacks = callbacks;
       for (const [name, listener] of state.listeners) {
         if (callbacks.has(name)) continue;
@@ -126,10 +151,28 @@ export function component<P extends object>(
       load().catch((error: unknown) => console.error(`@open-scheduler/react: <${tag}> failed to load`, error));
     }, []);
 
-    return createElement(tag, { ref, id: all.id, className: all.className, style: all.style });
+    return createElement(tag, { ref, id: all.id, [CLASS]: all.className, style: all.style });
   });
   Component.displayName = tag;
   return Component as unknown as ForwardRefExoticComponent<P & RefAttributes<HTMLElement>>;
+}
+
+/**
+ * Sets a property when its prop changed since it was last set, compared with that prop, not with the element's getter
+ * (which may answer a copy or a default): a re-render with the same props sets nothing, so it neither reloads a view
+ * nor undoes what the user picked or typed (review I2). An undefined or null prop leaves the element's own value
+ * alone, unless the property was set before: then it's reset once.
+ */
+function setProperty(element: Record<string, unknown>, set: Map<string, unknown>, key: string, value: unknown): void {
+  if (value === undefined || value === null) {
+    if (!set.has(key)) return;
+    set.delete(key);
+    element[key] = value;
+    return;
+  }
+  if (set.has(key) && Object.is(set.get(key), value)) return;
+  set.set(key, value);
+  element[key] = value;
 }
 
 function setRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null): void {

@@ -11,5 +11,5 @@ export default defineConfig({
       { find: '@open-scheduler/elements', replacement: source('../elements/src/index.ts') },
     ],
   },
-  test: { environment: 'node' },
+  test: { environment: 'node', env: { REACT_MAJOR: '19' } },
 });

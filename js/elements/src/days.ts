@@ -3,6 +3,7 @@
  * and reads "Dec 24" in tooltips. These helpers work on the Dates the timeline shows, whose local fields are the display
  * zone's wall clock.
  */
+import { dateFormat } from '@open-scheduler/core';
 
 /** Calendar days, so a day across a daylight-saving change still starts at midnight. */
 function addDays(date: Date, days: number): Date {
@@ -28,8 +29,8 @@ export function lastDay(start: Date, end: Date): Date {
  * that isn't midnight, such as a half day's noon, with its time.
  */
 export function daysText(start: Date, end: Date, locale: string): string {
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
-  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const date = dateFormat(locale, { dateStyle: 'medium' });
+  const dateTime = dateFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   if (atMidnight(start) && atMidnight(end)) return date.formatRange(start, lastDay(start, end));
   if (!atMidnight(end)) return dateTime.formatRange(start, end);
   return `${dateTime.format(start)} – ${date.format(lastDay(start, end))}`;
