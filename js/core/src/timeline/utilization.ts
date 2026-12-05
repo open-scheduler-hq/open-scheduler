@@ -22,6 +22,8 @@ export const CALM_UP_TO = 0.8;
 export const FULL_UP_TO = 1;
 /** How long the feed waits after the last change before it reads again (spec §14). */
 export const UTILIZATION_DELAY_MS = 500;
+/** How long the feed waits before it tries a failed read once more. */
+export const UTILIZATION_RETRY_MS = 3_000;
 
 /** The bucket of a view (spec §14): a day in the day, week and month views, a week in the year. */
 export function utilizationStep(view: string): UtilizationStep {
@@ -30,13 +32,14 @@ export function utilizationStep(view: string): UtilizationStep {
 
 /**
  * The workspace's utilization over `window`, in buckets of `step`; weeks start on `weekStart` (1 Monday to 7 Sunday).
- * Rejects with a `ProblemError`.
+ * `signal` aborts the request. Rejects with a `ProblemError`.
  */
 export async function readUtilization(
   source: { readonly client: ApiClient; readonly workspaceId: string },
   window: UtilizationWindow,
   step: UtilizationStep,
   weekStart: number,
+  signal?: AbortSignal,
 ): Promise<Utilization> {
   let answer: { data?: Utilization; error?: unknown; response: Response };
   try {
@@ -45,6 +48,7 @@ export async function readUtilization(
         path: { workspace_id: source.workspaceId },
         query: { from: window.start.toISOString(), to: window.end.toISOString(), step, week_start: weekStart },
       },
+      ...(signal ? { signal } : {}),
     });
   } catch (error) {
     throw new ProblemError(networkProblem(error));
@@ -124,10 +128,14 @@ export function utilizationText(
   });
 }
 
-/** A cell: a bucket, at its instants shown in the display zone (`toDisplay`), with its value. */
+/**
+ * A cell: a bucket, at its instants shown in the display zone (`toDisplay`), with its value. `day` is the bucket's
+ * first day as the workspace's zone writes it (`YYYY-MM-DD`): the day or week it names, wherever it's shown.
+ */
 export interface UtilizationCell {
   readonly start: Date;
   readonly end: Date;
+  readonly day: string;
   readonly value: UtilizationValue;
 }
 
@@ -139,48 +147,66 @@ export function utilizationCells(
 ): UtilizationCell[] {
   return data.buckets.slice(0, values.length).flatMap((bucket, index) => {
     const value = values[index];
-    return value ? [{ start: toDisplay(new Date(bucket.start)), end: toDisplay(new Date(bucket.end)), value }] : [];
+    // The API writes a bucket's start in the workspace's zone, with its offset: its date is the workspace's day.
+    const day = bucket.start.slice(0, 10);
+    return value
+      ? [{ start: toDisplay(new Date(bucket.start)), end: toDisplay(new Date(bucket.end)), day, value }]
+      : [];
   });
+}
+
+/** What a `UtilizationFeed` may be told: its delays, and whom to tell when a read failed twice. */
+export interface UtilizationFeedOptions {
+  /** After the last of a burst of changes; `UTILIZATION_DELAY_MS` by default. */
+  readonly delay?: number;
+  /** Before a failed read is tried once more; `UTILIZATION_RETRY_MS` by default. */
+  readonly retryDelay?: number;
+  /** The read failed, and so did its second try: the error of the second. */
+  readonly failed?: (error: unknown) => void;
 }
 
 /**
  * Keeps a strip fresh (spec §14): `show(window)` reads at once; `changed()` reads again `delay` ms after the last of a
- * burst of changes. Only the answer to the latest read paints; a failed read paints null, so no stale cells stay.
- * `stop()` cancels the wait and drops a pending answer until the next `show`.
+ * burst of changes. Only the answer to the latest read paints, and a newer read or `stop()` aborts an older one. A
+ * failed read is tried once more after `retryDelay` ms, with the cells shown kept meanwhile; when that fails too, it
+ * paints null, so no stale cells stay, tells `failed`, and waits for the next change. `stop()` cancels the wait and
+ * drops a pending answer until the next `show`.
  */
 export class UtilizationFeed {
-  readonly #read: (window: UtilizationWindow) => Promise<Utilization>;
+  readonly #read: (window: UtilizationWindow, signal: AbortSignal) => Promise<Utilization>;
   readonly #paint: (data: Utilization | null, window: UtilizationWindow) => void;
   readonly #delay: number;
+  readonly #retryDelay: number;
+  readonly #failed: ((error: unknown) => void) | undefined;
   #window: UtilizationWindow | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #token = 0;
+  #reading: AbortController | undefined;
 
   constructor(
-    read: (window: UtilizationWindow) => Promise<Utilization>,
+    read: (window: UtilizationWindow, signal: AbortSignal) => Promise<Utilization>,
     paint: (data: Utilization | null, window: UtilizationWindow) => void,
-    options: { delay?: number } = {},
+    options: UtilizationFeedOptions = {},
   ) {
     this.#read = read;
     this.#paint = paint;
     this.#delay = options.delay ?? UTILIZATION_DELAY_MS;
+    this.#retryDelay = options.retryDelay ?? UTILIZATION_RETRY_MS;
+    this.#failed = options.failed;
   }
 
   /** The window shown now; read it at once. */
   show(window: UtilizationWindow): void {
     this.#window = window;
     this.#cancel();
-    this.#fetch();
+    this.#fetch(false);
   }
 
   /** Something that may touch the window changed: read again once changes have stopped for `delay` ms. */
   changed(): void {
     if (!this.#window) return;
     this.#cancel();
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#fetch();
-    }, this.#delay);
+    this.#wait(this.#delay, false);
   }
 
   /** No more reads or paints until `show`. */
@@ -188,6 +214,7 @@ export class UtilizationFeed {
     this.#window = undefined;
     this.#cancel();
     this.#token += 1;
+    this.#abort();
   }
 
   #cancel(): void {
@@ -195,16 +222,40 @@ export class UtilizationFeed {
     this.#timer = undefined;
   }
 
-  #fetch(): void {
+  #abort(): void {
+    this.#reading?.abort();
+    this.#reading = undefined;
+  }
+
+  #wait(delay: number, retry: boolean): void {
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      this.#fetch(retry);
+    }, delay);
+  }
+
+  #fetch(retry: boolean): void {
     const window = this.#window;
     if (!window) return;
     const token = ++this.#token;
-    this.#read(window).then(
+    this.#abort();
+    const reading = new AbortController();
+    this.#reading = reading;
+    this.#read(window, reading.signal).then(
       (data) => {
-        if (token === this.#token) this.#paint(data, window);
+        if (token !== this.#token) return;
+        this.#reading = undefined;
+        this.#paint(data, window);
       },
-      () => {
-        if (token === this.#token) this.#paint(null, window);
+      (error: unknown) => {
+        if (token !== this.#token) return;
+        this.#reading = undefined;
+        if (!retry) {
+          this.#wait(this.#retryDelay, true);
+          return;
+        }
+        this.#paint(null, window);
+        this.#failed?.(error);
       },
     );
   }

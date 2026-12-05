@@ -114,6 +114,22 @@ def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: T
     assert (entry["capacity"], entry["capacity_unit"]) == (100, "%")
 
 
+def test_working_time_is_worked_out_once_per_calendar(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review I1: Alice and Bob share their type's calendar, so its working time over the window is resolved once."""
+    from open_scheduler.engine.calendars import working_time
+
+    t = team(client)
+    calls: list[object] = []
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args[0])
+        return working_time(*args, **kwargs)
+
+    monkeypatch.setattr("open_scheduler.service.utilization.working_time", counted)
+    assert [entry["resource_id"] for entry in read(client, t.workspace)["resources"]] == [t.bob, t.alice]
+    assert len(calls) == 1
+
+
 def test_resources_come_in_tree_order_each_once(client: TestClient) -> None:
     t = team(client)
     assert [entry["resource_id"] for entry in read(client, t.workspace)["resources"]] == [t.bob, t.alice]

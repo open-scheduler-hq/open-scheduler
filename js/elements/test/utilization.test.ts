@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import type { UtilizationCell, UtilizationValue } from '@open-scheduler/core';
+import { createTranslator, type UtilizationCell, type UtilizationValue } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { utilizationHtml } from '../src/utilization';
+import { utilizationHtml, utilizationPeriod } from '../src/utilization';
 
 const HOUR = 3_600_000;
 const AXIS = { start: new Date(2027, 0, 11), end: new Date(2027, 0, 18) };
@@ -16,7 +16,7 @@ const AWAY: UtilizationValue = { state: 'away', present: 0, available: 0, booked
 const OFF: UtilizationValue = { state: 'off', present: 0, available: 0, booked: 0, ratio: null };
 
 function cell(offset: number, value: UtilizationValue, days = 1): UtilizationCell {
-  return { start: day(offset), end: day(offset + days), value };
+  return { start: day(offset), end: day(offset + days), day: `2027-01-${11 + offset}`, value };
 }
 
 function drawn(cells: readonly UtilizationCell[], group = false, place = x) {
@@ -81,6 +81,12 @@ describe('utilizationHtml (M5 spec §14: the strip)', () => {
     });
   });
 
+  it('marks a cell with its own day, not the display zone’s (review I3)', () => {
+    // Berlin's Monday, shown from 6 PM on Sunday in New York.
+    const monday = { start: new Date(2027, 0, 10, 18), end: new Date(2027, 0, 11, 18), day: '2027-01-11', value: AWAY };
+    expect(drawn([monday]).cells.map((one) => one.start)).toEqual(['2027-01-11']);
+  });
+
   it('draws nothing for off cells, and clips cells to the axis', () => {
     const { cells } = drawn([cell(-1, working(0.5), 2), cell(5, OFF), cell(6, working(0.5), 3)]);
     expect(cells.map((one) => one.style)).toEqual(['left:0px;width:48px', 'left:288px;width:48px']);
@@ -99,5 +105,21 @@ describe('utilizationHtml (M5 spec §14: the strip)', () => {
     const layer = document.createElement('div');
     layer.innerHTML = utilizationHtml([], AXIS, x, { group: false, minText: 36, text: () => '' });
     expect(layer.children).toHaveLength(0);
+  });
+});
+
+describe('utilizationPeriod (M5 spec §14: the hover names the bucket’s own day or week)', () => {
+  const en = createTranslator('en');
+  const de = createTranslator('de');
+
+  it('writes a day as the language does', () => {
+    expect(utilizationPeriod(en, 'day', '2026-12-16', 0)).toBe('Wed, Dec 16');
+    expect(utilizationPeriod(de, 'day', '2026-12-16', 1)).toBe('Mi., 16. Dez.');
+  });
+
+  it('numbers a week from the day weeks start on, as the time axis does', () => {
+    expect(utilizationPeriod(en, 'week', '2026-12-20', 0)).toBe('week 51');
+    expect(utilizationPeriod(de, 'week', '2026-12-21', 1)).toBe('KW 52');
+    expect(utilizationPeriod(de, 'week', '2027-01-04', 1)).toBe('KW 1');
   });
 });

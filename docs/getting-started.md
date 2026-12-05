@@ -2086,17 +2086,20 @@ locale's first day) in the year view. It's off by default, since only some works
 - **The text:** a cell shows its percentage, in the locale's format, when it's at least 36 px wide. Hovering anywhere
   over the row's free space names the cell under the pointer: "Alice, Wed, Dec 16: 120 of 100 % booked (120%)", the
   average load while she's there against what she has, in the resource's unit; "Bob, Thu, Dec 24: Away"; in the year
-  view "Bob, week 51: …". Each cell is a `.os-u` element with its level as a class (`os-u-calm`, `os-u-full`,
-  `os-u-over`, `os-u-away`) and `data-start` (its first day, `YYYY-MM-DD`), `data-state` and `data-ratio`, for a
-  page's own tests.
+  view "Bob, week 51: …". A cell names the workspace's day or week, also when the timeline shows another zone. Each
+  cell is a `.os-u` element with its level as a class (`os-u-calm`, `os-u-full`, `os-u-over`, `os-u-away`) and
+  `data-start` (its first day in the workspace's zone, `YYYY-MM-DD`), `data-state` and `data-ratio`, for a page's own
+  tests.
 - **Group rows** show their group's strip across the row: the share booked of what its people have, added up over the
   ones the filter shows, so filtering or grouping by a field changes it. A group of resources in different units adds
   their shares, which is why its hover names only the percentage.
 - **The bars** end 18 px above the row's bottom while the strip shows (Bryntum's `resourceMargin`), so the strip sits
   under them; without it they get their usual 10 px back.
-- **Fresh numbers:** the strip reads the API for the time axis on screen when it's turned on, after each load, and
-  500 ms after the last of a burst of changes to the bookings, made here, by the server's refusal or live from
-  elsewhere. An answer for a window or step that has moved on is dropped, and nothing is read while the strip is off.
+- **Fresh numbers:** the strip reads the API for the window the bars were loaded for, when it's turned on, after each
+  load, and 500 ms after the last of a burst of changes to the bookings, made here, by the server's refusal or live
+  from elsewhere. An answer for a window or step that has moved on is dropped (its request is aborted), and nothing is
+  read while the strip is off. A read that fails is tried once more after 3 s, with the cells kept meanwhile; if that
+  fails too, the strip goes, with an error message and `os-error`, until the next change or load.
 
 ### The calendar
 

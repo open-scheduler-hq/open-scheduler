@@ -159,6 +159,12 @@ describe('utilizationCells', () => {
     expect([monday?.start.getHours(), monday?.end.getHours(), tuesday?.value.state]).toEqual([18, 18, 'away']);
   });
 
+  it('names each bucket by its own first day, as the workspace’s zone writes it (review I3)', () => {
+    const toNewYork = (utc: Date) => wallClock(utc, 'America/New_York');
+    // Shown from 6 PM the evening before in New York, the cells are still Monday's and Tuesday's.
+    expect(utilizationCells(data, [OFF, OFF], toNewYork).map((one) => one.day)).toEqual(['2027-01-11', '2027-01-12']);
+  });
+
   it('pairs buckets with values and stops at the shorter', () => {
     expect(utilizationCells(data, [OFF], (utc) => utc)).toHaveLength(1);
   });
@@ -205,7 +211,7 @@ describe('UtilizationFeed (M5 spec §14: freshness)', () => {
     expect(read).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(read).toHaveBeenCalledTimes(2);
-    expect(read).toHaveBeenLastCalledWith(WINDOW);
+    expect(read).toHaveBeenLastCalledWith(WINDOW, expect.any(AbortSignal));
   });
 
   it('never paints an answer to an older request', async () => {
@@ -221,12 +227,57 @@ describe('UtilizationFeed (M5 spec §14: freshness)', () => {
     expect(paint.mock.calls).toEqual([[answer('week'), LATER]]);
   });
 
-  it('paints nothing when the read fails, so no stale cells stay', async () => {
+  it('tries a failed read once more after 3 s, keeping the cells it shows meanwhile (review I4)', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(answer('day'));
     const paint = vi.fn();
-    const feed = new UtilizationFeed(() => Promise.reject(new Error('offline')), paint);
+    const failed = vi.fn();
+    const feed = new UtilizationFeed(read, paint, { failed });
+    feed.show(WINDOW);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect([read.mock.calls.length, paint.mock.calls.length]).toEqual([1, 0]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(paint.mock.calls).toEqual([[answer('day'), WINDOW]]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('paints nothing and reports the failure when the second try fails too, so no stale cells stay', async () => {
+    const error = new Error('offline');
+    const paint = vi.fn();
+    const failed = vi.fn();
+    const read = vi.fn(() => Promise.reject(error));
+    const feed = new UtilizationFeed(read, paint, { failed });
+    feed.show(WINDOW);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(paint.mock.calls).toEqual([[null, WINDOW]]);
+    expect(failed.mock.calls).toEqual([[error]]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(read).toHaveBeenCalledTimes(2); // then it waits for the next change
+  });
+
+  it('cancels a waiting retry when a change or another window comes', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(answer('day'));
+    const paint = vi.fn();
+    const feed = new UtilizationFeed(read, paint);
     feed.show(WINDOW);
     await vi.advanceTimersByTimeAsync(0);
-    expect(paint.mock.calls).toEqual([[null, WINDOW]]);
+    feed.show(LATER);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(read.mock.calls.map(([window]) => window)).toEqual([WINDOW, LATER]);
+    expect(paint.mock.calls).toEqual([[answer('day'), LATER]]);
+  });
+
+  it('aborts a read that a newer one or a stop made pointless (review I2)', async () => {
+    const signals: AbortSignal[] = [];
+    const read = vi.fn((_window: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<Utilization>(() => {});
+    });
+    const feed = new UtilizationFeed(read, vi.fn());
+    feed.show(WINDOW);
+    feed.show(LATER);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    feed.stop();
+    expect(signals[1]?.aborted).toBe(true);
   });
 
   it('stops: no timer, no answer, no reads on changes, until shown again', async () => {

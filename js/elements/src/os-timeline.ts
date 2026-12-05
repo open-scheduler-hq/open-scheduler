@@ -70,6 +70,7 @@ import {
   type LoadKind,
   type Locale,
   localProblem,
+  networkProblem,
   ProblemError,
   type RangeRow,
   type Registry,
@@ -102,12 +103,12 @@ import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
 import { ATTRIBUTES, type HeaderSource, readOptions, type TimelineOptions, VIEWS, type View } from './options';
 import { viewPreset } from './presets';
-import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange, weekNumber } from './range';
+import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, dialogTexts, ITEM_RIGHTS } from './status';
 import { storeEvent } from './store';
 import { Toolbar } from './toolbar';
-import { MIN_TEXT_WIDTH, utilizationHtml } from './utilization';
+import { MIN_TEXT_WIDTH, utilizationHtml, utilizationPeriod } from './utilization';
 import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
 import { bookingTooltip, tipRecord } from './views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
@@ -140,10 +141,9 @@ const DAY_MS = 86_400_000;
 const PLAIN_MARGIN = { start: 10, end: 10 };
 const STRIP_MARGIN = { start: 10, end: 18 };
 /**
- * The strip reads the time axis (wider than what's visible, with infinite scroll), from at most 200 days before the
- * visible start, for 399 days: the API takes 400, and a clock change can make 400 days of the display zone an hour more.
+ * The strip reads the window the bars were loaded for (review I2), for at most 399 days: the API takes 400, and a clock
+ * change can make 400 days of the display zone an hour more.
  */
-const UTILIZATION_BEFORE_DAYS = 200;
 const UTILIZATION_DAYS = 399;
 /** Store changes that don't change bookings: loads (the load reads again itself), filters, sorts, commits. */
 const QUIET_ACTIONS = new Set(['dataset', 'relatedstoredataset', 'read', 'filter', 'sort', 'group', 'clearchanges']);
@@ -168,6 +168,15 @@ interface DeleteContext {
 
 /** The schedule tooltip's hook for a message under its time (missing from Bryntum's config typings). */
 type TipText = (date: Date, event: Event | undefined, resourceRecord: ResourceModel | undefined) => string;
+/**
+ * The schedule tooltip's own parts we touch (docs/bryntum.md): its tip, made at the first paint, which asks `getHtml`
+ * at each pointer move, and the row it last built its text for.
+ */
+interface ScheduleTip {
+  getText: TipText;
+  hoverTip?: { getHtml: (context: { event?: Event }) => unknown };
+  lastResourceId: unknown;
+}
 
 function isBusy(record: Model | undefined): boolean {
   return record?.get('busy') === true;
@@ -264,9 +273,15 @@ export class OsTimeline extends HTMLElement {
   #utilizationKey: string | undefined;
   #utilizationSource: { controller: TimelineController; kind: string } | undefined;
   readonly #utilizationFeed = new UtilizationFeed(
-    (window) => this.#readUtilization(window),
+    (window, signal) => this.#readUtilization(window, signal),
     (data) => this.#paintUtilization(data),
+    { failed: (error) => this.#messages.failed(error instanceof ProblemError ? error.problem : networkProblem(error)) },
   );
+  /** The answer's buckets' starts, as instants, for the bucket under the pointer. */
+  #utilizationStarts: number[] = [];
+  /** The tip whose `getHtml` is watched, and what the pointer was over at its last move. */
+  #watchedTip: object | undefined;
+  #tipKey = '';
 
   constructor() {
     super();
@@ -718,8 +733,11 @@ export class OsTimeline extends HTMLElement {
     scheduler.eventStore.on('change', this.#utilizationChanged);
     scheduler.assignmentStore.on('change', this.#utilizationChanged);
     // Hovering the empty schedule names the holiday, exception or blocked period under the pointer.
-    const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as { getText: TipText };
-    scheduleTooltip.getText = (date, event, resourceRecord) => this.#rangeText(date, event, resourceRecord);
+    const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as ScheduleTip;
+    scheduleTooltip.getText = (date, event, resourceRecord) => {
+      this.#watchTip(scheduleTooltip);
+      return this.#rangeText(date, event, resourceRecord);
+    };
     clearInterval(this.#clock);
     this.#clock = setInterval(this.#repaintRanges, CLOCK_MS);
     return scheduler;
@@ -832,8 +850,7 @@ export class OsTimeline extends HTMLElement {
     clearTimeout(this.#rangeTimer);
     this.#rangeTimer = setTimeout(() => {
       this.#renderToolbar(); // `visible` may depend on the range
-      this.#syncUtilization(); // the time axis may have moved
-      void this.#session.requestLoad('range');
+      void this.#session.requestLoad('range'); // a load, or none needed, brings the strip along (#loadFor)
     }, RANGE_DEBOUNCE_MS);
   };
 
@@ -846,7 +863,10 @@ export class OsTimeline extends HTMLElement {
     const options = this.#options;
     const visible = this.#visible;
     if (!options || !visible) return false;
-    if (kind === 'range' && covers(this.#loaded, visible)) return true;
+    if (kind === 'range' && covers(this.#loaded, visible)) {
+      this.#syncUtilization(); // reads only if its step or week start changed
+      return true;
+    }
     return this.#load(loadWindow(options.view, visible));
   }
 
@@ -970,7 +990,7 @@ export class OsTimeline extends HTMLElement {
     this.#visible = range;
     this.#viewMoved = true;
     this.#snapToFinest();
-    this.#syncUtilization();
+    this.#dropOtherKind();
     this.#renderControls();
     this.#viewSoon();
   }
@@ -1568,19 +1588,25 @@ export class OsTimeline extends HTMLElement {
     this.#viewSoon();
   }
 
+  /** The strip's kind: its step and the day weeks start on. */
+  #utilizationKind(): string {
+    return `${utilizationStep(this.#view)}|${this.#weekStart()}`;
+  }
+
   /**
-   * The strip's read follows the time axis (plan Decision 6): a new window reads at once; another step, week start or
-   * controller clears the strip first, so no cells of the old kind stay; `reload` reads the same window again.
+   * The strip reads the window the bars were loaded for (review I2): after each load again (`reload`), else when that
+   * window, the kind or the controller changed. Another kind or controller clears the strip first, so no cells of the
+   * old kind stay.
    */
   #syncUtilization(reload = false): void {
-    const scheduler = this.#scheduler;
     const controller = this.#controller;
-    if (!this.#utilization || !scheduler || !controller || this.#loaded === undefined) {
+    const loaded = this.#loaded;
+    if (!this.#utilization || !this.#scheduler || !controller || loaded === undefined) {
       if (!this.#utilization) this.#stopUtilization();
       return;
     }
-    const window = this.#utilizationWindow(scheduler, controller);
-    const kind = `${utilizationStep(this.#view)}|${this.#weekStart()}`;
+    const window = this.#utilizationWindow(controller, loaded);
+    const kind = this.#utilizationKind();
     const source = this.#utilizationSource;
     const same = source?.controller === controller && source.kind === kind;
     if (!same) {
@@ -1594,6 +1620,13 @@ export class OsTimeline extends HTMLElement {
     }
   }
 
+  /** The view's step or week start changed: its cells go now; the load the move brings reads the new kind. */
+  #dropOtherKind(): void {
+    const source = this.#utilizationSource;
+    if (!source || source.kind === this.#utilizationKind()) return;
+    this.#stopUtilization();
+  }
+
   /** No reads and no strip until it's shown again. */
   #stopUtilization(): void {
     this.#utilizationFeed.stop();
@@ -1602,26 +1635,74 @@ export class OsTimeline extends HTMLElement {
     if (this.#utilizationAnswer) this.#paintUtilization(null);
   }
 
-  /** The time axis, from at most 200 days before the visible start, for at most 399 days, as instants. */
-  #utilizationWindow(scheduler: Scheduler, controller: TimelineController): UtilizationWindow {
-    const axis = scheduler.timeAxis;
-    const visible = this.#visible?.start ?? axis.startDate;
-    const start = Math.max(axis.startDate.getTime(), visible.getTime() - UTILIZATION_BEFORE_DAYS * DAY_MS);
-    const end = Math.min(axis.endDate.getTime(), start + UTILIZATION_DAYS * DAY_MS);
-    return { start: controller.fromDisplay(new Date(start)), end: controller.fromDisplay(new Date(end)) };
+  /** The loaded window, for at most 399 days, as instants. */
+  #utilizationWindow(controller: TimelineController, loaded: Range): UtilizationWindow {
+    const end = Math.min(loaded.end.getTime(), loaded.start.getTime() + UTILIZATION_DAYS * DAY_MS);
+    return { start: controller.fromDisplay(loaded.start), end: controller.fromDisplay(new Date(end)) };
   }
 
-  #readUtilization(window: UtilizationWindow): Promise<Utilization> {
+  #readUtilization(window: UtilizationWindow, signal: AbortSignal): Promise<Utilization> {
     const controller = this.#controller;
     if (!controller) return Promise.reject(new Error('<os-timeline> has no workspace to read'));
     // Bryntum's week start counts from Sunday (0); the API's from Monday (1) to Sunday (7).
-    return readUtilization(controller, window, utilizationStep(this.#view), this.#weekStart() || 7);
+    return readUtilization(controller, window, utilizationStep(this.#view), this.#weekStart() || 7, signal);
   }
 
   #paintUtilization(data: Utilization | null): void {
     this.#utilizationAnswer = data;
     this.#utilizationEntries = new Map((data?.resources ?? []).map((entry) => [entry.resource_id, entry]));
+    this.#utilizationStarts = (data?.buckets ?? []).map((bucket) => Date.parse(bucket.start));
     this.#repaintRanges();
+  }
+
+  /** The index of the answer's bucket at `at` (the display zone's wall clock), or -1. */
+  #bucketAt(at: Date): number {
+    const controller = this.#controller;
+    const buckets = this.#utilizationAnswer?.buckets;
+    if (!controller || !buckets) return -1;
+    const utc = controller.fromDisplay(at).getTime();
+    const starts = this.#utilizationStarts;
+    let [low, high] = [0, starts.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((starts[middle] ?? 0) <= utc) low = middle + 1;
+      else high = middle;
+    }
+    const index = low - 1;
+    const bucket = buckets[index];
+    return bucket && utc < Date.parse(bucket.end) ? index : -1;
+  }
+
+  /**
+   * Bryntum builds the tip's text again only when the pointer's time, rounded to the resolution, or its row changes. A
+   * strip cell or a range may end in between (6 PM in New York for Berlin's days): when what the pointer is over
+   * changes, the tip forgets its row, so it builds the text again (docs/bryntum.md).
+   */
+  #watchTip(feature: ScheduleTip): void {
+    const tip = feature.hoverTip;
+    if (!tip || this.#watchedTip === tip) return;
+    this.#watchedTip = tip;
+    const own = tip.getHtml;
+    tip.getHtml = (context) => {
+      const key = this.#pointerKey(context.event);
+      if (key !== this.#tipKey) {
+        this.#tipKey = key;
+        feature.lastResourceId = undefined;
+      }
+      return own(context);
+    };
+  }
+
+  /** What the pointer is over, for the tip: its row, the range and the strip's bucket there. */
+  #pointerKey(event: Event | undefined): string {
+    const scheduler = this.#scheduler;
+    if (!scheduler || !event) return '';
+    const resource = scheduler.resolveResourceRecord(event) as ResourceModel | null | undefined;
+    const at = scheduler.getDateFromDomEvent(event);
+    if (!resource || !at) return '';
+    const ranges = this.#ranges[String(resource.id)] ?? [];
+    const range = rangeAt(ranges, at);
+    return `${resource.id}|${range ? ranges.indexOf(range) : -1}|${this.#bucketAt(at)}`;
   }
 
   /** Bookings changed: read again once the changes settle. Loads, filters and sorts don't count. */
@@ -1679,17 +1760,11 @@ export class OsTimeline extends HTMLElement {
     if (!this.#utilization || !answer || !controller) return '';
     const found = this.#rowUtilization(scheduler, rowId);
     if (!found) return '';
-    const cell = utilizationCells(answer, found.values, (utc) => controller.toDisplay(utc)).find(
-      (one) => one.start <= at && at < one.end,
-    );
+    // The cell at the pointer's instant, named by its own day (review I3): the workspace's, wherever it's shown.
+    const cell = utilizationCells(answer, found.values, (utc) => utc)[this.#bucketAt(at)];
     if (!cell) return '';
     const translator = this.#plugins.translator;
-    const period =
-      answer.step === 'day'
-        ? new Intl.DateTimeFormat(translator.locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(
-            cell.start,
-          )
-        : this.#t('ui.utilization.week', { week: weekNumber(cell.start, this.#weekStart()).week });
+    const period = utilizationPeriod(translator, answer.step, cell.day, this.#weekStart());
     const name = String(found.record.get('name') ?? '');
     const subject = found.entry ? { name, capacity: found.entry.capacity, unit: found.entry.capacity_unit } : { name };
     return utilizationText(translator, subject, period, cell.value);

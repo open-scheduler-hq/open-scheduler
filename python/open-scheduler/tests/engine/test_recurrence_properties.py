@@ -83,10 +83,13 @@ def test_occurrences_are_sorted_distinct_within_the_rule_and_keep_their_local_ti
         assert len(found) <= rule.count
     if rule.until is not None:
         assert all(local_date(o.start, tz) <= rule.until for o in found)
+    # The template's own wall-clock time: a `wall` inside a gap starts at the first moment after it (02:00 on New
+    # York's spring-forward day is 03:00), and that is the time the series keeps.
+    kept = start.astimezone(tz).time()
     for o in found:
-        # The template's wall-clock time on the occurrence's date, or the first moment after it inside a gap.
-        assert o.start == to_utc(datetime.combine(local_date(o.start, tz), wall.time()), tz) or o.start == to_utc(
-            datetime.combine(local_date(o.start, tz) - timedelta(days=1), wall.time()), tz
+        # That time on the occurrence's date, or the first moment after it inside a gap.
+        assert o.start == to_utc(datetime.combine(local_date(o.start, tz), kept), tz) or o.start == to_utc(
+            datetime.combine(local_date(o.start, tz) - timedelta(days=1), kept), tz
         )
 
 

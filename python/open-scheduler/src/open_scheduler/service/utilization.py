@@ -83,12 +83,17 @@ def build_utilization(
 
         uses = {id: resource_calendar_id(resources[id]) for id in order}
         calendars = resolved_calendars(s, {c for c in uses.values() if c is not None})
+        # Each calendar's working time over the window, once: resources of a type usually share one.
+        hours: dict[uuid.UUID | None, list[Interval]] = {}
         entries: list[ResourceUtilizationOut] = []
         for id in order:
             resource = resources[id]
             calendar_id = uses[id]
             calendar = None if calendar_id is None else calendars.get(calendar_id)
-            working: list[Interval] = [(start, end)] if calendar is None else working_time(calendar, start, end)
+            key = None if calendar is None else calendar_id
+            if key not in hours:
+                hours[key] = [(start, end)] if calendar is None else working_time(calendar, start, end)
+            working = hours[key]
             found = measure(ResourceLoads(resource.capacity, working, away[id], booked[id]), buckets)
             entries.append(
                 ResourceUtilizationOut(

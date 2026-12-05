@@ -1,5 +1,6 @@
 """Utilization's fixed cases (M5 spec §13.2, §20): what a resource's shared bookings use of what it has, per bucket."""
 
+import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -168,6 +169,26 @@ def test_overlapping_loads_add_up() -> None:
     )
     # 9–11 at 50, 11–13 at 100, 13–17 at 50: 1 + 2 + 2 hours of capacity.
     assert found.booked == 5
+
+
+def test_a_year_of_working_pieces_is_measured_in_one_pass() -> None:
+    """Review I1: each bucket finds its working pieces without scanning all of them, so a year of days over a
+    calendar of 10 pieces a day stays fast (it took about half a second when each bucket clipped every piece)."""
+    first = day(0)
+    working = [
+        (first + timedelta(days=offset, minutes=60 * piece), first + timedelta(days=offset, minutes=60 * piece + 50))
+        for offset in range(399)
+        for piece in range(10)
+    ]
+    booked = [
+        load(first + timedelta(days=offset), first + timedelta(days=offset + 3), "30") for offset in range(0, 399, 2)
+    ]
+    buckets = days(0, 398)
+    started = time.perf_counter()
+    found = measure(loads(working, booked=booked), buckets)
+    assert time.perf_counter() - started < 0.15
+    assert len(found) == 399
+    assert found[0].present == Fraction(50 * 10, 60)
 
 
 class TestBuckets:

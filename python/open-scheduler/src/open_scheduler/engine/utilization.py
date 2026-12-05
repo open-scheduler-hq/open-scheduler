@@ -21,7 +21,7 @@ from enum import StrEnum
 from fractions import Fraction
 from zoneinfo import ZoneInfo
 
-from .intervals import Interval, clip
+from .intervals import Interval, normalize
 from .localtime import at, local_date
 
 __all__ = [
@@ -112,9 +112,11 @@ def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
     """Each bucket's numbers for one resource."""
     capacity = Fraction(loads.capacity)
     times, away, booked = _steps(loads.away, loads.booked)
+    working = normalize(loads.working)
+    ends = [last for _, last in working]
     found: list[Measure] = []
     for start, end in buckets:
-        pieces = clip(loads.working, start, end)
+        pieces = _inside(working, ends, start, end)
         present = available = used = _ZERO
         for first, last in pieces:
             for begin, finish, away_now, booked_now in _segments(first, last, times, away, booked):
@@ -127,6 +129,18 @@ def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
                 used += hours * booked_now / capacity
         state = State.OFF if not pieces else State.AWAY if present == 0 else State.WORKING
         found.append(Measure(state, present, available, used))
+    return found
+
+
+def _inside(working: list[Interval], ends: list[datetime], start: datetime, end: datetime) -> list[Interval]:
+    """The parts of the sorted, disjoint `working` inside `[start, end)`; `ends` are their ends. Bisects to the first
+    piece ending after `start`, so a bucket costs its own pieces, not all of them."""
+    found: list[Interval] = []
+    index = bisect_right(ends, start)
+    while index < len(working) and working[index][0] < end:
+        first, last = working[index]
+        found.append((max(first, start), min(last, end)))
+        index += 1
     return found
 
 

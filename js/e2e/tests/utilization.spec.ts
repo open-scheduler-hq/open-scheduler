@@ -168,3 +168,78 @@ test('the year’s read answers within 2 s with the demo’s data', async ({ pag
   expect(response.status()).toBe(200);
   expect(response.request().timing().responseEnd).toBeLessThan(2000);
 });
+
+test('a view change reads the strip once, for the window the bars were loaded for (review I2)', async ({ page }) => {
+  const reads = requestsTo(page.context(), '/utilization');
+  const loads = requestsTo(page.context(), '/timeline');
+  await showProjects(page, THIS_WEEK);
+  await expect.poll(() => reads.open).toBe(0);
+  const before = reads.sent;
+  await page.locator('os-timeline [name="view"]').selectOption('month');
+  await expect(await stripCell(page, 'Alice', '2026-12-16')).toHaveAttribute('data-ratio', '1.2');
+  await page.waitForTimeout(1_000); // nothing more comes
+  expect(reads.sent - before).toBe(1);
+  const [read, load] = [reads.urls.at(-1), loads.urls.at(-1)];
+  expect([read?.searchParams.get('from'), read?.searchParams.get('to')]).toEqual([
+    load?.searchParams.get('from'),
+    load?.searchParams.get('to'),
+  ]);
+});
+
+test('west of the workspace’s zone, each cell keeps its own day, in its hover and in the year’s weeks (review I3)', async ({
+  page,
+}) => {
+  await showProjects(page, `${THIS_WEEK}&zone=America/New_York`);
+  // Berlin's days, shown from 6 PM the evening before.
+  const tuesday = await stripCell(page, 'Alice', '2026-12-15');
+  const wednesday = await stripCell(page, 'Alice', '2026-12-16');
+  await expect(tuesday).toHaveText('60%');
+  await expect(wednesday).toHaveText('120%');
+  const at = async (cell: Locator, share: number) => {
+    const found = await box(cell);
+    await page.mouse.move(found.x + found.width * share, found.y + found.height / 2);
+  };
+  await at(tuesday, 0.8);
+  await expect(hoverText(page)).toContainText('Alice, Tue, Dec 15: 60 of 100 % booked (60%)');
+  // Into Wednesday's cell, where it's still Tuesday evening in New York: the tip follows the cell.
+  await at(wednesday, 0.1);
+  await expect(hoverText(page)).toContainText('Alice, Wed, Dec 16: 120 of 100 % booked (120%)');
+
+  await page.locator('os-timeline [name="view"]').selectOption('year');
+  const christmas = await stripCell(page, 'Bob', '2026-12-20');
+  await expect(christmas).toHaveAttribute('data-ratio', '0.5');
+  await christmas.scrollIntoViewIfNeeded();
+  await hover(page, christmas);
+  await expect(hoverText(page)).toContainText('Bob, week 51: 50 of 100 % booked (50%)');
+});
+
+test('a failed read is tried again after 3 s; when that fails too, the strip goes and the page hears os-error (review I4)', async ({
+  page,
+}) => {
+  await showProjects(page, THIS_WEEK);
+  await page.evaluate(() => {
+    const heard: unknown[] = [];
+    (window as unknown as { errors: unknown[] }).errors = heard;
+    document.addEventListener('os-error', (event) => heard.push((event as CustomEvent).detail));
+  });
+  let refuse = 1;
+  await page.route(
+    (url) => url.pathname.endsWith('/utilization'),
+    (route) => (refuse-- > 0 ? route.abort() : route.continue()),
+  );
+  const toggle = page.locator('os-timeline [name="utilization"]');
+  const monday = await stripCell(page, 'Alice', '2026-12-14');
+  await toggle.click();
+  await toggle.click(); // the read fails; the second try answers
+  await expect(monday).toHaveText('60%', { timeout: 6_000 });
+  expect(await page.evaluate(() => (window as unknown as { errors: unknown[] }).errors)).toEqual([]);
+
+  refuse = 2;
+  await toggle.click();
+  await toggle.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { errors: unknown[] }).errors.length), { timeout: 8_000 })
+    .toBe(1);
+  await expect(page.locator('os-timeline .os-utilization')).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+});

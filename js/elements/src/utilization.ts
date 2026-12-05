@@ -3,7 +3,14 @@
  * as HTML for the row's layer (docs/bryntum.md, "The utilization strip"). The layer takes no pointer events: the hover
  * text comes from the schedule tooltip.
  */
-import { type UtilizationCell, type UtilizationValue, utilizationLevel } from '@open-scheduler/core';
+import {
+  type Translator,
+  type Utilization,
+  type UtilizationCell,
+  type UtilizationValue,
+  utilizationLevel,
+} from '@open-scheduler/core';
+import { weekNumber } from './range';
 import type { Axis } from './ranges';
 
 export interface StripOptions {
@@ -18,10 +25,27 @@ export interface StripOptions {
 /** The narrowest cell that shows its percentage. */
 export const MIN_TEXT_WIDTH = 36;
 
-/** A cell's first day as the display zone writes it, `YYYY-MM-DD`: its local fields are that zone's wall clock. */
-function day(date: Date): string {
-  const two = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+/**
+ * The hover's name for a bucket that starts on `day` (`YYYY-MM-DD`, the workspace's day, wherever it's shown): "Wed,
+ * Dec 16", "week 51" (numbered from `weekStartDay`, 0 Sunday, as the time axis numbers weeks), or "December 2026".
+ */
+export function utilizationPeriod(
+  translator: Translator,
+  step: Utilization['step'],
+  day: string,
+  weekStartDay: number,
+): string {
+  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
+  if (step === 'week')
+    return translator.t('ui.utilization.week', {
+      week: weekNumber(new Date(year, month - 1, date), weekStartDay).week,
+    });
+  const options: Intl.DateTimeFormatOptions =
+    step === 'day' ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'long', year: 'numeric' };
+  // The day itself, not an instant: formatted in UTC, it can't move to a neighbour in any zone.
+  return new Intl.DateTimeFormat(translator.locale, { ...options, timeZone: 'UTC' }).format(
+    new Date(Date.UTC(year, month - 1, date)),
+  );
 }
 
 function px(value: number): string {
@@ -30,7 +54,7 @@ function px(value: number): string {
 
 /**
  * The strip's HTML: a cell per bucket that isn't off, clipped to the time axis, with its level as a class
- * (`os-u-calm`, `-full`, `-over`, `-away`), its first day (`data-start`, before clipping), state and ratio as data, and
+ * (`os-u-calm`, `-full`, `-over`, `-away`), its own first day (`data-start`, the workspace's), state and ratio as data, and
  * its percentage when it's wide enough. Nothing without cells.
  */
 export function utilizationHtml(
@@ -51,7 +75,7 @@ export function utilizationHtml(
     const ratio = cell.value.ratio === null ? '' : ` data-ratio="${Math.round(cell.value.ratio * 10_000) / 10_000}"`;
     const text = level !== 'away' && width >= options.minText ? options.text(cell.value) : '';
     parts.push(
-      `<div class="os-u os-u-${level}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${day(cell.start)}" data-state="${cell.value.state}"${ratio}>${text}</div>`,
+      `<div class="os-u os-u-${level}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}>${text}</div>`,
     );
   }
   if (parts.length === 0) return '';
