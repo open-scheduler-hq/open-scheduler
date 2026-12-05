@@ -529,7 +529,7 @@ the others. On the timeline, an occurrence shows ↻ before its name.
 
 `<os-timeline>` shows one workspace: its tree of resources as rows, its bookings as bars, and the bookings that other
 workspaces have on the same resources as grey busy blocks, without their details. People can drag, resize and draw
-bookings. The element waits for the server before it accepts a change; if the server refuses, the bar goes back and
+bookings, and open them in a form (section 16). The element waits for the server before it accepts a change; if the server refuses, the bar goes back and
 the reason is shown.
 
 Each row is shaded where its resource doesn't work, and hatched where a blocked period closes it; hovering shows the
@@ -739,6 +739,9 @@ those tenant-wide:
 | `tenant.admin` | for tenant-wide records: workspaces, resource types, resources, calendars | `tenant.admin`, tenant-wide |
 | `workspace.view`, `workspace.admin` | to see the workspace and what's in it, and to change it | the permission of the same name |
 | `workspace.book` | for the timeline's `actions`: may the user book here at all? | `booking.book_own` or `booking.book_any` |
+| `workspace.book_others` | for the `actions` (section 16): may the UI offer booking for someone else? | `booking.book_any` |
+| `workspace.approve` | for the `actions`: may the UI offer "Confirm now" and approving? | `booking.approve` or `booking.self_approve` |
+| `workspace.override` | for the `actions`: may the UI offer "Save anyway"? | `booking.override_rules` |
 | `booking.create`, `booking.update`, `booking.delete`, `booking.cancel` | for each write, with the booking (an update twice: as stored and as it would be saved) | `booking.book_any`, or `booking.book_own` and the booking is their own |
 | `booking.approve` | to approve or decline, and to book `confirmed` where the type needs approval | `booking.approve` if they aren't involved, `booking.self_approve` if they are |
 | `booking.override` | when a write sets `override_rules` | `booking.override_rules` |
@@ -748,7 +751,8 @@ those tenant-wide:
 
 `check.booking` holds `own` and `involved` on every `booking.*` action. If your hook refuses actions it doesn't know,
 allow the new ones as later milestones add them, or users lose access: with M3's part B, every read of a booking asks
-`booking.view`. Over HTTP, roles are at `/v1/roles` (`POST /v1/roles/presets` creates the missing presets, and
+`booking.view`. The `workspace.*` actions that M5 added only tell the UI what to offer, so a hook that refuses them
+hides those parts of the UI, and nothing more. Over HTTP, roles are at `/v1/roles` (`POST /v1/roles/presets` creates the missing presets, and
 catches up the others with what plugins added, section 13) and assignments at `/v1/role-assignments`.
 
 ## 10. Privacy
@@ -1444,11 +1448,11 @@ skipped and logged once with `console.error`; so is an action whose `run` throws
 "Something went wrong."
 
 The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), what the user may do there (`actions`:
-`book`, `admin`), the range shown (`range`, as the instants it starts and ends at), the element's API `client`
+`book`, `book_others`, `approve`, `override`, `admin`), the range shown (`range`, as the instants it starts and ends at), the element's API `client`
 (openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
 `dialog({ title, body, actions })`, which answers the id of the button that closed it or null, and `reload()`. A
 booking's `ctx` also holds the `booking`, its `type`, and what the user may do with it (`allowed`: `update`, `delete`,
-`cancel`, `approve`). The booking, the type and the workspace are copies: changing them changes nothing. A dialog's
+`cancel`, `approve`, and `view_private` where its type has private fields). The booking, the type and the workspace are copies: changing them changes nothing. A dialog's
 `body` is text, which shows as paragraphs, or nodes the plugin builds, such as a text box it reads once the dialog
 answers. Buttons among those nodes run the plugin's handlers and never answer the dialog; Enter in a one-line field
 answers it with its primary action.
@@ -1811,6 +1815,112 @@ with TestClient(templating) as client:
 The first sample is left out: on Saturday the rooms' office hours have no time. The export carries the rooms' ids, so
 applying it uses the same rooms, and the copy's export is the same document. In Python, `s.templates` has the same four:
 `list(locale)`, `get(id)`, `apply(TemplateApplyIn(...))` and `export(workspace_id, resources=..., locale=...)`.
+
+## 16. The elements
+
+`<os-timeline>` (section 8) and `<os-booking-form>` come in the same bundle and package. Each calls the API with the
+browser's cookies, or with the headers its `getHeaders` property returns, e.g. `() => ({ Authorization: 'Bearer …' })`;
+never put a token in an attribute. Each dispatches DOM events that bubble out of its shadow root.
+
+### The booking form
+
+`<os-booking-form>` edits one booking, new or existing, on any page:
+
+```html
+<os-booking-form api-base="/scheduler" workspace="WORKSPACE-ID" locale="de"></os-booking-form>
+<os-booking-form api-base="/scheduler" workspace="WORKSPACE-ID" booking="BOOKING-ID"></os-booking-form>
+```
+
+`<os-timeline>` opens the same form in a dialog. A double click on a bar, or Edit in its menu, opens that booking.
+Drawing a bar, or a double click on an empty spot, opens a new booking with that resource and time; closing the form
+without saving takes the drawn bar away again. While the form is open, live changes to its booking wait, and the
+timeline's `os-booking-saved` and `os-booking-deleted` come from what the form saved.
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `api-base` | where you mounted the API (required) | |
+| `workspace` | the workspace's id (required) | |
+| `booking` | the booking to open; without it, the form makes a new one | |
+| `booking-type` | a new booking's type | the workspace's first |
+| `resources` | a new booking's resources: ids, separated by commas | none |
+| `start` | a new booking's start: ISO 8601 with its offset, such as `2026-12-14T09:00:00+01:00` | now, on the type's grid |
+| `end` | a new booking's end, likewise | an hour after the start, on the type's grid |
+| `locale` | `en` or `de` | `en` |
+| `time-zone` | the zone to show times of day in: an IANA name, or `local` for the browser's | the workspace's |
+| `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
+
+| Property | Meaning |
+|---|---|
+| `draft` | a partial booking to start a new one from, as the API spells it (`booking_type_id`, `resources`, `start`, `end`, `fields`, `description`, `booked_for`); it wins over the attributes |
+| `registry` | the UI registry whose field editors and texts the form uses (section 13); `defaultRegistry` unless set |
+| `getHeaders` | extra request headers, as above |
+| `readOnly` | show the booking without editing it, and without its status buttons |
+| `context` | a view's controller and read, so the form doesn't read the workspace again; `<os-timeline>` sets it |
+
+| Event | `detail` |
+|---|---|
+| `os-booking-saved` | `{ booking, warnings, created }`: Save, or a status button such as Approve; the form then shows the saved booking |
+| `os-booking-deleted` | `{ id }` |
+| `os-close` | `{}`: the user pressed Close; nothing was saved since the last `os-booking-saved`. In the timeline's dialog, Escape closes the form too |
+| `os-error` | `{ problem, message }`: the form couldn't load, e.g. the booking is gone |
+
+What the form shows follows the booking type and what the user may do:
+
+- **When:** first and last day for a `day` type, morning or afternoon for a `half_day` type, and otherwise a date and
+  a time on the type's grid, in the workspace's zone. A display zone other than the workspace's is named under the
+  pickers.
+- **For:** whom the booking is for, when the user may book for others.
+- **The type's fields**, then the description. A private field shows on a new booking, since its maker is involved, and
+  on an existing one only where `allowed` lists `view_private`; otherwise the form leaves the field alone and never
+  sends it.
+- **The check:** as the user edits, the form asks the server (a dry run) and shows conflicts, refusals under their
+  fields, warnings, and what the booking would use of a quota, with what's left after it.
+- **The buttons:** Save, or "Send request" where the type needs approval. "Confirm now" for those who may approve,
+  "Save anyway" for those who may override rules, and Approve, Decline, Cancel booking and Delete as `allowed` says.
+  When someone else changed the booking meanwhile, the form shows their version with the user's changes on top, to
+  check and save again.
+
+**Field editors.** The form edits the core field types (`text`, `number`, `boolean`, `date`, `select`) itself. A UI
+plugin edits its own field type through the `fieldEditors` point: `create(field, context)` returns an editor with an
+`element`, a JSON `value` the form reads and sets, `focus()`, `onChange(listener)`, and optionally `destroy()`. The
+`context` holds the form's `locale`, `translator`, `t(code, params)` and `readOnly`. The last editor added for a type
+is used; one that throws is skipped and logged, as at the other points. A field type without an editor shows its value
+as JSON, with a note, and is read-only where its server plugin isn't installed.
+
+```js
+import { defaultRegistry } from '@open-scheduler/elements';
+
+defaultRegistry.use({
+  name: 'tickets',
+  register(registry) {
+    registry.add('fieldEditors', {
+      id: 'tickets.ticket',
+      plugin: 'tickets',
+      requires: 'tickets',
+      type: 'tickets.ticket',
+      create(field, context) {
+        const input = document.createElement('input');
+        input.disabled = context.readOnly;
+        input.addEventListener('input', () => { input.value = input.value.toUpperCase(); });
+        return {
+          element: input,
+          get value() { return input.value === '' ? null : input.value; },
+          set value(value) { input.value = typeof value === 'string' ? value : ''; },
+          focus: () => input.focus(),
+          onChange: (listener) => input.addEventListener('input', listener),
+        };
+      },
+    });
+  },
+});
+```
+
+**What the user may do.** `GET /v1/me` answers the user, as your `get_current_user` hook gives them, and whether they
+are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob"}, "tenant_admin": false}`, or 401 without a user.
+`GET /v1/workspaces` with `include=actions` adds `actions` to each page: a map from each workspace's id to what the user
+may do there, from `book`, `book_others`, `approve`, `override` and `admin`; it asks your hook five times per workspace. The timeline read carries the same `actions`, the
+`user`, and, in each booking's `allowed`, `view_private` where the type has private fields and the user may see them.
+These are hints for the UI, each asked of your `authorize` hook (section 9); every write is still checked as before.
 
 ## The REST API
 

@@ -136,3 +136,23 @@ def test_the_guide_tells_hosts_about_templates_what_the_m4_spec_asks_it_to() -> 
     assert "`GET /v1/workspaces/{id}/template`" in guide and "`resources=true`" in guide  # §13.4
     assert "Never bookings" in guide and "allowances and grants" in guide  # what an export leaves out
     assert "the round trip" in guide
+
+
+def test_the_guide_tells_hosts_about_the_form_what_the_m5_spec_asks() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "## 16. The elements" in guide
+    section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
+    assert "`<os-booking-form>`" in section  # M5 spec §4
+    for attribute in ("api-base", "workspace", "booking", "booking-type", "resources", "start", "end", "time-zone"):
+        assert f"| `{attribute}` |" in section  # §4.1
+    for prop in ("draft", "registry", "getHeaders", "readOnly", "context"):
+        assert f"`{prop}`" in section
+    for event in ("os-booking-saved", "os-booking-deleted", "os-close", "os-error"):
+        assert f"`{event}`" in section
+    assert "`fieldEditors`" in section and "`onChange(listener)`" in section  # §5.1, with an example
+    assert "as JSON" in section  # §5.2: a field type without an editor
+    assert "`GET /v1/me`" in section and "`include=actions`" in section  # §3.1, §3.2
+    for action in ("workspace.book_others", "workspace.approve", "workspace.override"):
+        assert f"| `{action}` |" in guide  # §3.2: the list of actions gains them
+    assert "hides those parts of the UI, and nothing more" in guide  # §3.2: what a strict `authorize` hides
+    assert "`view_private`" in section  # §3.3

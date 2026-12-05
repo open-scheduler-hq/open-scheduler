@@ -61,7 +61,7 @@ Included, and what we use them for:
 | Feature / class | Used for |
 |---|---|
 | `EventDrag`, `EventResize`, `EventDragCreate` | moving, resizing and creating bookings |
-| `EventEdit` | the built-in booking editor (M1) |
+| `EventEdit` | the built-in booking editor in M1–M4; off since M5 part A, when the views open our form instead |
 | `EventMenu`, `ScheduleMenu`, `ResourceMenu` | right-click menus (delete booking, …) |
 | `EventTooltip`, `ScheduleTooltip`, `TimeAxisHeaderMenu` | tooltips and header menu |
 | `Dependencies`, `ColumnLines` | not used yet |
@@ -106,7 +106,27 @@ scheduler.on('beforeEventDropFinalize', ({ context }) => {
   Bryntum's buffer (about 13,000 px at 100 px per day, mostly off-screen), and `visibleDateRangeChange` reports what's
   visible.
 
-**The editor (`EventEdit`):** `items: { nameField: null, resourceField: null, myField: { type: 'combo', name:
+**Our form instead of `EventEdit` (M5).** The views configure `eventEdit: false` and open `<os-booking-form>` in
+their dialog. The same form then serves every view and pages without one, checks each change with the server as the
+user edits, takes plugins' field editors, and lays out what the booking type asks for (days, half days, a grid of
+times). With the feature off:
+
+- **Drawing and double clicks** still create a provisional event: Bryntum keeps it in the store and fires
+  `eventAutoCreated({ eventRecord, resourceRecord })` for both. Only a double click fires `beforeAutoCreate` first, and
+  only drawing fires `beforeDragCreate`, so a flag set in each tells them apart. `beforeDragCreateFinalize` still runs
+  for drawing, and `finalize(false)` there (on group rows) creates nothing. We open the form from `eventAutoCreated`;
+  closing it unsaved removes the event.
+- **A double click's start** is the pointer's time floored to the time axis resolution (`autoCreate.snapType`), so a
+  click a pixel before the hour starts at the hour before. At 100 px a day an hour is 4 px: tests click at half past.
+- **The event menu's `editEvent` item** comes from `EventEdit`, so it goes too; we add our own (`editBooking`) in
+  `eventMenu.items`, with an `onItem` handler, and hide it where the user may not update. `eventDblClick` opens the
+  form on a bar.
+- **A removed event fades out** for about 200 ms (the bar gets `b-removing`). A drag started on the fading bar does
+  nothing, as after any removal, so a test waits for the class to go.
+
+What follows about the editor is what we learned while the views used it, kept for reference.
+
+**The editor (`EventEdit`, M1–M4, no longer used by the views):** `items: { nameField: null, resourceField: null, myField: { type: 'combo', name:
 'bookingTypeId', … } }` removes and adds fields; a field's `name` binds it to the event record's field of that name.
 `beforeEventSave({ eventRecord, values, context })` takes `context.async = true` and `context.finalize(ok)`;
 `finalize(false)` keeps the editor open. `values` holds the editor's values (dates as `Date`, plus `duration`).
@@ -122,7 +142,7 @@ event's assignment in the store, because `editEvent` makes it before firing that
 reused: `beforeEventEditShow` hands over `editor.widgetMap`, whose fields take listeners with `field.on('change', fn)`;
 the `change` event carries `userAction: true` only when the user changed the value, not when the editor loads a record.
 
-**The editor's date and time fields** (M2: day types show their last day included):
+**The editor's date and time fields** (M2–M4; most of it holds for the widgets on their own, below):
 
 - `widgetMap` has `startDateField`, `startTimeField`, `endDateField` and `endTimeField`. Each date field is partnered
   with the time field of the same `name` (`startDate`, `endDate`); the pair holds one full `Date`.
@@ -332,9 +352,11 @@ fight the user's is held until the user is done. These are the events that tell 
 - `record.set(fields)` keeps the fields the new values leave out. A bar that changes kind (a booking that turns
   private) is therefore removed and added again, so no `kind`, `label` or class of the old kind stays.
 
-**Widgets on their own (`<os-booking-form>`, M5).** The form is built from Core's widgets (`Container`,
+**Widgets on their own (`<os-booking-form>`, M5).** The spike built the form from Core's widgets (`Container`,
 `DateField`, `TimeField`, `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in its own shadow root, which may sit
-inside a modal `<dialog>` in another element's shadow root:
+inside a modal `<dialog>` in another element's shadow root. The form as built uses only `DateField` and `TimeField`, so
+dates and times follow the locale, and native controls for the rest, which keeps it light and easy for hosts and tests
+to drive:
 
 - **Floating parts** (the date picker, a combo's list) go to a `.b-float-root` Bryntum creates inside the widget's own
   shadow root, not in `document.body`. So they're in the dialog's top layer, above it, and take clicks; nothing needs
@@ -345,6 +367,13 @@ inside a modal `<dialog>` in another element's shadow root:
 - **A multi-select `Combo`** (chip view) opens from its trigger (`.b-icon-picker`), not from a click in its input.
   Selectors for tests: `.b-date-field .b-icon-calendar` opens the date picker; its days are `[role=gridcell]`; a
   combo's options are `.b-list-item`.
+- **Name a field through its `ariaLabel` config.** A `DateField` renders its `<input>` again when its value changes,
+  which drops attributes set on the element (`input.setAttribute('aria-label', …)` lasts until the first change).
+  `TimeField` puts `ariaLabel` on `<bry-time>` and adds its own text: "Start 9:00 AM.", and "Start 9:00 AM - hour."
+  while the hour has focus. That text can lag a change, so a test checks only the name at its start.
+- **A read-only `TimeField`** ignores typing and arrows, although `<bry-time>`'s inner inputs aren't `disabled`.
+- **`TimeField` steps** from its triggers (`.b-icon-angle-left`, `.b-icon-angle-right`) by its `step`; `ArrowUp` in
+  the hour input adds an hour.
 - **Not under happy-dom:** constructing a widget there throws (`Right-hand side of 'instanceof' is not an object`).
   The form's logic is therefore a headless model tested in Node, and its widgets are tested in Chromium.
 
@@ -382,3 +411,4 @@ inside a modal `<dialog>` in another element's shadow root:
 | 2026-12-03 | 8.0.2 | M3 part C: live updates in `<os-timeline>`: bars put, replaced and removed while the user works; bars kept as they are while dragged, resized or in the editor; the offline mark | Read in the 8.0.2 sources (EventDrag, DragBase, EventResize, EventEdit, Model `set`); Playwright against the demo host, headless Chromium, Alice and Chris in two browser contexts | **All pass.** Alice's move of a sick leave reaches Chris's "Absent" block, and her approval his bar, within two seconds; with his stream cut off he sees "Offline", and once it's back, the booking made meanwhile. Found: `eventDragStart` fires only for a drag that started, `eventResizeEnd` after every resize, the editor's `hide` however it closes |
 | 2026-12-04 | 8.0.2 | M4 part C: plugin items added in the event menu's `processItems` (a string `text` encoded by `MenuItem`; no separator line above the first visible item); a second line on bars; plugin lines in the tooltip; `refreshRows()` after the registry changes; the toolbar above the scheduler | Read in the 8.0.2 sources and CSS (`MenuItem`, `.b-sch-event-content`, `.b-separator`); Playwright against the demo host, headless Chromium, with screenshots | **All pass.** Found: the bar's content is a flex row, so a second line needs a column of its own; the toolbar's column goes inside the shadow root, since a page's `display` on the element wins over `:host`; the column needs `min-width: 0`, or under `grid` and `flex` it grows to the rows' inline width (12,800 px, infinite scroll), found by CI |
 | 2026-12-05 | 8.0.2 | M5 spike: Core widgets (`DateField`, `TimeField`, a multi-select `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in a custom element's shadow root inside a modal `<dialog>` in another shadow root; 50 fields added and destroyed; the same widgets under happy-dom | Throwaway page, headless Chromium (Playwright 1.65); a throwaway Vitest file | **All pass in Chromium**: the picker and the list open in a `.b-float-root` inside the form's shadow root, above the dialog, and take clicks; Escape closes the picker, not the dialog; the widget count is unchanged after the 50 fields. **Under happy-dom widgets can't be built** |
+| 2026-12-05 | 8.0.2 | M5 part A: `eventEdit: false` with drawing and double clicks opening our form from `eventAutoCreated`, our Edit menu item, the provisional event removed on close; `DateField` and `TimeField` in the form (labels, steps, read-only) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a `DateField` drops attributes set on its input when its value changes (we use `ariaLabel`); a removed bar fades for ~200 ms and takes no drag meanwhile; a double click's start is floored to the resolution |
