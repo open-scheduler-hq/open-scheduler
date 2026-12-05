@@ -1,6 +1,6 @@
 import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { covers, isoWeek, loadWindow, MAX_WINDOW_DAYS, periodTitle, step, visibleRange } from '../src/range';
+import { covers, isoDate, isoWeek, loadWindow, MAX_WINDOW_DAYS, periodTitle, step, visibleRange } from '../src/range';
 
 const DAY = 86_400_000;
 const day = (year: number, month: number, date: number, hours = 0) => new Date(year, month - 1, date, hours);
@@ -113,5 +113,13 @@ describe('periodTitle', () => {
     expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 0), en)).toBe('Week 53, 2026');
     expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 1), en)).toBe('Week 53, 2026');
     expect(periodTitle('week', visibleRange('week', day(2027, 1, 3), 0), en)).toBe('Week 1, 2027'); // Sun 3 – Sat 9
+  });
+});
+
+describe('isoDate', () => {
+  it('writes a date’s day as the `date` attribute takes it', () => {
+    expect(isoDate(day(2027, 1, 3, 23))).toBe('2027-01-03');
+    expect(isoDate(day(2026, 12, 31))).toBe('2026-12-31');
+    expect(isoDate(new Date(987, 0, 5))).toBe('0987-01-05');
   });
 });

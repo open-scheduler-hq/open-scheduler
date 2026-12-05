@@ -1,5 +1,6 @@
 /** The DOM events `<os-timeline>` dispatches (M1 spec §6.3). They bubble and leave the shadow root. */
-import type { BookingWrite, Problem, SeriesWrite, Warning } from '@open-scheduler/core';
+import type { BookingWrite, Filter, GroupBy, Problem, SeriesWrite, Warning } from '@open-scheduler/core';
+import type { View } from './options';
 
 export interface OsTimelineEventMap {
   /**
@@ -19,6 +20,13 @@ export interface OsTimelineEventMap {
   'os-booking-rejected': { problem: Problem; message: string };
   /** Something else failed, e.g. loading the timeline. */
   'os-error': { problem: Problem; message: string };
+  /**
+   * The view, its visible range or the grouping changed (M5 spec §13), not at the first render. `date` is the day the
+   * view's period is taken from, as the `date` attribute takes it; `start` and `end` are the visible range.
+   */
+  'os-view-change': { view: View; date: string; start: Date; end: Date; groupBy: GroupBy };
+  /** The user changed the filter (M5 spec §8.2). The element doesn't keep it: a page that wants it does. */
+  'os-filter-change': { filter: Filter };
 }
 
 export type OsTimelineEventName = keyof OsTimelineEventMap;

@@ -21,8 +21,13 @@
  * wait for them too.
  *
  * UI plugins (M4 spec §10) add to it through its `registry` (`defaultRegistry` unless set): a second line on bars,
- * tooltip lines, items in the booking menu, and buttons in a toolbar of our own above the timeline, which shows only
- * when it has buttons. Their texts, and the server plugins' (`GET /v1/plugins`), join the element's messages.
+ * tooltip lines, items in the booking menu, and buttons in a toolbar of our own above the timeline. Their texts, and the
+ * server plugins' (`GET /v1/plugins`), join the element's messages.
+ *
+ * The toolbar starts with our own controls (M5 spec §8–§10; `controls="off"` leaves them to the page): Today, Back and
+ * Forward, the period's title and the view (day, week, month, year), "Group by" (the workspace tree, a resource field,
+ * or none) with Expand all and Collapse all, and the Filter. The `filter` and `groupBy` properties set them, and
+ * `os-view-change` and `os-filter-change` tell the page what the user changed.
  */
 import { LocaleManager, type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
@@ -45,16 +50,25 @@ import {
   type BookingContext,
   type BookingRows,
   type BookingType,
+  cleanFilter,
+  compileFilter,
   createApiClient,
   createTranslator,
   type DialogOptions,
   defaultRegistry,
   type EditResult,
   type Failure,
+  type Filter,
+  type FilterBooking,
+  filterFields,
+  filterParts,
   finestGrid,
+  type GroupBy,
   gridOf,
+  isEmptyFilter,
   isShown,
   isZone,
+  knownGrouping,
   type LiveChange,
   type Locale,
   loadServerPlugins,
@@ -70,8 +84,10 @@ import {
   type ServerPlugins,
   type StatusAction,
   subscribe,
+  type Timeline,
   TimelineController,
   type Translator,
+  textFieldKeys,
   type ViewContext,
   type Warning,
   type WorkspaceAction,
@@ -80,15 +96,17 @@ import { ensureIconFont, styleSheet } from './assets';
 import { barHtml, isInert, markerLines, privateName, workspaceLine } from './bar';
 import { askComment } from './comment';
 import { barLine, runAction, tooltipLines, visibleActions } from './contributions';
+import { Controls } from './controls';
 import { daysText } from './days';
 import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
+import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest, type OpenForm, openBookingForm } from './form/open';
 import { OsBookingForm } from './form/os-booking-form';
 import { endingProblem, Throttle } from './live';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { viewPreset } from './presets';
-import { covers, loadWindow, type Range, visibleRange } from './range';
+import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, dialogTexts, EDIT_ITEM, ITEM_RIGHTS, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
 import { storeEvent } from './store';
@@ -108,6 +126,13 @@ const CLOCK_MS = 60_000;
 const RELOAD_EVERY_MS = 1000;
 /** Plugins' items in the booking menu come after the core's: Bryntum's Delete sits at 500 (docs/bryntum.md). */
 const PLUGIN_MENU_WEIGHT = 600;
+const NAME_COLUMN_WIDTH = 220;
+/** The id of our filter on the stores (M5 spec §8.1). */
+const FILTER_ID = 'os-filter';
+/** The year view draws whole days (M5 spec §10). */
+const YEAR_RESOLUTION: Resolution = { unit: 'day', increment: 1 };
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 /** What Bryntum's async finalize hooks hand us (the typings call some of these `object`). */
 interface FinalizeContext {
@@ -216,6 +241,25 @@ export class OsTimeline extends HTMLElement {
   #resizeHold: (() => void) | undefined;
   /** What waits until nothing keeps loads waiting: a resync of the stream. */
   readonly #idleWaiters: Array<() => void> = [];
+  /** Our controls in the toolbar, and the filter's panel (M5 spec §8.2, §9, §10). */
+  readonly #controls: Controls;
+  readonly #panel: FilterPanel;
+  /** The view shown: the `view` attribute's until the user picks another. */
+  #view: View = 'month';
+  /** The filter and the grouping (M5 spec §8, §9). The element doesn't store them; a page that wants them does. */
+  #filter: Filter = {};
+  #groupBy: GroupBy = 'tree';
+  /** The rows collapsed in each grouping, for the element's life; the grouping whose rows the stores hold. */
+  readonly #collapsed = new Map<GroupBy, Set<string>>();
+  #storeGrouping: GroupBy | undefined;
+  #expandable = false;
+  #warnedGroup: string | undefined;
+  /** The filter waits while a drag or resize holds a bar or an edit is open, so the row dropped on stays till then. */
+  #refilterPending = false;
+  #refilterQueued = false;
+  /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
+  #viewTimer: ReturnType<typeof setTimeout> | undefined;
+  #reportedView: string | undefined;
 
   constructor() {
     super();
@@ -229,6 +273,21 @@ export class OsTimeline extends HTMLElement {
     frame.append(this.#container);
     this.#root.append(frame);
     this.#toolbar = new Toolbar(frame, this.#container);
+    this.#controls = new Controls(
+      this.#toolbar.controls,
+      {
+        today: () => this.#today(),
+        back: () => this.#stepBy(-1),
+        forward: () => this.#stepBy(1),
+        view: (view) => this.#pickView(view),
+        groupBy: (groupBy) => void this.#regroup(groupBy),
+        expandAll: () => void this.#tree()?.expandAll(),
+        collapseAll: () => void this.#tree()?.collapseAll(),
+        toggleFilter: (anchor) => this.#panel.toggle(anchor, this.#filter, this.#filterChoices()),
+      },
+      this.#words,
+    );
+    this.#panel = new FilterPanel((filter) => this.#userFilter(filter), this.#words);
     this.#offline = this.ownerDocument.createElement('div');
     this.#offline.className = 'os-offline';
     this.#offline.setAttribute('role', 'status');
@@ -263,6 +322,33 @@ export class OsTimeline extends HTMLElement {
     this.#onRegistryChange();
   }
 
+  /**
+   * The filter (M5 spec §8.1): what a page sets applies at once, cleaned of what isn't a filter; the user's changes come
+   * as `os-filter-change`. Reading gives a copy.
+   */
+  get filter(): Filter {
+    return structuredClone(this.#filter) as Filter;
+  }
+
+  set filter(value: unknown) {
+    this.#filter = cleanFilter(value);
+    this.#panel.sync(this.#filter);
+    this.#applyFilter();
+    this.#renderControls();
+  }
+
+  /**
+   * The rows' grouping (M5 spec §9): `tree` (the default), `none`, or the key of a resource field that isn't private. A
+   * key the workspace's resources don't have shows the tree, with a warning in the console.
+   */
+  get groupBy(): GroupBy {
+    return this.#groupBy;
+  }
+
+  set groupBy(value: unknown) {
+    void this.#regroup(typeof value === 'string' && value.trim() !== '' ? value.trim() : 'tree');
+  }
+
   /** Opens a modal dialog in the element (M4 spec §10.3): answers the id of the action that closed it, or null. */
   dialog(options: DialogOptions): Promise<string | null> {
     return openDialog(this.#root, options);
@@ -276,6 +362,8 @@ export class OsTimeline extends HTMLElement {
     this.#textsVersion++; // the registry may have changed while the element was off the page
     this.#upgrade('registry');
     this.#upgrade('getHeaders');
+    this.#upgrade('filter');
+    this.#upgrade('groupBy');
     this.#schedule();
   }
 
@@ -295,6 +383,10 @@ export class OsTimeline extends HTMLElement {
     this.#stopLive();
     this.#reloadSoon.cancel();
     clearTimeout(this.#rangeTimer);
+    clearTimeout(this.#viewTimer);
+    this.#reportedView = undefined; // back on a page, its first render is no change
+    this.#storeGrouping = undefined;
+    this.#panel.close();
     clearInterval(this.#clock);
     this.#clock = undefined;
     this.#toasts.clear();
@@ -323,7 +415,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */
-  #upgrade(name: 'registry' | 'getHeaders'): void {
+  #upgrade(name: 'registry' | 'getHeaders' | 'filter' | 'groupBy'): void {
     if (!Object.hasOwn(this, name)) return;
     const own = this as unknown as Record<string, unknown>;
     const value = own[name];
@@ -376,19 +468,26 @@ export class OsTimeline extends HTMLElement {
     }
     if (options.live) this.#startLive();
     else this.#stopLive();
-    const visible = visibleRange(options.view, options.date, WEEK_STARTS[options.locale]);
+    // `view` and `date` move the view; another language keeps the period the user is on (its weeks may start elsewhere).
     const moved =
-      before === undefined ||
-      before.view !== options.view ||
-      before.date.getTime() !== options.date.getTime() ||
-      before.locale !== options.locale;
+      before === undefined || before.view !== options.view || before.date.getTime() !== options.date.getTime();
+    const anchor = this.#anchor();
     if (!this.#scheduler) {
+      this.#view = options.view;
+      const visible = visibleRange(options.view, options.date, this.#weekStart());
       this.#scheduler = this.#createScheduler(options.view, visible);
+      this.#visible = visible;
     } else if (moved) {
-      this.#scheduler.viewPreset = { ...viewPreset(options.view, this.#container.clientWidth), options: {} };
-      void this.#scheduler.scrollToDate(visible.start, { block: 'start' });
+      this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()));
+    } else if (before && before.locale !== options.locale && anchor) {
+      // The middle of the period shown: a week from Sunday becomes the week from Monday that holds most of it.
+      const shown = visibleRange(this.#view, anchor, WEEK_STARTS[before.locale]);
+      const middle = new Date((shown.start.getTime() + shown.end.getTime()) / 2);
+      this.#go(this.#view, visibleRange(this.#view, middle, this.#weekStart()));
     }
-    if (moved || this.#loaded === undefined) this.#visible = visible;
+    this.#toolbar.showControls(options.controls);
+    if (!options.controls) this.#panel.close();
+    this.#renderControls();
     await this.#requestLoad(this.#loaded === undefined ? 'reload' : 'range');
   }
 
@@ -429,6 +528,8 @@ export class OsTimeline extends HTMLElement {
   #retext(): void {
     if (!this.#offline.hidden) this.#showOffline(true);
     this.#renderToolbar();
+    this.#panel.close(); // its texts were the old language's
+    this.#renderControls();
     const scheduler = this.#scheduler;
     if (!scheduler) return;
     const column = (scheduler.columns as ColumnStore).first as unknown as { text: string } | undefined;
@@ -446,19 +547,22 @@ export class OsTimeline extends HTMLElement {
       height: '100%',
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
-      infiniteScroll: true,
+      // A year shows its twelve months and moves by Back and Forward; the rest scroll on (M5 spec §10).
+      infiniteScroll: view !== 'year',
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
-      viewPreset: viewPreset(view, this.#container.clientWidth),
+      viewPreset: viewPreset(view, this.#axisWidth()),
       startDate: visible.start,
       endDate: visible.end,
       visibleDate: { date: visible.start, block: 'start' },
-      resourceStore: { tree: true },
+      // A filter applies to rows and bars that arrive later too (M5 spec §8.1; off by default in Bryntum).
+      resourceStore: { tree: true, reapplyFilterOnAdd: true, reapplyFilterOnUpdate: true },
+      eventStore: { reapplyFilterOnAdd: true, reapplyFilterOnUpdate: true },
       listeners: {
         // In the config, so every row gets its layer. Its `source` is the grid's row manager (docs/bryntum.md).
         renderRow: ({ row, record }: { row: Row; record: Model }) => this.#paintRow(row, String(record.id)),
       },
-      columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: 220, editable: false }],
+      columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: NAME_COLUMN_WIDTH, editable: false }],
       eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
         barHtml(
           eventRecord.name ?? '',
@@ -532,6 +636,9 @@ export class OsTimeline extends HTMLElement {
       eventResizeStart: this.#holdResize,
       eventResizeEnd: this.#releaseResize,
     });
+    // What a row shows depends on the bars it holds: a change to them applies the filter again (M5 spec §8.1).
+    scheduler.eventStore.on('change', this.#refilterSoon);
+    scheduler.assignmentStore.on('change', this.#refilterSoon);
     // Hovering the empty schedule names the holiday, exception or blocked period under the pointer.
     const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as { getText: TipText };
     scheduleTooltip.getText = (date, event, resourceRecord) => this.#rangeText(date, event, resourceRecord);
@@ -771,7 +878,14 @@ export class OsTimeline extends HTMLElement {
   // --- Loading -------------------------------------------------------------------------------------------------
 
   #onRange = ({ new: range }: { new: { startDate: Date; endDate: Date } }): void => {
-    this.#visible = { start: range.startDate, end: range.endDate };
+    const scheduler = this.#scheduler;
+    // A year is loaded whole, whatever part of it a narrow element shows.
+    this.#visible =
+      this.#view === 'year' && scheduler
+        ? { start: scheduler.startDate, end: scheduler.endDate }
+        : { start: range.startDate, end: range.endDate };
+    this.#renderControls(); // the title follows what's visible
+    this.#viewSoon();
     clearTimeout(this.#rangeTimer);
     this.#rangeTimer = setTimeout(() => {
       this.#renderToolbar(); // `visible` may depend on the range
@@ -803,17 +917,30 @@ export class OsTimeline extends HTMLElement {
     if (!controller || !scheduler) return false;
     const token = ++this.#loadToken;
     try {
-      const data = await controller.load(window.start, window.end, { locale: this.#options?.locale ?? 'en' });
+      const asked = this.#groupBy;
+      const data = await controller.load(window.start, window.end, {
+        locale: this.#options?.locale ?? 'en',
+        groupBy: asked,
+        noValue: this.#noValue,
+      });
       if (token !== this.#loadToken || this.#scheduler !== scheduler) return false;
+      const read = controller.timeline;
+      if (read) this.#groupBy = this.#known(this.#groupBy, read);
+      // The grouping may have changed while the read was on its way, or not be the workspace's.
+      const resources =
+        this.#groupBy === asked ? data.resources : (controller.rows(this.#groupBy, this.#noValue) ?? data.resources);
       this.#ranges = data.ranges;
       this.#applyActions(scheduler, data.actions);
-      await (scheduler.project as ProjectModelCommunity).loadInlineData(this.#storeData(data, scheduler));
+      await (scheduler.project as ProjectModelCommunity).loadInlineData(this.#storeData(data, scheduler, resources));
       this.#loaded = window;
       this.#syncTranslator(this.#translator.locale);
       this.#snapToFinest();
       this.#repaintRanges();
       this.#startLive();
       this.#renderToolbar();
+      this.#applyFilter(); // the rows' bars are known now
+      this.#renderControls();
+      this.#viewSoon();
       return true;
     } catch (error) {
       if (token !== this.#loadToken) return false;
@@ -824,18 +951,8 @@ export class OsTimeline extends HTMLElement {
     }
   }
 
-  /** Rows for the stores, keeping the rows the user collapsed collapsed. */
-  #storeData(data: SchedulerData, scheduler: Scheduler) {
-    const collapsed = new Set<string>();
-    scheduler.resourceStore.traverse((record: Model) => {
-      if (!record.isLeaf && !record.isExpanded(scheduler.resourceStore)) collapsed.add(String(record.id));
-    });
-    const keep = (rows: ResourceRow[]): ResourceRow[] =>
-      rows.map((row) => ({
-        ...row,
-        expanded: !collapsed.has(row.id),
-        ...(row.children ? { children: keep(row.children) } : {}),
-      }));
+  /** What the stores load: `resources`, the grouping's rows, with the rows the user collapsed collapsed. */
+  #storeData(data: SchedulerData, scheduler: Scheduler, resources: ResourceRow[]) {
     const perEvent = new Map<string, AssignmentRow[]>();
     for (const assignment of data.assignments) {
       const own = perEvent.get(assignment.eventId);
@@ -843,7 +960,312 @@ export class OsTimeline extends HTMLElement {
       else perEvent.set(assignment.eventId, [assignment]);
     }
     const events = data.events.map((event) => storeEvent(event, perEvent.get(event.id) ?? [], this.#words));
-    return { resources: keep(data.resources), events, assignments: data.assignments };
+    return { resources: this.#keepCollapsed(scheduler, resources), events, assignments: data.assignments };
+  }
+
+  /**
+   * The rows of the current grouping, with its groups the user collapsed collapsed: each grouping keeps its own for
+   * the element's life (M5 spec §9). Remembers which the stores hold now first.
+   */
+  #keepCollapsed(scheduler: Scheduler, rows: ResourceRow[]): ResourceRow[] {
+    if (this.#storeGrouping !== undefined) this.#collapsed.set(this.#storeGrouping, this.#collapsedRows(scheduler));
+    this.#storeGrouping = this.#groupBy;
+    const collapsed = this.#collapsed.get(this.#groupBy) ?? new Set<string>();
+    this.#expandable = rows.some((row) => (row.children?.length ?? 0) > 0);
+    const keep = (list: ResourceRow[]): ResourceRow[] =>
+      list.map((row) => ({
+        ...row,
+        expanded: !collapsed.has(row.id),
+        ...(row.children ? { children: keep(row.children) } : {}),
+      }));
+    return keep(rows);
+  }
+
+  /** The rows collapsed in the stores, the ones a filter hides too. */
+  #collapsedRows(scheduler: Scheduler): Set<string> {
+    const collapsed = new Set<string>();
+    const store = scheduler.resourceStore;
+    store.traverse(
+      (record: Model) => {
+        if (!record.isLeaf && !record.isExpanded(store)) collapsed.add(String(record.id));
+      },
+      undefined,
+      undefined,
+      { includeFilteredOutRecords: true },
+    );
+    return collapsed;
+  }
+
+  // --- Views, grouping and the filter (M5 spec §8–§10) ----------------------------------------------------------
+
+  #weekStart(): number {
+    return WEEK_STARTS[this.#options?.locale ?? 'en'];
+  }
+
+  /** The width the time axis has: what the year's day ticks share. */
+  #axisWidth(): number {
+    const axis = this.#scheduler?.timeAxisSubGridElement as HTMLElement | undefined;
+    return axis?.clientWidth || Math.max(0, this.#container.clientWidth - NAME_COLUMN_WIDTH);
+  }
+
+  /**
+   * The moment the view's period is taken from: the year's start, else half a tick into the visible range, so a tick
+   * scrolled partly out of view doesn't count.
+   */
+  #anchor(): Date | undefined {
+    const visible = this.#visible;
+    if (!visible) return undefined;
+    if (this.#view === 'year') return visible.start;
+    const half = (this.#view === 'day' ? HOUR_MS : DAY_MS) / 2;
+    return new Date(Math.min(visible.start.getTime() + half, visible.end.getTime()));
+  }
+
+  /** Shows `range` in `view`: a year spans its twelve months without infinite scrolling; the rest scroll to its start. */
+  #go(view: View, range: Range): void {
+    const scheduler = this.#scheduler;
+    if (!scheduler) return;
+    const changed = view !== this.#view;
+    this.#view = view;
+    const yearly = view === 'year';
+    if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
+    if (changed) scheduler.viewPreset = { ...viewPreset(view, this.#axisWidth()), options: {} };
+    if (yearly) scheduler.setTimeSpan(range.start, range.end);
+    else void scheduler.scrollToDate(range.start, { block: 'start' });
+    this.#visible = range;
+    this.#snapToFinest();
+    this.#renderControls();
+    this.#viewSoon();
+  }
+
+  /** Today: the period of the view that holds today, in the display zone. */
+  #today(): void {
+    const now = this.#controller?.toDisplay(new Date()) ?? new Date();
+    this.#go(this.#view, visibleRange(this.#view, now, this.#weekStart()));
+    void this.#requestLoad('range');
+  }
+
+  /** Back (-1) and Forward (1): the period before or after the one shown. */
+  #stepBy(count: number): void {
+    const anchor = this.#anchor();
+    if (!anchor) return;
+    this.#go(this.#view, step(this.#view, anchor, count, this.#weekStart()));
+    void this.#requestLoad('range');
+  }
+
+  /** Another view, of the period that holds the one shown. */
+  #pickView(view: View): void {
+    const anchor = this.#anchor();
+    if (!anchor || view === this.#view) return;
+    this.#go(view, visibleRange(view, anchor, this.#weekStart()));
+    void this.#requestLoad('range');
+  }
+
+  /** Our controls, in the element's language. */
+  #renderControls(): void {
+    const read = this.#controller?.timeline;
+    const anchor = this.#anchor();
+    const fields = read ? filterFields(read) : [];
+    this.#controls.render({
+      view: this.#view,
+      title: anchor
+        ? periodTitle(this.#view, visibleRange(this.#view, anchor, this.#weekStart()), this.#translator)
+        : '',
+      groupBy: this.#groupBy,
+      groupings: [
+        { value: 'tree', label: this.#t('ui.group.tree') },
+        ...fields.map((field) => ({ value: field.key, label: field.label })),
+        { value: 'none', label: this.#t('ui.group.none') },
+      ],
+      filterCount: filterParts(this.#filter),
+      expandable: this.#expandable,
+    });
+  }
+
+  /** Tells the page the view, its range or the grouping changed, once the changes settle (M5 spec §13). */
+  #viewSoon(): void {
+    clearTimeout(this.#viewTimer);
+    this.#viewTimer = setTimeout(() => this.#reportView(), RANGE_DEBOUNCE_MS);
+  }
+
+  #reportView(): void {
+    const controller = this.#controller;
+    const visible = this.#visible;
+    const anchor = this.#anchor();
+    if (!controller || !visible || !anchor || this.#loaded === undefined) return;
+    const detail = {
+      view: this.#view,
+      date: isoDate(anchor),
+      start: controller.fromDisplay(visible.start),
+      end: controller.fromDisplay(visible.end),
+      groupBy: this.#groupBy,
+    };
+    const key = JSON.stringify(detail);
+    const first = this.#reportedView === undefined;
+    if (key === this.#reportedView) return;
+    this.#reportedView = key;
+    if (!first) emit(this, 'os-view-change', detail); // the first render is no change
+  }
+
+  /** The grid's tree feature: Expand all and Collapse all. */
+  #tree(): { expandAll(): Promise<void>; collapseAll(): Promise<void> } | undefined {
+    return this.#scheduler as unknown as { expandAll(): Promise<void>; collapseAll(): Promise<void> } | undefined;
+  }
+
+  /** The name of the group of resources without a value, e.g. "No Department". */
+  #noValue = (label: string): string => this.#t('ui.group.no_value', { label });
+
+  /** `wanted`, if the read's resources have it to group by; else the tree, with a warning once. */
+  #known(wanted: GroupBy, read: Timeline): GroupBy {
+    const known = knownGrouping(wanted, filterFields(read));
+    if (known !== wanted && this.#warnedGroup !== wanted) {
+      this.#warnedGroup = wanted;
+      console.warn(
+        `<os-timeline> can't group by "${wanted}": no resource field of the workspace that isn't private has that key. It shows the workspace tree.`,
+      );
+    }
+    return known;
+  }
+
+  /** Shows the rows of another grouping, from the last read: no request (M5 spec §9). */
+  async #regroup(wanted: GroupBy): Promise<void> {
+    const controller = this.#controller;
+    const read = controller?.timeline;
+    const groupBy = read ? this.#known(wanted, read) : wanted;
+    if (groupBy === this.#groupBy) {
+      this.#renderControls(); // the picker goes back to the grouping shown
+      return;
+    }
+    this.#groupBy = groupBy;
+    const scheduler = this.#scheduler;
+    const rows = controller?.rows(groupBy, this.#noValue);
+    if (scheduler && rows) {
+      // Bars stay: the resource rows keep their resource ids (docs/bryntum.md).
+      await scheduler.resourceStore.loadDataAsync(this.#keepCollapsed(scheduler, rows));
+      this.#applyFilter();
+    }
+    this.#renderControls();
+    this.#viewSoon();
+  }
+
+  /** The filter's choices: the fields of the tree's resource types, and the workspace's booking types. */
+  #filterChoices(): FilterChoices {
+    const read = this.#controller?.timeline;
+    return read ? { fields: filterFields(read), types: read.booking_types } : { fields: [], types: [] };
+  }
+
+  /** The user changed the filter in the panel. */
+  #userFilter(filter: Filter): void {
+    this.#filter = filter;
+    this.#applyFilter();
+    this.#renderControls();
+    emit(this, 'os-filter-change', { filter: structuredClone(filter) as Filter });
+  }
+
+  /** Whether the filter waits: a drag or resize holds a bar, or an edit is on its way to the server. */
+  #filterWaits(): boolean {
+    return this.#dragHold !== undefined || this.#resizeHold !== undefined || this.#pendingEdits > 0;
+  }
+
+  #refilterIfPending(): void {
+    if (!this.#refilterPending || this.#filterWaits()) return;
+    this.#refilterPending = false;
+    this.#applyFilter();
+  }
+
+  /** A change to the bars applies the filter again, once the change is done. */
+  #refilterSoon = ({ action }: { action?: string } = {}): void => {
+    if (action === 'filter' || action === 'sort' || action === 'group' || isEmptyFilter(this.#filter)) return;
+    if (this.#refilterQueued) return;
+    this.#refilterQueued = true;
+    queueMicrotask(() => {
+      this.#refilterQueued = false;
+      this.#applyFilter();
+    });
+  };
+
+  /**
+   * The filter through the stores (M5 spec §8.1), not the paid EventFilter: bars by type and "Only mine", rows by their
+   * names, fields and the bars they hold. Bryntum keeps a group row while a row inside it shows (docs/bryntum.md). A bar
+   * being drawn always shows; the form is open on it.
+   */
+  #applyFilter(): void {
+    const scheduler = this.#scheduler;
+    const read = this.#controller?.timeline;
+    if (!scheduler || !read) return;
+    if (this.#filterWaits()) {
+      this.#refilterPending = true;
+      return;
+    }
+    const filter = compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) });
+    const bookings = this.#filterBookings(scheduler);
+    const events = scheduler.eventStore;
+    if (this.#filter.bookingTypes !== undefined || this.#filter.mine === true) {
+      events.filter({
+        id: FILTER_ID,
+        filterBy: (record: Model) =>
+          (record as EventModel).isCreating ||
+          filter.bookingShown(bookings.byEvent.get(String(record.id)) ?? this.#filterBooking(scheduler, record, [])),
+      });
+    } else if (events.filters.getBy('id', FILTER_ID)) {
+      events.removeFilter(FILTER_ID);
+    }
+    const rows = scheduler.resourceStore;
+    if (filter.rowsActive) {
+      rows.filter({
+        id: FILTER_ID,
+        // A group row shows while a row inside it does; it never matches by itself.
+        filterBy: (record: Model) =>
+          isBookable(record) &&
+          filter.rowShown(
+            { name: String(record.get('name') ?? ''), fields: record.get('fields') ?? {}, bookable: true },
+            bookings.byResource.get(String(record.get('resourceId') ?? record.id)) ?? [],
+          ),
+      });
+    } else if (rows.filters.getBy('id', FILTER_ID)) {
+      rows.removeFilter(FILTER_ID);
+    }
+  }
+
+  /** What the filter reads of every bar, by bar and by the resources it's on. */
+  #filterBookings(scheduler: Scheduler): {
+    byEvent: Map<string, FilterBooking>;
+    byResource: Map<string, FilterBooking[]>;
+  } {
+    const resourcesOf = new Map<string, string[]>();
+    for (const assignment of scheduler.assignmentStore.allRecords as AssignmentModel[]) {
+      const eventId = String(assignment.eventId);
+      const list = resourcesOf.get(eventId) ?? [];
+      list.push(String(assignment.resourceId));
+      resourcesOf.set(eventId, list);
+    }
+    const byEvent = new Map<string, FilterBooking>();
+    const byResource = new Map<string, FilterBooking[]>();
+    for (const [eventId, resources] of resourcesOf) {
+      const record = scheduler.eventStore.getById(eventId) as Model | undefined;
+      if (!record) continue;
+      const booking = this.#filterBooking(scheduler, record, resources);
+      byEvent.set(eventId, booking);
+      for (const resourceId of resources) {
+        const list = byResource.get(resourceId) ?? [];
+        list.push(booking);
+        byResource.set(resourceId, list);
+      }
+    }
+    return { byEvent, byResource };
+  }
+
+  /** A bar as the filter reads it; a busy, private or other workspace's block follows its row. */
+  #filterBooking(scheduler: Scheduler, record: Model, resources: readonly string[]): FilterBooking {
+    if (isInertRecord(record)) return { kind: 'block', resourceUserIds: [] };
+    const userOf = (id: string) => (scheduler.resourceStore.getById(id) as Model | undefined)?.get('userId') ?? null;
+    return {
+      kind: 'booking',
+      bookingTypeId: record.get('bookingTypeId'),
+      description: record.get('description'),
+      bookedFor: record.get('bookedFor'),
+      createdBy: record.get('createdBy'),
+      resourceUserIds: resources.map(userOf),
+    };
   }
 
   // --- Edits -------------------------------------------------------------------------------------------------
@@ -1170,6 +1592,7 @@ export class OsTimeline extends HTMLElement {
 
   #editDone(): void {
     this.#pendingEdits--;
+    this.#refilterIfPending();
     this.#loadIfIdle();
   }
 
@@ -1350,6 +1773,7 @@ export class OsTimeline extends HTMLElement {
     const release = this.#dragHold;
     this.#dragHold = undefined;
     release?.();
+    this.#refilterIfPending();
   };
 
   #holdResize = ({ eventRecord }: { eventRecord?: EventModel }): void => {
@@ -1361,6 +1785,7 @@ export class OsTimeline extends HTMLElement {
     const release = this.#resizeHold;
     this.#resizeHold = undefined;
     release?.();
+    this.#refilterIfPending();
   };
 
   /** The "offline" mark, in the element's language; its title says what it means. */
@@ -1443,7 +1868,8 @@ export class OsTimeline extends HTMLElement {
 
   /** Drawing snaps to the finest grid among the workspace's types. */
   #snapToFinest = (): void => {
-    this.#setResolution(resolutionFor(finestGrid(this.#controller?.bookingTypes ?? [])));
+    if (this.#view === 'year') this.#setResolution(YEAR_RESOLUTION);
+    else this.#setResolution(resolutionFor(finestGrid(this.#controller?.bookingTypes ?? [])));
   };
 
   #warn(warnings: readonly Warning[]): void {

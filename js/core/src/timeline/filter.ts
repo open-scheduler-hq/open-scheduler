@@ -44,6 +44,8 @@ export interface FilterRow {
 export interface CompiledFilter {
   /** Whether any part is in use; when not, every row and booking shows. */
   readonly active: boolean;
+  /** Whether rows are filtered at all (a text, a field or "Only mine"); the types alone hide only bookings. */
+  readonly rowsActive: boolean;
   bookingShown(booking: FilterBooking): boolean;
   /**
    * Whether a resource row matches, given the bookings on it. A group row never matches by itself: the views' stores
@@ -137,6 +139,7 @@ export function compileFilter(filter: Filter, context: FilterContext): CompiledF
   };
   return {
     active: filterParts(filter) > 0,
+    rowsActive: text !== '' || fields.length > 0 || onlyMine,
     bookingShown,
     rowShown(row, bookings) {
       const kept = bookings.filter((booking) => booking.kind === 'booking' && bookingShown(booking));

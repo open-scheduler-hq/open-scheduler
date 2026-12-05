@@ -154,7 +154,7 @@ test('without the UI plugin the timeline looks as before: no ticket line, no “
   const target = await bar(page, await booking(page, 'Projects', 'Project Apollo'), 'Alice');
   await expect(target).toContainText('Allocation');
   await expect(page.locator('os-timeline .os-bar-extra')).toHaveCount(0);
-  await expect(page.locator('os-timeline .os-toolbar').getByRole('button')).toHaveText(BUILT_IN);
+  await expect(page.locator('os-timeline .os-toolbar-actions').getByRole('button')).toHaveText(BUILT_IN);
   await target.click({ button: 'right' });
   await expect(page.locator('os-timeline .b-menu')).toBeVisible();
   await expect(menuItem(page, 'Comments…')).toHaveCount(0);
@@ -164,7 +164,7 @@ test('a toolbar action a page registers is a button that runs it, after the buil
   page,
 }) => {
   await open(page, `${THIS_WEEK}&${WITHOUT_UI}`);
-  const toolbar = page.locator('os-timeline .os-toolbar');
+  const toolbar = page.locator('os-timeline .os-toolbar-actions'); // the plugins' part
   await expect(toolbar.getByRole('button')).toHaveText(BUILT_IN);
   await page.evaluate(async (bundle) => {
     const { defaultRegistry: registry } = await import(bundle);
@@ -180,7 +180,7 @@ test('a toolbar action a page registers is a button that runs it, after the buil
   }, BUNDLE);
   const button = toolbar.getByRole('button', { name: 'Say hello' });
   await expect(toolbar.getByRole('button')).toHaveText([...BUILT_IN, 'Say hello']);
-  await expect(toolbar).toHaveAttribute('aria-label', 'Actions');
+  await expect(page.locator('os-timeline .os-toolbar')).toHaveAttribute('aria-label', 'Actions');
   // The timeline makes room for the toolbar: both stay inside the element.
   const [element, timeline] = [await box(page.locator('os-timeline')), await box(page.locator('os-timeline .os-root'))];
   expect(timeline.y).toBeGreaterThanOrEqual((await box(toolbar)).y + (await box(toolbar)).height - 1);

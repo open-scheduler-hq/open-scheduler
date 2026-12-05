@@ -30,4 +30,19 @@ describe('emit', () => {
     emit(target, 'os-booking-rejected', { problem, message: 'Microscope is already booked.' });
     expect(detail).toEqual({ problem, message: 'Microscope is already booked.' });
   });
+
+  it('tells the page about the view and the filter (M5 spec §13)', () => {
+    const target = document.createElement('div');
+    const seen: unknown[] = [];
+    target.addEventListener('os-view-change', (event) => seen.push((event as CustomEvent).detail));
+    target.addEventListener('os-filter-change', (event) => seen.push((event as CustomEvent).detail));
+    const start = new Date('2027-01-11T00:00:00Z');
+    const end = new Date('2027-01-18T00:00:00Z');
+    emit(target, 'os-view-change', { view: 'week', date: '2027-01-11', start, end, groupBy: 'department' });
+    emit(target, 'os-filter-change', { filter: { mine: true } });
+    expect(seen).toEqual([
+      { view: 'week', date: '2027-01-11', start, end, groupBy: 'department' },
+      { filter: { mine: true } },
+    ]);
+  });
 });

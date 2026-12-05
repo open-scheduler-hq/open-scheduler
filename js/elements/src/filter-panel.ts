@@ -47,8 +47,13 @@ export class FilterPanel {
     panel.setAttribute('aria-label', this.#t('ui.filter.title'));
     panel.style.left = `${anchor.offsetLeft}px`;
     panel.addEventListener('keydown', this.#onKey);
-    panel.addEventListener('input', this.#report);
-    panel.addEventListener('change', this.#report);
+    // The search box reports as the user types, a box when it's ticked: each once (a click sends both events).
+    panel.addEventListener('input', (event) => {
+      if ((event.target as HTMLInputElement).type === 'search') this.#report();
+    });
+    panel.addEventListener('change', (event) => {
+      if ((event.target as HTMLInputElement).type === 'checkbox') this.#report();
+    });
     this.#panel = panel;
     this.#build(panel);
     this.sync(filter);

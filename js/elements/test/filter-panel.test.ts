@@ -101,6 +101,20 @@ describe('FilterPanel (M5 spec §8.2)', () => {
     expect([text.value, named<HTMLInputElement>('filter-mine').checked]).toEqual(['', false]);
   });
 
+  it('reports a click on a box once, and a search box’s text once', () => {
+    open();
+    const mine = named<HTMLInputElement>('filter-mine');
+    mine.checked = true;
+    mine.dispatchEvent(new Event('input', { bubbles: true })); // a click sends both
+    mine.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(changes).toEqual([{ mine: true }]);
+    const text = named<HTMLInputElement>('filter-text');
+    text.value = 'Ali';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    text.dispatchEvent(new Event('change', { bubbles: true })); // and leaving it, a change
+    expect(changes).toEqual([{ mine: true }, { text: 'Ali', mine: true }]);
+  });
+
   it('shows the filter it opens with, and one set while open', () => {
     open({ fields: { department: ['design'] }, bookingTypes: ['t-leave'], text: 'x' });
     expect(named<HTMLInputElement>('filter-field-department', 'design').checked).toBe(true);

@@ -96,3 +96,9 @@ export function periodTitle(view: View, range: Range, translator: Translator): s
   const { week, year } = isoWeek(thursday);
   return translator.t('ui.nav.week_title', { week, year: String(year) });
 }
+
+/** A date's day as `YYYY-MM-DD`, what the `date` attribute takes. */
+export function isoDate(date: Date): string {
+  const pad = (value: number, size: number) => String(value).padStart(size, '0');
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
+}

@@ -31,7 +31,7 @@ export function viewPreset(view: View, timeAxisWidth: number): Record<string, un
         shiftIncrement: 1,
         timeResolution: { unit: 'day', increment: 1 },
         headers: [
-          { unit: 'month', dateFormat: 'MMMM YYYY' },
+          { unit: 'month', dateFormat: 'MMM YYYY' },
           { unit: 'week', dateFormat: 'WW' },
           { unit: 'day', dateFormat: ' ' },
         ],

@@ -24,6 +24,8 @@ export {
   type FieldEditor,
   type FieldEditorContext,
   type FieldEditorContribution,
+  type Filter,
+  type GroupBy,
   type MessagesContribution,
   type Point,
   type Points,

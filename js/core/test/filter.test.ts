@@ -83,6 +83,15 @@ describe('compileFilter (M5 spec §8.1)', () => {
     expect(filter.rowShown(row('Microscope'), [])).toBe(true); // a type alone doesn't hide rows
   });
 
+  it('says whether rows are filtered at all: by text, a field or "Only mine", not by types alone', () => {
+    expect(compileFilter({}, context).rowsActive).toBe(false);
+    expect(compileFilter({ bookingTypes: [TYPE] }, context).rowsActive).toBe(false);
+    expect(compileFilter({ text: ' ', fields: { department: [] } }, context).rowsActive).toBe(false);
+    expect(compileFilter({ text: 'a' }, context).rowsActive).toBe(true);
+    expect(compileFilter({ fields: { department: [''] } }, context).rowsActive).toBe(true);
+    expect(compileFilter({ mine: true }, context).rowsActive).toBe(true);
+  });
+
   it('keeps only the user’s bookings with "Only mine", and the rows they’re on', () => {
     const filter = compileFilter({ mine: true }, context);
     expect(filter.bookingShown(mine({ bookedFor: ME }))).toBe(true);
