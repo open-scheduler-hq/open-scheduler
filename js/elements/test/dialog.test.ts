@@ -158,7 +158,8 @@ describe('openSheet', () => {
   it('covers a narrow view’s box, clipped to the window (M5 spec §16.1)', () => {
     const view = document.createElement('div');
     document.body.append(view);
-    view.getBoundingClientRect = () => ({ left: -10, top: 40, right: 380, bottom: 1200, width: 390, height: 1160 }) as DOMRect;
+    view.getBoundingClientRect = () =>
+      ({ left: -10, top: 40, right: 380, bottom: 1200, width: 390, height: 1160 }) as DOMRect;
     vi.stubGlobal('innerWidth', 390);
     vi.stubGlobal('innerHeight', 844);
     try {

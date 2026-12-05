@@ -598,6 +598,8 @@ tree row would change the tree that drops and filters work on). It uses only wha
   | Hold 200 ms (`DragHelper.touchStartDelay`), then move | a drag: `beforeEventDrag`, `eventDragStart`, `eventDrop` on release |
   | Move at once | the view scrolls |
 
+  Calendar's `eventClick` (its `domEvent`) and Grid's `cellClick` (its `event`) say `pointerType: 'touch'` the same
+  way, so the timeline, the calendar and the list open a booking on a tap, as on a double click.
   The synthesized `contextmenu` isn't `composed`: it never reaches the page's `document`, so listen inside the shadow
   root. Bryntum sets its touch listeners on every document root (the shadow root and the page). A probe right after
   other touches once saw neither the menu nor the drag, and a fresh page saw both: tests start each gesture on a quiet

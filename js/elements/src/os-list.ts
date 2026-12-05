@@ -77,6 +77,7 @@ import { isoDate } from './range';
 import { dialogTexts } from './status';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
+import { isTap } from './touch';
 import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
 import { FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
@@ -617,6 +618,10 @@ export class OsList extends HTMLElement {
       },
       listeners: {
         cellDblClick: ({ record }: { record: Model }) => this.#openRecord(record),
+        // A tap opens it too: a touch screen sends no double click (M5 spec §16.2).
+        cellClick: ({ record, event }: { record: Model; event: Event }) => {
+          if (isTap(event)) this.#openRecord(record);
+        },
         cellMenuShow: ({ record, menu }: { record: Model; menu: Menu }) => this.#holdForMenu(record, menu),
       },
     });

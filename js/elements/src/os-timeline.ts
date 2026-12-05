@@ -112,6 +112,7 @@ import { allowedOf, dialogTexts, ITEM_RIGHTS } from './status';
 import { storeEvent } from './store';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
+import { isTap } from './touch';
 import { MIN_TEXT_WIDTH, utilizationHtml, utilizationPeriod } from './utilization';
 import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
 import { bookingTooltip, tipRecord } from './views/booking-tooltip';
@@ -761,6 +762,10 @@ export class OsTimeline extends HTMLElement {
       // A drawn or double-clicked bar stays while the form for its booking is open (M5 spec §6).
       eventAutoCreated: this.#onCreated,
       eventDblClick: ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord),
+      // A tap opens it too: a touch screen sends no double click (M5 spec §16.2).
+      eventClick: ({ eventRecord, event }: { eventRecord: EventModel; event: Event }) => {
+        if (isTap(event)) this.#openBooking(eventRecord);
+      },
       // Enter on a focused bar opens it too: with Bryntum's editor off, nothing else does (docs/bryntum.md).
       eventKeyDown: this.#onBarKey,
       beforeEventDelete: this.#onDelete,

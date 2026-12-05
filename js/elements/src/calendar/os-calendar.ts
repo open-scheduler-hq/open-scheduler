@@ -76,7 +76,7 @@ import { openDialog } from '../dialog';
 import { emit, type OsCalendarEventMap } from '../events';
 import { type FilterChoices, FilterPanel } from '../filter-panel';
 import { drawnDraft } from '../form/open';
-import { NARROW_PX } from '../narrow'; // under it, without a `view`, the calendar starts as the agenda (§11.1)
+import { NARROW_PX } from '../narrow';
 import type { HeaderSource } from '../options';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
 import { ResourcePicker } from '../resource-picker';
@@ -84,6 +84,7 @@ import { dialogTexts } from '../status';
 import { type StoredEvent, storeEvent } from '../store';
 import { parseTheme, showTheme } from '../theme';
 import { Toolbar } from '../toolbar';
+import { isTap } from '../touch'; // under it, without a `view`, the calendar starts as the agenda (§11.1)
 import { bookingMenuEntries, putMenuEntries } from '../views/booking-menu';
 import { bookingTooltip, tipRecord } from '../views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
@@ -570,6 +571,10 @@ export class OsCalendar extends HTMLElement {
       beforeDragCreateEnd: this.#onDrawn,
       beforeAutoCreate: this.#onAutoCreate,
       eventDblClick: ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord),
+      // A tap opens it too: a touch screen sends no double click (M5 spec §16.2).
+      eventClick: ({ eventRecord, domEvent }: { eventRecord: EventModel; domEvent: Event }) => {
+        if (isTap(domEvent)) this.#openBooking(eventRecord);
+      },
       eventKeyDown: this.#onEntryKey,
       // Delete and Backspace on an entry (Scheduler's EventNavigation, which Calendar has): the server decides.
       beforeEventDelete: this.#onDelete,
