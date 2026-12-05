@@ -19,19 +19,22 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..engine.fields import Issue, validate_values
 from ..engine.localtime import zone
-from ..errors import AssignmentExists, ExternalIdTaken, UserIdTaken, ValidationFailed
+from ..errors import AssignmentExists, ExternalIdTaken, NotFound, UserIdTaken, ValidationFailed
 from ..schemas import (
     BlockedPeriodIn,
     BookingTypeIn,
     BookingTypePatch,
     CalendarIn,
+    CalendarOut,
     NodeIn,
     PresetName,
     Principal,
     QuotaAllowanceIn,
     QuotaIn,
     ResourceIn,
+    ResourceOut,
     ResourceTypeIn,
+    ResourceTypeOut,
     RoleAssignmentIn,
     TemplateAppliedOut,
     TemplateApplyIn,
@@ -66,6 +69,7 @@ RENAMES: Final[Mapping[str, Mapping[str, str]]] = {
 _IN_WORKSPACE: Final = frozenset({"booking_types", "quotas", "blocked_periods"})
 """Sections whose input models take the workspace's id."""
 _UTC: Final = ZoneInfo("UTC")
+_Shared = CalendarOut | ResourceTypeOut | ResourceOut
 
 
 class _Assignment(BaseModel):
@@ -190,9 +194,60 @@ class Loader:
         return out
 
     def _shared(self, section: str) -> None:
-        """Calendars, resource types and resources: the tenant's records (spec §13.2)."""
+        """Calendars, resource types and resources: the tenant's records (spec §13.2). An item that names one of the
+        tenant's records by `id` or `external_id` uses it as it is; without a match, it's made with a new id."""
         for path, raw in self._items(section):
-            self._remember(raw, self._make_shared(section, raw, path))
+            matched = self._match(section, raw, path)
+            self._remember(raw, matched if matched is not None else self._make_shared(section, raw, path))
+
+    def _match(self, section: str, item: Mapping[str, object], path: Path_) -> uuid.UUID | None:
+        """The tenant's record the item names by `id` or `external_id`, read through the services, so with the tenant
+        filter: another tenant's is never found. 422 when the two name different records (`match_conflict`), when the
+        `id` isn't a UUID (`uuid_parsing`), and for a resource of another type than the item's (`matched_type_differs`).
+        Nothing else of the item is checked against the match."""
+        if "id" not in item and "external_id" not in item:
+            return None
+        made = self._sub.item({k: v for k, v in item.items() if k in ("id", "external_id", "type")}, path)
+        by_id: _Shared | None = None
+        if "id" in made:
+            try:
+                wanted = uuid.UUID(cast(str, made["id"]))
+            except (TypeError, ValueError, AttributeError):
+                raise ValidationFailed([Issue("value.invalid", (*path, "id"), {"reason": "uuid_parsing"})]) from None
+            by_id = self._found(section, wanted)
+        by_external: _Shared | None = None
+        external = made.get("external_id")
+        if isinstance(external, str):
+            with self._at(path):
+                by_external = self._found_external(section, external)
+        if by_id is not None and by_external is not None and by_id.id != by_external.id:
+            raise ValidationFailed([Issue("value.invalid", path, {"reason": "match_conflict"})])
+        matched = by_id if by_id is not None else by_external
+        if matched is None:
+            return None
+        if isinstance(matched, ResourceOut) and "type" in made and made["type"] != str(matched.resource_type_id):
+            raise ValidationFailed([Issue("value.invalid", (*path, "type"), {"reason": "matched_type_differs"})])
+        return matched.id
+
+    def _found(self, section: str, id: uuid.UUID) -> _Shared | None:
+        try:
+            if section == "calendars":
+                return self._session.calendars.get(id)
+            if section == "resource_types":
+                return self._session.resource_types.get(id)
+            return self._session.resources.get(id)
+        except NotFound:
+            return None
+
+    def _found_external(self, section: str, external_id: str) -> _Shared | None:
+        found: Sequence[_Shared]
+        if section == "calendars":
+            found = self._session.calendars.list(external_id=external_id, limit=1).items
+        elif section == "resource_types":
+            found = self._session.resource_types.list(external_id=external_id, limit=1).items
+        else:
+            found = self._session.resources.list(external_id=external_id, limit=1).items
+        return found[0] if found else None
 
     def _make_shared(self, section: str, raw: Mapping[str, object], path: Path_) -> uuid.UUID:
         if section == "calendars":

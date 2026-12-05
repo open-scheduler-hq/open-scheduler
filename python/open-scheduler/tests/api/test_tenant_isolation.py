@@ -892,7 +892,10 @@ def _(b: TestClient, a: Seed) -> None:
         "format": 1,
         "name": "Taken",
         "workspace": {"name": "Globex's"},
-        "resource_types": [{"ref": "device", "id": a.resource_type, "name": "Device"}],  # acme's id: not globex's
+        "resource_types": [{"ref": "device", "id": a.resource_type, "external_id": "rt-1", "name": "Device"}],
+        "resources": [
+            {"ref": "scope", "id": a.resource, "external_id": "r-1", "type": {"$ref": "device"}, "name": "S"}
+        ],
         "booking_types": [{"ref": "meeting", "name": "Meeting"}],
         "quotas": [quota],
     }
@@ -901,7 +904,9 @@ def _(b: TestClient, a: Seed) -> None:
     del document["quotas"]
     applied = b.post("/v1/templates/apply", json={"template": document, "dry_run": True})
     assert applied.status_code == 200
-    assert applied.json()["refs"]["device"] != a.resource_type  # a new one in globex: acme's isn't found, or used
+    refs = applied.json()["refs"]  # acme's ids and external ids match nothing in globex: new records, none of acme's
+    assert (refs["device"], refs["scope"]) != (a.resource_type, a.resource)
+    assert "Acme" not in applied.text
 
 
 @check("GET", "/templates/{template_id}")
