@@ -2,9 +2,9 @@
 
     demo-seed --db demo.db [--fresh] [--today 2026-12-16]
 
-Four workspaces share three people and three devices. Every workspace keeps Berlin time, and the bookings lie in this
-week and the next, at Berlin times. They show every case of the capacity rules (spec §3.4) and the booking rules (M2
-spec §4):
+Four workspaces share three people, an open role and three devices. Every workspace keeps Berlin time, and the
+bookings lie in this week and the next, at Berlin times. They show every case of the capacity rules (spec §3.4) and the
+booking rules (M2 spec §4):
 
 - Calendars: Germany (Bavaria) for the people, with its public holidays and half days on Christmas Eve and New Year's
   Eve; Lab hours for the devices; a part-time week for Chris.
@@ -12,7 +12,8 @@ spec §4):
   maintenance, which blocks it in every workspace; a day when all 10 laptops are out. Bookings go in 30-minute steps,
   last 30 minutes to 8 hours and lie within the lab's hours. A microscopy training repeats on Thursday afternoons for
   10 weeks, a series (M2 spec §7): the weeks when the lab is closed then are skipped.
-- Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %.
+- Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %. Its
+  tree groups people by department, as Vacation's does, with an open role, "Designer (open)": no department, no user.
   Allocations are whole days, each with its project's ticket, a field of the demo plugin's type `demo.ticket`.
 - Vacation: Alice's week of vacation over her project allocation (a warning; the Projects timeline shows it to those who
   may view Vacation, and her load to others); Chris's, which ends at noon. Vacations are half days, one person's never
@@ -252,7 +253,7 @@ class _Seed:
         )
         self.workspace(
             "Projects",
-            ["Alice", "Bob", "Chris"],
+            [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris", "Designer (open)"])],
             [
                 BookingTypeDef(
                     "Allocation",
@@ -380,6 +381,8 @@ class _Seed:
             calendar_id=self.calendars["Part-time (Mon–Wed)"],
             user_id="chris",
         )
+        # An open role, for grouping and filtering by department (M5 spec §8, §9): no department, no user.
+        self.resource(person, "Designer (open)", fields={"role": "Designer"})
         self.resource(device, "Microscope 1", fields={"serial_number": "MS-1001"})
         self.resource(device, "Microscope 2", fields={"serial_number": "MS-1002"})
         self.resource(device, "Laptops", capacity=Decimal(10), description="A pool of 10 identical laptops.")

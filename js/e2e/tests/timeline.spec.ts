@@ -13,6 +13,7 @@ import {
   HOUR,
   nextWrite,
   open,
+  PROJECTS_ROWS,
   pick,
   row,
   rowId,
@@ -180,7 +181,7 @@ test('a drop on a resource the booking already has snaps back without asking the
 
 test('a booking over capacity of a warn type is saved, with a warning', async ({ page }) => {
   await open(page, THIS_WEEK);
-  await showWorkspace(page, 'Projects', ['Alice', 'Bob', 'Chris']);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   // Alice at 60 % from Wednesday to Friday, on top of Project Apollo's 60 %.
   const zephyr = await booking(page, 'Projects', 'Project Zephyr');
   const target = await bar(page, zephyr, 'Alice');

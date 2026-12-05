@@ -86,11 +86,24 @@ def test_five_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report
     assert trees == {
         "Lab equipment": [("Erlangen", [("Lab A", ["Microscope 1", "Microscope 2"]), "Laptops"])],
         "Vacation": [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris"])],
-        "Projects": ["Alice", "Bob", "Chris"],
+        "Projects": [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris", "Designer (open)"])],
         "On-call": ["Alice", "Bob"],
         "Meeting rooms": [("Building A", ["Room A", "Room B"])],  # from the demo plugin's template
     }
     assert set(report.workspaces) == set(trees)
+
+
+def test_projects_has_an_open_role_without_a_department_or_a_user(scheduler: Scheduler, report: SeedReport) -> None:
+    """For grouping and filtering by department (M5 spec §8, §9): the open role is the "No Department" group's."""
+    with open_session(scheduler) as s:
+        people = {r.name: r for r in s.resources.list().items}
+    role = people["Designer (open)"]
+    assert (role.fields, role.user_id) == ({"role": "Designer"}, None)
+    assert {name: people[name].fields["department"] for name in ("Alice", "Bob", "Chris")} == {
+        "Alice": "engineering",
+        "Bob": "engineering",
+        "Chris": "design",
+    }
 
 
 def test_every_workspace_keeps_berlin_time(scheduler: Scheduler, report: SeedReport) -> None:
@@ -173,6 +186,7 @@ def test_calendars_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None
         "Alice": None,
         "Bob": None,
         "Chris": part_time.id,
+        "Designer (open)": None,
         "Microscope 1": None,
         "Microscope 2": None,
         "Laptops": None,
@@ -459,7 +473,7 @@ def test_who_may_do_what_as_the_spec_says(scheduler: Scheduler, report: SeedRepo
         ("viewer", "everyone", None, "On-call"),
         ("member", "everyone", None, "Meeting rooms"),  # the template's
     }
-    people = {"Alice": "alice", "Bob": "bob", "Chris": "chris"}
+    people = {"Alice": "alice", "Bob": "bob", "Chris": "chris", "Designer (open)": None}  # an open role: no one's
     rooms = {"Room A": None, "Room B": None}
     assert users == {**people, "Microscope 1": None, "Microscope 2": None, "Laptops": None, **rooms}
     assert report.bookings["chris_vacation"].booked_for == "chris"  # on his row, so his, though the sample made it

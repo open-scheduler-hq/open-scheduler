@@ -15,6 +15,7 @@ import {
   drag,
   nextWrite,
   open,
+  PROJECTS_ROWS,
   rowId,
   showWorkspace,
   THIS_WEEK,
@@ -24,7 +25,6 @@ import {
 const WITHOUT_UI = 'ui-plugins=off';
 /** The toolbar's buttons that ship with the elements, shown since the demo host has the csv and ics plugins. */
 const BUILT_IN = ['Export CSV', 'Subscribe'];
-const PROJECTS_ROWS = ['Alice', 'Bob', 'Chris'];
 /** Bob's On-call shift: Saturday 2026-12-19 into Monday, Berlin time. */
 const BOBS_SHIFT = '2026-12-18T23:00:00Z';
 

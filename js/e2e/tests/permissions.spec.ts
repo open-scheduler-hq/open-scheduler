@@ -14,6 +14,7 @@ import {
   drag,
   HOUR,
   open,
+  PROJECTS_ROWS,
   row,
   sheet,
   showWorkspace,
@@ -45,7 +46,7 @@ test('Dana sees no Vacation workspace', async ({ page }) => {
 
 test('on Projects, Dana can neither move a bar nor draw a booking', async ({ page }) => {
   await open(page, THIS_WEEK, 'Dana');
-  await showWorkspace(page, 'Projects', ['Alice', 'Bob', 'Chris']);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const redesign = await booking(page, 'Projects', 'Website redesign'); // Chris, Monday to Wednesday
   const target = await bar(page, redesign, 'Chris');
   await expect(target).toHaveClass(/b-read-only/);

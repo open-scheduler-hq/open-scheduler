@@ -6,10 +6,9 @@
  * exports.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { bar, booking, box, center, open, showWorkspace, THIS_WEEK, treeRows } from './helpers';
+import { bar, booking, box, center, open, PROJECTS_ROWS, showWorkspace, THIS_WEEK, treeRows } from './helpers';
 
 const WITHOUT_UI = 'ui-plugins=off';
-const PROJECTS_ROWS = ['Alice', 'Bob', 'Chris'];
 /** The bundle the page loads, which exports the registry `<os-timeline>` reads. */
 const BUNDLE = '/elements/os-elements.js';
 /** `GET /v1/plugins`, in any language; not the plugins' own routes under it. */

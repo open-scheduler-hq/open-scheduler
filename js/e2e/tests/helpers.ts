@@ -54,6 +54,9 @@ export async function open(page: Page, query: string, user = 'Alice'): Promise<v
   await expect(treeRows(page).first()).toBeVisible();
 }
 
+/** Projects' rows: people by department, with an open role (M5 part C's sample). */
+export const PROJECTS_ROWS = ['Engineering', 'Alice', 'Bob', 'Design', 'Chris', 'Designer (open)'];
+
 export async function showWorkspace(page: Page, name: string, rows: string[]): Promise<void> {
   await page.locator('#workspace').selectOption({ label: name });
   await expect(treeRows(page)).toHaveText(rows);

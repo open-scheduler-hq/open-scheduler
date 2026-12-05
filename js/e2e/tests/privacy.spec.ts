@@ -7,9 +7,17 @@
  * vacation as busy shading too.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { bar, booking, NEXT_WEEK, open, rowId, showWorkspace, THIS_WEEK, VACATION_ROWS } from './helpers';
-
-const PROJECT_ROWS = ['Alice', 'Bob', 'Chris'];
+import {
+  bar,
+  booking,
+  NEXT_WEEK,
+  open,
+  PROJECTS_ROWS,
+  rowId,
+  showWorkspace,
+  THIS_WEEK,
+  VACATION_ROWS,
+} from './helpers';
 
 function tooltip(page: Page): Locator {
   return page.locator('os-timeline .b-sch-event-tooltip');
@@ -81,7 +89,7 @@ test("Alice sees Bob's sick leave with its description, and its note over the AP
 
 test("in Projects, Chris sees Alice's vacation as a read-only bar that names its workspace", async ({ page }) => {
   await open(page, NEXT_WEEK, 'Chris');
-  await showWorkspace(page, 'Projects', PROJECT_ROWS);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const other = await barsWith(page, 'Alice', '.os-other');
   await expect(other).toHaveText('Vacation');
   await other.hover();
@@ -93,7 +101,7 @@ test("in Projects, Chris sees Alice's vacation as a read-only bar that names its
 
 test("in Projects, Chris sees Bob's sick day only as busy shading", async ({ page }) => {
   await open(page, THIS_WEEK, 'Chris');
-  await showWorkspace(page, 'Projects', PROJECT_ROWS);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const shading = await busy(page, 'Bob');
   await expect(shading).toHaveText('Busy');
   await shading.hover();
@@ -102,7 +110,7 @@ test("in Projects, Chris sees Bob's sick day only as busy shading", async ({ pag
 
 test("Dana, who doesn't look at Vacation, sees Alice's vacation in Projects as busy shading", async ({ page }) => {
   await open(page, NEXT_WEEK, 'Dana');
-  await showWorkspace(page, 'Projects', PROJECT_ROWS);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const shading = await busy(page, 'Alice');
   await expect(shading).toHaveText('Busy');
   await shading.hover();

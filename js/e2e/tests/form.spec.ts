@@ -22,6 +22,7 @@ import {
   nextWrite,
   open,
   openForm,
+  PROJECTS_ROWS,
   pick,
   row,
   rowId,
@@ -36,7 +37,6 @@ import {
 } from './helpers';
 
 const week = (monday: string) => `locale=en&view=week&date=${monday}`;
-const PROJECT_ROWS = ['Alice', 'Bob', 'Chris'];
 const ACTIONS = ['book', 'book_others', 'approve', 'override', 'admin'];
 
 interface WorkspacePage {
@@ -154,7 +154,7 @@ test('Alice books Bob at 40 % with a ticket through the UI plugin, and the form 
   page,
 }) => {
   await open(page, week('2027-03-15'));
-  await showWorkspace(page, 'Projects', PROJECT_ROWS);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const monday = await dayStart(page, 'Mo 15');
   const y = (await center(await row(page, 'Bob'))).y;
   await drag(page, { x: monday + 6 * HOUR, y }, { x: monday + 2 * DAY + 18 * HOUR, y }); // Monday to Wednesday
@@ -175,7 +175,7 @@ test('Alice books Bob at 40 % with a ticket through the UI plugin, and the form 
   expect(saved.fields).toEqual({ ticket: 'APO-40' });
 
   await page.goto(`/?${week('2027-03-15')}&workspace=${await workspaceId(page, 'Projects')}&ui-plugins=off`);
-  await expect(treeRows(page)).toHaveText(PROJECT_ROWS);
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
   const again = await openForm(page, await bar(page, saved, 'Bob'));
   const fallback = again.locator('.osf-field[data-key="ticket"]');
   await expect(fallback.locator('input')).toHaveValue('"APO-40"'); // the value as JSON
@@ -202,7 +202,7 @@ test('Alice books a vacation for Chris with "Confirm now", and Dana gets a read-
 
   expect((await page.request.post('/demo/logout')).status()).toBe(204);
   await open(page, THIS_WEEK, 'Dana');
-  await showWorkspace(page, 'Projects', PROJECT_ROWS);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const redesign = await booking(page, 'Projects', 'Website redesign'); // Chris's
   const readOnly = await openForm(page, await bar(page, redesign, 'Chris'));
   await expect(readOnly.locator('.osf-buttons button:visible')).toHaveText(['Close']);

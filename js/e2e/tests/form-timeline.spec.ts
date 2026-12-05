@@ -12,6 +12,7 @@ import {
   formField,
   open,
   openForm,
+  PROJECTS_ROWS,
   saveForm,
   sheet,
   sheetForm,
@@ -38,7 +39,7 @@ test('an allocation, a day type, shows its first and last day and no times, and 
     end: '2027-01-22T23:00:00Z',
     description: 'Project Borealis',
   });
-  await showWorkspace(page, 'Projects', ['Alice', 'Bob', 'Chris']);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
   const form = await openForm(page, await bar(page, allocation, 'Bob'));
   const [start, end] = [when(form, 'start'), when(form, 'end')];
   await expect(start.date).toHaveValue('01/18/2027');

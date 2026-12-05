@@ -56,8 +56,6 @@
     <a id="inbox" href="/demo/inbox" target="_blank" rel="noopener" data-text="inbox">Webhook inbox</a>
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
-      <label><span data-text="view">View</span>
-        <select id="view"><option value="week" data-text="week">Week</option><option value="month" data-text="month">Month</option></select></label>
       <label><span data-text="language">Language</span>
         <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
       <label><span data-text="timeZone">Time zone</span>
@@ -87,9 +85,6 @@
         signedInAs: 'Signed in as {name}',
         signOut: 'Sign out',
         workspace: 'Workspace',
-        view: 'View',
-        week: 'Week',
-        month: 'Month',
         language: 'Language',
         timeZone: 'Time zone',
         workspaceZone: 'The workspace’s',
@@ -107,9 +102,6 @@
         signedInAs: 'Angemeldet als {name}',
         signOut: 'Abmelden',
         workspace: 'Arbeitsbereich',
-        view: 'Ansicht',
-        week: 'Woche',
-        month: 'Monat',
         language: 'Sprache',
         timeZone: 'Zeitzone',
         workspaceZone: 'Die des Arbeitsbereichs',
@@ -127,17 +119,21 @@
       'os-series-deleted',
       'os-booking-rejected',
       'os-error',
+      'os-view-change',
+      'os-filter-change',
     ];
+    const VIEWS = ['day', 'week', 'month', 'year'];
     // The `time-zone` attribute's choices: none (the workspace's zone), the browser's, and two far-away zones.
     const ZONES = ['local', 'America/New_York', 'Asia/Kolkata'];
     const $ = (id) => document.getElementById(id);
 
     // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&ui-plugins=off), so
-    // a view can be bookmarked.
+    // a view can be bookmarked. `view` and `date` are where the timeline starts; its own controls move it from there, and
+    // the address follows (os-view-change).
     const params = new URLSearchParams(location.search);
     const state = {
       locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
-      view: params.get('view') === 'month' ? 'month' : 'week',
+      view: VIEWS.includes(params.get('view')) ? params.get('view') : 'week',
       workspace: params.get('workspace'),
       date: params.get('date'),
       zone: ZONES.includes(params.get('zone')) ? params.get('zone') : '',
@@ -158,7 +154,6 @@
       $('inbox').href = `/demo/inbox?locale=${state.locale}`;
       linkForm();
       $('locale').value = state.locale;
-      $('view').value = state.view;
       $('zone').value = state.zone;
     }
 
@@ -256,6 +251,7 @@
         timeline = document.createElement('os-timeline');
         timeline.setAttribute('api-base', '/scheduler');
         for (const type of EVENTS) timeline.addEventListener(type, logEvent);
+        timeline.addEventListener('os-view-change', followView);
       }
       timeline.setAttribute('workspace', state.workspace);
       timeline.setAttribute('locale', state.locale);
@@ -270,10 +266,22 @@
       else timeline?.removeAttribute('time-zone');
     }
 
+    // The timeline's own controls moved it: a reload of the address comes back to the same place.
+    function followView({ detail }) {
+      state.view = detail.view;
+      state.date = detail.date;
+      remember();
+    }
+
     function logEvent(event) {
       const { detail } = event;
       if (detail.problem?.status === 401) return start(); // signed out, e.g. by a server restart
-      const what = detail.message ?? detail.booking?.id ?? detail.series?.id ?? detail.id ?? '';
+      const what =
+        event.type === 'os-view-change'
+          ? `${detail.view} ${detail.date} ${detail.groupBy}`
+          : event.type === 'os-filter-change'
+            ? JSON.stringify(detail.filter)
+            : (detail.message ?? detail.booking?.id ?? detail.series?.id ?? detail.id ?? '');
       const warnings = detail.warnings?.length ? ` ⚠ ${detail.warnings.length}` : '';
       const item = document.createElement('li');
       item.textContent = `${new Date().toLocaleTimeString(state.locale)}  ${event.type}  ${what}${warnings}`;
@@ -285,11 +293,6 @@
       state.workspace = $('workspace').value;
       remember();
       showTimeline();
-    });
-    $('view').addEventListener('change', () => {
-      state.view = $('view').value;
-      remember();
-      timeline?.setAttribute('view', state.view);
     });
     $('locale').addEventListener('change', () => {
       state.locale = $('locale').value;
