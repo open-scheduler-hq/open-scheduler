@@ -493,6 +493,14 @@ def _(c: TestClient, a: Seed) -> Act:
     return post(c, "/templates/apply", {"template": document})
 
 
+# --- the host's own records: what it forgets, the event log doesn't record (M6 spec §2.5) -----------------------------
+
+
+@route("DELETE", "/users")  # no event; these hooks keep no users, so the host knows nobody
+def _(c: TestClient, a: Seed) -> Act:
+    return lambda: call(c, "DELETE", "/users", status=404, params={"id": "bob"})
+
+
 # --- built-in plugins: their own data, which the event log doesn't record (M4 spec §12) ------------------------------
 
 FEEDS = "/plugins/ics/feeds"

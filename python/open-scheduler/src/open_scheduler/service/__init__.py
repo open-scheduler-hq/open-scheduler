@@ -19,7 +19,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Engine
 
 from ..engine.utilization import Step
-from ..hooks import ACTIONS, Hooks, User, reserved_user_id
+from ..errors import NotFound
+from ..hooks import ACTIONS, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins
 from ..schemas import CurrentUserOut, MeOut, PluginOut, TimelineOut, UtilizationOut
@@ -29,7 +30,7 @@ from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
 from .calendars import Calendars
-from .context import BookingTarget, Context, system_clock
+from .context import BookingTarget, Context, check_filters, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
@@ -97,6 +98,18 @@ class SchedulerSession:
             user=CurrentUserOut(id=user.id, display_name=user.display_name, groups=list(user.groups)),
             tenant_admin=tenant_admin,
         )
+
+    def forget_user(self, user_id: str) -> None:
+        """Make the host forget the user `user_id` of this tenant, through its optional `forget_user`
+        (`hooks.UserRecords`, M6 spec §2.5). `tenant.admin`, asked in a read that has closed before the host is asked,
+        so a host reading its own tables doesn't wait for this one's connection. `NotFound` (`user.not_found`) when the
+        host doesn't know them, or keeps no users."""
+        check_filters(id=user_id)
+        with self._ctx.read():
+            self._ctx.authorize("tenant.admin", None)
+        hooks = self._ctx.hooks
+        if not (isinstance(hooks, UserRecords) and hooks.forget_user(self._ctx.tenant_id, user_id)):
+            raise NotFound(f"no user {user_id!r} is known", code="user.not_found", params={"id": user_id})
 
     def timeline(
         self, workspace_id: uuid.UUID, *, start: datetime, end: datetime, locale: str | None = None

@@ -239,6 +239,12 @@ def _(b: TestClient, a: Seed) -> None:
     assert call(b, "GET", "/me", status=200)["user"]["id"] == "bob"  # the caller, nothing of acme's
 
 
+@check("DELETE", "/users")
+def _(b: TestClient, a: Seed) -> None:
+    # The test hooks have no `forget_user`; a host's is asked with the caller's tenant (test_users_route.py).
+    problem(b.delete("/v1/users", params={"id": "alice"}), 404, "user.not_found")
+
+
 @check("POST", "/workspaces")
 def _(b: TestClient, a: Seed) -> None:
     created = create(b, "/workspaces", {"name": "Globex lab", "external_id": "ws-1"})  # unique per tenant only

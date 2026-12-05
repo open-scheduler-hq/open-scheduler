@@ -21,6 +21,7 @@ __all__ = [
     "RuleRejected",
     "SchedulerError",
     "SeriesRejected",
+    "ServiceUnavailable",
     "Stale",
     "Unauthenticated",
     "UnsupportedMediaType",
@@ -30,21 +31,38 @@ __all__ = [
 
 
 class SchedulerError(Exception):
-    """Base class: `status`, `code`, an English `detail` for developers and JSON-ready `params`."""
+    """Base class: `status`, `code`, an English `detail` for developers and JSON-ready `params`. `headers` go on the
+    API's answer as they are, such as a 401's `WWW-Authenticate` or a 503's `Retry-After` (M6 spec §2.6)."""
 
     status: ClassVar[int] = 500
     default_code: ClassVar[str] = "internal_error"
 
-    def __init__(self, detail: str, *, code: str | None = None, params: Mapping[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        detail: str,
+        *,
+        code: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.detail = detail
         self.code = code or self.default_code
         self.params: dict[str, Any] = dict(params or {})
+        self.headers: dict[str, str] = dict(headers or {})
 
 
 class Unauthenticated(SchedulerError):
     status = 401
     default_code = "unauthenticated"
+
+
+class ServiceUnavailable(SchedulerError):
+    """Something the request needs can't be reached now, such as an identity provider's keys (M6 spec §2.2): try again
+    later, as `Retry-After` says when it's set."""
+
+    status = 503
+    default_code = "service_unavailable"
 
 
 class Forbidden(SchedulerError):

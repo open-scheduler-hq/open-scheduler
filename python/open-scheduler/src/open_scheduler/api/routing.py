@@ -4,6 +4,7 @@
 a malformed body, and a body that isn't JSON is 415 before anything else looks at it (spec §5.1).
 """
 
+import logging
 import re
 from collections.abc import Callable, Coroutine, Iterator
 from typing import Annotated, Any
@@ -14,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..engine.fields import Issue
 from ..errors import Unauthenticated, UnsupportedMediaType, ValidationFailed
-from ..hooks import Hooks, reserved_user_id
+from ..hooks import Challenge, Hooks, reserved_user_id
 from ..schemas import LOCALE_PATTERN, UtcDateTime
 from ..service import Scheduler, SchedulerSession
 from .problems import PROBLEM_JSON, status_phrase
@@ -37,6 +38,8 @@ __all__ = [
     "problems",
     "set_etag",
 ]
+
+_log = logging.getLogger(__name__)
 
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 _ETAG = re.compile(r'^(?:W/)?"(\d{1,18})"$')
@@ -63,6 +66,36 @@ async def _require_json(request: Request) -> None:
         raise UnsupportedMediaType("the request body must be application/json")
 
 
+def _header_value(value: object) -> str | None:
+    """`value` if it can be an HTTP header's value: text in Latin-1 without control characters."""
+    if not isinstance(value, str) or any((ord(c) < 0x20 and c != "\t") or ord(c) == 0x7F for c in value):
+        return None
+    try:
+        value.encode("latin-1")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+async def _challenge(hooks: Hooks, request: Request) -> dict[str, str]:
+    """The 401's `WWW-Authenticate`, from the hooks' optional `challenge` (M6 spec §2.6, §2.7). A failing hook, or an
+    answer that can't be a header, is logged as the host's bug and leaves the header out: the 401 stands."""
+    if not isinstance(hooks, Challenge):
+        return {}
+    try:
+        answer: object = await run_in_threadpool(hooks.challenge, request)
+    except Exception:
+        _log.exception("the host's challenge() failed; the 401 goes without WWW-Authenticate")
+        return {}
+    if answer is None:
+        return {}
+    value = _header_value(answer)
+    if value is None:
+        _log.error("the host's challenge() answered %.100r, which can't be a header; it's left out", answer)
+        return {}
+    return {"WWW-Authenticate": value}
+
+
 class SchedulerRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
@@ -71,9 +104,11 @@ class SchedulerRoute(APIRoute):
             hooks = _hooks(scheduler_of(request))
             user = await run_in_threadpool(hooks.get_current_user, request)
             if user is None:
-                raise Unauthenticated("no user: log in or send credentials")
+                headers = await _challenge(hooks, request)
+                raise Unauthenticated("no user: log in or send credentials", headers=headers)
             if reserved_user_id(user.id):  # the library's own: nobody may pass for a plugin or the system
-                raise Unauthenticated("this user id is reserved for the library")
+                headers = await _challenge(hooks, request)
+                raise Unauthenticated("this user id is reserved for the library", headers=headers)
             request.state.open_scheduler_user = user
             request.state.open_scheduler_tenant = await run_in_threadpool(hooks.get_tenant_id, request)
             if request.method in _BODY_METHODS:

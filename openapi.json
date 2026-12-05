@@ -8731,6 +8731,76 @@
         }
       }
     },
+    "/v1/users": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Forget User",
+        "description": "Forget what the host remembers of the user `id`, such as the users an engine has seen in tokens (M6 spec §2.5),\nthrough its `forget_user`: their calendar feeds stop at once, until they're seen again. 404 `user.not_found` when\nthe host doesn't know them, or keeps no users. `tenant.admin`.",
+        "operationId": "forget_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The user's id, as the host gives it.",
+              "title": "Id"
+            },
+            "description": "The user's id, as the host gives it."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces": {
       "get": {
         "tags": [

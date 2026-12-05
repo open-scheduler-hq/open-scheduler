@@ -351,6 +351,12 @@ def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", "/me", status=200)["user"]["id"] == "frank"  # only who they are
 
 
+@probe("DELETE", "/users")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", "/users?id=bob", status=403)  # tenant admins only
+    ask(auditor(frank), "DELETE", "/users?id=bob", status=404)  # the sweep's hooks forget nobody
+
+
 @probe("POST", "/workspaces")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", "/workspaces", {"name": "Mine"}, status=403)

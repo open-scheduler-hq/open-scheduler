@@ -124,7 +124,13 @@ async def _scheduler_error(request: Request, error: Exception) -> JSONResponse:
     conflicts = error.conflicts if isinstance(error, Conflict) else None
     occurrences = error.occurrences if isinstance(error, SeriesRejected) else None
     return problem_response(
-        error.status, error.code, error.detail, error.params, conflicts=conflicts, occurrences=occurrences
+        error.status,
+        error.code,
+        error.detail,
+        error.params,
+        conflicts=conflicts,
+        occurrences=occurrences,
+        headers=error.headers,
     )
 
 

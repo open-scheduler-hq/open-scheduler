@@ -490,11 +490,11 @@ class Bookings:
                     return any(d.private for d in found) and visibility.booking_fields(booking, found)
 
                 allowed = {b.id: booking_actions(self._ctx, b, view_private=sees_private(b)) for b in page.items}
-            users = None
-            if "users" in include:
-                people = (id for b in items for id in (b.created_by, b.booked_for))
-                users = name_users(self._ctx.hooks, self._ctx.tenant_id, people)
-            return BookingPage(items=items, next_cursor=page.next_cursor, allowed=allowed, users=users)
+            result = BookingPage(items=items, next_cursor=page.next_cursor, allowed=allowed)
+        if "users" in include:  # after the read has given its connection back (review of the M6 part A plan, I11)
+            people = (id for b in result.items for id in (b.created_by, b.booked_for))
+            result = result.model_copy(update={"users": name_users(self._ctx.hooks, self._ctx.tenant_id, people)})
+        return result
 
 
 def _booked_for(

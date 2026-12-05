@@ -277,7 +277,7 @@ def build_timeline(
             .order_by(BlockedPeriod.start_at, BlockedPeriod.id)
         )
 
-        return TimelineOut(
+        answer = TimelineOut(
             workspace=workspace_view,
             user=UserOut(id=ctx.user.id, display_name=ctx.user.display_name),
             nodes=[node_out(n) for n in nodes],
@@ -301,10 +301,14 @@ def build_timeline(
                 series.id: series_actions(ctx, template_draft(series, ctx.plugins.field_types))
                 for series in _listed_series(s, listed)
             },
-            # Only `bookings`' people: private blocks and other workspaces' bookings name nobody (M5 spec §12.5).
-            users=name_users(ctx.hooks, ctx.tenant_id, (id for b in listed for id in (b.created_by, b.booked_for))),
+            users=[],  # named below
             last_seq=last_seq,
         )
+    # Only `bookings`' people: private blocks and other workspaces' bookings name nobody (M5 spec §12.5). Named after
+    # the read has given its connection back, so a host whose lookup reads its own tables on the same engine doesn't
+    # wait for this one's (review of the M6 part A plan, I11).
+    people = (id for b in answer.bookings for id in (b.created_by, b.booked_for))
+    return answer.model_copy(update={"users": name_users(ctx.hooks, ctx.tenant_id, people)})
 
 
 def _listed_series(s: OSSession, listed: Sequence[BookingOut]) -> Sequence[BookingSeries]:

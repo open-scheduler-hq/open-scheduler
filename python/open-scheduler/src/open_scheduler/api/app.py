@@ -23,7 +23,7 @@ from sqlalchemy import Engine
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .. import __version__
-from ..hooks import AllowAll, Hooks
+from ..hooks import AllowAll, BindScheduler, Hooks
 from ..service import Scheduler
 from ..service.delivery import DEFAULT_TIMEOUT
 from ..service.events import DEFAULT_RETENTION
@@ -41,6 +41,7 @@ from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
 from .routes.templates import templates
+from .routes.users import users
 from .routes.webhooks import webhooks
 from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline, utilization
 from .routing import STATE_KEY
@@ -74,7 +75,10 @@ def create_app(
     `run_jobs`: start the scheduler's worker at the first request (§7.2), since a mounted app gets no startup event;
     a host that runs jobs itself (`open-scheduler worker`, `Scheduler.run_worker`) passes False. `scheduler_of(app)`
     gives the scheduler, to start the worker at startup instead. `webhooks_allow_private_networks` and
-    `webhook_timeout` are the scheduler's (`Scheduler`)."""
+    `webhook_timeout` are the scheduler's (`Scheduler`).
+
+    Hooks with `bind_scheduler` (`hooks.BindScheduler`) are bound to the scheduler here, once its plugins are loaded;
+    what that raises, `create_app` raises (M6 spec §2.7)."""
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
     scheduler = Scheduler(
@@ -89,6 +93,8 @@ def create_app(
         webhooks_allow_private_networks=webhooks_allow_private_networks,
         webhook_timeout=webhook_timeout,
     )
+    if isinstance(hooks, BindScheduler):  # M6 spec §2.7: once the plugins are known, before serving
+        hooks.bind_scheduler(scheduler)
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
     # The document itself is `app.openapi()`, and `openapi.json` in every release.
     app = FastAPI(
@@ -108,6 +114,7 @@ def create_app(
     v1 = APIRouter(prefix=API_PREFIX)
     routers = (
         me,
+        users,
         workspaces,
         resource_types,
         resources,

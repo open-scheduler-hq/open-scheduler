@@ -1,14 +1,17 @@
 """The host's users, looked up through its optional `get_user` (M4 spec §12.4): as feeds read as their owner, and as
-UIs name the people of the bookings they show (M5 spec §12.5)."""
+UIs name the people of the bookings they show (M5 spec §12.5), in batches where the host has `get_users` (M6 spec
+§2.7)."""
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from typing import cast
 
-from ..hooks import AllowAll, User, UserLookup, reserved_user_id
+from ..hooks import AllowAll, User, UserBatchLookup, UserLookup, reserved_user_id
 from ..schemas import UserOut
 
 _log = logging.getLogger("open_scheduler.service")
+
+BATCH = 500  # ids per `get_users` call
 
 
 def users_known(hooks: object | None) -> bool:
@@ -41,14 +44,40 @@ def lookup_user(hooks: object | None, tenant_id: str, user_id: str) -> User | No
     return user
 
 
+def _batch(lookup: UserBatchLookup, tenant_id: str, user_ids: Sequence[str]) -> list[UserOut]:
+    """The users among `user_ids` that one `get_users` call names. An answer for an id that wasn't asked about, or a
+    user under another's id, counts for nobody, logged as the host's error; a failing call names nobody, logged."""
+    try:
+        answer = cast(object, lookup.get_users(tenant_id, user_ids))  # the host's answer, checked whatever it says
+    except Exception:
+        _log.exception("the host's get_users(%r, …) failed; %d users aren't named", tenant_id, len(user_ids))
+        return []
+    if not isinstance(answer, Mapping):
+        _log.error("the host's get_users(%r, …) answered a %s; nobody is named", tenant_id, type(answer).__name__)
+        return []
+    asked = set(user_ids)
+    named: list[UserOut] = []
+    for key, user in cast("Mapping[object, object]", answer).items():
+        if key not in asked or not isinstance(user, User) or user.id != key:
+            _log.error("the host's get_users(%r, …) answered %.100r for %.100r; it's ignored", tenant_id, user, key)
+            continue
+        named.append(UserOut(id=user.id, display_name=user.display_name))
+    return named
+
+
 def name_users(hooks: object | None, tenant_id: str, ids: Iterable[str | None]) -> list[UserOut]:
-    """Names for `ids` (M5 spec §12.5), by id: one `get_user` call per person. The library's own ids, users the host
-    doesn't know and those whose lookup fails (logged) are left out, so a view shows their ids; hooks without
-    `get_user` name nobody. Names are only shown, so a failing lookup never fails the read."""
+    """Names for `ids` (M5 spec §12.5), by id: one `get_users` call per 500 people where the hooks have it beside
+    `get_user` (M6 spec §2.7), else one `get_user` call per person. The library's own ids, users the host doesn't know
+    and those whose lookup fails (logged) are left out, so a view shows their ids; hooks without `get_user` name nobody.
+    Names are only shown, so a failing lookup never fails the read."""
     if not users_known(hooks):
         return []
+    wanted = sorted({id for id in ids if id is not None and not reserved_user_id(id)})
+    if isinstance(hooks, UserBatchLookup):
+        parts = (wanted[start : start + BATCH] for start in range(0, len(wanted), BATCH))
+        return sorted((user for part in parts for user in _batch(hooks, tenant_id, part)), key=lambda user: user.id)
     named: list[UserOut] = []
-    for user_id in sorted({id for id in ids if id is not None and not reserved_user_id(id)}):
+    for user_id in wanted:
         try:
             user = lookup_user(hooks, tenant_id, user_id)
         except Exception:

@@ -1,22 +1,31 @@
 """The contract a host implements: who is calling, for which tenant, and what they may do (spec §4.7, M3 spec §3)."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from datetime import datetime
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
+
+if TYPE_CHECKING:
+    from .service import Scheduler
 
 __all__ = [
     "ACTIONS",
     "SYSTEM_USER_ID",
     "AllowAll",
     "AuthCheck",
+    "BindScheduler",
     "BookingFacts",
+    "Challenge",
+    "CredentialsExpiry",
     "Hooks",
     "User",
+    "UserBatchLookup",
     "UserLookup",
+    "UserRecords",
     "reserved_user_id",
 ]
 
@@ -135,6 +144,49 @@ class UserLookup(Protocol):
     signed in when a calendar app fetches one; without it, the `ics` plugin leaves itself out."""
 
     def get_user(self, tenant_id: str, user_id: str) -> User | None: ...
+
+
+@runtime_checkable
+class Challenge(Protocol):
+    """An optional host method (M6 spec §2.7): the `WWW-Authenticate` value of a 401 for this request, such as
+    `Bearer realm="open-scheduler"`, or None for no header. A value that can't be a header (a line break, a character
+    outside Latin-1) is logged and left out."""
+
+    def challenge(self, request: Request) -> str | None: ...
+
+
+@runtime_checkable
+class CredentialsExpiry(Protocol):
+    """An optional host method (M6 spec §2.7, §2.8): when this request's credentials stop being accepted, as an aware
+    datetime, or None when they don't expire. A live stream opened with them ends then, so it can't outlive them."""
+
+    def credentials_expire_at(self, request: Request) -> datetime | None: ...
+
+
+@runtime_checkable
+class UserBatchLookup(Protocol):
+    """An optional host method (M6 spec §2.7), beside `get_user`: the users among `user_ids` the host knows, by id, in
+    one call. Reads that name people (M5 spec §12.5) ask it, at most 500 ids at a time, instead of `get_user` for each;
+    hooks without `get_user` aren't asked."""
+
+    def get_users(self, tenant_id: str, user_ids: Collection[str]) -> Mapping[str, User]: ...
+
+
+@runtime_checkable
+class UserRecords(Protocol):
+    """An optional host method (M6 spec §2.5, §2.7): forget what the host remembers of a user, for
+    `DELETE /v1/users`; whether it knew them. Without it, the route answers 404 `user.not_found`."""
+
+    def forget_user(self, tenant_id: str, user_id: str) -> bool: ...
+
+
+@runtime_checkable
+class BindScheduler(Protocol):
+    """An optional host method (M6 spec §2.4, §2.7): `create_app` calls it once with the scheduler, after the plugins
+    are loaded and before it serves, e.g. to bind a `RoleMap` to the plugins' permissions. What it raises, `create_app`
+    raises. (Not `bind`: a protocol check looks only at names, and `bind` is common.)"""
+
+    def bind_scheduler(self, scheduler: "Scheduler") -> None: ...
 
 
 class AllowAll:
