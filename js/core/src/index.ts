@@ -69,6 +69,21 @@ export {
   type WriteOptions,
 } from './timeline/controller';
 export {
+  type CompiledFilter,
+  cleanFilter,
+  compileFilter,
+  type Filter,
+  type FilterBooking,
+  type FilterContext,
+  type FilterField,
+  type FilterRow,
+  filterFields,
+  filterParts,
+  foldText,
+  isEmptyFilter,
+  textFieldKeys,
+} from './timeline/filter';
+export {
   type AssignmentRow,
   assignmentId,
   type BookingRows,

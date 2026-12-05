@@ -42,6 +42,10 @@ export interface ResourceRow {
   bookable: boolean;
   expanded: boolean;
   capacity?: number;
+  /** The resource's field values; empty for a group row (what a filter reads, M5 spec §8.1). */
+  fields: Record<string, unknown>;
+  /** The user this resource is; null for a group row or a resource that isn't a person. */
+  userId: string | null;
   children?: ResourceRow[];
 }
 
@@ -71,6 +75,9 @@ export interface EventRow {
   label?: string;
   /** The workspace of another workspace's booking. */
   workspaceName?: string;
+  /** Whom the booking is for, and who made it: what "Only mine" reads (M5 spec §8.1). */
+  bookedFor?: string | null;
+  createdBy?: string | null;
 }
 
 export interface AssignmentRow {
@@ -149,6 +156,8 @@ export function bookingRows(
       seriesId: booking.series_id ?? null,
       version: booking.version,
       description: booking.description,
+      bookedFor: booking.booked_for,
+      createdBy: booking.created_by,
       cls: classes(booking),
       allowed: [...allowed],
       readOnly: !editable,
@@ -262,6 +271,8 @@ function treeRows(timeline: Timeline): ResourceRow[] {
           resourceId: null,
           bookable: false,
           expanded: true,
+          fields: {},
+          userId: null,
           children: below,
         });
         continue;
@@ -276,6 +287,8 @@ function treeRows(timeline: Timeline): ResourceRow[] {
         bookable: true,
         expanded: true,
         capacity: resource.capacity,
+        fields: { ...resource.fields },
+        userId: resource.user_id ?? null,
         ...(below.length > 0 ? { children: below } : {}),
       });
     }
