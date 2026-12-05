@@ -426,6 +426,73 @@ def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/webhooks/{webhook(c)}/ping", status=202)
 
 
+# --- templates (M4 spec §13.3): each record a template makes, through the same services, appends its event ------------
+
+
+@route(
+    "POST",
+    "/templates/apply",
+    "workspace.created",
+    "calendar.created",
+    "resource_type.created",
+    "resource.created",  # Room 1; the seed's Device and Microscope, matched by their ids, append nothing
+    "node.created",
+    "node.created",
+    "node.created",
+    "booking_type.created",
+    "quota.created",
+    "blocked_period.created",
+    *["role.created"] * PRESETS,  # the tenant has no preset roles yet: the assignment's preset comes with them
+    "role_assignment.created",
+    "booking.created",
+)
+def _(c: TestClient, a: Seed) -> Act:
+    meeting = {"$ref": "meeting"}
+    device = c.get(f"/v1/resources/{a.resource}").json()["resource_type_id"]
+    document = {
+        "format": 1,
+        "name": "Rooms",
+        "workspace": {"name": "Rooms", "time_zone": "Europe/Berlin"},
+        "calendars": [{"ref": "hours", "name": "Hours", "time_zone": "Europe/Berlin"}],
+        "resource_types": [
+            {"ref": "device", "id": device, "name": "Device"},
+            {"ref": "room", "name": "Room", "calendar": {"$ref": "hours"}},
+        ],
+        "resources": [
+            {"ref": "microscope", "id": a.resource, "type": {"$ref": "device"}, "name": "Microscope"},
+            {"ref": "room_1", "type": {"$ref": "room"}, "name": "Room 1"},
+        ],
+        "tree": [
+            {"label": "Floor", "children": [{"resource": {"$ref": "microscope"}}, {"resource": {"$ref": "room_1"}}]}
+        ],
+        "booking_types": [{"ref": "meeting", "name": "Meeting"}],
+        "quotas": [
+            {
+                "ref": "hours_a_month",
+                "name": "Hours",
+                "booking_types": [meeting],
+                "unit": "hours",
+                "per": "user",
+                "period": "month",
+                "allowance": 40,
+            }
+        ],
+        "blocked_periods": [
+            {"ref": "closed", "name": "Closed", "start": "2030-01-01T00:00:00Z", "end": "2030-01-02T00:00:00Z"}
+        ],
+        "assignments": [{"preset": "member", "principal": {"kind": "everyone"}}],
+        "bookings": [
+            {
+                "type": meeting,
+                "resources": [{"$ref": "room_1"}],
+                "start": {"$relative": {"days": 1, "time": "10:00"}},
+                "end": {"$relative": {"days": 1, "time": "11:00"}},
+            }
+        ],
+    }
+    return post(c, "/templates/apply", {"template": document})
+
+
 # --- built-in plugins: their own data, which the event log doesn't record (M4 spec §12) ------------------------------
 
 FEEDS = "/plugins/ics/feeds"

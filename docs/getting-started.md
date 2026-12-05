@@ -1681,6 +1681,136 @@ is on another origin, CORS hides the file's name in `Content-Disposition` unless
 refused or failed request as the built-ins do, `@open-scheduler/core` exports `problemFromResponse(response, body)` and
 `networkProblem(error)`, whose problems the translator's `formatProblem` puts in words.
 
+## 15. Templates
+
+A template is a workspace's setup as a JSON document: the workspace, its calendars, resource types, resources and tree,
+booking types, quotas, blocked periods, roles, and a few sample bookings. Plugins ship them in packs, a tenant admin
+makes a workspace from one in one request, and any workspace exports back into one.
+
+**The format.** A document has `"format": 1`, a `name` and a `description`, `parameters`, and sections in the shapes of
+the API's inputs: `workspace` (required), `calendars`, `resource_types`, `resources`, `tree`, `booking_types`, `quotas`
+(each with optional `allowances`), `blocked_periods`, `assignments` (a preset role for a principal in the new
+workspace) and `bookings`. Items name what they point at where the API takes ids (`type`, `calendar`, `parent`,
+`booking_types`, `nodes`), and workspace-scoped items take no `workspace_id`. In place of a value, an item may have:
+
+- `{"$ref": "<ref>"}`: the id of another item of the document, which has that `ref`. Refs are unique in the document,
+  and an item comes after what it names, but a booking type's overlap rule may name any type, itself included.
+- `{"$param": "<key>"}`: a parameter's value. `parameters` are field definitions, so values are checked as custom
+  fields are, and a missing optional one leaves the property out.
+- **Localized text**, `{"en": "Room", "de": "Raum"}`, for any name, label, description or private label: applying
+  picks the request's `locale`, then English, then the first one given.
+- `{"$relative": {"days": 1, "time": "10:00"}}`, for a time in `bookings` and `blocked_periods`: that time on the day
+  `days` after the template is applied, in the workspace's zone (at the first moment the clocks show it).
+
+A document is at most 1 MiB, with at most 1,000 items per section and 500 bookings. `metadata` is copied as it is.
+
+**Packs.** A plugin's `templates()` hook returns `Template(name, document)`: the name `<plugin>.<template>`, and the
+document as a dict or as a `Path` to a JSON file. Startup checks each one's structure, refs and parameters, so a broken
+pack fails there; the rest is checked when it's applied.
+
+**Applying.** `GET /v1/templates` lists the packs' templates for any signed-in user, with their `id`, `name`,
+`description` and `parameters` in the `locale` asked for, and `GET /v1/templates/{id}` gives one. `POST /v1/templates/apply` takes
+`template` (a pack's id, or a whole document), `parameters`, `locale`, `dry_run` and `samples`:
+
+- It needs `tenant.admin`, and every permission doing the same by hand would, such as giving the roles.
+- It makes everything in one write, through the same services as the routes, so every check they make applies: all of
+  it is made, or on any error nothing is. Errors are 422 with paths into the document
+  (`template.booking_types.2.rules.0.max`) or the parameters (`parameters.seats`).
+- Sample bookings are best effort: each is made in a savepoint, and one that a rule or the capacity check rejects is
+  left out with a warning (`left_out: true`); the others go on. A sample the template got wrong itself, such as a field
+  value its type refuses, fails the apply. `samples: false` makes none.
+- `dry_run: true` answers 200 with what it would make, and keeps nothing. Otherwise it's 201, with the new
+  `workspace`, its `refs` (each ref's id) and the `warnings`.
+
+**Records the tenant shares.** Calendars, resource types and resources belong to the tenant, not to a workspace. An
+item of those sections that names one of the tenant's records by `id` or `external_id` uses that record as it is,
+without changing it or checking the item's other properties against it. Without a match, the record is made with a new
+id, never with the `id` the item gives, and the `external_id` it gives. Matching reads within the tenant only: another
+tenant's ids find nothing. A pack whose people have external ids, applied twice, makes one set of people.
+
+**Exporting.** `GET /v1/workspaces/{id}/template` gives a workspace's setup as a template, for `workspace.admin`: the
+workspace, its booking types, quotas and blocked periods, the tree's groups, and the resource types and calendars its
+resources use. With `resources=true`, the resources and their places in the tree too, with the fields the user may see;
+`locale=de` writes every text as `{"de": …}`. Never bookings, roles, quotas' allowances and grants (those are people's
+data), or a resource's user. Without resources, a group under a resource's node takes its place, and a blocked period
+on a resource's node is left out. Calendars, resource types and resources keep their `id` and `external_id`, so
+applying the export in the same tenant uses them again; the workspace's own items get refs made from their names, and
+no ids. That gives the round trip: applying an export gives a workspace whose export is the same. Continuing the
+example, with a pack of one template:
+
+```python
+from open_scheduler.plugins import Template
+
+WEEKDAYS = {day: [{"start": "08:00", "end": "18:00"}] for day in ("mon", "tue", "wed", "thu", "fri")}
+MEETING_ROOMS = {
+    "format": 1,
+    "name": {"en": "Meeting rooms", "de": "Besprechungsräume"},
+    "parameters": [
+        {"key": "seats", "label": {"en": "Seats per room", "de": "Plätze pro Raum"}, "type": "number", "required": True}
+    ],
+    "workspace": {"name": {"en": "Meeting rooms", "de": "Besprechungsräume"}, "time_zone": "Europe/Berlin"},
+    "calendars": [{"ref": "office", "name": "Office hours", "time_zone": "Europe/Berlin", "weeks": [{"days": WEEKDAYS}]}],
+    "resource_types": [{"ref": "room", "external_id": "room", "name": "Room", "calendar": {"$ref": "office"}}],
+    "resources": [
+        {"ref": "room_a", "external_id": "room-a", "type": {"$ref": "room"}, "name": "Room A", "capacity": {"$param": "seats"}},
+        {"ref": "room_b", "external_id": "room-b", "type": {"$ref": "room"}, "name": "Room B", "capacity": {"$param": "seats"}},
+    ],
+    "tree": [{"label": "Building A", "children": [{"resource": {"$ref": "room_a"}}, {"resource": {"$ref": "room_b"}}]}],
+    "booking_types": [
+        {"ref": "meeting", "name": "Meeting", "granularity": "minute", "minute_step": 30,
+         "rules": [{"kind": "duration", "max": "PT4H"}, {"kind": "working_time"}]}
+    ],
+    "assignments": [{"preset": "member", "principal": {"kind": "everyone"}}],
+    "bookings": [
+        {"type": {"$ref": "meeting"}, "resources": [{"$ref": "room_a"}],
+         "start": {"$relative": {"days": 1, "time": "10:00"}}, "end": {"$relative": {"days": 1, "time": "11:00"}}},
+        {"type": {"$ref": "meeting"}, "resources": [{"$ref": "room_b"}],
+         "start": {"$relative": {"days": 3, "time": "14:00"}}, "end": {"$relative": {"days": 3, "time": "15:30"}}},
+    ],
+}  # fmt: skip
+
+
+class RoomsPlugin:
+    OPEN_SCHEDULER_NAME = "rooms"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def templates(self) -> list[Template]:
+        return [Template("rooms.meeting_rooms", MEETING_ROOMS)]  # or a Path to a JSON file
+
+
+templating = create_app(
+    "sqlite:///scheduler.db",
+    HeaderHooks(),
+    plugins=[RoomsPlugin()],
+    run_jobs=False,
+    clock=lambda: datetime(2027, 2, 5, 12, tzinfo=BERLIN),  # a Friday: the first sample falls on Saturday
+)
+with_resources = {"resources": "true"}
+
+with TestClient(templating) as client:
+    [listed] = client.get("/v1/templates", params={"locale": "de"}, headers=as_alice).json()
+    print(listed["id"], listed["name"], [p["label"] for p in listed["parameters"]])  # rooms.meeting_rooms Besprechungsräume ['Plätze pro Raum']
+    body = {"template": "rooms.meeting_rooms", "parameters": {"seats": 6}}
+    dry = client.post("/v1/templates/apply", json={**body, "dry_run": True}, headers=as_alice)
+    print(dry.status_code, dry.json()["workspace"]["name"])  # 200 Meeting rooms
+    applied = client.post("/v1/templates/apply", json=body, headers=as_alice).json()
+    print([(w["path"], w["code"], w["left_out"]) for w in applied["warnings"]])  # [(['template', 'bookings', 0], 'booking.outside_working_time', True)]
+    rooms_id = applied["workspace"]["id"]
+    week = {"from": "2027-02-08T00:00:00+01:00", "to": "2027-02-13T00:00:00+01:00"}
+    timeline = client.get(f"/v1/workspaces/{rooms_id}/timeline", params=week, headers=as_alice).json()
+    print([(b["start"], b["end"]) for b in timeline["bookings"]])  # [('2027-02-08T13:00:00Z', '2027-02-08T14:30:00Z')]
+    exported = client.get(f"/v1/workspaces/{rooms_id}/template", params=with_resources, headers=as_alice).json()
+    print([(r["ref"], r["id"] == applied["refs"][r["ref"]]) for r in exported["resources"]])  # [('room_a', True), ('room_b', True)]
+    again = client.post("/v1/templates/apply", json={"template": exported}, headers=as_alice).json()
+    copy = client.get(f"/v1/workspaces/{again['workspace']['id']}/template", params=with_resources, headers=as_alice)
+    print(copy.json() == exported, again["refs"]["room_a"] == applied["refs"]["room_a"])  # True True
+```
+
+The first sample is left out: on Saturday the rooms' office hours have no time. The export carries the rooms' ids, so
+applying it uses the same rooms, and the copy's export is the same document. In Python, `s.templates` has the same four:
+`list(locale)`, `get(id)`, `apply(TemplateApplyIn(...))` and `export(workspace_id, resources=..., locale=...)`.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`

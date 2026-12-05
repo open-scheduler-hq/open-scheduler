@@ -367,6 +367,7 @@ def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient,
             "permissions": ["notes.add"],
             "field_types": [],
             "rule_kinds": [],
+            "templates": [],  # M4 spec §13.4: the ids of its pack's templates
             "messages": {},
         }
     ]

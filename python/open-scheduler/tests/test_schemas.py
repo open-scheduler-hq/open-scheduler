@@ -39,25 +39,27 @@ INPUTS: list[type[BaseModel]] = [
 ]
 
 
-def base_type(annotation: Any) -> Any:
-    """The type under `Annotated[...]` and `| None`."""
-    while True:
-        origin = get_origin(annotation)
-        if origin is Annotated:
-            annotation = get_args(annotation)[0]
-        elif origin in (Union, types.UnionType):
-            [annotation] = [arg for arg in get_args(annotation) if arg is not type(None)]
-        else:
-            return annotation
+def members(annotation: Any) -> list[Any]:
+    """The types an annotation allows, under `Annotated[...]` and without `None`: one, or each of a union's."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return members(get_args(annotation)[0])
+    if origin in (Union, types.UnionType):
+        return [member for arg in get_args(annotation) if arg is not type(None) for member in members(arg)]
+    return [annotation]
 
 
 def hostile(annotation: Any) -> list[Any]:
-    base = base_type(annotation)
-    origin = get_origin(base) or base
-    if origin is list:
-        return FIELD_DEFS if get_args(base) == (FieldDef,) else []
+    """What each type the annotation allows can't store (a union of `str` and `dict`: both kinds)."""
     kinds: dict[Any, list[Any]] = {str: TEXT, datetime: TIME, Decimal: NUMBER, dict: JSON}
-    return kinds.get(origin, [])
+    values: list[Any] = []
+    for base in members(annotation):
+        origin = get_origin(base) or base
+        if origin is list:
+            values += FIELD_DEFS if get_args(base) == (FieldDef,) else []
+        else:
+            values += kinds.get(origin, [])
+    return values
 
 
 CASES = [
@@ -90,6 +92,8 @@ def test_the_cases_reach_every_kind_of_input() -> None:
         ("BlockedPeriodIn", "start"),
         ("BlockedPeriodPatch", "name"),
         ("StatusChangeIn", "comment"),
+        ("TemplateApplyIn", "template"),  # a pack's id or a whole document
+        ("TemplateApplyIn", "parameters"),
     } <= reached
 
 

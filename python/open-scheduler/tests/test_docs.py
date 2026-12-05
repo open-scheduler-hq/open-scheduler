@@ -17,10 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 21, (
+    assert len(blocks) == 22, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "webhooks, the three on plugins, and the two on exporting"
+        "webhooks, the three on plugins, the two on exporting, and templates"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -117,3 +117,22 @@ def test_the_guide_tells_hosts_about_exporting_what_the_m4_spec_asks_it_to() -> 
     assert "`private_block_id(booking_id)`" in guide  # a plugin names a private block as the timeline does
     assert "`csv.export`" in guide and "`ics.subscribe`" in guide  # replacing the built-in buttons
     assert "Access-Control-Expose-Headers" in guide  # the file's name, from an API on another origin
+
+
+def test_the_guide_tells_hosts_about_templates_what_the_m4_spec_asks_it_to() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "## 15. Templates" in guide
+    sections = ("workspace", "calendars", "resource_types", "resources", "tree", "booking_types", "quotas")
+    for section in (*sections, "blocked_periods", "assignments", "bookings"):
+        assert f"`{section}`" in guide  # M4 spec §13.1
+    for substitution in ('`{"$ref": "<ref>"}`', '`{"$param": "<key>"}`', "**Localized text**", '`{"$relative": '):
+        assert substitution in guide  # §13.1: the four substitutions
+    assert '`"format": 1`' in guide and "1 MiB" in guide and "1,000 items" in guide and "500 bookings" in guide
+    assert "`templates()`" in guide and "`Template(name, document)`" in guide  # §13.4
+    assert "`GET /v1/templates`" in guide and "`POST /v1/templates/apply`" in guide
+    assert "`dry_run`" in guide and "`samples`" in guide and "in one write" in guide  # §13.3
+    assert "left out with a warning" in guide  # samples, best effort
+    assert "by `id` or `external_id`" in guide and "never with the `id` the item gives" in guide  # §13.2
+    assert "`GET /v1/workspaces/{id}/template`" in guide and "`resources=true`" in guide  # §13.4
+    assert "Never bookings" in guide and "allowances and grants" in guide  # what an export leaves out
+    assert "the round trip" in guide
