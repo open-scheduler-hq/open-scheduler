@@ -39,6 +39,7 @@ from .routes.plugins import plugins as plugins_router
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
+from .routes.templates import templates
 from .routes.webhooks import webhooks
 from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline
 from .routing import STATE_KEY
@@ -123,6 +124,7 @@ def create_app(
         events,
         webhooks,
         plugins_router,  # `plugins` is the parameter
+        templates,
     )
     for router in routers:
         v1.include_router(router)

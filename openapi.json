@@ -4180,6 +4180,13 @@
             "type": "array",
             "title": "Rule Kinds"
           },
+          "templates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
           "messages": {
             "additionalProperties": {
               "type": "string"
@@ -4197,10 +4204,11 @@
           "permissions",
           "field_types",
           "rule_kinds",
+          "templates",
           "messages"
         ],
         "title": "PluginOut",
-        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code."
+        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names\nof its workspace templates (`GET /v1/templates`). `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code."
       },
       "PluginRuleIn": {
         "properties": {
@@ -6914,6 +6922,45 @@
         ],
         "title": "StatusChangeOut",
         "description": "One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve\nit (M2 spec §5.3)."
+      },
+      "TemplateSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/FieldDef"
+            },
+            "type": "array",
+            "title": "Parameters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "parameters"
+        ],
+        "title": "TemplateSummaryOut",
+        "description": "A pack's template, in the asked locale: what a UI shows to choose one, and the parameters to ask for."
       },
       "TimelineOut": {
         "properties": {
@@ -17094,6 +17141,168 @@
                     "$ref": "#/components/schemas/PluginOut"
                   },
                   "title": "Response List Plugins"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/templates": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "List Templates",
+        "description": "The active plugins' templates, by id, for any signed-in user: every tenant sees the same ones.",
+        "operationId": "list_templates",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+              "description": "The language of the templates' names, descriptions and parameters, like `de` or `de-AT`; a text without it comes in English, or else in the first language its template gives.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The language of the templates' names, descriptions and parameters, like `de` or `de-AT`; a text without it comes in English, or else in the first language its template gives."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateSummaryOut"
+                  },
+                  "title": "Response List Templates"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/templates/{template_id}": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "Get Template",
+        "description": "A template as its pack gives it, in the template format: its texts in every language it has, its `$ref`,\n`$param` and `$relative` substitutions as they are.",
+        "operationId": "get_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+              "description": "A pack's template, `<plugin>.<name>`, as `GET /v1/templates` lists it.",
+              "title": "Template Id"
+            },
+            "description": "A pack's template, `<plugin>.<name>`, as `GET /v1/templates` lists it."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Template"
                 }
               }
             }

@@ -21,6 +21,7 @@ from .declarations import (
     PluginError,
     PluginRoutes,
     RuleKind,
+    Template,
 )
 from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins
 from .spec import BookingCheck, Finding, RuleCheck, RuleViolation, hookimpl
@@ -56,6 +57,7 @@ __all__ = [
     "Running",
     "Session",
     "SystemTable",
+    "Template",
     "hookimpl",
     "private_block_id",
     "public_router",

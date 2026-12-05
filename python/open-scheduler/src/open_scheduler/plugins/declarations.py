@@ -5,9 +5,10 @@ the registry checks them once at startup, and the library keeps them.
 """
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from fastapi import APIRouter
@@ -37,6 +38,7 @@ __all__ = [
     "PluginError",
     "PluginRoutes",
     "RuleKind",
+    "Template",
 ]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9]{1,31}")
@@ -197,3 +199,13 @@ class RuleKind:
     name: str
     params: type[BaseModel]
     check: "Callable[[RuleCheck], Sequence[RuleViolation]]"
+
+
+@dataclass(frozen=True)
+class Template:
+    """A workspace template of a plugin's pack (M4 spec §13.4): its `document` in the template format (§13.1), or the
+    `Path` of a UTF-8 JSON file of one. Checked at startup, for its structure, refs and parameters; kept as a JSON
+    copy, so changing the document afterwards changes nothing. `GET /v1/templates` lists it by `name`."""
+
+    name: str
+    document: Mapping[str, Any] | Path

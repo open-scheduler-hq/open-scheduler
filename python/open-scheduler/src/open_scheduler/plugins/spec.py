@@ -18,7 +18,7 @@ from ..engine.fields import CustomFieldType
 from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
 from ..hooks import Hooks, User
-from .declarations import Action, EventHandler, JobKind, Permission, PluginRoutes, RuleKind
+from .declarations import Action, EventHandler, JobKind, Permission, PluginRoutes, RuleKind, Template
 
 __all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "RuleCheck", "RuleViolation", "hookimpl", "hookspec"]
 
@@ -154,4 +154,9 @@ class HookSpec:
     def messages(self) -> dict[str, dict[str, str]]:
         """The plugin's texts, `{locale: {key: ICU text}}`, keys in its namespace, every key in English, the fallback
         (M4 spec §9.2). `GET /v1/plugins` hands them to UIs."""
+        raise NotImplementedError
+
+    @hookspec
+    def templates(self) -> list[Template]:
+        """The plugin's workspace templates, its pack (M4 spec §13.4), each named `<plugin>.<name>`."""
         raise NotImplementedError

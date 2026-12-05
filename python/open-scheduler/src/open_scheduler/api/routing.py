@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from ..engine.fields import Issue
 from ..errors import Unauthenticated, UnsupportedMediaType, ValidationFailed
 from ..hooks import Hooks, reserved_user_id
-from ..schemas import UtcDateTime
+from ..schemas import LOCALE_PATTERN, UtcDateTime
 from ..service import Scheduler, SchedulerSession
 from .problems import PROBLEM_JSON, status_phrase
 
@@ -111,7 +111,7 @@ Locale = Annotated[
     Query(
         min_length=2,
         max_length=35,
-        pattern=r"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+        pattern=LOCALE_PATTERN,
         description="The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no "
         "names in it, they come in the country's own language.",
     ),

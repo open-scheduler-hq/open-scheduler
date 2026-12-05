@@ -22,6 +22,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    StringConstraints,
     ValidationInfo,
     WithJsonSchema,
     field_validator,
@@ -37,6 +38,7 @@ __all__ = [
     "EARLIEST_DATE",
     "EVENT_ACTIONS",
     "LATEST_DATE",
+    "LOCALE_PATTERN",
     "MAX_METADATA_BYTES",
     "AllocationIn",
     "AllocationOut",
@@ -81,6 +83,7 @@ __all__ = [
     "LivePrivateRemovedOp",
     "LiveReloadOp",
     "LocalDate",
+    "LocaleTag",
     "NodeIn",
     "NodeOut",
     "NodePatch",
@@ -137,6 +140,8 @@ __all__ = [
     "SeriesWrite",
     "StatusChangeIn",
     "StatusChangeOut",
+    "TemplateName",
+    "TemplateSummaryOut",
     "TimeZoneName",
     "TimelineOut",
     "UsageOut",
@@ -1731,7 +1736,8 @@ class WebhookAttemptOut(_Out):
 class PluginOut(_Out):
     """An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the
     library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the
-    role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the
+    role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names
+    of its workspace templates (`GET /v1/templates`). `messages`: the
     plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
     without loading any of its code."""
 
@@ -1742,4 +1748,28 @@ class PluginOut(_Out):
     permissions: list[str]
     field_types: list[str]
     rule_kinds: list[str]
+    templates: list[str]
     messages: dict[str, str]
+
+
+# --- templates (M4 spec §13) ----------------------------------------------------------------------------------------
+
+LOCALE_PATTERN = r"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$"
+"""A locale as the API takes one: a language, then subtags, joined by `-` or `_` (`de`, `de-AT`, `zh-Hant-TW`)."""
+
+LocaleTag = Annotated[str, StringConstraints(min_length=2, max_length=35, pattern=LOCALE_PATTERN)]
+
+TemplateName = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$", max_length=64),
+    Field(description="A pack's template, `<plugin>.<name>`, as `GET /v1/templates` lists it."),
+]
+
+
+class TemplateSummaryOut(_Out):
+    """A pack's template, in the asked locale: what a UI shows to choose one, and the parameters to ask for."""
+
+    id: str
+    name: str
+    description: str | None
+    parameters: list[FieldDef]

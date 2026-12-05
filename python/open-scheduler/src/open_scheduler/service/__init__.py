@@ -43,6 +43,7 @@ from .resources import Resources
 from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
 from .series import Series
 from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
+from .templates import Templates
 from .timeline import build_timeline
 from .webhooks import Webhooks
 from .worker import POLL_EVERY, THREADS, Worker
@@ -77,6 +78,7 @@ class SchedulerSession:
         self.events = Events(ctx)
         self.live = Live(ctx)
         self.webhooks = Webhooks(ctx)
+        self.templates = Templates(ctx, self)
 
     @property
     def tenant_id(self) -> str:
@@ -153,6 +155,9 @@ class SchedulerSession:
         rule_kinds: dict[str, list[str]] = {}
         for plugin, rule_kind in registry.rule_kind_declarations:
             rule_kinds.setdefault(plugin, []).append(rule_kind.name)
+        templates: dict[str, list[str]] = {}
+        for plugin, template in registry.template_declarations:
+            templates.setdefault(plugin, []).append(template.name)
         listed: list[PluginOut] = []
         for active in registry.active:
             routes = registry.routes.get(active.name)
@@ -166,6 +171,7 @@ class SchedulerSession:
                     permissions=permissions.get(active.name, []),
                     field_types=field_types.get(active.name, []),
                     rule_kinds=rule_kinds.get(active.name, []),
+                    templates=templates.get(active.name, []),
                     messages=pick(registry.messages.get(active.name, {}), locale),
                 )
             )

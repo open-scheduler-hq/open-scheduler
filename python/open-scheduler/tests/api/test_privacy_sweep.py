@@ -897,6 +897,16 @@ def _(frank: TestClient, s: Seed) -> None:
     assert plugins and all(p["builtin"] for p in plugins)  # the server's own, the same for every user
 
 
+@probe("GET", "/templates")
+def _(frank: TestClient, s: Seed) -> None:
+    assert ask(frank, "GET", "/templates", status=200) == []  # packs hold no tenant data; the test server has none
+
+
+@probe("GET", "/templates/{template_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/templates/demo.nothing", status=404)
+
+
 # --- exports (M4 spec §11.1): the rows a list read gives -----------------------------------------------------------
 
 

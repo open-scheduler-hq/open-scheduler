@@ -12,15 +12,16 @@ Every hook but `validate_booking` is called once, here, and what it returns is c
 startup with a `PluginError` that names the plugin.
 """
 
+import json
 import logging
 import math
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, NoReturn, Protocol, TypeVar, cast
 
 import pluggy
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -28,9 +29,11 @@ from packaging.version import Version
 from pydantic import BaseModel
 
 from .. import __version__
+from ..engine.fields import Issue
 from ..hooks import Hooks
 from ..permissions import PRESETS, RoleModel
 from ..schemas import is_event_pattern
+from ..templates import MAX_BYTES, check_document
 from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
 from .declarations import (
     MAX_CONTRIBUTION,
@@ -45,6 +48,7 @@ from .declarations import (
     PluginError,
     PluginRoutes,
     RuleKind,
+    Template,
 )
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
@@ -60,7 +64,7 @@ VERSION_ATTRIBUTE = "OPEN_SCHEDULER_VERSION"
 
 _log = logging.getLogger(__name__)
 
-D = TypeVar("D", JobKind, EventHandler, Permission, Action, CustomFieldType, RuleKind)
+D = TypeVar("D", JobKind, EventHandler, Permission, Action, CustomFieldType, RuleKind, Template)
 
 LOCALE: Final = re.compile(r"[a-z]{2,3}(-[a-z0-9]{1,8})*")
 """A locale as plugins' messages are keyed, lowercased: a language (`de`), then subtags (`de-at`)."""
@@ -189,6 +193,48 @@ def _check_model(plugin: str, declaration: _Named, attribute: str, what: str, *,
     raise PluginError(
         f"plugin {plugin!r}: the {what} {declaration.name!r} needs a Pydantic model as {attribute}, not {value!r}"
     )
+
+
+def _no_constant(name: str) -> NoReturn:
+    raise ValueError(f"{name} isn't a JSON number")
+
+
+def _described(issue: Issue) -> str:
+    reason = issue.params.get("reason")
+    where = ".".join(str(part) for part in issue.path)
+    return f"{where}: {issue.code}" + (f" ({reason})" if reason else "")
+
+
+def _checked_template(plugin: str, template: Template, field_types: Mapping[str, CustomFieldType]) -> dict[str, Any]:
+    """A pack's template as a JSON copy (M4 spec §13.4): read from its file, at most `MAX_BYTES` of UTF-8 JSON, or
+    copied from its document; then checked for its structure, refs and parameters, which may use the active plugins'
+    field types."""
+    where = f"plugin {plugin!r}: the template {template.name!r}"
+    source = cast(object, template.document)  # a plugin's, checked: not always what the annotation says
+    if isinstance(source, Path):
+        if not source.is_file():
+            raise PluginError(f"{where} names {source}, which isn't a file")
+        with source.open("rb") as file:
+            raw = file.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise PluginError(f"{where}: {source} is larger than {MAX_BYTES} bytes")
+        try:
+            document: object = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+        except ValueError as error:  # UnicodeDecodeError and JSONDecodeError are ValueErrors
+            raise PluginError(f"{where}: {source} isn't UTF-8 JSON: {error}") from None
+    elif isinstance(source, Mapping):
+        try:
+            document = json.loads(json.dumps(dict(cast(Mapping[str, object], source)), allow_nan=False))
+        except (TypeError, ValueError) as error:
+            raise PluginError(f"{where} holds a value JSON can't: {error}") from None
+    else:
+        raise PluginError(f"{where}: the document must be a Mapping or a Path, not {source!r}")
+    issues = check_document(document, field_types=field_types)
+    if issues:
+        named = "; ".join(_described(issue) for issue in issues[:5])
+        more = f"; and {len(issues) - 5} more" if len(issues) > 5 else ""
+        raise PluginError(f"{where} isn't valid: {named}{more}")
+    return cast(dict[str, Any], document)
 
 
 def _checked_messages(plugin: str, value: object) -> dict[str, dict[str, str]]:
@@ -461,6 +507,17 @@ class Plugins:
             _check_model(plugin, field_type, "settings", "field type", optional=True)
         self.field_types: dict[str, CustomFieldType] = {t.name: t for _, t in self.field_type_declarations}
         """The active plugins' field types, by name (M4 spec §7)."""
+
+        self.template_declarations: tuple[tuple[str, Template], ...] = tuple(
+            self._declared("templates", Template, "template")
+        )
+        _check_unique(self.template_declarations, "template")
+        self.templates: dict[str, dict[str, Any]] = {
+            template.name: _checked_template(plugin, template, self.field_types)
+            for plugin, template in self.template_declarations
+        }
+        """The packs' templates, by name, each a checked JSON copy of its document (M4 spec §13.4); their parameters
+        may use the field types above."""
 
         self.rule_kind_declarations: tuple[tuple[str, RuleKind], ...] = tuple(
             self._declared("rule_kinds", RuleKind, "rule kind")

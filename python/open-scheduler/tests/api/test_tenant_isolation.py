@@ -877,6 +877,18 @@ def _(b: TestClient, a: Seed) -> None:
     assert response.json() and all(p["builtin"] for p in response.json())
 
 
+@check("GET", "/templates")
+def _(b: TestClient, a: Seed) -> None:
+    response = b.get("/v1/templates")  # the packs' templates belong to the server: the same for every tenant
+    assert response.status_code == 200
+    assert response.json() == b.get("/v1/templates", headers={"X-User": "alice", "X-Tenant": "acme"}).json()
+
+
+@check("GET", "/templates/{template_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get("/v1/templates/demo.nothing"))  # no pack has it, in any tenant
+
+
 @check("GET", "/plugins/csv/bookings")
 def _(b: TestClient, a: Seed) -> None:
     window = {"from": "2026-12-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}

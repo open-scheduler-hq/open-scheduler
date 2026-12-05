@@ -1111,6 +1111,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Templates
+         * @description The active plugins' templates, by id, for any signed-in user: every tenant sees the same ones.
+         */
+        get: operations["list_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Template
+         * @description A template as its pack gives it, in the template format: its texts in every language it has, its `$ref`,
+         *     `$param` and `$relative` substitutions as they are.
+         */
+        get: operations["get_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plugins/csv/bookings": {
         parameters: {
             query?: never;
@@ -2754,7 +2795,8 @@ export interface components {
          * PluginOut
          * @description An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the
          *     library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the
-         *     role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules. `messages`: the
+         *     role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names
+         *     of its workspace templates (`GET /v1/templates`). `messages`: the
          *     plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
          *     without loading any of its code.
          */
@@ -2773,6 +2815,8 @@ export interface components {
             field_types: string[];
             /** Rule Kinds */
             rule_kinds: string[];
+            /** Templates */
+            templates: string[];
             /** Messages */
             messages: {
                 [key: string]: string;
@@ -3790,6 +3834,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * TemplateSummaryOut
+         * @description A pack's template, in the asked locale: what a UI shows to choose one, and the parameters to ask for.
+         */
+        TemplateSummaryOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Parameters */
+            parameters: components["schemas"]["FieldDef"][];
         };
         /**
          * TimelineOut
@@ -10547,6 +10605,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_templates: {
+        parameters: {
+            query?: {
+                /** @description The language of the templates' names, descriptions and parameters, like `de` or `de-AT`; a text without it comes in English, or else in the first language its template gives. */
+                locale?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSummaryOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A pack's template, `<plugin>.<name>`, as `GET /v1/templates` lists it. */
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Unauthorized */
