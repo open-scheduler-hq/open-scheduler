@@ -5,7 +5,8 @@
  * The sample's workspaces keep Berlin time, which the timeline shows; server and browser run in UTC (one test runs the
  * browser in New York), so positions and messages don't depend on the machine. The element's bundle must be built
  * first: `just e2e` does both. A second server, with data of its own, runs streams that restart every two seconds
- * for the project `restart` (tests/restart.spec.ts).
+ * for the project `restart` (tests/restart.spec.ts). A third serves the React example (examples/react, built by
+ * `just e2e` too), which asks the first through its proxy (tests/react.spec.ts).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -17,6 +18,7 @@ import { defineConfig, devices } from '@playwright/test';
 /** The sample data's "today": its bookings lie in that week and the next. */
 const TODAY = '2026-12-16';
 const HOST_DIR = fileURLToPath(new URL('../../examples/fastapi/', import.meta.url));
+const REACT_DIR = fileURLToPath(new URL('../../examples/react/', import.meta.url));
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -34,6 +36,7 @@ function freePort(): Promise<number> {
 // Playwright loads this file again in each worker process; the environment carries the ports and database over.
 process.env.OS_E2E_PORT ??= String(await freePort());
 process.env.OS_E2E_RESTART_PORT ??= String(await freePort());
+process.env.OS_E2E_REACT_PORT ??= String(await freePort());
 if (!process.env.OS_E2E_DB) {
   const folder = mkdtempSync(join(tmpdir(), 'os-e2e-'));
   process.env.OS_E2E_DB = join(folder, 'e2e.db');
@@ -48,6 +51,7 @@ if (!process.env.OS_E2E_DB) {
 const port = process.env.OS_E2E_PORT;
 const db = process.env.OS_E2E_DB;
 const restartPort = process.env.OS_E2E_RESTART_PORT;
+const reactPort = process.env.OS_E2E_REACT_PORT;
 const restartDb = join(dirname(db), 'restart.db');
 /** Seconds the `restart` project's streams run (tests/restart.spec.ts). */
 const RESTART_MAX_AGE = 2;
@@ -86,5 +90,16 @@ export default defineConfig({
       use: { ...browser, baseURL: `http://127.0.0.1:${restartPort}` },
     },
   ],
-  webServer: [demoHost(db, port), demoHost(restartDb, restartPort, ` --stream-max-age ${RESTART_MAX_AGE}`)],
+  webServer: [
+    demoHost(db, port),
+    demoHost(restartDb, restartPort, ` --stream-max-age ${RESTART_MAX_AGE}`),
+    {
+      command: `pnpm exec vite preview --host 127.0.0.1 --port ${reactPort} --strictPort`,
+      cwd: REACT_DIR,
+      env: { OS_DEMO_URL: `http://127.0.0.1:${port}` },
+      url: `http://127.0.0.1:${reactPort}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+  ],
 });

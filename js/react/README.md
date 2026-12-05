@@ -13,7 +13,7 @@ web components of `@open-scheduler/elements`.
 ## Install
 
 ```sh
-npm install @open-scheduler/react @open-scheduler/elements \
+npm install @open-scheduler/react \
   @bryntum/core-community @bryntum/grid-community @bryntum/scheduler-community
 # for <Calendar>:
 npm install @bryntum/calendar-community

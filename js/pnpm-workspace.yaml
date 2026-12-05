@@ -3,3 +3,4 @@ packages:
   - elements
   - react
   - e2e
+  - ../examples/react

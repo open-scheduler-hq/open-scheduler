@@ -67,6 +67,11 @@ dev port="8000": build
     uv run demo-seed --fresh --db demo.db --inbox-url http://127.0.0.1:{{port}}/demo/inbox
     uv run demo-host --db demo.db --port {{port}}
 
+# Run the React example (examples/react) on http://127.0.0.1:5173 against the demo; start `just demo` first. Vite's dev
+# server reloads on every change to the example.
+react-demo: build
+    cd examples/react && pnpm exec vite --host 127.0.0.1 --port 5173 --strictPort
+
 # Run the demo on http://127.0.0.1:8000 with fresh sample data in examples/fastapi/demo.db (not secure); its webhook
 # inbox is http://127.0.0.1:8000/demo/inbox.
 demo port="8000": build

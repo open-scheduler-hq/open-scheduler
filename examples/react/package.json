@@ -1,0 +1,29 @@
+{
+  "name": "open-scheduler-react-example",
+  "private": true,
+  "version": "0.0.0",
+  "description": "@open-scheduler/react in a Vite app, against the demo host (examples/fastapi).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@bryntum/core-community": "8.0.2",
+    "@bryntum/grid-community": "8.0.2",
+    "@bryntum/scheduler-community": "8.0.2",
+    "@open-scheduler/react": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1"
+  }
+}
