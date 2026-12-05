@@ -537,6 +537,27 @@ ours for the same reason: one set of controls (Today, Back and Forward, the titl
 buttons) across the three views, with our texts, and the resource picker Calendar's Community tier doesn't have (its
 `ResourceView` and the sidebar's resource filter are paid).
 
+## The utilization strip (M5 part E)
+
+`<os-timeline>` draws utilization as a strip at the bottom of each row (Community has no `Summary` row, and an extra
+tree row would change the tree that drops and filters work on). It uses only what the ranges already use:
+
+- **The layer.** The strip is part of the row's `.os-ranges` layer that `renderRow` paints (above), so it scrolls,
+  virtualizes and repaints with the row. Every row has the layer, group rows (`bookable: false`) included, and the
+  layer covers the row (`inset: 0`) with `pointer-events: none`. Anything added to the layer by hand is gone at the
+  next `refreshRows()`, since the layer's HTML is written again: the strip is part of that HTML.
+- **`resourceMargin` as `{ start, end }`** (Community, `TimelineEventRendering`) can be set while the scheduler runs,
+  and lays the bars out again: with `{ start: 10, end: 18 }` a bar keeps its top and loses 8 px of height, so a 14 px
+  strip 2 px above the row's bottom stays clear of it. **Setting it to `null` keeps the old value**
+  (`changeResourceMargin` falls back to it): to turn the strip off, set `{ start: 10, end: 10 }`, which gives the bars
+  back their height.
+- **The hover.** The layer takes no pointer events, so the schedule tooltip's `getText` still runs over the strip,
+  with the time-axis cell as the event's target, and over group rows. Because the tip's content is made again only
+  when the rounded date or the resource changes, it can't tell the strip's band from the rest of the row: with the
+  strip on, the text over any free space of a row adds the bucket's line, and a group row's text is its group's.
+- **Rows are wider than the viewport.** A row's element spans the whole time axis (with infinite scroll, thousands of
+  pixels to the left): positions come from `getCoordinateFromDate`, as for the ranges, never from the row's box.
+
 ## Where to look things up
 
 - API docs: <https://bryntum.com/docs/> (for example
@@ -573,3 +594,4 @@ buttons) across the three views, with our texts, and the resource picker Calenda
 | 2026-12-05 | 8.0.2 | M5 part C: regrouping with `resourceStore.loadDataAsync`; the filter reapplied after live changes; filtered-out records in `getById`, `allRecords` and `traverse`; `expandAll`/`collapseAll`; a live move of a booking to another resource | Playwright against the demo host (`globalThis.bryntum.query`) and the end-to-end suite, headless Chromium | **All pass.** Found: `removeUnassignedEvent` removed a booking moved to another resource in other windows when its stale assignment went first (since M3); adding the new one first throws `Duplicate assignment` after a drag (the review found it), so the flag is off while a bar's rows change |
 | 2026-12-05 | 8.0.2 | M5 part D spike: Calendar Community in a shadow root with thin and full CSS; day, week, month, year and agenda (`range: 'month'`); async `beforeDragMoveEnd`, `beforeDragResizeEnd` and `beforeDragCreateEnd`; `beforeAutoCreate` from a drag and a double-click; an event with two assignments; all-day drags; `eventMenu`, `eventTooltip`; Grid Community's `sort`, `filterBar` with `filterable` functions beside a store filter, `cellMenu`, the header menu, filters on added and changed rows | Throwaway page built with Vite from the installed packages, headless Chromium (Playwright 1.65) | **All as in "Calendar and Grid (M5 part D)".** Found: `beforeAutoCreate` also starts a drag-create, and vetoing it stops drawing; Calendar's tooltip shows on click; Grid's filters skip added and changed rows unless told to reapply |
 | 2026-12-05 | 8.0.2 | M5 part D: `<os-calendar>` and `<os-list>` in the demo; Calendar's `eventRenderer` in `modeDefaults` returning a DomConfig, `eventTooltip`'s `renderer` and tools, `listRangeMenu: null`, `allDay` for whole days, `weekStartDay`; Grid's FilterBar with our filter and live rows; drags refused and accepted, drawing, a change during a drag (412) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a returned string is HTML-encoded; the tooltip's Delete removes the record without the server; the agenda's gear changes its range; a timed entry of whole days shows as a block in each day |
+| 2026-12-05 | 8.0.2 | M5 part E spike: `resourceMargin` set to `{ start: 10, end: 18 }`, `null` and `{ start: 10, end: 10 }` at runtime; a 14 px child at the bottom of every row's `.os-ranges` layer, group rows included; the schedule tooltip's `getText` over it and over a group row; `refreshRows()` after it | Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as in "The utilization strip (M5 part E)".** Found: `null` keeps the old margin; the tip's text isn't asked again within a row unless the time changes |
