@@ -6,6 +6,8 @@ import {
   type Booking,
   type BookingType,
   createApiClient,
+  type Series,
+  type SeriesWrite,
   type Timeline,
   TimelineController,
 } from '@open-scheduler/core';
@@ -89,6 +91,46 @@ export function storedBooking(extra: Partial<Booking> = {}): Booking {
     recurrence_id: null,
     ...extra,
   };
+}
+
+export const S1 = 's-1';
+
+/** Weekly on Mondays, 4 times, from Monday 2027-01-25 09:00 Berlin, on the microscope. */
+export function storedSeries(extra: Partial<Series> = {}): Series {
+  const {
+    id: _id,
+    status: _status,
+    series_id: _s,
+    recurrence_id: _r,
+    ...template
+  } = storedBooking({
+    start: '2027-01-25T08:00:00Z',
+    end: '2027-01-25T10:00:00Z',
+  });
+  return {
+    ...template,
+    id: S1,
+    rule: 'FREQ=WEEKLY;COUNT=4;BYDAY=MO',
+    time_zone: 'Europe/Berlin',
+    excluded: [],
+    ...extra,
+  };
+}
+
+/** A series write's answer: the series and an occurrence for each start (UTC times, two hours long). */
+export function seriesWrite(starts: readonly string[], extra: Partial<SeriesWrite> = {}): SeriesWrite {
+  const series = storedSeries();
+  const bookings = starts.map((start, index) => ({
+    ...storedBooking({
+      id: `${series.id}-b${index}`,
+      start,
+      end: new Date(new Date(start).getTime() + 2 * 3_600_000).toISOString(),
+      series_id: series.id,
+      recurrence_id: start,
+    }),
+    warnings: [],
+  }));
+  return { ...series, bookings, skipped: [], ...extra };
 }
 
 export function formRead(extra: Partial<Timeline> = {}): Timeline {

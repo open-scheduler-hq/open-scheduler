@@ -161,6 +161,12 @@ const UI = [
   'ui.form.changed_elsewhere',
   'ui.form.read_only',
   'ui.form.no_types',
+  'ui.form.series_date',
+  'ui.form.series_day',
+  'ui.form.series_dates',
+  'ui.form.series_more',
+  'ui.form.series_skipped',
+  'ui.form.series_rejected',
 ];
 
 const SAMPLE_PARAMS = {
@@ -204,6 +210,8 @@ const SAMPLE_PARAMS = {
   max_years: 3,
   remaining: 22,
   hasPeriod: 'yes',
+  dates: ['May 4, 2027', 'May 11, 2027'],
+  date: 'May 4, 2027',
 };
 
 describe('labels', () => {

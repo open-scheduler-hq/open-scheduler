@@ -147,5 +147,11 @@
   "ui.form.back_to_approval": "Beim Speichern geht diese Buchung erneut zur Genehmigung.",
   "ui.form.changed_elsewhere": "Jemand anderes hat diese Buchung inzwischen geändert. Sie zeigt jetzt deren Stand mit Ihren Änderungen: Prüfen Sie sie und speichern Sie erneut.",
   "ui.form.read_only": "Sie können diese Buchung nicht ändern.",
-  "ui.form.no_types": "Dieser Arbeitsbereich hat noch keine Buchungsarten."
+  "ui.form.no_types": "Dieser Arbeitsbereich hat noch keine Buchungsarten.",
+  "ui.form.series_date": "{start, date, medium}, {start, time, short}",
+  "ui.form.series_day": "{start, date, medium}",
+  "ui.form.series_dates": "{count, plural, one {Ergibt eine Buchung} other {Ergibt # Buchungen}}: {dates}",
+  "ui.form.series_more": "{count, plural, one {eine weitere} other {# weitere}}",
+  "ui.form.series_skipped": "{date} wird übersprungen: {reason}",
+  "ui.form.series_rejected": "{date}: {reason}"
 }

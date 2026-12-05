@@ -341,7 +341,7 @@ export class OsBookingForm extends HTMLElement {
     const model = this.#model;
     if (model?.state !== 'ready' || model.readOnly || model.saving || !model.complete || !model.changed) return;
     const result = await model.save();
-    if (result.ok) {
+    if (result.ok && 'booking' in result) {
       emit(this, 'os-booking-saved', { booking: result.booking, warnings: result.warnings, created: result.created });
     }
   }

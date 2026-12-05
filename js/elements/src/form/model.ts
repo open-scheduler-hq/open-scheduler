@@ -11,6 +11,7 @@ import {
   type BookingWrite,
   browserZone,
   changedPatch,
+  changesSchedule,
   createInput,
   type Draft,
   defaultBookedFor,
@@ -24,6 +25,7 @@ import {
   makerAllowed,
   networkProblem,
   newDraft,
+  type OnConflict,
   type PickerValue,
   type Problem,
   ProblemError,
@@ -33,11 +35,24 @@ import {
   problemFromResponse,
   type Quota,
   type RemoveResult,
+  type Repeat,
   rebaseDraft,
+  repeatOf,
+  repeatProblem,
+  type Series,
+  type SeriesAction,
+  type SeriesInput,
+  type SeriesPatch,
+  type SeriesResult,
+  type SeriesWrite,
   type StatusAction,
   type StatusResult,
+  sameRepeat,
   seesPrivate,
+  seriesInput,
+  seriesPatch,
   storedDraft,
+  storedSeriesDraft,
   switchType,
   type Timeline,
   type TimelineController,
@@ -52,8 +67,22 @@ import { allOverridable } from './feedback';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
+/** A check's answer: for the booking, or for the series a new booking that repeats would make (spec §7.2). */
+type Checked =
+  | { readonly series: false; readonly result: EditResult }
+  | { readonly series: true; readonly result: SeriesResult };
+
+/** A series as stored: without a write's `bookings` and `skipped`. */
+function plainSeries(series: Series | SeriesWrite): Series {
+  if (!('bookings' in series)) return series;
+  const { bookings: _bookings, skipped: _skipped, ...plain } = series;
+  return plain;
+}
+
 /** A button of the form besides Save and Close (spec §4.6). */
 export type FormAction = StatusAction | 'delete';
+/** A series' button (spec §7.3). */
+export type FormSeriesAction = StatusAction | 'delete';
 
 /** A write's answer as stored: without the write's `warnings` and `usage`. */
 function storedOf(write: BookingWrite): Booking {
@@ -64,6 +93,8 @@ function storedOf(write: BookingWrite): Booking {
 /** What a form starts from: the booking to edit, or what to fill a new one with (spec §4.1). */
 export interface FormInit {
   readonly bookingId?: string;
+  /** A series to edit (spec §7.3); it wins over `bookingId`. */
+  readonly seriesId?: string;
   readonly bookingTypeId?: string;
   /** The resources, each with its amount; an amount left out takes the type's default. */
   readonly resources?: readonly { readonly resourceId: string; readonly amount?: number | null }[];
@@ -96,6 +127,7 @@ export type ForChoice =
 /** A save's answer: `created` tells a new booking from an edit. */
 export type SaveResult =
   | (Extract<EditResult, { ok: true }> & { created: boolean })
+  | { ok: true; series: SeriesWrite; created: boolean }
   | Extract<EditResult, { ok: false }>;
 
 export class FormModel {
@@ -112,6 +144,18 @@ export class FormModel {
   allowed: readonly BookingAction[] = [];
   /** The last check's answer for the draft as it is (spec §4.5); undefined until one answers after a change. */
   check: EditResult | undefined;
+  /** The last check's answer for the series (spec §7.2): a new booking that repeats, or a series' changes. */
+  seriesCheck: SeriesResult | undefined;
+  /** The repeat choice (spec §7.2): none for a booking. */
+  repeat: Repeat = { kind: 'none' };
+  /** What a series write does about dates that are refused: `fail` saves nothing, `skip` leaves them out. */
+  onConflict: OnConflict = 'fail';
+  /** The series the form edits (spec §7.3), as stored; undefined for a booking. */
+  storedSeries: Series | undefined;
+  /** The stored series' rule as a choice: a rule is sent only when the choice gives another. */
+  #storedRepeat: Repeat = { kind: 'none' };
+  /** Whether the user sees the series' private fields: an occurrence in the read says so, or they made it here. */
+  #seriesSeesPrivate = false;
   /** Whether a check waits or runs. */
   checking = false;
   /** The workspace's quotas by id, read once, when a check's answer first uses one (spec §4.5). */
@@ -138,8 +182,8 @@ export class FormModel {
     this.#options = options;
     this.#now = options.now ?? (() => new Date());
     this.#checks = scheduleDryRun(
-      (signal) => this.#send({ dryRun: true, signal }),
-      (result) => this.#answered(result),
+      (signal) => this.#checkNow(signal),
+      (checked) => this.#answered(checked),
       options.checkDelay ?? 400,
     );
   }
@@ -167,19 +211,19 @@ export class FormModel {
   async load(): Promise<void> {
     const { init } = this.#options;
     try {
+      if (init.seriesId !== undefined) {
+        await this.#loadSeries(init.seriesId);
+        this.state = 'ready';
+        this.#recheck();
+        this.#changed();
+        return;
+      }
       let read = this.#options.timeline;
       let fetched: Booking | undefined;
       if (init.bookingId !== undefined && !read?.bookings.some((booking) => booking.id === init.bookingId)) {
         fetched = await this.#fetch(init.bookingId);
       }
-      if (!read) {
-        const day = fetched ? new Date(fetched.start) : (init.start ?? this.#now());
-        const shown = this.controller.toDisplay(day);
-        const from = new Date(shown.getFullYear(), shown.getMonth(), shown.getDate());
-        await this.controller.load(from, new Date(from.getTime() + DAY_MS));
-        read = this.controller.timeline;
-      }
-      if (!read) throw new ProblemError(networkProblem(new Error('no timeline')));
+      read ??= await this.#readDay(fetched ? new Date(fetched.start) : (init.start ?? this.#now()));
       this.#read = read;
       const inRead = read.bookings.find((booking) => booking.id === init.bookingId);
       this.#inRead = inRead !== undefined;
@@ -193,6 +237,66 @@ export class FormModel {
       this.state = 'failed';
     }
     this.#changed();
+  }
+
+  /** The timeline for the day of `day`, read by the controller (spec §4.2). */
+  async #readDay(day: Date): Promise<Timeline> {
+    const shown = this.controller.toDisplay(day);
+    const from = new Date(shown.getFullYear(), shown.getMonth(), shown.getDate());
+    await this.controller.load(from, new Date(from.getTime() + DAY_MS));
+    const read = this.controller.timeline;
+    if (!read) throw new ProblemError(networkProblem(new Error('no timeline')));
+    return read;
+  }
+
+  /**
+   * Loads a series to edit (spec §7.3), and the timeline for its first day when there's none. Its private fields show
+   * when the read lists one of its occurrences with `view_private` (M5 part B's ruling).
+   */
+  async #loadSeries(id: string): Promise<void> {
+    const answer = await this.controller.getSeries(id);
+    if (!answer.ok) throw new ProblemError(answer.problem);
+    const read = this.#read ?? this.#options.timeline ?? (await this.#readDay(new Date(answer.series.start)));
+    this.#read = read;
+    const occurrence = read.bookings.find((booking) => booking.series_id === id);
+    this.#seriesSeesPrivate = occurrence !== undefined && (read.allowed[occurrence.id] ?? []).includes('view_private');
+    this.stored = undefined;
+    this.allowed = [];
+    this.#inRead = false;
+    this.#showSeries(answer.series);
+  }
+
+  /** "Edit the series" on an occurrence (spec §7.3): the form loads its series instead. */
+  async editSeries(): Promise<void> {
+    const id = this.occurrenceOf;
+    if (id === undefined) return;
+    this.#checks.cancel();
+    this.checking = false;
+    this.state = 'loading';
+    this.#changed();
+    try {
+      await this.#loadSeries(id);
+      this.state = 'ready';
+      this.#recheck();
+    } catch (error) {
+      this.problem = error instanceof ProblemError ? error.problem : networkProblem(error);
+      this.state = 'failed';
+    }
+    this.#changed();
+  }
+
+  /** The form shows `series` as stored, with nothing to save. */
+  #showSeries(series: Series | SeriesWrite): void {
+    const plain = plainSeries(series);
+    this.storedSeries = plain;
+    this.#draft = storedSeriesDraft(plain);
+    this.repeat = repeatOf(plain.rule, new Date(plain.start), plain.time_zone);
+    this.#storedRepeat = this.repeat;
+    this.saveProblem = undefined;
+    this.check = undefined;
+    this.seriesCheck = undefined;
+    this.deleted = false;
+    this.revision += 1;
   }
 
   async #fetch(id: string): Promise<Booking> {
@@ -260,12 +364,14 @@ export class FormModel {
    */
   get readOnly(): boolean {
     if (this.#options.readOnly || this.deleted) return true;
+    if (this.storedSeries) return !this.#seriesAllowed(this.storedSeries.id).includes('update');
     if (!this.stored) return !this.actions.includes('book');
     return !this.#inRead || !this.allowed.includes('update');
   }
 
   /** The private field keys the user can't see: an existing booking's, without `view_private` (spec §4.3 item 6). */
   get hidden(): ReadonlySet<string> {
+    if (this.storedSeries) return new Set(this.#seriesSeesPrivate ? [] : privateKeys(this.type));
     if (!this.stored || this.allowed.includes('view_private')) return new Set();
     return new Set(privateKeys(this.type));
   }
@@ -305,6 +411,7 @@ export class FormModel {
   }
 
   setType(id: string): void {
+    if (this.storedSeries) return; // a series keeps its type (spec §7.3)
     const to = this.types.find((type) => type.id === id);
     if (!to || to.id === this.draft.bookingTypeId) return;
     this.#set(switchType(this.draft, to, this.#workspaceZone));
@@ -395,6 +502,7 @@ export class FormModel {
    * that waits (spec §4.3 item 5).
    */
   get showConfirm(): boolean {
+    if (this.storedSeries) return false; // a series' patch has no status: Approve confirms it (part B's ruling)
     if (this.readOnly || this.type?.approval !== 'required' || !this.actions.includes('approve')) return false;
     return !this.stored || this.stored.status === 'requested' || this.backToApproval || this.draft.confirm;
   }
@@ -448,6 +556,82 @@ export class FormModel {
     return actions;
   }
 
+  /** Whether the form edits a series (spec §7.3). */
+  get isSeries(): boolean {
+    return this.storedSeries !== undefined;
+  }
+
+  /** The series of the occurrence the form shows (spec §7.3); undefined for anything else. */
+  get occurrenceOf(): string | undefined {
+    return this.storedSeries ? undefined : (this.stored?.series_id ?? undefined);
+  }
+
+  /** Whether the Repeat section shows: for a new booking and for a series (spec §7.2). */
+  get showRepeat(): boolean {
+    return this.isSeries || !this.stored;
+  }
+
+  /** Whether the form writes a series: a series, or a new booking that repeats. */
+  get #repeats(): boolean {
+    return this.isSeries || (!this.stored && this.repeat.kind !== 'none');
+  }
+
+  /** The zone the rule's days are in: the series', or the workspace's for a new one (the server's default). */
+  get seriesZone(): string {
+    return this.storedSeries?.time_zone ?? this.#workspaceZone;
+  }
+
+  /** What's wrong with the repeat choice before the server is asked, as a message code. */
+  get repeatProblem(): string | undefined {
+    return this.showRepeat ? repeatProblem(this.repeat, this.draft.start, this.seriesZone) : undefined;
+  }
+
+  /** Whether saving changes the series' schedule, which ends it and starts a new one (spec §7.3). */
+  get scheduleNote(): boolean {
+    return this.isSeries && this.repeatProblem === undefined && changesSchedule(this.seriesChanges());
+  }
+
+  /** The series' buttons (spec §7.3), as `series_allowed` allows them; Decline goes with Approve. */
+  get seriesActions(): readonly FormSeriesAction[] {
+    const series = this.storedSeries;
+    if (!series || this.#options.readOnly || this.deleted) return [];
+    const allowed = this.#seriesAllowed(series.id);
+    const actions: FormSeriesAction[] = ['approve', 'decline', 'cancel', 'delete'];
+    return actions.filter((action) => allowed.includes(action === 'decline' ? 'approve' : action));
+  }
+
+  /**
+   * What the user may do with a series: what the controller knows (its last load, and its writes since), else the
+   * read the form was given, a view's whose controller may not have loaded it (spec §7.1).
+   */
+  #seriesAllowed(id: string): readonly SeriesAction[] {
+    const known = this.controller.seriesAllowed(id);
+    return known.length > 0 ? known : (this.#read?.series_allowed?.[id] ?? []);
+  }
+
+  setRepeat(repeat: Repeat): void {
+    if (this.storedSeries && repeat.kind === 'none') return; // a series keeps repeating
+    this.repeat = repeat;
+    this.#set(this.draft);
+  }
+
+  setOnConflict(mode: OnConflict): void {
+    this.onConflict = mode;
+    this.#set(this.draft);
+  }
+
+  /** The body a new booking that repeats sends. */
+  seriesBody(): SeriesInput {
+    return seriesInput(this.draft, this.repeat, this.onConflict, this.hidden);
+  }
+
+  /** The body a series' changes send: what changed (spec §7.3). */
+  seriesChanges(): SeriesPatch {
+    const series = this.storedSeries;
+    if (!series) throw new Error('Only a series has series changes.');
+    return seriesPatch(this.draft, this.repeat, series, this.#storedRepeat, this.onConflict, this.hidden);
+  }
+
   /** The body a new booking sends. */
   input(): BookingInput {
     return createInput(this.draft, this.hidden);
@@ -469,6 +653,7 @@ export class FormModel {
   /** Drops the last answer, and checks the draft again in a moment when it's complete and has changes (spec §4.5). */
   #recheck(): void {
     this.check = undefined;
+    this.seriesCheck = undefined;
     if (this.state === 'ready' && !this.readOnly && this.complete && this.changed) {
       this.checking = true;
       this.#checks.schedule();
@@ -478,9 +663,22 @@ export class FormModel {
     }
   }
 
-  #answered(result: EditResult): void {
-    this.check = result;
+  /** A check of what the form would save: the series when it writes one, else the booking. */
+  async #checkNow(signal: AbortSignal): Promise<Checked> {
+    return this.#repeats
+      ? { series: true, result: await this.#sendSeries({ dryRun: true, signal }) }
+      : { series: false, result: await this.#send({ dryRun: true, signal }) };
+  }
+
+  #answered(checked: Checked): void {
     this.checking = false;
+    if (checked.series) {
+      this.seriesCheck = checked.result;
+      this.#changed();
+      return;
+    }
+    const result = checked.result;
+    this.check = result;
     this.#changed();
     if (result.ok && result.booking.usage?.length && !this.#quotasAsked) void this.#readQuotas();
   }
@@ -513,20 +711,33 @@ export class FormModel {
       : this.controller.create(this.input(), options);
   }
 
-  /** Whether the draft can be saved: a type, a resource, times in order, the required fields (spec §4.5). */
+  /**
+   * Whether the draft can be saved: a type, a resource, times in order, the required fields (spec §4.5), and a repeat
+   * choice with nothing wrong (spec §7.2).
+   */
   get complete(): boolean {
-    return isComplete(this.draft, this.type, this.hidden);
+    return isComplete(this.draft, this.type, this.hidden) && this.repeatProblem === undefined;
   }
 
-  /** Whether there's anything to save: always for a new booking; for an edit, a change. */
+  /** Whether there's anything to save: always for a new booking; for an edit or a series, a change. */
   get changed(): boolean {
+    if (this.storedSeries) return Object.keys(this.seriesChanges()).some((key) => key !== 'on_conflict');
     return !this.stored || Object.keys(this.patch()).length > 0;
+  }
+
+  /** A new series, or a series' changes on the version the form shows. */
+  #sendSeries(options: WriteOptions): Promise<SeriesResult> {
+    const series = this.storedSeries;
+    return series
+      ? this.controller.updateSeries(series.id, this.seriesChanges(), { ...options, version: series.version })
+      : this.controller.createSeries(this.seriesBody(), options);
   }
 
   /** Creates the booking, or sends an edit's changes (spec §4.4). */
   async save(): Promise<SaveResult> {
     this.#checks.cancel();
     this.checking = false;
+    if (this.#repeats) return this.#saveSeries();
     const stored = this.stored;
     const sentFields = this.draft.fields;
     const sending = this.#send({});
@@ -549,6 +760,99 @@ export class FormModel {
     }
     this.#changed();
     return result.ok ? { ...result, created: !stored } : result;
+  }
+
+  /** Creates the series, or sends its changes (spec §7.3); the form then holds the series, a new one after a schedule
+   * change. */
+  async #saveSeries(): Promise<SaveResult> {
+    const stored = this.storedSeries;
+    const type = this.type;
+    const sentFields = this.draft.fields;
+    const sending = this.#sendSeries({});
+    this.saving = true;
+    this.#changed();
+    const result = await sending;
+    this.saving = false;
+    if (result.ok) {
+      // Its maker sees its private fields, unless the answer hides what was sent (as for a booking).
+      if (!stored) this.#seriesSeesPrivate = seesPrivate(type, sentFields, result.series.fields);
+      this.#showSeries(result.series);
+    } else if (stored && result.problem.status === 412) {
+      this.saveProblem = await this.#rebaseSeries(stored);
+      this.#recheck();
+    } else {
+      this.saveProblem = result.problem;
+    }
+    this.#changed();
+    return result.ok ? { ok: true, series: result.series, created: !stored } : result;
+  }
+
+  /** After a 412 on a series: its new version, with the user's changes on top (as `#rebase` for a booking). */
+  async #rebaseSeries(stored: Series): Promise<Problem> {
+    const answer = await this.controller.getSeries(stored.id);
+    if (!answer.ok) return answer.problem;
+    const theirs = answer.series;
+    const theirRepeat = repeatOf(theirs.rule, new Date(theirs.start), theirs.time_zone);
+    this.#draft = rebaseDraft(this.draft, storedSeriesDraft(stored), storedSeriesDraft(theirs));
+    if (sameRepeat(this.repeat, this.#storedRepeat)) this.repeat = theirRepeat;
+    this.#storedRepeat = theirRepeat;
+    this.storedSeries = theirs;
+    this.revision += 1;
+    return localProblem('ui.form.changed_elsewhere', 412);
+  }
+
+  /** Approves, declines or cancels the series' occurrences that haven't started (spec §7.3). */
+  async actSeries(action: StatusAction, comment?: string): Promise<SeriesResult> {
+    const stored = this.#editingSeries();
+    this.#checks.cancel();
+    this.checking = false;
+    this.saving = true;
+    this.#changed();
+    const send = {
+      approve: () => this.controller.approveSeries(stored.id, comment, { version: stored.version }),
+      decline: () => this.controller.declineSeries(stored.id, comment, { version: stored.version }),
+      cancel: () => this.controller.cancelSeries(stored.id, comment, { version: stored.version }),
+    }[action];
+    const result = await send();
+    this.saving = false;
+    if (result.ok) this.#showSeries(result.series);
+    else await this.#seriesFailed(stored, result.problem);
+    this.#changed();
+    return result;
+  }
+
+  /** Deletes the series' occurrences that haven't started, and the series (spec §7.3); the form then only shows it. */
+  async removeSeries(): Promise<RemoveResult> {
+    const stored = this.#editingSeries();
+    this.#checks.cancel();
+    this.checking = false;
+    this.saving = true;
+    this.#changed();
+    const result = await this.controller.removeSeries(stored.id, { version: stored.version });
+    this.saving = false;
+    if (result.ok) {
+      this.deleted = true;
+      this.seriesCheck = undefined;
+      this.saveProblem = undefined;
+    } else {
+      await this.#seriesFailed(stored, result.problem);
+    }
+    this.#changed();
+    return result;
+  }
+
+  async #seriesFailed(stored: Series, problem: Problem): Promise<void> {
+    if (problem.status !== 412) {
+      this.saveProblem = problem;
+      return;
+    }
+    this.saveProblem = await this.#rebaseSeries(stored);
+    this.#recheck();
+  }
+
+  #editingSeries(): Series {
+    if (!this.storedSeries) throw new Error('The form shows no series.');
+    return this.storedSeries;
   }
 
   /** The form shows `booking` as stored, with nothing to save. */

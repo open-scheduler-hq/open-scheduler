@@ -3,7 +3,16 @@
  * custom field it's about or above the buttons; the conflicts, with the other bookings the user may see; the warnings;
  * and what the booking uses of each quota, with what it leaves when the user may see that.
  */
-import type { EditResult, Problem, Quota, Timeline, Translator, Usage } from '@open-scheduler/core';
+import type {
+  EditResult,
+  Problem,
+  Quota,
+  RejectedOccurrence,
+  SeriesResult,
+  Timeline,
+  Translator,
+  Usage,
+} from '@open-scheduler/core';
 
 export interface FeedbackLine {
   readonly tone: 'error' | 'warning' | 'info';
@@ -50,6 +59,66 @@ export function feedbackLines(result: EditResult | undefined, context: FeedbackC
     if (line) lines.push(line);
   }
   return lines;
+}
+
+export interface SeriesFeedbackContext extends FeedbackContext {
+  /** The type books whole or half days: the dates show without a time. */
+  readonly days: boolean;
+}
+
+/** How many dates a line names before it says how many more (M5 part B's ruling). */
+const SHOWN_DATES = 12;
+
+/**
+ * The lines for a series check's or save's answer (M5 spec §7.2): the dates it makes, each skipped date with its
+ * reason, each occurrence's warnings once; after a `series.rejected`, each refused date with its reason; any other
+ * refusal as for a booking.
+ */
+export function seriesLines(result: SeriesResult | undefined, context: SeriesFeedbackContext): FeedbackLine[] {
+  if (!result) return [];
+  const { translator } = context;
+  const when = (start: string) => translator.t(context.days ? 'ui.form.series_day' : 'ui.form.series_date', { start });
+  const more = (count: number) => translator.t('ui.form.series_more', { count });
+  const each = (occurrences: readonly RejectedOccurrence[], code: string): string[] => {
+    const texts = occurrences
+      .slice(0, SHOWN_DATES)
+      .map((occurrence) =>
+        translator.t(code, { date: when(occurrence.start), reason: reason(occurrence, translator) }),
+      );
+    return occurrences.length > SHOWN_DATES ? [...texts, more(occurrences.length - SHOWN_DATES)] : texts;
+  };
+  if (!result.ok) {
+    const { problem } = result;
+    if (problem.code !== 'series.rejected') return problemLines(problem, context);
+    const refused = each(problem.occurrences ?? [], 'ui.form.series_rejected');
+    return [translator.formatProblem(problem), ...refused].map((text) => ({ tone: 'error', text }));
+  }
+  const { bookings, skipped } = result.series;
+  const dates = bookings.slice(0, SHOWN_DATES).map((booking) => when(booking.start));
+  if (bookings.length > SHOWN_DATES) dates.push(more(bookings.length - SHOWN_DATES));
+  const lines: FeedbackLine[] = [
+    { tone: 'info', text: translator.t('ui.form.series_dates', { count: bookings.length, dates }) },
+  ];
+  for (const text of each(skipped, 'ui.form.series_skipped')) lines.push({ tone: 'warning', text });
+  const warned = new Set<string>();
+  for (const booking of bookings) {
+    for (const warning of booking.warnings ?? []) {
+      const text = translator.t(warning.code, warning.params ?? {});
+      if (warned.has(text)) continue;
+      warned.add(text);
+      lines.push({ tone: 'warning', text });
+    }
+  }
+  return lines;
+}
+
+/** Why an occurrence was refused, in one line: its rule items, else its problem. */
+function reason(occurrence: RejectedOccurrence, translator: Translator): string {
+  const { problem } = occurrence;
+  if (problem.errors?.length) {
+    return problem.errors.map((item) => translator.t(item.code, item.params ?? {}, item.path ?? [])).join(' ');
+  }
+  return translator.t(problem.code, problem.params ?? {});
 }
 
 function problemLines(problem: Problem, context: FeedbackContext): FeedbackLine[] {

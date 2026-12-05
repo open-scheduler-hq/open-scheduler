@@ -2,11 +2,29 @@
  * What a check's answer shows (M5 spec §4.5): refusals under their fields or above the buttons, the conflicts, the
  * warnings, what the booking uses of each quota; and when "Save anyway" and "Send request" show.
  */
-import { createTranslator, type EditResult, type Problem, type Quota } from '@open-scheduler/core';
+import {
+  createTranslator,
+  type EditResult,
+  type Problem,
+  type Quota,
+  type RejectedOccurrence,
+} from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { allOverridable, feedbackLines } from '../src/form/feedback';
+import { allOverridable, feedbackLines, seriesLines } from '../src/form/feedback';
 import { FormModel } from '../src/form/model';
-import { ANA, B1, BEN, fakeController, formRead, json, LAB, LEAVE, SCOPE, storedBooking } from './form-fixtures';
+import {
+  ANA,
+  B1,
+  BEN,
+  fakeController,
+  formRead,
+  json,
+  LAB,
+  LEAVE,
+  SCOPE,
+  seriesWrite,
+  storedBooking,
+} from './form-fixtures';
 
 const NOW = () => new Date('2027-01-18T07:12:00Z');
 const translator = createTranslator('en', { timeZone: 'Europe/Berlin' });
@@ -219,5 +237,89 @@ describe('the form’s answer to a check', () => {
     model.setDescription('Longer');
     await vi.advanceTimersByTimeAsync(400);
     expect([model.backToApproval, model.showConfirm, model.saveLabel]).toEqual([true, true, 'ui.form.request']);
+  });
+});
+
+describe('seriesLines (M5 spec §7.2)', () => {
+  const weekly = (n: number) =>
+    Array.from({ length: n }, (_, i) => new Date(Date.UTC(2027, 0, 25 + 7 * i, 8)).toISOString());
+
+  it('lists the dates a series makes, in the display zone', () => {
+    const lines = seriesLines({ ok: true, series: seriesWrite(weekly(3)) }, { ...context, days: false });
+    expect(lines).toEqual([
+      { tone: 'info', text: 'Makes 3 bookings: Jan 25, 2027, 9:00 AM, Feb 1, 2027, 9:00 AM, and Feb 8, 2027, 9:00 AM' },
+    ]);
+  });
+
+  it('lists at most 12 dates, then how many more; days only for a type of whole days', () => {
+    const [line] = seriesLines({ ok: true, series: seriesWrite(weekly(14)) }, { ...context, days: true });
+    expect(line?.text).toMatch(/^Makes 14 bookings: Jan 25, 2027, Feb 1, 2027, .*Apr 12, 2027, and 2 more$/);
+    expect(line?.text).not.toMatch(/AM/);
+  });
+
+  it('names each skipped date with its reason', () => {
+    const skipped = [
+      {
+        recurrence_id: '2027-02-01T08:00:00Z',
+        start: '2027-02-01T08:00:00Z',
+        end: '2027-02-01T10:00:00Z',
+        problem: { status: 409, code: 'booking.conflict', detail: 'x', params: {} },
+      },
+    ];
+    const lines = seriesLines({ ok: true, series: seriesWrite(weekly(2), { skipped }) }, { ...context, days: false });
+    expect(lines.map((line) => line.tone)).toEqual(['info', 'warning']);
+    expect(lines[1]?.text).toBe(`Feb 1, 2027, 9:00 AM is skipped: ${translator.t('booking.conflict')}`);
+  });
+
+  it('after a refusal, names each refused date with its reason, the rule’s items too', () => {
+    const occurrence = (start: string, problem: RejectedOccurrence['problem']) => ({
+      recurrence_id: start,
+      start,
+      end: start,
+      problem,
+    });
+    const lines = seriesLines(
+      {
+        ok: false,
+        reload: false,
+        problem: {
+          status: 409,
+          title: 'x',
+          code: 'series.rejected',
+          detail: 'x',
+          params: { count: 2 },
+          occurrences: [
+            occurrence('2027-02-01T08:00:00Z', { status: 409, code: 'booking.conflict', detail: 'x', params: {} }),
+            occurrence('2027-02-08T08:00:00Z', {
+              status: 422,
+              code: 'validation_failed',
+              detail: 'x',
+              params: {},
+              errors: [{ code: 'booking.too_short', path: ['end'], params: { min: 'PT1H' } }],
+            }),
+          ],
+        },
+      },
+      { ...context, days: false },
+    );
+    expect(lines.map((line) => line.tone)).toEqual(['error', 'error', 'error']);
+    expect(lines[0]?.text).toBe(translator.t('series.rejected', { count: 2 }));
+    expect(lines[1]?.text).toBe(`Feb 1, 2027, 9:00 AM: ${translator.t('booking.conflict')}`);
+    expect(lines[2]?.text).toBe(`Feb 8, 2027, 9:00 AM: ${translator.t('booking.too_short', { min: 'PT1H' }, ['end'])}`);
+  });
+
+  it('gives any other refusal as the booking form does, and each warning once', () => {
+    const invalid = refused({ code: 'series.invalid_rule', status: 422, errors: [] });
+    if (invalid.ok) throw new Error('a refusal');
+    const lines = seriesLines(invalid, {
+      ...context,
+      days: false,
+    });
+    expect(lines).toHaveLength(1);
+    const warned = seriesWrite(weekly(2));
+    for (const booking of warned.bookings)
+      booking.warnings = [{ code: 'rule.max_away', params: {}, overridden: false }];
+    const ok = seriesLines({ ok: true, series: warned }, { ...context, days: false });
+    expect(ok.filter((line) => line.tone === 'warning')).toHaveLength(1);
   });
 });
