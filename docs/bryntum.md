@@ -617,6 +617,12 @@ tree row would change the tree that drops and filters work on). It uses only wha
   The dark files set their variables on `:root:not(.b-nothing), :host(:not(.b-nothing))`; ours sit on a plain
   `:host`, so they never compete. In the dark theme an element paints its own background (`--os-background`), since a
   page's text color and background would otherwise show through; a page's own rule on the element still wins.
+- **Narrow elements.** Grid's `TreeColumn` sets `minWidth: 150`, so a `width` under it is ignored: the timeline's
+  name column sets `minWidth` to its narrow width (120 px). A `ResizeObserver` on the shadow root's frame switches
+  the column width, the toolbar and the list's columns; CSS container queries would do the CSS part, but
+  `container-type: inline-size` gives a shrink-to-fit host a width of 0. Bryntum draws only the bars in view, and a
+  week at 100 px a day shows about two days on a phone, so a test that needs a bar scrolls one into view first
+  (`scheduler.scrollEventIntoView(record, { animate: false })`).
 
 ## Where to look things up
 

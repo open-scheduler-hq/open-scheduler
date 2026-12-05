@@ -38,6 +38,7 @@ import { applyBryntumLocale } from '../bryntum-locale';
 import { askComment } from '../comment';
 import { openDialog } from '../dialog';
 import { emit } from '../events';
+import { Narrow } from '../narrow';
 import type { HeaderSource } from '../options';
 import { dialogTexts, MENU_ITEMS } from '../status';
 import { parseTheme, showTheme, type Theme } from '../theme';
@@ -95,6 +96,8 @@ export class OsBookingForm extends HTMLElement {
 
   readonly #root: ShadowRoot;
   readonly #frame: HTMLFormElement;
+  /** Watches the form's width while it's on a page (M5 spec §16.1). */
+  #narrow: Narrow | undefined;
   #getHeaders: HeaderSource | undefined;
   #registry: Registry = defaultRegistry;
   #draft: FormDraft | undefined;
@@ -193,12 +196,15 @@ export class OsBookingForm extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    this.#narrow ??= new Narrow(this.#frame, (narrow) => this.#frame.classList.toggle('os-narrow', narrow));
     for (const name of ['getHeaders', 'registry', 'draft', 'context', 'readOnly'] as const) this.#upgrade(name);
     this.#schedule();
   }
 
   disconnectedCallback(): void {
     this.#token++;
+    this.#narrow?.disconnect();
+    this.#narrow = undefined;
     this.#teardown();
   }
 

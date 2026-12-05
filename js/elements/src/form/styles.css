@@ -250,15 +250,14 @@
   background: var(--os-surface-hover);
 }
 
-/* Phones: one column. */
-@media (width < 480px) {
-  .osf-time {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
+/* A form under 600 px of its own width, on a phone or in a narrow column (M5 spec §16.1): one column, each time's
+   caption on a row of its own above its date and time. */
+.osf.os-narrow .osf-time {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
 
-  .osf-time > span {
-    grid-column: 1 / -1;
-  }
+.osf.os-narrow .osf-time > span {
+  grid-column: 1 / -1;
 }
 
 /* Whatever the form hides (rows the search leaves out, controls the user may not use): last, and more specific than

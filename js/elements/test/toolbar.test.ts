@@ -85,7 +85,7 @@ describe('Toolbar', () => {
     const ours = document.createElement('button');
     ours.textContent = 'Today';
     slot.append(ours);
-    expect(bar().firstElementChild).toBe(slot);
+    expect(bar().querySelector('.os-toolbar-menu')?.firstElementChild).toBe(slot); // the menu holds it all when narrow
     expect(bar().hidden).toBe(true); // the slot starts hidden
     toolbar.showControls(true);
     expect([bar().hidden, slot.hidden]).toEqual([false, false]);
@@ -95,5 +95,91 @@ describe('Toolbar', () => {
     expect([bar().hidden, slot.hidden]).toEqual([false, true]); // the plugin's button still shows
     toolbar.render([], 'Actions');
     expect(bar().hidden).toBe(true);
+  });
+  describe('narrow (M5 spec §16.1)', () => {
+    function more(): HTMLButtonElement {
+      const found = bar().querySelector<HTMLButtonElement>('.os-toolbar-more');
+      if (!found) throw new Error('no ⋯ button');
+      return found;
+    }
+
+    function menu(): HTMLElement {
+      const found = bar().querySelector<HTMLElement>('.os-toolbar-menu');
+      if (!found) throw new Error('no menu');
+      return found;
+    }
+
+    function narrowToolbar(run = vi.fn()) {
+      const today = document.createElement('button');
+      today.name = 'today';
+      const filter = document.createElement('button');
+      filter.name = 'filter';
+      filter.setAttribute('aria-haspopup', 'dialog');
+      const view = document.createElement('select');
+      view.name = 'view';
+      toolbar.controls.append(today, filter, view);
+      toolbar.showControls(true);
+      toolbar.render([{ id: 'export', text: 'Export', run }], 'Actions', 'More');
+      toolbar.narrow = true;
+      return { today, filter, view, run };
+    }
+
+    it('shows one ⋯ button, named, whose menu holds every control and button', () => {
+      const { today, view } = narrowToolbar();
+      expect(more().hidden).toBe(false);
+      expect(more().textContent).toBe('⋯');
+      expect(more().getAttribute('aria-label')).toBe('More');
+      expect(more().getAttribute('aria-expanded')).toBe('false');
+      expect(bar().classList.contains('os-toolbar-narrow')).toBe(true);
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      more().click();
+      expect(more().getAttribute('aria-expanded')).toBe('true');
+      expect(bar().classList.contains('os-toolbar-open')).toBe(true);
+      expect(menu().contains(today)).toBe(true);
+      expect(menu().contains(view)).toBe(true);
+      expect([...menu().querySelectorAll('.os-toolbar-actions button')].map((b) => b.textContent)).toEqual(['Export']);
+      more().click();
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+    });
+
+    it('closes on Escape and on a click outside, not on a click inside', () => {
+      narrowToolbar();
+      more().click();
+      menu().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+      expect(bar().classList.contains('os-toolbar-open')).toBe(true);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      more().click();
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      expect(more().getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('closes when an action runs or a choice changes; a button that opens a panel keeps it open', () => {
+      const { today, filter, view, run } = narrowToolbar();
+      more().click();
+      filter.click();
+      expect(bar().classList.contains('os-toolbar-open')).toBe(true);
+      today.click();
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      more().click();
+      view.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      more().click();
+      (menu().querySelector('.os-toolbar-actions button') as HTMLButtonElement).click();
+      expect(run).toHaveBeenCalledOnce();
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+    });
+
+    it('widening shows the row again and closes the menu; the ⋯ button hides', () => {
+      narrowToolbar();
+      more().click();
+      toolbar.narrow = false;
+      expect(bar().classList.contains('os-toolbar-narrow')).toBe(false);
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      expect(more().hidden).toBe(true);
+      toolbar.narrow = true;
+      expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+    });
   });
 });

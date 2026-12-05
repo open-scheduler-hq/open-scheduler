@@ -71,6 +71,7 @@ import { openDialog } from './dialog';
 import { emit, type OsListEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { LIST_ATTRIBUTES, type ListOptions, readListOptions } from './list-options';
+import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
 import { dialogTexts } from './status';
@@ -88,6 +89,8 @@ const FILTER_ID = 'os-filter';
 const STATUS_ID = 'os-status';
 /** A custom field's column and record field: `field_<key>`. */
 const FIELD_PREFIX = 'field_';
+/** What a narrow list shows (M5 spec §16.1). */
+const NARROW_COLUMNS = new Set(['status', 'typeName', 'start', 'resources']);
 /** The status icons (Bryntum's Font Awesome classes). */
 const STATUS_ICONS: Record<string, string> = { requested: 'b-icon b-icon-clock', confirmed: 'b-icon b-icon-check' };
 const DAY_MS = 86_400_000;
@@ -132,6 +135,11 @@ export class OsList extends HTMLElement {
   readonly #container: HTMLDivElement;
   readonly #note: HTMLParagraphElement;
   readonly #toolbar: Toolbar;
+  readonly #frame: HTMLElement;
+  /** Watches the element's width while it's on a page (M5 spec §16.1). */
+  #narrow: Narrow | undefined;
+  /** The columns narrowing hid, which widening shows again. */
+  #narrowHidden: string[] = [];
   readonly #controls: Controls;
   readonly #panel: FilterPanel;
   readonly #plugins: ViewPlugins = new ViewPlugins(this.#pluginsHost());
@@ -183,6 +191,7 @@ export class OsList extends HTMLElement {
     this.#note.hidden = true;
     frame.append(this.#note, this.#container);
     this.#root.append(frame);
+    this.#frame = frame;
     this.#toolbar = new Toolbar(frame, this.#note);
     this.#controls = new Controls(
       this.#toolbar.controls,
@@ -316,6 +325,7 @@ export class OsList extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    this.#narrow ??= new Narrow(this.#frame, (narrow) => this.#narrowChanged(narrow));
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect();
     this.#upgrade('registry');
@@ -326,9 +336,11 @@ export class OsList extends HTMLElement {
 
   disconnectedCallback(): void {
     this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
+    this.#narrow?.disconnect();
+    this.#narrow = undefined;
     this.#plugins.disconnect();
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
-    this.#toolbar.render([], this.#t('ui.toolbar'));
+    this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
     this.#loadToken++;
     this.#session.stopLive();
     this.#panel.close();
@@ -336,6 +348,7 @@ export class OsList extends HTMLElement {
     this.#releaseMenu();
     this.#grid?.destroy();
     this.#grid = undefined;
+    this.#narrowHidden = [];
     this.#fieldColumns = [];
     this.#loaded = undefined;
     this.#window = undefined;
@@ -423,7 +436,10 @@ export class OsList extends HTMLElement {
       if (shown && (shown.from !== window.from || shown.to !== window.to)) this.#viewMoved = true;
       this.#window = window;
     }
-    if (!this.#grid) this.#grid = this.#createGrid();
+    if (!this.#grid) {
+      this.#grid = this.#createGrid();
+      this.#fitColumns();
+    }
     this.#controls.parts = { navigation: !this.#isInbox(), views: [], grouping: false };
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
@@ -621,6 +637,35 @@ export class OsList extends HTMLElement {
     const icon = STATUS_ICONS[status];
     const text = StringHelper.encodeHtml(this.#statusText(record));
     return `${icon ? `<i class="${icon} os-status-icon" aria-hidden="true"></i> ` : ''}${text}`;
+  }
+
+  #narrowChanged(narrow: boolean): void {
+    this.#frame.classList.toggle('os-narrow', narrow);
+    this.#fitColumns();
+  }
+
+  /**
+   * Narrow (M5 spec §16.1), the list shows Status, Type, Start and Resources; the rest wait in the column picker.
+   * Widening shows again what narrowing hid.
+   */
+  #fitColumns(): void {
+    const columns = this.#grid?.columns as ColumnStore | undefined;
+    if (!columns) return;
+    if (this.#narrow?.narrow) {
+      columns.forEach((record) => {
+        const column = record as unknown as Column;
+        const id = String(column.id);
+        if (NARROW_COLUMNS.has(id) || column.hidden) return;
+        column.hidden = true;
+        this.#narrowHidden.push(id);
+      });
+      return;
+    }
+    for (const id of this.#narrowHidden) {
+      const column = columns.getById(id) as Column | undefined;
+      if (column) column.hidden = false;
+    }
+    this.#narrowHidden = [];
   }
 
   /** The custom field columns follow the read's types: one per key, its label the first type's (spec §12.1). */
@@ -964,7 +1009,7 @@ export class OsList extends HTMLElement {
 
   /** The toolbar's buttons: the toolbar actions visible now, in the element's language (M4 spec §10.3). */
   #renderToolbar(): void {
-    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'));
+    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
   }
 
   /** Tells the page the window moved (Decision 12), not at the first read; the inbox has no window. */

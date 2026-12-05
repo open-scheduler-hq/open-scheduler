@@ -155,6 +155,7 @@ const UI = [
   'ui.cancel_title',
   'ui.bookings_count',
   'ui.toolbar',
+  'ui.toolbar.more',
   'ui.cancel',
   'ui.csv.export',
   'ui.ics.subscribe',

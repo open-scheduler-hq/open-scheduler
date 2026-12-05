@@ -14,6 +14,7 @@ import {
 import { emit, type OsTimelineEventMap } from '../events';
 import { type FormRequest, type OpenForm, openBookingForm } from '../form/open';
 import { OsBookingForm } from '../form/os-booking-form';
+import { NARROW_PX } from '../narrow';
 import type { Theme } from '../theme';
 
 /** A booking the user drew, which the form is for: it shows until the form saves it or closes. */
@@ -75,6 +76,7 @@ export class FormSheet {
       host: host.root,
       locale: host.locale,
       theme: host.theme,
+      ...narrowCover(host.element),
       registry: host.registry,
       context: { controller, timeline: controller.timeline },
       request,
@@ -123,4 +125,10 @@ export class FormSheet {
     this.#host.warned(detail.warnings);
     emit(this.#host.element, 'os-booking-saved', detail);
   }
+}
+
+/** A view under 600 px wide gets its sheet over its own box (M5 spec §16.1). */
+function narrowCover(element: HTMLElement): { cover?: Element } {
+  const width = element.getBoundingClientRect().width;
+  return width > 0 && width < NARROW_PX ? { cover: element } : {};
 }

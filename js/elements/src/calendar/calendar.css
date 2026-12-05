@@ -4,7 +4,11 @@
    grey and hatched, private grey, another workspace's faded; none of them is dragged or offers a menu. A booking that
    waits for approval is hatched. The classes are the event's `cls`, which Calendar puts on the entry's wrap. */
 .b-cal-event-wrap.os-busy .b-cal-event {
-  background: repeating-linear-gradient(135deg, light-dark(#9e9e9e, #4f4f4f) 0 6px, light-dark(#b8b8b8, #5e5e5e) 6px 12px);
+  background: repeating-linear-gradient(
+    135deg,
+    light-dark(#9e9e9e, #4f4f4f) 0 6px,
+    light-dark(#b8b8b8, #5e5e5e) 6px 12px
+  );
   border-color: light-dark(#8a8a8a, #6e6e6e);
   color: var(--os-text);
   cursor: default;

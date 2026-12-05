@@ -1,0 +1,184 @@
+/**
+ * Narrow elements (M5 spec §16.1): under 600 px of their own width the timeline folds its toolbar into "⋯", drops the
+ * year from its picker, narrows its name column and keeps bars finger-high; a view's sheet covers the view; the
+ * calendar starts in the agenda; the list shows four columns; the form is one column. The element's width decides,
+ * not the window's.
+ */
+import { expect, type Page, test } from '@playwright/test';
+import { box, open, openForm, openPage, sheet, THIS_WEEK } from './helpers';
+
+const PHONE = { width: 390, height: 844 };
+
+function control(page: Page, name: string) {
+  return page.locator(`os-timeline [name="${name}"]`);
+}
+
+function more(page: Page) {
+  return page.locator('os-timeline .os-toolbar-more');
+}
+
+/**
+ * A phone shows about two days of a week, and Bryntum draws only the bars in view: this scrolls the first booking the
+ * time axis holds into view and gives its bar.
+ */
+async function firstBar(page: Page) {
+  await page.evaluate(async () => {
+    const scheduler = (
+      globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } }
+    ).bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true) as {
+      startDate: Date;
+      endDate: Date;
+      eventStore: { records: { startDate: Date; endDate: Date }[] };
+      scrollEventIntoView(record: unknown, options: object): Promise<void>;
+    };
+    const shown = scheduler.eventStore.records.find(
+      (record) => record.endDate > scheduler.startDate && record.startDate < scheduler.endDate,
+    );
+    if (shown) await scheduler.scrollEventIntoView(shown, { animate: false, block: 'center' });
+  });
+  return page.locator('os-timeline .b-sch-event').first();
+}
+
+async function viewChoices(page: Page): Promise<string[]> {
+  return control(page, 'view')
+    .locator('option')
+    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+}
+
+test.describe('a phone-sized page', () => {
+  test.use({ viewport: PHONE });
+
+  test('done-when 17: the timeline’s toolbar is one ⋯ menu with every control and plugin button', async ({ page }) => {
+    await open(page, THIS_WEEK);
+    await expect(more(page)).toBeVisible();
+    await expect(more(page)).toHaveAttribute('aria-label', 'More');
+    await expect(control(page, 'today')).toBeHidden();
+    await more(page).click();
+    await expect(more(page)).toHaveAttribute('aria-expanded', 'true');
+    for (const name of ['today', 'back', 'forward', 'view', 'group-by', 'filter', 'utilization']) {
+      await expect(control(page, name), name).toBeVisible();
+    }
+    expect(await viewChoices(page)).toEqual(['day', 'week', 'month']);
+    await expect(page.locator('os-timeline .os-toolbar-actions button').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(control(page, 'today')).toBeHidden();
+
+    // A choice runs and closes the menu.
+    await more(page).click();
+    await control(page, 'view').selectOption('day');
+    await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
+    await more(page).click();
+    await control(page, 'view').selectOption('week');
+
+    // Filter opens its panel inside the menu, which stays open.
+    await more(page).click();
+    await control(page, 'filter').click();
+    await expect(page.locator('os-timeline .os-filter-panel')).toBeVisible();
+    await expect(more(page)).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+  });
+
+  test('done-when 17: the name column is 120 px, and bars are at least 32 px high', async ({ page }) => {
+    await open(page, THIS_WEEK);
+    await expect
+      .poll(async () => Math.round((await box(page.locator('os-timeline .b-grid-sub-grid-locked').first())).width))
+      .toBe(120);
+    const bar = await box(await firstBar(page));
+    expect(bar.height).toBeGreaterThanOrEqual(32);
+  });
+
+  test('done-when 17: a double click on a bar opens the sheet over the element, about the screen', async ({ page }) => {
+    await open(page, THIS_WEEK);
+    await openForm(page, await firstBar(page));
+    const element = await box(page.locator('os-timeline'));
+    const shown = await box(sheet(page));
+    const left = Math.max(0, element.x);
+    const top = Math.max(0, element.y);
+    const right = Math.min(PHONE.width, element.x + element.width);
+    const bottom = Math.min(PHONE.height, element.y + element.height);
+    expect(Math.abs(shown.x - left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shown.y - top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shown.width - (right - left))).toBeLessThanOrEqual(1);
+    expect(Math.abs(shown.height - (bottom - top))).toBeLessThanOrEqual(1);
+    expect(shown.width).toBeGreaterThan(PHONE.width * 0.9);
+  });
+
+  test('done-when 17: the calendar page opens in the agenda', async ({ page }) => {
+    await openPage(page, '/demo/calendar', 'locale=en', 'Bob', 'os-calendar');
+    await expect(page.locator('os-calendar .b-agenda-view')).toBeVisible();
+    await expect(page.locator('os-calendar [name="view"]')).toHaveValue('agenda');
+  });
+
+  test('done-when 17: the list shows Status, Type, Start and Resources, and keeps the rest for the column picker', async ({
+    page,
+  }) => {
+    await openPage(page, '/demo/list', 'locale=en', 'Bob', 'os-list');
+    await expect(page.locator('os-list .b-grid-header-text-content:visible')).toHaveText([
+      'Status',
+      'Type',
+      'Resources',
+      'Start',
+    ]);
+    const columns = await page.evaluate(() => {
+      const bryntum = (globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } })
+        .bryntum;
+      const grid = bryntum.query((widget) => (widget as { isGrid?: boolean }).isGrid === true) as {
+        columns: { records: { id: string; hidden: boolean }[] };
+      };
+      return grid.columns.records.filter((column) => column.hidden).map((column) => column.id);
+    });
+    expect(columns).toEqual(expect.arrayContaining(['end', 'bookedFor', 'createdBy', 'description']));
+  });
+
+  test('done-when 17: the form page lays out in one column', async ({ page }) => {
+    await open(page, THIS_WEEK);
+    await page.goto('/demo/form?locale=en');
+    await page.locator('#new').click();
+    const form = page.locator('os-booking-form');
+    await expect(form.locator('h2')).toHaveText('New booking');
+    await expect(form.locator('form.osf')).toHaveClass(/os-narrow/);
+    const caption = await box(form.locator('.osf-time[data-edge="start"] > span').first());
+    const date = await box(form.locator('.osf-time[data-edge="start"] .osf-date').first());
+    expect(caption.y + caption.height).toBeLessThanOrEqual(date.y + 1);
+    expect(await form.locator('form.osf').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  });
+});
+
+test('done-when 17: a timeline in a 500 px column of a wide page is narrow, and crossing either way closes the ⋯ menu', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  const timeline = page.locator('os-timeline');
+  await expect(more(page)).toBeHidden();
+  await timeline.evaluate((element) => {
+    element.style.flex = 'none';
+    element.style.width = '500px';
+  });
+  await expect(more(page)).toBeVisible();
+  await more(page).click();
+  await expect(control(page, 'today')).toBeVisible();
+  await timeline.evaluate((element) => {
+    element.style.width = '900px';
+  });
+  await expect(more(page)).toBeHidden();
+  await expect(control(page, 'today')).toBeVisible();
+  expect(await viewChoices(page)).toEqual(['day', 'week', 'month', 'year']);
+  await timeline.evaluate((element) => {
+    element.style.width = '500px';
+  });
+  await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(control(page, 'today')).toBeHidden();
+});
+
+test('done-when 17: the year view stays when the timeline narrows', async ({ page }) => {
+  await open(page, 'locale=en&view=year&date=2026-12-14');
+  await page.locator('os-timeline').evaluate((element) => {
+    element.style.flex = 'none';
+    element.style.width = '500px';
+  });
+  await expect(more(page)).toBeVisible();
+  await more(page).click();
+  await expect(control(page, 'view')).toHaveValue('year');
+  expect(await viewChoices(page)).toEqual(['day', 'week', 'month', 'year']);
+});

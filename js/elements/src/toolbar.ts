@@ -2,6 +2,10 @@
  * `<os-timeline>`'s toolbar (M4 spec §10.3, M5 spec §10): a row above the timeline, our own markup and not Bryntum's.
  * Our controls come first (navigation, grouping, filter), then the plugins' buttons; it hides when it shows neither.
  * Button texts go in with `textContent`.
+ *
+ * Narrow (M5 spec §16.1), the row is one "⋯" button whose menu holds every control and button, stacked. Escape, a
+ * click outside, or anything run from it closes the menu; a button that opens a panel of its own (`aria-haspopup`:
+ * Filter, the resource picker) keeps it open, and its panel shows in it.
  */
 
 export interface ToolbarItem {
@@ -13,9 +17,15 @@ export interface ToolbarItem {
 
 export class Toolbar {
   readonly #bar: HTMLElement;
+  readonly #menu: HTMLElement;
   readonly #controls: HTMLElement;
   readonly #actions: HTMLElement;
   #items: readonly ToolbarItem[] = [];
+  #more: HTMLButtonElement | undefined;
+  #moreLabel = '';
+  #narrow = false;
+  /** While the menu is open: the page's listeners that close it. */
+  #open: AbortController | undefined;
 
   /** Puts the (hidden) toolbar into `parent`, before `before`. */
   constructor(parent: ShadowRoot | HTMLElement, before: Element) {
@@ -24,12 +34,23 @@ export class Toolbar {
     this.#bar.className = 'os-toolbar';
     this.#bar.setAttribute('role', 'toolbar');
     this.#bar.hidden = true;
+    this.#menu = document.createElement('div');
+    this.#menu.className = 'os-toolbar-menu';
     this.#controls = document.createElement('div');
     this.#controls.className = 'os-toolbar-controls';
     this.#controls.hidden = true;
     this.#actions = document.createElement('div');
     this.#actions.className = 'os-toolbar-actions';
-    this.#bar.append(this.#controls, this.#actions);
+    this.#menu.append(this.#controls, this.#actions);
+    this.#bar.append(this.#menu);
+    // Anything run from the open menu closes it, after it ran; a button with a panel of its own keeps it open.
+    this.#menu.addEventListener('click', (event) => {
+      const button = (event.target as Element | null)?.closest?.('button');
+      if (button && !button.hasAttribute('aria-haspopup')) this.#close();
+    });
+    this.#menu.addEventListener('change', (event) => {
+      if ((event.target as Element | null)?.closest?.('select')) this.#close();
+    });
     parent.insertBefore(this.#bar, before);
   }
 
@@ -43,13 +64,33 @@ export class Toolbar {
     this.#syncHidden();
   }
 
-  /** Shows a button per item; `label` names the toolbar for assistive technology. */
-  render(items: readonly ToolbarItem[], label: string): void {
+  /** Narrow, the row folds into the "⋯" menu; a change either way closes the menu. */
+  set narrow(narrow: boolean) {
+    if (narrow === this.#narrow) return;
+    this.#narrow = narrow;
+    this.#close();
+    if (narrow && !this.#more) this.#more = this.#makeMore();
+    this.#bar.classList.toggle('os-toolbar-narrow', narrow);
+    if (this.#more) this.#more.hidden = !narrow;
+  }
+
+  get narrow(): boolean {
+    return this.#narrow;
+  }
+
+  /**
+   * Shows a button per item; `label` names the toolbar for assistive technology, `more` the "⋯" button that holds
+   * everything when the element is narrow.
+   */
+  render(items: readonly ToolbarItem[], label: string, more = label): void {
     const same =
       items.length === this.#items.length &&
       items.every((item, index) => item.id === this.#items[index]?.id && item.text === this.#items[index]?.text);
     this.#items = items;
     this.#bar.setAttribute('aria-label', label);
+    this.#moreLabel = more;
+    this.#more?.setAttribute('aria-label', more);
+    if (this.#more) this.#more.title = more;
     this.#syncHidden();
     if (same) return; // the buttons run whatever `#items` holds now
     const document = this.#bar.ownerDocument;
@@ -63,6 +104,53 @@ export class Toolbar {
         return button;
       }),
     );
+  }
+
+  #makeMore(): HTMLButtonElement {
+    const button = this.#bar.ownerDocument.createElement('button');
+    button.type = 'button';
+    button.className = 'os-toolbar-button os-toolbar-more';
+    button.textContent = '⋯';
+    button.setAttribute('aria-label', this.#moreLabel);
+    button.title = this.#moreLabel;
+    button.setAttribute('aria-haspopup', 'true');
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => (this.#open ? this.#close() : this.#openMenu()));
+    this.#bar.prepend(button);
+    return button;
+  }
+
+  #openMenu(): void {
+    if (!this.#narrow || this.#open) return;
+    const listening = new AbortController();
+    this.#open = listening;
+    this.#bar.classList.add('os-toolbar-open');
+    this.#more?.setAttribute('aria-expanded', 'true');
+    const document = this.#bar.ownerDocument;
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Escape') return;
+        this.#close();
+        this.#more?.focus();
+      },
+      { signal: listening.signal },
+    );
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (!event.composedPath().includes(this.#bar)) this.#close();
+      },
+      { capture: true, signal: listening.signal },
+    );
+  }
+
+  #close(): void {
+    if (!this.#open) return;
+    this.#open.abort();
+    this.#open = undefined;
+    this.#bar.classList.remove('os-toolbar-open');
+    this.#more?.setAttribute('aria-expanded', 'false');
   }
 
   #syncHidden(): void {

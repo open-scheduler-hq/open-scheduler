@@ -20,6 +20,8 @@ export interface OpenFormOptions {
   readonly locale: string;
   /** The view's theme. */
   readonly theme: Theme;
+  /** A narrow view: the sheet covers its box instead of centring (M5 spec §16.1). */
+  readonly cover?: Element;
   readonly registry: Registry;
   readonly context: FormContext;
   readonly request: FormRequest;
@@ -58,7 +60,7 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   form.registry = options.registry;
   form.context = options.context;
   if ('draft' in request) form.draft = request.draft;
-  const sheet = openSheet(host, form);
+  const sheet = openSheet(host, form, options.cover);
   const on = <K extends keyof OsBookingFormEventMap>(type: K, then: (detail: OsBookingFormEventMap[K]) => void) => {
     form.addEventListener(type, (event) => {
       event.stopPropagation();

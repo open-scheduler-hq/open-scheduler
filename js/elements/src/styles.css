@@ -48,7 +48,11 @@
 /* Busy blocks: load from other workspaces, never details. Grey and hatched, so they don't read as bookings. */
 .b-sch-event-wrap.os-busy .b-sch-event,
 .b-sch-event.os-busy {
-  background: repeating-linear-gradient(135deg, light-dark(#9e9e9e, #4f4f4f) 0 6px, light-dark(#b8b8b8, #5e5e5e) 6px 12px);
+  background: repeating-linear-gradient(
+    135deg,
+    light-dark(#9e9e9e, #4f4f4f) 0 6px,
+    light-dark(#b8b8b8, #5e5e5e) 6px 12px
+  );
   border-color: light-dark(#8a8a8a, #6e6e6e);
   color: var(--os-text);
   cursor: default;
@@ -108,7 +112,7 @@
   width: min(480px, calc(100vw - 32px));
 }
 
-/* The sheet a booking opens in (M5 spec §6): the form, framed; on a narrow screen, the whole screen. */
+/* The sheet a booking opens in (M5 spec §6): the form, framed and centred. */
 .os-sheet {
   box-sizing: border-box;
   width: min(640px, calc(100vw - 32px));
@@ -121,16 +125,15 @@
   background: var(--os-surface);
 }
 
-@media (width < 600px) {
-  .os-sheet {
-    width: 100vw;
-    max-width: 100vw;
-    height: 100vh;
-    max-height: 100vh;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-  }
+/* Over a narrow view, the sheet covers the view's box, which `openSheet` measures (M5 spec §16.1). */
+.os-sheet.os-sheet-cover {
+  position: fixed;
+  inset: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .os-comment::backdrop,
@@ -304,7 +307,11 @@
 }
 
 .os-u-away {
-  background: repeating-linear-gradient(135deg, var(--os-utilization-away, light-dark(#bdbdbd, #5a5a5a)) 0 3px, transparent 3px 6px);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--os-utilization-away, light-dark(#bdbdbd, #5a5a5a)) 0 3px,
+    transparent 3px 6px
+  );
 }
 
 /* While the stream of changes is down (M3 spec §6.6): small, out of the way, and above the timeline's header. */
@@ -446,6 +453,51 @@
   gap: 6px;
 }
 
+/* Wide, the menu is no box of its own: the row holds the controls and the buttons. Narrow (M5 spec §16.1), the row is
+   the "⋯" button, and the menu opens under it, stacked; a panel opened from it (Filter, Resources) shows inside. */
+.os-toolbar-menu {
+  display: contents;
+}
+
+.os-toolbar-narrow {
+  position: relative;
+}
+
+.os-toolbar-narrow .os-toolbar-menu {
+  display: none;
+}
+
+.os-toolbar-narrow.os-toolbar-open .os-toolbar-menu {
+  position: absolute;
+  top: 100%;
+  inset-inline: 4px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 70vh;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--os-toolbar-line);
+  border-radius: 6px;
+  background: var(--os-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+
+.os-toolbar-open :is(.os-toolbar-controls, .os-toolbar-actions, .os-controls, .os-grouping) {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.os-toolbar-open .os-nav {
+  flex-wrap: wrap;
+}
+
+.os-toolbar-open .os-period {
+  flex-basis: 100%;
+  order: -1;
+}
+
 .os-filter-panel {
   position: absolute;
   top: calc(100% + 4px);
@@ -462,6 +514,14 @@
   color: var(--os-text);
   background: var(--os-surface);
   box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+
+/* In the narrow toolbar's menu, the panel opens in place, under its button. */
+.os-toolbar-open .os-filter-panel {
+  position: static;
+  max-height: none;
+  min-width: 0;
+  box-shadow: none;
 }
 
 .os-filter-panel fieldset {

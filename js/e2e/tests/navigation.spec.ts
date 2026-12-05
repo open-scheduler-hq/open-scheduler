@@ -192,6 +192,9 @@ test('the year view fits its element as it widens and narrows, and below 3 px a 
   );
   await expect(page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /2027$/ })).toHaveCount(0);
   await expect(title(page)).toHaveText('2026');
+  // 300 px is narrow (M5 spec §16.1): the controls are in the "⋯" menu, and the year view stays.
+  await page.locator('os-timeline .os-toolbar-more').click();
+  await expect(control(page, 'view')).toHaveValue('year');
   await control(page, 'back').click();
   await expect(title(page)).toHaveText('2025');
 });

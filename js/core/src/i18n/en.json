@@ -119,6 +119,7 @@
   "ui.cancel_title": "Cancel this booking?",
   "ui.bookings_count": "{count, plural, one {# booking} other {# bookings}}",
   "ui.toolbar": "Actions",
+  "ui.toolbar.more": "More",
   "ui.cancel": "Cancel",
   "ui.csv.export": "Export CSV",
   "ui.ics.subscribe": "Subscribe",

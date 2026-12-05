@@ -55,7 +55,7 @@ export interface ControlsParts {
   readonly dropYear?: boolean;
 }
 
-const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true, utilization: true };
+export const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true, utilization: true };
 
 export class Controls {
   readonly element: HTMLElement;

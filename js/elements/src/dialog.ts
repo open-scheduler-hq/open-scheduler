@@ -95,7 +95,7 @@ export interface Sheet {
  * Puts `element` in a modal `<dialog>` in `host` (M5 spec §6), e.g. a booking form: Escape or `close()` takes it away.
  * Whatever the element shows decides its size; the dialog only frames it.
  */
-export function openSheet(host: ShadowRoot | HTMLElement, element: HTMLElement): Sheet {
+export function openSheet(host: ShadowRoot | HTMLElement, element: HTMLElement, cover?: Element): Sheet {
   const document = host.ownerDocument ?? globalThis.document;
   const dialog = document.createElement('dialog');
   dialog.className = 'os-sheet';
@@ -122,5 +122,24 @@ export function openSheet(host: ShadowRoot | HTMLElement, element: HTMLElement):
   });
   host.append(dialog);
   dialog.showModal();
+  if (cover) coverBox(dialog, cover);
   return { closed, close };
+}
+
+/**
+ * Puts the sheet over `target`'s box, clipped to the window: a narrow view's sheet fills the view, and on a phone,
+ * where the view is about the screen, the screen (M5 spec §16.1).
+ */
+function coverBox(dialog: HTMLDialogElement, target: Element): void {
+  const window = target.ownerDocument.defaultView ?? globalThis;
+  const box = target.getBoundingClientRect();
+  const left = Math.max(0, box.left);
+  const top = Math.max(0, box.top);
+  const right = Math.min(window.innerWidth, box.right);
+  const bottom = Math.min(window.innerHeight, box.bottom);
+  dialog.classList.add('os-sheet-cover');
+  dialog.style.left = `${left}px`;
+  dialog.style.top = `${top}px`;
+  dialog.style.width = `${Math.max(0, right - left)}px`;
+  dialog.style.height = `${Math.max(0, bottom - top)}px`;
 }

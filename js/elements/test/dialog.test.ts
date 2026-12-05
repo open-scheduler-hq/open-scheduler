@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDialog, openSheet } from '../src/dialog';
 
 describe('openDialog', () => {
@@ -153,5 +153,33 @@ describe('openSheet', () => {
     root.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
     await sheet.closed;
     expect(root.querySelector('dialog')).toBeNull();
+  });
+
+  it('covers a narrow view’s box, clipped to the window (M5 spec §16.1)', () => {
+    const view = document.createElement('div');
+    document.body.append(view);
+    view.getBoundingClientRect = () => ({ left: -10, top: 40, right: 380, bottom: 1200, width: 390, height: 1160 }) as DOMRect;
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    try {
+      openSheet(root, document.createElement('section'), view);
+      const dialog = root.querySelector<HTMLDialogElement>('dialog.os-sheet');
+      expect(dialog?.classList.contains('os-sheet-cover')).toBe(true);
+      expect([dialog?.style.left, dialog?.style.top, dialog?.style.width, dialog?.style.height]).toEqual([
+        '0px',
+        '40px',
+        '380px',
+        '804px',
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('stays the centred sheet over a wide view', () => {
+    openSheet(root, document.createElement('section'));
+    const dialog = root.querySelector<HTMLDialogElement>('dialog.os-sheet');
+    expect(dialog?.classList.contains('os-sheet-cover')).toBe(false);
+    expect(dialog?.style.width).toBe('');
   });
 });

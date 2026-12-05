@@ -98,11 +98,12 @@ import { ensureIconFont, viewSheets } from './assets';
 import { barHtml, isInert, privateName } from './bar';
 import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
-import { Controls } from './controls';
+import { Controls, TIMELINE_PARTS } from './controls';
 import { openDialog } from './dialog';
 import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
+import { Narrow } from './narrow';
 import { ATTRIBUTES, type HeaderSource, readOptions, type TimelineOptions, VIEWS, type View } from './options';
 import { viewPreset } from './presets';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
@@ -128,6 +129,8 @@ const CLOCK_MS = 60_000;
 const RELOAD_EVERY_MS = 1000;
 /** Plugins' items in the booking menu come after the core's: Bryntum's Delete sits at 500 (docs/bryntum.md). */
 const NAME_COLUMN_WIDTH = 220;
+/** The name column's width while the element is narrow (M5 spec §16.1). */
+const NARROW_NAME_COLUMN_WIDTH = 120;
 /** The id of our filter on the stores (M5 spec §8.1). */
 const FILTER_ID = 'os-filter';
 /** The year view draws whole days (M5 spec §10). */
@@ -206,6 +209,9 @@ export class OsTimeline extends HTMLElement {
   readonly #root: ShadowRoot;
   readonly #container: HTMLDivElement;
   readonly #toolbar: Toolbar;
+  readonly #frame: HTMLElement;
+  /** Watches the element's width while it's on a page (M5 spec §16.1). */
+  #narrow: Narrow | undefined;
   /** The UI plugins: the registry, the server's plugins and the translator with their texts (M4 spec §10). */
   readonly #plugins: ViewPlugins = new ViewPlugins(this.#pluginsHost());
   /** The edit path the views share (M5 spec §2.2): loads, edits, holds and the stream. */
@@ -294,6 +300,7 @@ export class OsTimeline extends HTMLElement {
     frame.className = 'os-frame';
     frame.append(this.#container);
     this.#root.append(frame);
+    this.#frame = frame;
     this.#toolbar = new Toolbar(frame, this.#container);
     this.#controls = new Controls(
       this.#toolbar.controls,
@@ -457,6 +464,7 @@ export class OsTimeline extends HTMLElement {
 
   connectedCallback(): void {
     ensureIconFont(this.ownerDocument);
+    this.#narrow ??= new Narrow(this.#frame, (narrow) => this.#narrowChanged(narrow));
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect(); // the registry may have changed while the element was off the page
     this.#upgrade('registry');
@@ -469,10 +477,12 @@ export class OsTimeline extends HTMLElement {
 
   disconnectedCallback(): void {
     this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
+    this.#narrow?.disconnect();
+    this.#narrow = undefined;
     this.#plugins.disconnect();
     // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
-    this.#toolbar.render([], this.#t('ui.toolbar'));
+    this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
     this.#loadToken++;
     this.#stopLive();
     clearTimeout(this.#rangeTimer);
@@ -691,7 +701,17 @@ export class OsTimeline extends HTMLElement {
         // In the config, so every row gets its layer. Its `source` is the grid's row manager (docs/bryntum.md).
         renderRow: ({ row, record }: { row: Row; record: Model }) => this.#paintRow(row, String(record.id)),
       },
-      columns: [{ type: 'tree', field: 'name', text: this.#t('ui.name'), width: NAME_COLUMN_WIDTH, editable: false }],
+      columns: [
+        {
+          type: 'tree',
+          field: 'name',
+          text: this.#t('ui.name'),
+          width: this.#nameWidth(),
+          // Bryntum's tree column holds at least 150 px, more than a narrow element gives it (M5 spec §16.1).
+          minWidth: NARROW_NAME_COLUMN_WIDTH,
+          editable: false,
+        },
+      ],
       eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) =>
         barHtml(
           eventRecord.name ?? '',
@@ -871,7 +891,7 @@ export class OsTimeline extends HTMLElement {
 
   /** The toolbar's buttons: the toolbar actions visible now, in the element's language (spec §10.3). */
   #renderToolbar(): void {
-    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'));
+    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
   }
 
   // --- Loading -------------------------------------------------------------------------------------------------
@@ -1057,6 +1077,25 @@ export class OsTimeline extends HTMLElement {
   }
 
   /** Our controls, in the element's language. */
+  /**
+   * Narrow (M5 spec §16.1): the toolbar folds into "⋯", the picker leaves the year out unless it shows, and the name
+   * column is 120 px; widening brings them back. CSS follows the frame's `os-narrow` class.
+   */
+  #narrowChanged(narrow: boolean): void {
+    this.#frame.classList.toggle('os-narrow', narrow);
+    this.#toolbar.narrow = narrow;
+    this.#controls.parts = { ...TIMELINE_PARTS, dropYear: narrow };
+    const column = this.#scheduler
+      ? ((this.#scheduler.columns as ColumnStore).first as unknown as { width: number } | undefined)
+      : undefined;
+    if (column) column.width = this.#nameWidth();
+    this.#renderControls();
+  }
+
+  #nameWidth(): number {
+    return this.#narrow?.narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH;
+  }
+
   #renderControls(): void {
     const read = this.#controller?.timeline;
     const anchor = this.#anchor();

@@ -76,6 +76,7 @@ import { openDialog } from '../dialog';
 import { emit, type OsCalendarEventMap } from '../events';
 import { type FilterChoices, FilterPanel } from '../filter-panel';
 import { drawnDraft } from '../form/open';
+import { NARROW_PX } from '../narrow'; // under it, without a `view`, the calendar starts as the agenda (§11.1)
 import type { HeaderSource } from '../options';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
 import { ResourcePicker } from '../resource-picker';
@@ -97,8 +98,6 @@ const RANGE_DEBOUNCE_MS = 200;
 const RELOAD_EVERY_MS = 1000;
 /** The id of our filter on the event store (spec §8.1, §11.1). */
 const FILTER_ID = 'os-filter';
-/** Under this width, without a `view`, the calendar starts as the agenda (spec §11.1). */
-const NARROW_PX = 600;
 
 /** What Calendar's drag events hand us (the typings name more). */
 interface DragInfo {
@@ -331,7 +330,7 @@ export class OsCalendar extends HTMLElement {
     this.#plugins.disconnect();
     // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
-    this.#toolbar.render([], this.#t('ui.toolbar'));
+    this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
     this.#loadToken++;
     this.#session.stopLive();
     clearTimeout(this.#rangeTimer);
@@ -713,7 +712,7 @@ export class OsCalendar extends HTMLElement {
   }
 
   #renderToolbar(): void {
-    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'));
+    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
   }
 
   // --- Loading -------------------------------------------------------------------------------------------------

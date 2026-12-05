@@ -68,6 +68,19 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
     expect(parent.querySelector('.os-period')?.textContent).toBe('Week 2, 2027');
   });
 
+  it('drops the year from the picker while narrow, unless the year shows (M5 spec §16.1)', () => {
+    const view = named<HTMLSelectElement>('view');
+    controls.parts = { navigation: true, views: ['day', 'week', 'month', 'year'], grouping: true, dropYear: true };
+    controls.render(STATE);
+    expect([...view.options].map((option) => option.value)).toEqual(['day', 'week', 'month']);
+    controls.render({ ...STATE, view: 'year' });
+    expect([...view.options].map((option) => option.value)).toEqual(['day', 'week', 'month', 'year']);
+    expect(view.value).toBe('year');
+    controls.parts = { navigation: true, views: ['day', 'week', 'month', 'year'], grouping: true };
+    controls.render(STATE);
+    expect([...view.options].map((option) => option.value)).toEqual(['day', 'week', 'month', 'year']);
+  });
+
   it('picks a view and a grouping', () => {
     const view = named<HTMLSelectElement>('view');
     expect([...view.options].map((option) => [option.value, option.text])).toEqual([
