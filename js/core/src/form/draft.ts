@@ -79,7 +79,13 @@ export function newDraft(types: readonly BookingType[], init: DraftInit): Draft 
 }
 
 /** The draft of a stored booking. */
-export function storedDraft(booking: Booking): Draft {
+/** What a booking and a series' template share: what a draft is made from and compared with. */
+export type Template = Pick<
+  Booking,
+  'booking_type_id' | 'resources' | 'start' | 'end' | 'fields' | 'description' | 'booked_for'
+>;
+
+export function storedDraft(booking: Template): Draft {
   return {
     bookingTypeId: booking.booking_type_id,
     resources: booking.resources.map((r) => ({ resourceId: r.resource_id, amount: r.amount ?? null })),
@@ -164,7 +170,7 @@ export function createInput(draft: Draft, hidden: ReadonlySet<string> = new Set(
   };
 }
 
-function sameAllocations(draft: Draft, stored: Booking): boolean {
+function sameAllocations(draft: Draft, stored: Template): boolean {
   const key = (id: string, amount: number | null | undefined) => `${id}\u0000${amount ?? ''}`;
   const now = draft.resources.map((r) => key(r.resourceId, r.amount)).sort();
   const before = stored.resources.map((r) => key(r.resource_id, r.amount)).sort();
@@ -179,7 +185,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * The body of `PATCH /v1/bookings/{id}`: only what differs from `stored`. `fields` goes whole when any visible field
  * changed, without the keys the user can't see (`hidden`), which the server keeps (M3 spec §4.3).
  */
-export function changedPatch(draft: Draft, stored: Booking, hidden: ReadonlySet<string> = new Set()): BookingPatch {
+export function changedPatch(draft: Draft, stored: Template, hidden: ReadonlySet<string> = new Set()): BookingPatch {
   const patch: BookingPatch = {};
   if (draft.bookingTypeId !== stored.booking_type_id) patch.booking_type_id = draft.bookingTypeId;
   if (draft.start.getTime() !== new Date(stored.start).getTime()) patch.start = draft.start.toISOString();
