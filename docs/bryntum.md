@@ -332,6 +332,22 @@ fight the user's is held until the user is done. These are the events that tell 
 - `record.set(fields)` keeps the fields the new values leave out. A bar that changes kind (a booking that turns
   private) is therefore removed and added again, so no `kind`, `label` or class of the old kind stays.
 
+**Widgets on their own (`<os-booking-form>`, M5).** The form is built from Core's widgets (`Container`,
+`DateField`, `TimeField`, `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in its own shadow root, which may sit
+inside a modal `<dialog>` in another element's shadow root:
+
+- **Floating parts** (the date picker, a combo's list) go to a `.b-float-root` Bryntum creates inside the widget's own
+  shadow root, not in `document.body`. So they're in the dialog's top layer, above it, and take clicks; nothing needs
+  `floatRoot` or `rootElement`.
+- **Escape** closes an open picker and not the `<dialog>`.
+- **Widgets added and destroyed** (the custom fields when the type changes) leave nothing behind in Bryntum's widget
+  registry.
+- **A multi-select `Combo`** (chip view) opens from its trigger (`.b-icon-picker`), not from a click in its input.
+  Selectors for tests: `.b-date-field .b-icon-calendar` opens the date picker; its days are `[role=gridcell]`; a
+  combo's options are `.b-list-item`.
+- **Not under happy-dom:** constructing a widget there throws (`Right-hand side of 'instanceof' is not an object`).
+  The form's logic is therefore a headless model tested in Node, and its widgets are tested in Chromium.
+
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
 
@@ -365,3 +381,4 @@ fight the user's is held until the user is done. These are the events that tell 
 | 2026-12-03 | 8.0.2 | M3 part A: per-event `readOnly` (drag, resize and the Delete key refused; the editor opens read-only; `editEvent` hidden but `deleteEvent` only disabled, so we hide it ourselves); `hasActiveMenuItems` showing no menu when every item is hidden; `features.eventDragCreate.disabled` configured and toggled at runtime | Read in the 8.0.2 sources (DragBase, EventNavigation, EventEdit, EventMenu, ContextMenuBase); Playwright against the demo host, headless Chromium, signed in as a viewer, a member and the owner | **All pass.** A viewer's bars can't be moved and drawing sends nothing; Approve and Decline show only where the server allows them |
 | 2026-12-03 | 8.0.2 | M3 part C: live updates in `<os-timeline>`: bars put, replaced and removed while the user works; bars kept as they are while dragged, resized or in the editor; the offline mark | Read in the 8.0.2 sources (EventDrag, DragBase, EventResize, EventEdit, Model `set`); Playwright against the demo host, headless Chromium, Alice and Chris in two browser contexts | **All pass.** Alice's move of a sick leave reaches Chris's "Absent" block, and her approval his bar, within two seconds; with his stream cut off he sees "Offline", and once it's back, the booking made meanwhile. Found: `eventDragStart` fires only for a drag that started, `eventResizeEnd` after every resize, the editor's `hide` however it closes |
 | 2026-12-04 | 8.0.2 | M4 part C: plugin items added in the event menu's `processItems` (a string `text` encoded by `MenuItem`; no separator line above the first visible item); a second line on bars; plugin lines in the tooltip; `refreshRows()` after the registry changes; the toolbar above the scheduler | Read in the 8.0.2 sources and CSS (`MenuItem`, `.b-sch-event-content`, `.b-separator`); Playwright against the demo host, headless Chromium, with screenshots | **All pass.** Found: the bar's content is a flex row, so a second line needs a column of its own; the toolbar's column goes inside the shadow root, since a page's `display` on the element wins over `:host`; the column needs `min-width: 0`, or under `grid` and `flex` it grows to the rows' inline width (12,800 px, infinite scroll), found by CI |
+| 2026-12-05 | 8.0.2 | M5 spike: Core widgets (`DateField`, `TimeField`, a multi-select `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in a custom element's shadow root inside a modal `<dialog>` in another shadow root; 50 fields added and destroyed; the same widgets under happy-dom | Throwaway page, headless Chromium (Playwright 1.65); a throwaway Vitest file | **All pass in Chromium**: the picker and the list open in a `.b-float-root` inside the form's shadow root, above the dialog, and take clicks; Escape closes the picker, not the dialog; the widget count is unchanged after the 50 fields. **Under happy-dom widgets can't be built** |

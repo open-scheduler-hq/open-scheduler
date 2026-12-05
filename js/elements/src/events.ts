@@ -1,4 +1,4 @@
-/** The DOM events `<os-timeline>` dispatches (spec §6.3). They bubble and leave the shadow root. */
+/** The DOM events `<os-timeline>` dispatches (M1 spec §6.3). They bubble and leave the shadow root. */
 import type { BookingWrite, Problem, Warning } from '@open-scheduler/core';
 
 export interface OsTimelineEventMap {
@@ -16,11 +16,25 @@ export interface OsTimelineEventMap {
 
 export type OsTimelineEventName = keyof OsTimelineEventMap;
 
-export function emit<K extends OsTimelineEventName>(
+/** The DOM events `<os-booking-form>` dispatches (M5 spec §2.1, §4). They bubble and leave the shadow root. */
+export interface OsBookingFormEventMap {
+  /** The server accepted the form's booking or edit; `created` tells a new booking from an edit. */
+  'os-booking-saved': OsTimelineEventMap['os-booking-saved'];
+  /** The user asked to close the form (Close, or Escape); the host takes it away. */
+  'os-close': Record<string, never>;
+  /** Loading failed, e.g. the workspace couldn't be read. */
+  'os-error': OsTimelineEventMap['os-error'];
+}
+
+export type OsBookingFormEventName = keyof OsBookingFormEventMap;
+
+type EventMap = OsTimelineEventMap & OsBookingFormEventMap;
+
+export function emit<K extends keyof EventMap>(
   target: EventTarget,
   type: K,
-  detail: OsTimelineEventMap[K],
-): CustomEvent<OsTimelineEventMap[K]> {
+  detail: EventMap[K],
+): CustomEvent<EventMap[K]> {
   const event = new CustomEvent(type, { detail, bubbles: true, composed: true });
   target.dispatchEvent(event);
   return event;

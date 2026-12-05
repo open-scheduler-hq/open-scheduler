@@ -134,6 +134,7 @@ const UI = [
   'ui.form.loading',
   'ui.form.resources',
   'ui.form.search',
+  'ui.form.when',
   'ui.form.first_day',
   'ui.form.last_day',
   'ui.form.start',

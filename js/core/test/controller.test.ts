@@ -40,6 +40,23 @@ describe('TimelineController', () => {
     expect([controller.workspace?.id, controller.workspace?.name]).toEqual([WS, 'Lab']);
   });
 
+  it('keeps the last read, with the changes since, for a form to use', async () => {
+    const server = fakeFetch((request) =>
+      request.url.includes('/timeline')
+        ? jsonResponse(timeline())
+        : written(booking({ version: 4, description: 'Recalibration' })),
+    );
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    expect(controller.timeline).toBeUndefined();
+    await controller.load(FROM, TO);
+    expect(controller.timeline).toMatchObject({ user: { id: 'alice' }, actions: ['book', 'admin'] });
+    expect(controller.timeline?.booking_types.map((type) => type.id)).toEqual([TYPE]);
+    await controller.update(B1, { description: 'Recalibration' });
+    expect(controller.timeline?.bookings).toMatchObject([{ id: B1, version: 4, description: 'Recalibration' }]);
+    expect(controller.timeline?.allowed[B1]).toEqual(['update', 'delete', 'cancel']);
+  });
+
   it("asks for holiday names in the language it's given, and else leaves the language to the server", async () => {
     const server = fakeFetch(() => jsonResponse(timeline()));
     const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });

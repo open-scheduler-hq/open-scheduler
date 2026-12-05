@@ -121,6 +121,7 @@
   "ui.form.loading": "Wird geladen …",
   "ui.form.resources": "Ressourcen",
   "ui.form.search": "Suchen",
+  "ui.form.when": "Zeitraum",
   "ui.form.first_day": "Erster Tag",
   "ui.form.last_day": "Letzter Tag",
   "ui.form.start": "Beginn",

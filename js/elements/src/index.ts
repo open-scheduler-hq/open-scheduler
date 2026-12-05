@@ -1,11 +1,12 @@
 /**
- * @open-scheduler/elements: framework-free web components. Importing this module defines `<os-timeline>` and puts the
- * built-in UI plugins on the default registry; it needs a browser (it builds on Bryntum Scheduler Community, a peer
- * dependency).
+ * @open-scheduler/elements: framework-free web components. Importing this module defines `<os-timeline>` and
+ * `<os-booking-form>` and puts the built-in UI plugins on the default registry; it needs a browser (it builds on Bryntum
+ * Scheduler Community, a peer dependency).
  */
 import { defaultRegistry } from '@open-scheduler/core';
 import { csvUi } from './builtin/csv-ui';
 import { icsUi } from './builtin/ics-ui';
+import { OsBookingForm } from './form/os-booking-form';
 import { OsTimeline } from './os-timeline';
 
 // The registry `<os-timeline>` reads, so a page that loads only this package (e.g. the standalone bundle) registers UI
@@ -19,6 +20,10 @@ export {
   type DialogAction,
   type DialogOptions,
   defaultRegistry,
+  editorFor,
+  type FieldEditor,
+  type FieldEditorContext,
+  type FieldEditorContribution,
   type MessagesContribution,
   type Point,
   type Points,
@@ -29,7 +34,10 @@ export {
   type UiPlugin,
   type ViewContext,
 } from '@open-scheduler/core';
-export type { OsTimelineEventMap, OsTimelineEventName } from './events';
+export type { OsBookingFormEventMap, OsBookingFormEventName, OsTimelineEventMap, OsTimelineEventName } from './events';
+export { type FormInit, FormModel, type FormModelOptions, type FormState, type SaveResult } from './form/model';
+export type { FormDraft } from './form/options';
+export { type FormContext, OsBookingForm } from './form/os-booking-form';
 export type { TimelineOptions, View } from './options';
 export { type HeaderSource, OsTimeline } from './os-timeline';
 /** The built-in UI plugins, for a page with a registry of its own. */
@@ -38,6 +46,7 @@ export { csvUi, icsUi };
 /** Defines the elements on `registry` unless they're defined already (e.g. by a second copy of this bundle). */
 export function defineElements(registry: CustomElementRegistry = customElements): void {
   if (!registry.get('os-timeline')) registry.define('os-timeline', OsTimeline);
+  if (!registry.get('os-booking-form')) registry.define('os-booking-form', OsBookingForm);
 }
 
 // The built-in UI plugins (M4 spec §11, §12.7): each shows only when the server has its plugin. A page replaces one

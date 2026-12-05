@@ -1,0 +1,198 @@
+/* <os-booking-form>'s own styles, inside its shadow root after Bryntum's CSS (M5 spec §4). Native controls look like
+   the timeline's dialogs; dates and times are Bryntum's fields, whose formats follow the locale. Hosts size and place
+   the element; `--os-form-accent` recolors the primary button. */
+:host {
+  display: block;
+  font: inherit;
+  color: #1f1f1f;
+}
+
+:host([hidden]),
+.osf [hidden] {
+  display: none !important;
+}
+
+.osf {
+  display: grid;
+  gap: 12px;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.osf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.osf-head h2 {
+  margin: 0;
+  font-size: 1.1em;
+}
+
+.osf-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--osf-type-color, transparent);
+}
+
+.osf-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.osf-field > span,
+.osf fieldset > legend {
+  font-weight: 600;
+}
+
+.osf fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.osf :is(input:not([type="checkbox"], [type="radio"]), select, textarea):not(.b-widget *) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid #c4c4c4;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+}
+
+.osf textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.osf-list {
+  max-height: 200px;
+  overflow: auto;
+  padding: 4px 0;
+  border: 1px solid #c4c4c4;
+  border-radius: 4px;
+}
+
+.osf-heading,
+.osf-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px calc(8px + var(--depth, 0) * 16px);
+}
+
+.osf-heading {
+  color: #5a5a5a;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.osf-option {
+  cursor: pointer;
+}
+
+.osf-option:hover {
+  background: #f2f2f2;
+}
+
+.osf-empty {
+  padding: 4px 8px;
+  color: #5a5a5a;
+}
+
+.osf-amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7em auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.osf-amount input[type="number"] {
+  width: 7em;
+}
+
+.osf-time {
+  display: grid;
+  grid-template-columns: minmax(5em, auto) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.osf-cell {
+  min-width: 0;
+}
+
+.osf-cell > :is(.b-widget, select) {
+  width: 100%;
+}
+
+.osf-note {
+  margin: 0;
+  color: #5a5a5a;
+  font-size: 0.9em;
+}
+
+.osf-feedback {
+  display: grid;
+  gap: 4px;
+}
+
+.osf-feedback:empty {
+  display: none;
+}
+
+.osf-error {
+  margin: 0;
+  color: #b00020;
+  white-space: pre-line;
+}
+
+.osf-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.osf-buttons button {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid #c4c4c4;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  cursor: pointer;
+}
+
+.osf-buttons button.osf-primary {
+  border-color: var(--os-form-accent, #1f6feb);
+  color: #fff;
+  background: var(--os-form-accent, #1f6feb);
+}
+
+.osf-buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Phones: one column. */
+@media (width < 480px) {
+  .osf-time {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .osf-time > span {
+    grid-column: 1 / -1;
+  }
+}

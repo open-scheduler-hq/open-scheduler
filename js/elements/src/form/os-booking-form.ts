@@ -1,0 +1,658 @@
+/**
+ * `<os-booking-form>` (M5 spec §4): a form for one booking, new or existing, on any page or in a view's dialog.
+ *
+ * The form's rules live in `FormModel`, which this element binds to its controls. Dates and times are Bryntum Core's
+ * `DateField` and `TimeField`, so their formats follow the locale; everything else is a native control, styled like
+ * the timeline's dialogs (docs/bryntum.md: Core's widgets can't be built under happy-dom, and native controls keep the
+ * form light, accessible and easy for hosts to drive).
+ */
+import '@bryntum/core-community/lib/Core/localization/De.js';
+import { DateField, LocaleManager, TimeField } from '@bryntum/core-community';
+import {
+  createApiClient,
+  createTranslator,
+  defaultRegistry,
+  type Edge,
+  type Granularity,
+  type Locale,
+  type PickerValue,
+  type Problem,
+  type Registry,
+  type Timeline,
+  TimelineController,
+  type Translator,
+} from '@open-scheduler/core';
+import { ensureIconFont, styleSheet } from '../assets';
+import { emit } from '../events';
+import type { HeaderSource } from '../os-timeline';
+import { FormModel } from './model';
+import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormInit, readFormOptions } from './options';
+import { amountShown, matching, type PickerItem, pickerItems } from './resources';
+import own from './styles.css?inline';
+
+const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
+
+let sheet: CSSStyleSheet | undefined;
+
+/** The form's own styles, parsed once for every form on the page. */
+function formSheet(): CSSStyleSheet {
+  if (!sheet) {
+    sheet = new CSSStyleSheet();
+    sheet.replaceSync(own);
+  }
+  return sheet;
+}
+
+/** A view's read and controller, so a form opened from it needn't read again (spec §4.1, §6). */
+export interface FormContext {
+  readonly controller: TimelineController;
+  /** The view's read; without it the form reads one day through the controller. */
+  readonly timeline?: Timeline | undefined;
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** A picker's date as the local midnight Bryntum's `DateField` shows. */
+function localDate(date: string): Date {
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  const value = new Date(year, month - 1, day);
+  value.setFullYear(year);
+  return value;
+}
+
+function dateText(value: Date): string {
+  return `${String(value.getFullYear()).padStart(4, '0')}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+
+function localTime(time: string): Date {
+  const [hours, minutes] = time.split(':').map(Number) as [number, number];
+  return new Date(2000, 0, 1, hours, minutes);
+}
+
+function timeText(value: Date): string {
+  return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
+}
+
+/** The start or end controls: a date, with the half of the day or the time of day by the type's granularity. */
+interface TimeRow {
+  readonly edge: Edge;
+  readonly element: HTMLDivElement;
+  readonly date: DateField;
+  readonly half?: HTMLSelectElement;
+  readonly time?: TimeField;
+}
+
+export class OsBookingForm extends HTMLElement {
+  static readonly observedAttributes: readonly string[] = FORM_ATTRIBUTES;
+
+  readonly #root: ShadowRoot;
+  readonly #frame: HTMLFormElement;
+  #getHeaders: HeaderSource | undefined;
+  #registry: Registry = defaultRegistry;
+  #draft: FormDraft | undefined;
+  #context: FormContext | undefined;
+  #readOnly = false;
+  #translator: Translator = createTranslator('en');
+  #model: FormModel | undefined;
+  #unsubscribe: (() => void) | undefined;
+  #token = 0;
+  #scheduled = false;
+  #warned = false;
+  /** The controls, once the form has loaded. */
+  #view: FormView | undefined;
+
+  constructor() {
+    super();
+    this.#root = this.attachShadow({ mode: 'open' });
+    this.#root.adoptedStyleSheets = [styleSheet(), formSheet()];
+    this.#frame = this.ownerDocument.createElement('form');
+    this.#frame.className = 'osf';
+    this.#frame.setAttribute('part', 'form');
+    this.#frame.noValidate = true;
+    this.#frame.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void this.#save();
+    });
+    this.#root.append(this.#frame);
+  }
+
+  /** Extra request headers, e.g. `() => ({ Authorization: 'Bearer …' })`. Never put tokens in attributes. */
+  get getHeaders(): HeaderSource | undefined {
+    return this.#getHeaders;
+  }
+
+  set getHeaders(value: HeaderSource | undefined) {
+    this.#getHeaders = value;
+    this.#schedule();
+  }
+
+  /** The UI registry whose field editors and texts the form uses (spec §5.1); `defaultRegistry` unless set. */
+  get registry(): Registry {
+    return this.#registry;
+  }
+
+  set registry(value: Registry | null | undefined) {
+    this.#registry = value ?? defaultRegistry;
+    this.#schedule();
+  }
+
+  /** A partial booking to start a new one from; it wins over the attributes (spec §4.1). */
+  get draft(): FormDraft | undefined {
+    return this.#draft;
+  }
+
+  set draft(value: FormDraft | null | undefined) {
+    this.#draft = value ?? undefined;
+    this.#schedule();
+  }
+
+  /** A view's controller and read, so the form needn't read again (spec §6). */
+  get context(): FormContext | undefined {
+    return this.#context;
+  }
+
+  set context(value: FormContext | null | undefined) {
+    this.#context = value ?? undefined;
+    this.#schedule();
+  }
+
+  /** Show the booking without editing it. */
+  get readOnly(): boolean {
+    return this.#readOnly;
+  }
+
+  set readOnly(value: boolean) {
+    this.#readOnly = Boolean(value);
+    this.#schedule();
+  }
+
+  /** The form's model, once it has loaded; for hosts and tests. */
+  get model(): FormModel | undefined {
+    return this.#model;
+  }
+
+  connectedCallback(): void {
+    ensureIconFont(this.ownerDocument);
+    for (const name of ['getHeaders', 'registry', 'draft', 'context', 'readOnly'] as const) this.#upgrade(name);
+    this.#schedule();
+  }
+
+  disconnectedCallback(): void {
+    this.#token++;
+    this.#teardown();
+  }
+
+  attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
+    if (name && oldValue !== newValue) this.#schedule();
+  }
+
+  /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */
+  #upgrade(name: 'getHeaders' | 'registry' | 'draft' | 'context' | 'readOnly'): void {
+    if (!Object.hasOwn(this, name)) return;
+    const own = this as unknown as Record<string, unknown>;
+    const value = own[name];
+    delete own[name];
+    own[name] = value;
+  }
+
+  /** Several changes in one task build the form once. */
+  #schedule(): void {
+    if (this.#scheduled) return;
+    this.#scheduled = true;
+    queueMicrotask(() => {
+      this.#scheduled = false;
+      if (this.isConnected) void this.#build();
+    });
+  }
+
+  #teardown(): void {
+    this.#unsubscribe?.();
+    this.#unsubscribe = undefined;
+    this.#view?.destroy();
+    this.#view = undefined;
+    this.#model = undefined;
+    this.#frame.replaceChildren();
+  }
+
+  #t(code: string, params?: Record<string, unknown>): string {
+    return this.#translator.t(code, params);
+  }
+
+  async #build(): Promise<void> {
+    const token = ++this.#token;
+    this.#teardown();
+    const context = this.#context;
+    const read = readFormOptions((name) => this.getAttribute(name));
+    if ('missing' in read && !context) {
+      if (!this.#warned) console.warn(`<os-booking-form> needs the ${read.missing.join(' and ')} attribute.`);
+      this.#warned = true;
+      return;
+    }
+    const options = 'options' in read ? read.options : undefined;
+    const locale = parseFormLocale(this.getAttribute('locale'));
+    void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    const controller =
+      context?.controller ??
+      new TimelineController({
+        client: createApiClient({
+          baseUrl: options?.apiBase ?? '',
+          credentials: options?.credentials ?? 'same-origin',
+          ...(this.#getHeaders ? { getHeaders: this.#getHeaders } : {}),
+        }),
+        workspaceId: options?.workspaceId ?? '',
+        timeZone: options?.timeZone ?? null,
+      });
+    const model = new FormModel({
+      controller,
+      timeline: context?.timeline,
+      init: formInit(
+        readFormInit((name) => this.getAttribute(name)),
+        this.#draft,
+      ),
+      readOnly: this.#readOnly,
+    });
+    this.#model = model;
+    this.#translator = createTranslator(locale);
+    this.#frame.replaceChildren(this.#note(this.#t('ui.form.loading')));
+    await model.load();
+    if (token !== this.#token) return;
+    this.#translator = createTranslator(locale, controller.zone ? { timeZone: controller.zone } : {});
+    if (model.state === 'failed') {
+      this.#showFailure(model.problem);
+      return;
+    }
+    this.#view = new FormView(this.#frame, model, this.#translator, () => this.#close());
+    this.#unsubscribe = model.subscribe(() => this.#view?.sync());
+  }
+
+  #note(text: string): HTMLParagraphElement {
+    const note = this.ownerDocument.createElement('p');
+    note.className = 'osf-note';
+    note.textContent = text;
+    return note;
+  }
+
+  #showFailure(problem: Problem | undefined): void {
+    const message = problem ? this.#translator.formatProblem(problem) : '';
+    const error = this.ownerDocument.createElement('p');
+    error.className = 'osf-error';
+    error.setAttribute('role', 'alert');
+    error.textContent = message;
+    const buttons = this.ownerDocument.createElement('div');
+    buttons.className = 'osf-buttons';
+    const close = this.ownerDocument.createElement('button');
+    close.type = 'button';
+    close.textContent = this.#t('ui.close');
+    close.addEventListener('click', () => this.#close());
+    buttons.append(close);
+    this.#frame.replaceChildren(error, buttons);
+    if (problem) emit(this, 'os-error', { problem, message });
+  }
+
+  #close(): void {
+    emit(this, 'os-close', {});
+  }
+
+  async #save(): Promise<void> {
+    const model = this.#model;
+    if (model?.state !== 'ready' || model.readOnly || model.saving || !model.complete || !model.changed) return;
+    const result = await model.save();
+    if (result.ok) {
+      emit(this, 'os-booking-saved', { booking: result.booking, warnings: result.warnings, created: result.created });
+    }
+  }
+}
+
+/** The form's controls, bound to its model. */
+class FormView {
+  readonly #model: FormModel;
+  readonly #translator: Translator;
+  readonly #document: Document;
+  readonly #items: PickerItem[];
+  readonly #swatch: HTMLSpanElement;
+  readonly #title: HTMLHeadingElement;
+  readonly #type: HTMLSelectElement;
+  readonly #search: HTMLInputElement;
+  readonly #list: HTMLDivElement;
+  readonly #options = new Map<string, HTMLInputElement>();
+  readonly #amounts: HTMLDivElement;
+  #amountKey = '';
+  readonly #times: HTMLFieldSetElement;
+  #rows: TimeRow[] = [];
+  #granularity: Granularity | undefined;
+  readonly #zoneNote: HTMLParagraphElement;
+  readonly #description: HTMLTextAreaElement;
+  readonly #feedback: HTMLDivElement;
+  readonly #save: HTMLButtonElement;
+
+  constructor(frame: HTMLFormElement, model: FormModel, translator: Translator, close: () => void) {
+    this.#model = model;
+    this.#translator = translator;
+    this.#document = frame.ownerDocument;
+    const t = (code: string) => translator.t(code);
+    this.#items = pickerItems(model.timeline);
+
+    const head = this.#el('div', 'osf-head');
+    this.#swatch = this.#el('span', 'osf-swatch');
+    this.#title = this.#el('h2');
+    head.append(this.#swatch, this.#title);
+
+    const typeField = this.#labelled(t('ui.type'));
+    this.#type = this.#el('select');
+    this.#type.name = 'type';
+    for (const type of model.types) {
+      const option = this.#el('option');
+      option.value = type.id;
+      option.textContent = type.name;
+      this.#type.append(option);
+    }
+    this.#type.addEventListener('change', () => model.setType(this.#type.value));
+    typeField.append(this.#type);
+
+    const resources = this.#fieldset(t('ui.form.resources'), 'osf-resources');
+    this.#search = this.#el('input');
+    this.#search.type = 'search';
+    this.#search.placeholder = t('ui.form.search');
+    this.#search.setAttribute('aria-label', t('ui.form.search'));
+    this.#search.addEventListener('input', () => this.#filter());
+    this.#list = this.#el('div', 'osf-list');
+    this.#list.setAttribute('role', 'group');
+    this.#list.setAttribute('aria-label', t('ui.form.resources'));
+    for (const item of this.#items) this.#list.append(this.#option(item));
+    this.#amounts = this.#el('div', 'osf-amounts');
+    resources.append(this.#search, this.#list, this.#amounts);
+
+    this.#times = this.#fieldset(t('ui.form.when'), 'osf-when');
+    this.#zoneNote = this.#el('p', 'osf-note');
+
+    const descriptionField = this.#labelled(t('ui.description'));
+    this.#description = this.#el('textarea');
+    this.#description.name = 'description';
+    this.#description.rows = 3;
+    this.#description.addEventListener('input', () => model.setDescription(this.#description.value));
+    descriptionField.append(this.#description);
+
+    this.#feedback = this.#el('div', 'osf-feedback');
+    this.#feedback.setAttribute('role', 'status');
+
+    const buttons = this.#el('div', 'osf-buttons');
+    this.#save = this.#el('button', 'osf-primary');
+    this.#save.type = 'submit';
+    this.#save.name = 'save';
+    const closeButton = this.#el('button');
+    closeButton.type = 'button';
+    closeButton.name = 'close';
+    closeButton.textContent = t('ui.close');
+    closeButton.addEventListener('click', close);
+    buttons.append(this.#save, closeButton);
+
+    frame.replaceChildren(head, typeField, resources, this.#times, descriptionField, this.#feedback, buttons);
+    this.sync();
+  }
+
+  #t(code: string, params?: Record<string, unknown>): string {
+    return this.#translator.t(code, params);
+  }
+
+  #el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
+    const element = this.#document.createElement(tag);
+    if (className) element.className = className;
+    return element;
+  }
+
+  #labelled(text: string): HTMLLabelElement {
+    const label = this.#el('label', 'osf-field');
+    const caption = this.#el('span');
+    caption.textContent = text;
+    label.append(caption);
+    return label;
+  }
+
+  #fieldset(legend: string, className: string): HTMLFieldSetElement {
+    const fieldset = this.#el('fieldset', className);
+    const caption = this.#el('legend');
+    caption.textContent = legend;
+    fieldset.append(caption);
+    return fieldset;
+  }
+
+  #option(item: PickerItem): HTMLElement {
+    if (item.kind === 'group') {
+      const heading = this.#el('div', 'osf-heading');
+      heading.dataset.id = item.id;
+      heading.style.setProperty('--depth', String(item.depth));
+      heading.textContent = item.name;
+      return heading;
+    }
+    const label = this.#el('label', 'osf-option');
+    label.dataset.id = item.id;
+    label.style.setProperty('--depth', String(item.depth));
+    const box = this.#el('input');
+    box.type = 'checkbox';
+    box.value = item.id;
+    box.addEventListener('change', () => this.#pickResources());
+    this.#options.set(item.id, box);
+    const name = this.#el('span');
+    name.textContent = item.name;
+    label.append(box, name);
+    return label;
+  }
+
+  /** The picked resources: those picked before keep their place, new ones go last. */
+  #pickResources(): void {
+    const picked = new Set([...this.#options].filter(([, box]) => box.checked).map(([id]) => id));
+    const kept = this.#model.draft.resources.map((r) => r.resourceId).filter((id) => picked.has(id));
+    const added = [...picked].filter((id) => !kept.includes(id));
+    this.#model.setResources([...kept, ...added]);
+  }
+
+  #filter(): void {
+    const shown = new Set(matching(this.#items, this.#search.value).map((item) => item.id));
+    for (const element of this.#list.children) {
+      if (element instanceof HTMLElement) element.hidden = !shown.has(element.dataset.id ?? '');
+    }
+  }
+
+  /** The model's state, on the controls. */
+  sync(): void {
+    const model = this.#model;
+    const draft = model.draft;
+    const type = model.type;
+    const readOnly = model.readOnly;
+    this.#swatch.style.setProperty('--osf-type-color', type?.color ?? 'transparent');
+    this.#title.textContent = this.#t(model.stored ? 'ui.form.edit_title' : 'ui.form.new_title');
+    this.#type.value = draft.bookingTypeId;
+    this.#type.disabled = readOnly;
+    this.#search.disabled = readOnly;
+    const picked = new Set(draft.resources.map((r) => r.resourceId));
+    for (const [id, box] of this.#options) {
+      box.checked = picked.has(id);
+      box.disabled = readOnly;
+    }
+    this.#syncAmounts();
+    this.#syncTimes();
+    const text = draft.description ?? '';
+    if (this.#description.value !== text && !this.#focused(this.#description)) this.#description.value = text;
+    this.#description.readOnly = readOnly;
+    this.#syncFeedback();
+    this.#save.hidden = readOnly;
+    this.#save.textContent = this.#t('ui.form.save');
+    this.#save.disabled = model.saving || !model.complete || !model.changed;
+  }
+
+  /** One row per picked resource with something to choose (spec §4.3 item 2): a number, or its full capacity. */
+  #syncAmounts(): void {
+    const model = this.#model;
+    const resources = new Map(model.timeline.resources.map((resource) => [resource.id, resource]));
+    const units = new Map(model.timeline.resource_types.map((type) => [type.id, type.capacity_unit]));
+    const rows = model.draft.resources.flatMap((allocation) => {
+      const resource = resources.get(allocation.resourceId);
+      return resource && amountShown(resource, model.type) ? [{ allocation, resource }] : [];
+    });
+    const key = `${rows.map(({ resource }) => resource.id).join(',')}|${model.readOnly}`;
+    if (key !== this.#amountKey) {
+      this.#amountKey = key;
+      this.#amounts.replaceChildren(
+        ...rows.map(({ resource }) => {
+          const row = this.#el('div', 'osf-amount');
+          row.dataset.id = resource.id;
+          const name = this.#el('span');
+          name.textContent = resource.name;
+          const amount = this.#el('input');
+          amount.type = 'number';
+          amount.name = 'amount';
+          amount.min = '0';
+          amount.step = 'any';
+          amount.setAttribute('aria-label', `${this.#t('ui.amount')}: ${resource.name}`);
+          amount.disabled = model.readOnly;
+          amount.addEventListener('input', () => {
+            const value = amount.valueAsNumber;
+            if (Number.isFinite(value)) model.setAmount(resource.id, value);
+          });
+          const unit = this.#el('span');
+          unit.textContent = units.get(resource.resource_type_id) ?? '';
+          const fullLabel = this.#el('label');
+          const full = this.#el('input');
+          full.type = 'checkbox';
+          full.name = 'full';
+          full.disabled = model.readOnly;
+          full.addEventListener('change', () => {
+            const fallback = Number.isFinite(amount.valueAsNumber) ? amount.valueAsNumber : resource.capacity;
+            model.setAmount(resource.id, full.checked ? null : fallback);
+          });
+          const fullText = this.#el('span');
+          fullText.textContent = this.#t('ui.full_capacity');
+          fullLabel.append(full, fullText);
+          row.append(name, amount, unit, fullLabel);
+          return row;
+        }),
+      );
+    }
+    for (const { allocation, resource } of rows) {
+      const row = this.#amounts.querySelector<HTMLElement>(`[data-id="${CSS.escape(resource.id)}"]`);
+      const amount = row?.querySelector<HTMLInputElement>('input[name="amount"]');
+      const full = row?.querySelector<HTMLInputElement>('input[name="full"]');
+      if (!amount || !full) continue;
+      full.checked = allocation.amount === null;
+      amount.disabled = model.readOnly || allocation.amount === null;
+      if (allocation.amount !== null && amount.valueAsNumber !== allocation.amount && !this.#focused(amount)) {
+        amount.value = String(allocation.amount);
+      }
+      if (allocation.amount === null) amount.value = '';
+    }
+  }
+
+  #focused(element: Element): boolean {
+    const root = element.getRootNode();
+    return (root instanceof ShadowRoot || root instanceof Document) && root.activeElement === element;
+  }
+
+  /** The start and end controls; built again when the granularity changes. */
+  #syncTimes(): void {
+    const model = this.#model;
+    const granularity = model.type?.granularity ?? 'any';
+    if (granularity !== this.#granularity) {
+      this.#granularity = granularity;
+      for (const row of this.#rows) this.#destroyRow(row);
+      this.#rows = (['start', 'end'] as const).map((edge) => this.#timeRow(edge, granularity));
+      this.#times.append(...this.#rows.map((row) => row.element), this.#zoneNote);
+    }
+    for (const row of this.#rows) {
+      const value = model.picker(row.edge);
+      const date = localDate(value.date);
+      if (!(row.date.value instanceof Date) || dateText(row.date.value) !== value.date) row.date.value = date;
+      row.date.readOnly = model.readOnly;
+      if (row.half) {
+        row.half.value = value.half ?? 'am';
+        row.half.disabled = model.readOnly;
+      }
+      if (row.time && value.time !== undefined) {
+        if (!(row.time.value instanceof Date) || timeText(row.time.value) !== value.time) {
+          row.time.value = localTime(value.time);
+        }
+        row.time.readOnly = model.readOnly;
+      }
+    }
+    const zone = model.zoneNote;
+    this.#zoneNote.hidden = zone === undefined;
+    this.#zoneNote.textContent = zone === undefined ? '' : this.#t('ui.form.zone_note', { zone });
+  }
+
+  #timeRow(edge: Edge, granularity: Granularity): TimeRow {
+    const element = this.#el('div', 'osf-time');
+    element.dataset.edge = edge;
+    const caption = this.#el('span');
+    const days = granularity === 'day';
+    caption.textContent = this.#t(
+      edge === 'start' ? (days ? 'ui.form.first_day' : 'ui.form.start') : days ? 'ui.form.last_day' : 'ui.form.end',
+    );
+    // Each control in a holder of its own: Bryntum renders into its holder, so the order never depends on when.
+    const dateHolder = this.#el('div', 'osf-cell');
+    const partHolder = this.#el('div', 'osf-cell');
+    element.append(caption, dateHolder, partHolder);
+    const changed = ({ userAction }: { userAction?: boolean }) => {
+      if (userAction) this.#picked(edge);
+    };
+    const date = new DateField({ appendTo: dateHolder, cls: 'osf-date', clearable: false, onChange: changed });
+    date.input?.setAttribute('aria-label', caption.textContent);
+    let half: HTMLSelectElement | undefined;
+    let time: TimeField | undefined;
+    if (granularity === 'half_day') {
+      half = this.#el('select');
+      half.name = `${edge}-half`;
+      half.setAttribute('aria-label', caption.textContent);
+      for (const [value, code] of [
+        ['am', 'ui.form.morning'],
+        ['pm', 'ui.form.afternoon'],
+      ] as const) {
+        const option = this.#el('option');
+        option.value = value;
+        option.textContent = this.#t(code);
+        half.append(option);
+      }
+      half.addEventListener('change', () => this.#picked(edge));
+      partHolder.append(half);
+    } else if (granularity !== 'day') {
+      const step = granularity === 'minute' ? `${this.#model.type?.minute_step ?? 1}m` : '15m';
+      time = new TimeField({ appendTo: partHolder, cls: 'osf-clock', step, clearable: false, onChange: changed });
+      time.input?.setAttribute('aria-label', caption.textContent);
+    }
+    return { edge, element, date, ...(half ? { half } : {}), ...(time ? { time } : {}) };
+  }
+
+  /** What a row's controls show, to the model. */
+  #picked(edge: Edge): void {
+    const row = this.#rows.find((candidate) => candidate.edge === edge);
+    if (!row || !(row.date.value instanceof Date)) return;
+    const value: PickerValue = {
+      date: dateText(row.date.value),
+      ...(row.half ? { half: row.half.value === 'pm' ? 'pm' : 'am' } : {}),
+      ...(row.time ? (row.time.value instanceof Date ? { time: timeText(row.time.value) } : { time: '00:00' }) : {}),
+    };
+    this.#model.setPicker(edge, value);
+  }
+
+  #destroyRow(row: TimeRow): void {
+    row.date.destroy();
+    row.time?.destroy();
+    row.element.remove();
+  }
+
+  #syncFeedback(): void {
+    const problem = this.#model.saveProblem;
+    if (!problem) {
+      this.#feedback.replaceChildren();
+      return;
+    }
+    const error = this.#el('p', 'osf-error');
+    error.textContent = this.#translator.formatProblem(problem);
+    this.#feedback.replaceChildren(error);
+  }
+
+  destroy(): void {
+    for (const row of this.#rows) this.#destroyRow(row);
+    this.#rows = [];
+  }
+}

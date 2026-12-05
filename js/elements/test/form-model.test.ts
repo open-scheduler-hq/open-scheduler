@@ -1,0 +1,253 @@
+/**
+ * The booking form's model (M5 spec §4): what it loads, the draft as the user edits it, and what it saves. Headless:
+ * Bryntum's widgets can't be built under happy-dom, so the element's widgets are tested end to end.
+ */
+import { describe, expect, it } from 'vitest';
+import { FormModel } from '../src/form/model';
+import {
+  ANA,
+  B1,
+  BEN,
+  fakeController,
+  formRead,
+  json,
+  LAB,
+  LASER,
+  LEAVE,
+  SCOPE,
+  storedBooking,
+  WS,
+} from './form-fixtures';
+
+const NOW = () => new Date('2027-01-18T07:12:00Z');
+
+function serving(read = formRead(), extra: (request: Request) => Response | undefined = () => undefined) {
+  return fakeController((request) => {
+    const answer = extra(request);
+    if (answer) return answer;
+    if (request.url.includes('/timeline')) return json(read);
+    return json({ status: 404, title: 'Not found', code: 'not_found', detail: 'x', params: {} }, 404);
+  });
+}
+
+describe('loading', () => {
+  it('reads the timeline once, for the day of the new booking’s start, and starts with the type asked for', async () => {
+    const { controller, requests } = serving();
+    const model = new FormModel({
+      controller,
+      init: { bookingTypeId: LEAVE, resources: [{ resourceId: ANA }], start: new Date('2027-01-20T10:00:00Z') },
+      now: NOW,
+    });
+    await model.load();
+    expect(model.state).toBe('ready');
+    const reads = requests.filter((request) => request.url.includes('/timeline'));
+    expect(reads).toHaveLength(1);
+    const url = new URL(reads[0]?.url ?? '');
+    expect(url.pathname).toBe(`/api/v1/workspaces/${WS}/timeline`);
+    const from = Date.parse(url.searchParams.get('from') ?? '');
+    const to = Date.parse(url.searchParams.get('to') ?? '');
+    expect(from <= Date.parse('2027-01-20T10:00:00Z') && Date.parse('2027-01-20T10:00:00Z') < to).toBe(true);
+    expect(model.types.map((type) => type.id)).toEqual([LAB, LEAVE]);
+    expect(model.draft).toMatchObject({ bookingTypeId: LEAVE, resources: [{ resourceId: ANA, amount: 100 }] });
+    // A day type: whole days in Berlin, from the start's day.
+    expect([model.draft.start.toISOString(), model.draft.end.toISOString()]).toEqual([
+      '2027-01-19T23:00:00.000Z',
+      '2027-01-20T23:00:00.000Z',
+    ]);
+  });
+
+  it('uses the view’s read instead of reading again', async () => {
+    const { controller, requests } = serving();
+    const model = new FormModel({ controller, timeline: formRead(), init: {}, now: NOW });
+    await model.load();
+    expect(requests).toHaveLength(0);
+    expect(model.draft.bookingTypeId).toBe(LAB); // the first type
+    // Now on the type's 30-minute grid, an hour long.
+    expect([model.draft.start.toISOString(), model.draft.end.toISOString()]).toEqual([
+      '2027-01-18T07:00:00.000Z',
+      '2027-01-18T08:00:00.000Z',
+    ]);
+  });
+
+  it('reads the booking, then the timeline for its day, and edits it as stored', async () => {
+    const { controller, requests } = serving(formRead(), (request) =>
+      request.url.endsWith(`/v1/bookings/${B1}`) ? json(storedBooking()) : undefined,
+    );
+    const model = new FormModel({ controller, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+      `/api/v1/bookings/${B1}`,
+      `/api/v1/workspaces/${WS}/timeline`,
+    ]);
+    expect(model.stored?.id).toBe(B1);
+    expect(model.allowed).toEqual(['update', 'delete', 'cancel']);
+    expect(model.readOnly).toBe(false);
+    expect(model.draft.end.toISOString()).toBe('2027-01-18T09:47:00.000Z');
+  });
+
+  it('shows a booking the read leaves out (declined, cancelled) read-only, from the booking itself', async () => {
+    const declined = storedBooking({ status: 'declined' });
+    const { controller } = serving(formRead({ bookings: [], allowed: {} }), (request) =>
+      request.url.endsWith(`/v1/bookings/${B1}`) ? json(declined) : undefined,
+    );
+    const model = new FormModel({ controller, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect(model.stored?.status).toBe('declined');
+    expect(model.readOnly).toBe(true);
+  });
+
+  it('is read-only without `book` for a new booking, or without `update` for an edit', async () => {
+    const view = formRead({ actions: [], allowed: { [B1]: ['cancel'] } });
+    const fresh = new FormModel({ controller: serving().controller, timeline: view, init: {}, now: NOW });
+    await fresh.load();
+    expect(fresh.readOnly).toBe(true);
+    const edit = new FormModel({ controller: serving().controller, timeline: view, init: { bookingId: B1 }, now: NOW });
+    await edit.load();
+    expect(edit.readOnly).toBe(true);
+  });
+
+  it('tells a failed read', async () => {
+    const { controller } = fakeController(() =>
+      json({ status: 403, title: 'Forbidden', code: 'forbidden', detail: 'x', params: {} }, 403),
+    );
+    const model = new FormModel({ controller, init: {}, now: NOW });
+    await model.load();
+    expect(model.state).toBe('failed');
+    expect(model.problem?.code).toBe('forbidden');
+  });
+});
+
+describe('editing the draft', () => {
+  async function ready(init = {}) {
+    const server = serving();
+    const model = new FormModel({ controller: server.controller, timeline: formRead(), init, now: NOW });
+    await model.load();
+    return { model, ...server };
+  }
+
+  it('tells its listeners about every change until they stop listening', async () => {
+    const { model } = await ready();
+    let calls = 0;
+    const stop = model.subscribe(() => calls++);
+    model.setDescription('Plans');
+    stop();
+    model.setDescription('More plans');
+    expect(calls).toBe(1);
+    expect(model.draft.description).toBe('More plans');
+  });
+
+  it('switches the type: whole days, the new default amounts, the shared fields', async () => {
+    const { model } = await ready({ resources: [{ resourceId: LASER }] });
+    model.setType(LEAVE);
+    expect(model.type?.id).toBe(LEAVE);
+    expect(model.draft.resources).toEqual([{ resourceId: LASER, amount: 100 }]);
+    expect([model.draft.start.toISOString(), model.draft.end.toISOString()]).toEqual([
+      '2027-01-17T23:00:00.000Z',
+      '2027-01-18T23:00:00.000Z',
+    ]);
+  });
+
+  it('keeps the amounts of resources it keeps and gives new ones the type’s default', async () => {
+    const { model } = await ready({ bookingTypeId: LEAVE, resources: [{ resourceId: ANA }] });
+    model.setAmount(ANA, 50);
+    model.setResources([ANA, BEN]);
+    expect(model.draft.resources).toEqual([
+      { resourceId: ANA, amount: 50 },
+      { resourceId: BEN, amount: 100 },
+    ]);
+  });
+
+  it('shows and takes the times in the zone of the type’s pickers, snapping what changed', async () => {
+    const { model } = await ready({ resources: [{ resourceId: SCOPE }] });
+    expect(model.pickerZone).toBe('Europe/Berlin'); // no display zone given: the workspace's
+    expect(model.picker('start')).toEqual({ date: '2027-01-18', time: '08:00' });
+    model.setPicker('start', { date: '2027-01-18', time: '08:10' });
+    expect(model.draft.start.toISOString()).toBe('2027-01-18T07:00:00.000Z');
+    model.setPicker('start', { date: '2027-01-18', time: '10:00' }); // past the end: the end moves one step after it
+    expect([model.draft.start.toISOString(), model.draft.end.toISOString()]).toEqual([
+      '2027-01-18T09:00:00.000Z',
+      '2027-01-18T09:30:00.000Z',
+    ]);
+  });
+
+  it('names the zone the pickers are in when it isn’t the browser’s', async () => {
+    const { model } = await ready();
+    expect(model.zoneNote).toBe('Europe/Berlin'); // the tests run in UTC
+  });
+
+  it('is complete with a type, a resource and times in order', async () => {
+    const { model } = await ready();
+    expect(model.complete).toBe(false);
+    model.setResources([SCOPE]);
+    expect(model.complete).toBe(true);
+  });
+});
+
+describe('saving', () => {
+  it('posts a new booking and answers it as created', async () => {
+    const { controller, requests } = serving(formRead(), (request) =>
+      request.method === 'POST' ? json({ ...storedBooking({ id: 'b-new' }), warnings: [] }, 201) : undefined,
+    );
+    const model = new FormModel({
+      controller,
+      timeline: formRead(),
+      init: { resources: [{ resourceId: SCOPE }] },
+      now: NOW,
+    });
+    await model.load();
+    model.setDescription('Imaging');
+    const result = await model.save();
+    expect(result).toMatchObject({ ok: true, created: true, booking: { id: 'b-new' } });
+    const post = requests.find((request) => request.method === 'POST');
+    expect(new URL(post?.url ?? '').pathname).toBe('/api/v1/bookings');
+    expect(await post?.json()).toStrictEqual({
+      booking_type_id: LAB,
+      start: '2027-01-18T07:00:00.000Z',
+      end: '2027-01-18T08:00:00.000Z',
+      resources: [{ resource_id: SCOPE, amount: null }],
+      description: 'Imaging',
+    });
+  });
+
+  it('patches only what changed, with If-Match', async () => {
+    const { controller, requests } = serving(formRead(), (request) =>
+      request.method === 'PATCH' ? json({ ...storedBooking({ version: 4 }), warnings: [] }) : undefined,
+    );
+    await controller.load(new Date('2027-01-18T00:00:00Z'), new Date('2027-01-19T00:00:00Z'));
+    const model = new FormModel({ controller, timeline: controller.timeline, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect(model.changed).toBe(false);
+    model.setPicker('start', { date: '2027-01-18', time: '09:30' });
+    expect(model.changed).toBe(true);
+    const result = await model.save();
+    expect(result).toMatchObject({ ok: true, created: false });
+    const patch = requests.find((request) => request.method === 'PATCH');
+    expect(patch?.headers.get('if-match')).toBe('"3"');
+    expect(await patch?.json()).toStrictEqual({ start: '2027-01-18T08:30:00.000Z' }); // the off-grid end stays
+  });
+
+  it('says what the server refused, and keeps the draft', async () => {
+    const refusal = {
+      status: 409,
+      title: 'Conflict',
+      code: 'booking.conflict',
+      detail: 'x',
+      params: {},
+      errors: [],
+    };
+    const { controller } = serving(formRead(), (request) =>
+      request.method === 'POST' ? json(refusal, 409) : undefined,
+    );
+    const model = new FormModel({
+      controller,
+      timeline: formRead(),
+      init: { resources: [{ resourceId: SCOPE }] },
+      now: NOW,
+    });
+    await model.load();
+    const result = await model.save();
+    expect(result).toMatchObject({ ok: false, problem: { code: 'booking.conflict' } });
+    expect(model.saveProblem?.code).toBe('booking.conflict');
+    expect(model.draft.resources).toEqual([{ resourceId: SCOPE, amount: null }]);
+  });
+});

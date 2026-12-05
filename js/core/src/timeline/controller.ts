@@ -154,6 +154,8 @@ export class TimelineController {
   readonly #timeZone: string | null;
   #workspaceZone: string | undefined;
   #workspace: Workspace | undefined;
+  /** The last load's read, as the server gave it. */
+  #read: Timeline | undefined;
   #bookings = new Map<string, Booking>();
   #types = new Map<string, BookingType>();
   #allowed = new Map<string, readonly BookingAction[]>();
@@ -193,6 +195,14 @@ export class TimelineController {
   /** The workspace as the last load gave it; undefined before the first. */
   get workspace(): Workspace | undefined {
     return this.#workspace;
+  }
+
+  /**
+   * The last load's read with the changes since (live ones and this controller's writes): the types, the tree, the
+   * user and what they may do, for a form opened from the view (M5 spec §6). Undefined before the first load.
+   */
+  get timeline(): Timeline | undefined {
+    return this.#read && this.#merged(this.#read);
   }
 
   /** The workspace's zone, from the last load: the zone of its booking types' grids. */
@@ -261,6 +271,7 @@ export class TimelineController {
     this.#allowed = new Map(timeline.bookings.map((booking) => [booking.id, timeline.allowed[booking.id] ?? []]));
     this.#workspace = timeline.workspace;
     this.#workspaceZone = timeline.workspace.time_zone;
+    this.#read = timeline;
     this.#privates = new Map(timeline.private_bookings.map((block) => [block.id, block]));
     const types = new Map(timeline.other_booking_types.map((type) => [type.id, type]));
     const workspaces = new Map(timeline.other_workspaces.map((workspace) => [workspace.id, workspace]));

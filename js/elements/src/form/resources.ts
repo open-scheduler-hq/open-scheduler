@@ -1,0 +1,86 @@
+/**
+ * The form's resource picker (M5 spec §4.3 item 2): the workspace's tree as one list, groups as headings, searched by
+ * name. Pure, so it's tested without a browser.
+ */
+import type { BookingType, Resource, Timeline, TreeNode } from '@open-scheduler/core';
+
+export interface PickerItem {
+  /** The resource's id, or the group node's. */
+  readonly id: string;
+  readonly kind: 'group' | 'resource';
+  readonly name: string;
+  /** How deep in the tree: 0 at the top. */
+  readonly depth: number;
+  /** The ids of the items above it, nearest last. */
+  readonly path: readonly string[];
+}
+
+function byPosition(a: TreeNode, b: TreeNode): number {
+  return a.position - b.position || a.id.localeCompare(b.id);
+}
+
+/** The tree in order, as the timeline shows it: a node whose resource isn't in the read is left out with what's under it. */
+export function pickerItems(read: Pick<Timeline, 'nodes' | 'resources'>): PickerItem[] {
+  const resources = new Map(read.resources.map((resource) => [resource.id, resource]));
+  const children = new Map<string | null, TreeNode[]>();
+  for (const node of read.nodes) {
+    const siblings = children.get(node.parent_id) ?? [];
+    siblings.push(node);
+    children.set(node.parent_id, siblings);
+  }
+  const items: PickerItem[] = [];
+  const walk = (parent: string | null, path: readonly string[]) => {
+    for (const node of [...(children.get(parent) ?? [])].sort(byPosition)) {
+      let item: PickerItem;
+      if (node.resource_id === null) {
+        item = { id: node.id, kind: 'group', name: node.label ?? '', depth: path.length, path };
+      } else {
+        const resource = resources.get(node.resource_id);
+        if (!resource) continue;
+        item = { id: resource.id, kind: 'resource', name: resource.name, depth: path.length, path };
+      }
+      items.push(item);
+      walk(node.id, [...path, item.id]);
+    }
+  };
+  walk(null, []);
+  return items;
+}
+
+/** Lower case without accents, so "ben" finds "Bén". */
+function folded(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Mn}/gu, '')
+    .toLowerCase();
+}
+
+/**
+ * The items whose name holds `text` (any case, any accents), with the headings above them and everything under a
+ * matching item; all of them for no text.
+ */
+export function matching(items: readonly PickerItem[], text: string): PickerItem[] {
+  const wanted = folded(text.trim());
+  if (wanted === '') return [...items];
+  const hits = new Set(items.filter((item) => folded(item.name).includes(wanted)).map((item) => item.id));
+  const kept = new Set<string>();
+  for (const item of items) {
+    if (hits.has(item.id) || item.path.some((id) => hits.has(id))) {
+      kept.add(item.id);
+      for (const id of item.path) kept.add(id);
+    }
+  }
+  return items.filter((item) => kept.has(item.id));
+}
+
+/**
+ * Whether a picked resource shows a row for its amount: not when there's nothing to choose, that is a capacity of 1
+ * and a type whose default amount is empty or 1.
+ */
+export function amountShown(
+  resource: Pick<Resource, 'capacity'>,
+  type: Pick<BookingType, 'default_amount'> | undefined,
+) {
+  const amount = type?.default_amount ?? null;
+  return !(resource.capacity === 1 && (amount === null || amount === 1));
+}
