@@ -35,6 +35,7 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
       collapseAll: vi.fn(),
       toggleFilter: vi.fn(),
       toggleResources: vi.fn(),
+      toggleUtilization: vi.fn(),
     };
     translator = createTranslator('en');
     controls = new Controls(parent, handlers as unknown as ControlsHandlers, (code, params) =>
@@ -109,6 +110,22 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
     expect(controls.filterButton).toBe(button);
   });
 
+  it('toggles utilization, its button pressed while the strip shows (M5 spec §14)', () => {
+    const button = named<HTMLButtonElement>('utilization');
+    expect([button.hidden, button.textContent, button.getAttribute('aria-pressed')]).toEqual([
+      false,
+      'Utilization',
+      'false',
+    ]);
+    controls.render({ ...STATE, utilization: true });
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    button.click();
+    expect(handlers.toggleUtilization).toHaveBeenCalledTimes(1);
+    translator = createTranslator('de');
+    controls.render(STATE);
+    expect(button.textContent).toBe('Auslastung');
+  });
+
   it('speaks German when the translator does', () => {
     translator = createTranslator('de');
     controls.render(STATE);
@@ -160,6 +177,7 @@ describe('Controls of the list and the inbox (M5 spec §12.2)', () => {
     expect([named('today')?.hidden, named('back')?.hidden, named('forward')?.hidden]).toEqual([true, true, true]);
     expect(parent.querySelector('.os-period')?.textContent).toBe('Dec 5, 2026 – Mar 4, 2027');
     expect(named('filter')?.hidden).toBe(false);
+    expect(named('utilization')?.hidden).toBe(true);
   });
 });
 

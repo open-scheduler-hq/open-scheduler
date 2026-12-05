@@ -22,6 +22,8 @@ export interface TimelineOptions {
   live: boolean;
   /** Whether the toolbar shows our controls (navigation, grouping, filter): on unless `false` or `off`. */
   controls: boolean;
+  /** Whether each row shows its utilization strip (M5 spec §14): only with the attribute, unless `false` or `off`. */
+  utilization: boolean;
 }
 
 export const ATTRIBUTES = [
@@ -34,6 +36,7 @@ export const ATTRIBUTES = [
   'time-zone',
   'live',
   'controls',
+  'utilization',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -72,6 +75,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       timeZone: text('time-zone') || null,
       live: !['false', 'off'].includes(text('live').toLowerCase()),
       controls: !['false', 'off'].includes(text('controls').toLowerCase()),
+      utilization: read('utilization') !== null && !['false', 'off'].includes(text('utilization').toLowerCase()),
     },
   };
 }

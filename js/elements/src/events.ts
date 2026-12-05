@@ -22,10 +22,11 @@ export interface OsTimelineEventMap {
   /** Something else failed, e.g. loading the timeline. */
   'os-error': { problem: Problem; message: string };
   /**
-   * The view, its visible range or the grouping changed (M5 spec §2.1), not at the first render. `date` is the day the
-   * view's period is taken from, as the `date` attribute takes it; `start` and `end` are the visible range.
+   * The view, its visible range, the grouping or the utilization strip changed (M5 spec §2.1, §14), not at the first
+   * render. `date` is the day the view's period is taken from, as the `date` attribute takes it; `start` and `end` are
+   * the visible range; `utilization` is whether the strip shows.
    */
-  'os-view-change': { view: View; date: string; start: Date; end: Date; groupBy: GroupBy };
+  'os-view-change': { view: View; date: string; start: Date; end: Date; groupBy: GroupBy; utilization: boolean };
   /**
    * The user changed the filter (M5 spec §8.2), or another workspace dropped the parts it doesn't have. The element
    * doesn't keep it: a page that wants it does.

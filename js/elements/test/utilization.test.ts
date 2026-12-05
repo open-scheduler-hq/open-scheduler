@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import type { UtilizationCell, UtilizationValue } from '@open-scheduler/core';
+import { describe, expect, it } from 'vitest';
+import { utilizationHtml } from '../src/utilization';
+
+const HOUR = 3_600_000;
+const AXIS = { start: new Date(2027, 0, 11), end: new Date(2027, 0, 18) };
+/** Two pixels an hour from the axis start: a day is 48 px. */
+const x = (date: Date) => ((date.getTime() - AXIS.start.getTime()) / HOUR) * 2;
+const day = (offset: number) => new Date(2027, 0, 11 + offset);
+
+function working(ratio: number): UtilizationValue {
+  return { state: 'working', present: 8, available: 8, booked: 8 * ratio, ratio };
+}
+const AWAY: UtilizationValue = { state: 'away', present: 0, available: 0, booked: 0, ratio: null };
+const OFF: UtilizationValue = { state: 'off', present: 0, available: 0, booked: 0, ratio: null };
+
+function cell(offset: number, value: UtilizationValue, days = 1): UtilizationCell {
+  return { start: day(offset), end: day(offset + days), value };
+}
+
+function drawn(cells: readonly UtilizationCell[], group = false, place = x) {
+  const layer = document.createElement('div');
+  layer.innerHTML = utilizationHtml(cells, AXIS, place, {
+    group,
+    minText: 36,
+    text: (value) => `${Math.round((value.ratio ?? 0) * 100)}%`,
+  });
+  const strip = layer.firstElementChild;
+  return {
+    strip: strip?.className,
+    cells: [...(strip?.children ?? [])].map((child) => ({
+      className: child.className,
+      style: child.getAttribute('style'),
+      state: child.getAttribute('data-state'),
+      ratio: child.getAttribute('data-ratio'),
+      start: child.getAttribute('data-start'),
+      text: child.textContent,
+    })),
+  };
+}
+
+describe('utilizationHtml (M5 spec §14: the strip)', () => {
+  it('draws a cell per bucket at its place, with its level, ratio and percentage', () => {
+    expect(drawn([cell(0, working(0.6)), cell(2, working(1.2)), cell(3, working(0.9)), cell(4, AWAY)])).toEqual({
+      strip: 'os-utilization',
+      cells: [
+        {
+          className: 'os-u os-u-calm',
+          style: 'left:0px;width:48px',
+          state: 'working',
+          ratio: '0.6',
+          start: '2027-01-11',
+          text: '60%',
+        },
+        {
+          className: 'os-u os-u-over',
+          style: 'left:96px;width:48px',
+          state: 'working',
+          ratio: '1.2',
+          start: '2027-01-13',
+          text: '120%',
+        },
+        {
+          className: 'os-u os-u-full',
+          style: 'left:144px;width:48px',
+          state: 'working',
+          ratio: '0.9',
+          start: '2027-01-14',
+          text: '90%',
+        },
+        {
+          className: 'os-u os-u-away',
+          style: 'left:192px;width:48px',
+          state: 'away',
+          ratio: null,
+          start: '2027-01-15',
+          text: '',
+        },
+      ],
+    });
+  });
+
+  it('draws nothing for off cells, and clips cells to the axis', () => {
+    const { cells } = drawn([cell(-1, working(0.5), 2), cell(5, OFF), cell(6, working(0.5), 3)]);
+    expect(cells.map((one) => one.style)).toEqual(['left:0px;width:48px', 'left:288px;width:48px']);
+  });
+
+  it('shows the percentage only when the cell is wide enough', () => {
+    const narrow = (date: Date) => x(date) / 2; // a day is 24 px
+    expect(drawn([cell(0, working(0.5))], false, narrow).cells[0]?.text).toBe('');
+  });
+
+  it('marks a group’s strip, which covers the row', () => {
+    expect(drawn([cell(0, working(0.85))], true).strip).toBe('os-utilization os-utilization-group');
+  });
+
+  it('draws nothing at all without cells', () => {
+    const layer = document.createElement('div');
+    layer.innerHTML = utilizationHtml([], AXIS, x, { group: false, minText: 36, text: () => '' });
+    expect(layer.children).toHaveLength(0);
+  });
+});

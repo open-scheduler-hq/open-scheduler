@@ -63,6 +63,7 @@ import {
   finestGrid,
   type GroupBy,
   gridOf,
+  groupUtilization,
   isEmptyFilter,
   isZone,
   knownGrouping,
@@ -73,12 +74,21 @@ import {
   type RangeRow,
   type Registry,
   type ResourceRow,
+  readUtilization,
   type SchedulerData,
   type SessionHost,
   type StatusAction,
   type Timeline,
   TimelineController,
   textFieldKeys,
+  type Utilization,
+  UtilizationFeed,
+  type UtilizationValue,
+  type UtilizationWindow,
+  utilizationCells,
+  utilizationPercent,
+  utilizationStep,
+  utilizationText,
   ViewSession,
   type WorkspaceAction,
 } from '@open-scheduler/core';
@@ -92,11 +102,12 @@ import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
 import { ATTRIBUTES, type HeaderSource, readOptions, type TimelineOptions, VIEWS, type View } from './options';
 import { viewPreset } from './presets';
-import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
+import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange, weekNumber } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, dialogTexts, ITEM_RIGHTS } from './status';
 import { storeEvent } from './store';
 import { Toolbar } from './toolbar';
+import { MIN_TEXT_WIDTH, utilizationHtml } from './utilization';
 import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
 import { bookingTooltip, tipRecord } from './views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
@@ -122,6 +133,20 @@ const FILTER_ID = 'os-filter';
 const YEAR_RESOLUTION: Resolution = { unit: 'day', increment: 1 };
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+/**
+ * The bars' margins in a row (Bryntum's `resourceMargin`): with the utilization strip on, bars end 18 px above the row's
+ * bottom and the 14 px strip sits in that band (M5 spec §14). `null` would keep the old value (docs/bryntum.md).
+ */
+const PLAIN_MARGIN = { start: 10, end: 10 };
+const STRIP_MARGIN = { start: 10, end: 18 };
+/**
+ * The strip reads the time axis (wider than what's visible, with infinite scroll), from at most 200 days before the
+ * visible start, for 399 days: the API takes 400, and a clock change can make 400 days of the display zone an hour more.
+ */
+const UTILIZATION_BEFORE_DAYS = 200;
+const UTILIZATION_DAYS = 399;
+/** Store changes that don't change bookings: loads (the load reads again itself), filters, sorts, commits. */
+const QUIET_ACTIONS = new Set(['dataset', 'relatedstoredataset', 'read', 'filter', 'sort', 'group', 'clearchanges']);
 
 /** What Bryntum's async finalize hooks hand us (the typings call some of these `object`). */
 interface FinalizeContext {
@@ -227,6 +252,21 @@ export class OsTimeline extends HTMLElement {
   #reportedView: string | undefined;
   /** Whether the user or the page moved the view since the last report: a change, even before the first report. */
   #viewMoved = false;
+  /**
+   * The utilization strip (M5 spec §14): whether it shows; the `utilization` attribute's value it last followed (the
+   * toggle and the property hold until that changes); the last answer and its entries by resource; and what the feed
+   * reads, so a new window reads at once and a new step, controller or week start clears the strip first.
+   */
+  #utilization = false;
+  #utilizationAttribute: string | null | undefined;
+  #utilizationAnswer: Utilization | null = null;
+  #utilizationEntries = new Map<string, Utilization['resources'][number]>();
+  #utilizationKey: string | undefined;
+  #utilizationSource: { controller: TimelineController; kind: string } | undefined;
+  readonly #utilizationFeed = new UtilizationFeed(
+    (window) => this.#readUtilization(window),
+    (data) => this.#paintUtilization(data),
+  );
 
   constructor() {
     super();
@@ -254,6 +294,7 @@ export class OsTimeline extends HTMLElement {
         expandAll: () => void this.#tree()?.expandAll(),
         collapseAll: () => void this.#tree()?.collapseAll(),
         toggleFilter: (anchor) => this.#panel.toggle(anchor, this.#filter, this.#filterChoices()),
+        toggleUtilization: () => this.#setUtilization(!this.#utilization, true),
       },
       this.#words,
     );
@@ -379,6 +420,18 @@ export class OsTimeline extends HTMLElement {
     void this.#regroup(typeof value === 'string' && value.trim() !== '' ? value.trim() : 'tree');
   }
 
+  /**
+   * Whether each row shows its utilization strip (M5 spec §14). The `utilization` attribute sets it; the toolbar's
+   * toggle and this property change it until the attribute changes again.
+   */
+  get utilization(): boolean {
+    return this.#utilization;
+  }
+
+  set utilization(value: unknown) {
+    this.#setUtilization(value === true, true);
+  }
+
   /** Opens a modal dialog in the element (M4 spec §10.3): answers the id of the action that closed it, or null. */
   dialog(options: DialogOptions): Promise<string | null> {
     return openDialog(this.#root, options);
@@ -392,6 +445,7 @@ export class OsTimeline extends HTMLElement {
     this.#upgrade('getHeaders');
     this.#upgrade('filter');
     this.#upgrade('groupBy');
+    this.#upgrade('utilization');
     this.#schedule();
   }
 
@@ -408,6 +462,7 @@ export class OsTimeline extends HTMLElement {
     this.#reportedView = undefined; // back on a page, its first render is no change
     this.#viewMoved = false;
     this.#storeGrouping = undefined;
+    this.#stopUtilization();
     this.#panel.close();
     clearInterval(this.#clock);
     this.#clock = undefined;
@@ -437,7 +492,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */
-  #upgrade(name: 'registry' | 'getHeaders' | 'filter' | 'groupBy'): void {
+  #upgrade(name: 'registry' | 'getHeaders' | 'filter' | 'groupBy' | 'utilization'): void {
     if (!Object.hasOwn(this, name)) return;
     const own = this as unknown as Record<string, unknown>;
     const value = own[name];
@@ -511,6 +566,13 @@ export class OsTimeline extends HTMLElement {
       const middle = new Date((shown.start.getTime() + shown.end.getTime()) / 2);
       this.#go(this.#view, visibleRange(this.#view, middle, this.#weekStart()));
     }
+    // The attribute sets the strip when it changes; absent at first, it leaves what the property set.
+    const attribute = this.getAttribute('utilization');
+    if (attribute !== this.#utilizationAttribute) {
+      const first = this.#utilizationAttribute === undefined;
+      this.#utilizationAttribute = attribute;
+      if (!first || attribute !== null) this.#setUtilization(options.utilization, !first);
+    }
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
     this.#renderControls();
@@ -564,6 +626,7 @@ export class OsTimeline extends HTMLElement {
       infiniteScroll: view !== 'year',
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
+      ...(this.#utilization ? { resourceMargin: STRIP_MARGIN } : {}),
       viewPreset: viewPreset(view),
       startDate: visible.start,
       endDate: visible.end,
@@ -651,6 +714,9 @@ export class OsTimeline extends HTMLElement {
     // What a row shows depends on the bars it holds: a change to them applies the filter again (M5 spec §8.1).
     scheduler.eventStore.on('change', this.#refilterSoon);
     scheduler.assignmentStore.on('change', this.#refilterSoon);
+    // An edit, a snap-back or a live change may change utilization: the strip reads again once they settle (§14).
+    scheduler.eventStore.on('change', this.#utilizationChanged);
+    scheduler.assignmentStore.on('change', this.#utilizationChanged);
     // Hovering the empty schedule names the holiday, exception or blocked period under the pointer.
     const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as { getText: TipText };
     scheduleTooltip.getText = (date, event, resourceRecord) => this.#rangeText(date, event, resourceRecord);
@@ -766,6 +832,7 @@ export class OsTimeline extends HTMLElement {
     clearTimeout(this.#rangeTimer);
     this.#rangeTimer = setTimeout(() => {
       this.#renderToolbar(); // `visible` may depend on the range
+      this.#syncUtilization(); // the time axis may have moved
       void this.#session.requestLoad('range');
     }, RANGE_DEBOUNCE_MS);
   };
@@ -809,6 +876,7 @@ export class OsTimeline extends HTMLElement {
       this.#plugins.syncTranslator(this.#plugins.translator.locale);
       this.#snapToFinest();
       this.#repaintRanges();
+      this.#syncUtilization(true);
       this.#startLive();
       this.#renderToolbar();
       if (read) this.#keepKnownFilter(read);
@@ -902,6 +970,7 @@ export class OsTimeline extends HTMLElement {
     this.#visible = range;
     this.#viewMoved = true;
     this.#snapToFinest();
+    this.#syncUtilization();
     this.#renderControls();
     this.#viewSoon();
   }
@@ -947,6 +1016,7 @@ export class OsTimeline extends HTMLElement {
       ],
       filterCount: filterParts(this.#filter),
       expandable: this.#expandable,
+      utilization: this.#utilization,
     });
   }
 
@@ -967,6 +1037,7 @@ export class OsTimeline extends HTMLElement {
       start: controller.fromDisplay(visible.start),
       end: controller.fromDisplay(visible.end),
       groupBy: this.#groupBy,
+      utilization: this.#utilization,
     };
     const key = JSON.stringify(detail);
     // The first render is no change, unless the user or the page moved the view while it settled.
@@ -1122,6 +1193,8 @@ export class OsTimeline extends HTMLElement {
     } else if (rows.filters.getBy('id', FILTER_ID)) {
       rows.removeFilter(FILTER_ID);
     }
+    // A group's strip counts the members the filter shows: it changes without a read (§14).
+    if (this.#utilizationAnswer) this.#repaintRanges();
   }
 
   /** What the filter reads of every bar, by bar and by the resources it's on. */
@@ -1447,13 +1520,14 @@ export class OsTimeline extends HTMLElement {
 
   #paintLayer(scheduler: Scheduler, layer: HTMLElement): void {
     const { startDate, endDate } = scheduler.timeAxis;
-    layer.innerHTML = rangesHtml(
-      this.#ranges[layer.dataset.row ?? ''] ?? [],
-      { start: startDate, end: endDate },
-      (date) => scheduler.getCoordinateFromDate(date, true),
-      this.#controller?.toDisplay(new Date()),
-      this.#t('ui.now'),
-    );
+    const axis = { start: startDate, end: endDate };
+    const x = (date: Date) => scheduler.getCoordinateFromDate(date, true);
+    const row = layer.dataset.row ?? '';
+    // The strip lies over the shading (whose nights would stripe it), under the current-time line.
+    layer.innerHTML =
+      rangesHtml(this.#ranges[row] ?? [], axis, x, undefined) +
+      this.#stripHtml(scheduler, row, axis, x) +
+      rangesHtml([], axis, x, this.#controller?.toDisplay(new Date()), this.#t('ui.now'));
   }
 
   /** Every row's layer again: after a load, and every minute for the current-time line. Bryntum's rows stay as they are. */
@@ -1470,8 +1544,155 @@ export class OsTimeline extends HTMLElement {
     // Bryntum rounds `date` down to the time resolution; the pointer's own time is exact.
     const exact = (domEvent && scheduler.getDateFromDomEvent(domEvent)) || date;
     const range = rangeAt(this.#ranges[String(resource.id)] ?? [], exact);
-    if (!range) return '';
-    return StringHelper.encodeHtml(range.kind === 'blocked' ? this.#t('ui.blocked', { name: range.name }) : range.name);
+    const lines: string[] = [];
+    if (range) lines.push(range.kind === 'blocked' ? this.#t('ui.blocked', { name: range.name }) : range.name);
+    // The tip can't tell the strip's band from the rest of the row (docs/bryntum.md): any free space shows its line.
+    const strip = this.#stripText(scheduler, String(resource.id), exact);
+    if (strip) lines.push(strip);
+    return lines.map((line) => StringHelper.encodeHtml(line)).join('<br>');
+  }
+
+  // --- Utilization (M5 spec §14) ---------------------------------------------------------------------------------
+
+  /** Shows or hides the strip; `moved` when the user or the page did it, not the attribute's first value. */
+  #setUtilization(on: boolean, moved: boolean): void {
+    if (on === this.#utilization) return;
+    this.#utilization = on;
+    const scheduler = this.#scheduler;
+    // Bars lose or get back the strip's band; `null` would keep the old margin (docs/bryntum.md).
+    if (scheduler) scheduler.resourceMargin = on ? STRIP_MARGIN : PLAIN_MARGIN;
+    if (on) this.#syncUtilization();
+    else this.#stopUtilization();
+    if (moved) this.#viewMoved = true;
+    this.#renderControls();
+    this.#viewSoon();
+  }
+
+  /**
+   * The strip's read follows the time axis (plan Decision 6): a new window reads at once; another step, week start or
+   * controller clears the strip first, so no cells of the old kind stay; `reload` reads the same window again.
+   */
+  #syncUtilization(reload = false): void {
+    const scheduler = this.#scheduler;
+    const controller = this.#controller;
+    if (!this.#utilization || !scheduler || !controller || this.#loaded === undefined) {
+      if (!this.#utilization) this.#stopUtilization();
+      return;
+    }
+    const window = this.#utilizationWindow(scheduler, controller);
+    const kind = `${utilizationStep(this.#view)}|${this.#weekStart()}`;
+    const source = this.#utilizationSource;
+    const same = source?.controller === controller && source.kind === kind;
+    if (!same) {
+      this.#utilizationSource = { controller, kind };
+      this.#paintUtilization(null);
+    }
+    const key = `${kind}|${window.start.toISOString()}|${window.end.toISOString()}`;
+    if (!same || reload || key !== this.#utilizationKey) {
+      this.#utilizationKey = key;
+      this.#utilizationFeed.show(window);
+    }
+  }
+
+  /** No reads and no strip until it's shown again. */
+  #stopUtilization(): void {
+    this.#utilizationFeed.stop();
+    this.#utilizationKey = undefined;
+    this.#utilizationSource = undefined;
+    if (this.#utilizationAnswer) this.#paintUtilization(null);
+  }
+
+  /** The time axis, from at most 200 days before the visible start, for at most 399 days, as instants. */
+  #utilizationWindow(scheduler: Scheduler, controller: TimelineController): UtilizationWindow {
+    const axis = scheduler.timeAxis;
+    const visible = this.#visible?.start ?? axis.startDate;
+    const start = Math.max(axis.startDate.getTime(), visible.getTime() - UTILIZATION_BEFORE_DAYS * DAY_MS);
+    const end = Math.min(axis.endDate.getTime(), start + UTILIZATION_DAYS * DAY_MS);
+    return { start: controller.fromDisplay(new Date(start)), end: controller.fromDisplay(new Date(end)) };
+  }
+
+  #readUtilization(window: UtilizationWindow): Promise<Utilization> {
+    const controller = this.#controller;
+    if (!controller) return Promise.reject(new Error('<os-timeline> has no workspace to read'));
+    // Bryntum's week start counts from Sunday (0); the API's from Monday (1) to Sunday (7).
+    return readUtilization(controller, window, utilizationStep(this.#view), this.#weekStart() || 7);
+  }
+
+  #paintUtilization(data: Utilization | null): void {
+    this.#utilizationAnswer = data;
+    this.#utilizationEntries = new Map((data?.resources ?? []).map((entry) => [entry.resource_id, entry]));
+    this.#repaintRanges();
+  }
+
+  /** Bookings changed: read again once the changes settle. Loads, filters and sorts don't count. */
+  #utilizationChanged = ({ action }: { action?: string } = {}): void => {
+    if (action !== undefined && QUIET_ACTIONS.has(action)) return;
+    this.#utilizationFeed.changed();
+  };
+
+  /**
+   * A row's values: a resource row's own, or a group row's, from the distinct resources of the bookable rows the
+   * filter shows under it (Bryntum's `traverse` skips filtered-out records).
+   */
+  #rowUtilization(
+    scheduler: Scheduler,
+    rowId: string,
+  ): { record: Model; values: UtilizationValue[]; entry?: Utilization['resources'][number] } | undefined {
+    const record = scheduler.resourceStore.getById(rowId) as Model | undefined;
+    if (!record) return undefined;
+    if (isBookable(record)) {
+      const entry = this.#utilizationEntries.get(String(record.get('resourceId') ?? record.id));
+      return entry && { record, values: entry.values, entry };
+    }
+    const members = new Set<string>();
+    (record as unknown as { traverse(visit: (node: Model) => void, skipSelf: boolean): void }).traverse((node) => {
+      if (isBookable(node)) members.add(String(node.get('resourceId') ?? node.id));
+    }, true);
+    const values = groupUtilization(
+      [...members].flatMap((id) => {
+        const entry = this.#utilizationEntries.get(id);
+        return entry ? [entry.values] : [];
+      }),
+    );
+    return { record, values };
+  }
+
+  #stripHtml(scheduler: Scheduler, rowId: string, axis: Range, x: (date: Date) => number): string {
+    const answer = this.#utilizationAnswer;
+    const controller = this.#controller;
+    if (!this.#utilization || !answer || !controller) return '';
+    const found = this.#rowUtilization(scheduler, rowId);
+    if (!found) return '';
+    const locale = this.#plugins.translator.locale;
+    const cells = utilizationCells(answer, found.values, (utc) => controller.toDisplay(utc));
+    return utilizationHtml(cells, axis, x, {
+      group: !found.entry,
+      minText: MIN_TEXT_WIDTH,
+      text: (value) => (value.ratio === null ? '' : utilizationPercent(locale, value.ratio)),
+    });
+  }
+
+  /** The hover line of the row's cell at `at` (§14): "Alice, Wed, Dec 9: 120 of 100 % booked (120%)". */
+  #stripText(scheduler: Scheduler, rowId: string, at: Date): string {
+    const answer = this.#utilizationAnswer;
+    const controller = this.#controller;
+    if (!this.#utilization || !answer || !controller) return '';
+    const found = this.#rowUtilization(scheduler, rowId);
+    if (!found) return '';
+    const cell = utilizationCells(answer, found.values, (utc) => controller.toDisplay(utc)).find(
+      (one) => one.start <= at && at < one.end,
+    );
+    if (!cell) return '';
+    const translator = this.#plugins.translator;
+    const period =
+      answer.step === 'day'
+        ? new Intl.DateTimeFormat(translator.locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(
+            cell.start,
+          )
+        : this.#t('ui.utilization.week', { week: weekNumber(cell.start, this.#weekStart()).week });
+    const name = String(found.record.get('name') ?? '');
+    const subject = found.entry ? { name, capacity: found.entry.capacity, unit: found.entry.capacity_unit } : { name };
+    return utilizationText(translator, subject, period, cell.value);
   }
 
   /** The view's own resolution, for types without a grid. */

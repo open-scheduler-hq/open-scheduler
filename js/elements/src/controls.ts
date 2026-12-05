@@ -1,6 +1,7 @@
 /**
  * The views' own controls in their toolbars (M5 spec §8.2, §9, §10, §12.2): Today, Back and Forward, the period's
- * title, the view, "Group by", Expand all and Collapse all, the resource picker's button and the Filter button. A view
+ * title, the view, "Group by", Expand all and Collapse all, the resource picker's button, the Filter button and the
+ * timeline's Utilization toggle (§14). A view
  * shows the parts it has (the list: its window's navigation and the Filter; the inbox: the title and the Filter; the
  * calendar: its five views and the resource picker, without grouping). Plain markup, texts by
  * `textContent`; every render takes the texts again, so a change of language shows at the next render.
@@ -21,6 +22,8 @@ export interface ControlsState {
   readonly expandable?: boolean;
   /** How many resources the picker narrows to; 0: all of them. */
   readonly resourceCount?: number;
+  /** Whether the utilization strip shows: the toggle is pressed. */
+  readonly utilization?: boolean;
 }
 
 export interface ControlsHandlers {
@@ -33,6 +36,7 @@ export interface ControlsHandlers {
   collapseAll?(): void;
   toggleFilter(anchor: HTMLButtonElement): void;
   toggleResources?(anchor: HTMLButtonElement): void;
+  toggleUtilization?(): void;
 }
 
 /** Which controls a view has; the timeline's by default. */
@@ -45,9 +49,11 @@ export interface ControlsParts {
   readonly grouping: boolean;
   /** The resource picker's button (the calendar's). */
   readonly resources?: boolean;
+  /** The Utilization toggle (the timeline's). */
+  readonly utilization?: boolean;
 }
 
-const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true };
+const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true, utilization: true };
 
 export class Controls {
   readonly element: HTMLElement;
@@ -63,6 +69,7 @@ export class Controls {
   readonly #collapse: HTMLButtonElement;
   readonly #filter: HTMLButtonElement;
   readonly #resources: HTMLButtonElement;
+  readonly #utilization: HTMLButtonElement;
   readonly #grouping: HTMLElement;
   #parts: ControlsParts;
   #groupings = '';
@@ -111,7 +118,8 @@ export class Controls {
       popover.setAttribute('aria-haspopup', 'dialog');
       popover.setAttribute('aria-expanded', 'false');
     }
-    this.element.append(nav, grouping, this.#resources, this.#filter);
+    this.#utilization = button('utilization', () => handlers.toggleUtilization?.());
+    this.element.append(nav, grouping, this.#resources, this.#filter, this.#utilization);
     parent.append(this.element);
   }
 
@@ -163,6 +171,9 @@ export class Controls {
     this.#resources.hidden = !parts.resources;
     this.#resources.textContent = t('ui.resources.button', { count: state.resourceCount ?? 0 });
     this.#filter.textContent = t('ui.filter.button', { count: state.filterCount });
+    this.#utilization.hidden = !parts.utilization;
+    this.#utilization.textContent = t('ui.utilization.button');
+    this.#utilization.setAttribute('aria-pressed', String(Boolean(state.utilization)));
   }
 
   #options(select: HTMLSelectElement, items: readonly { value: string; label: string }[]): void {
