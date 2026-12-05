@@ -343,11 +343,17 @@ the file, for Docker and Kubernetes secrets; giving both `X` and `X_FILE` is an 
 
 A mistyped name must not turn a check off. So an unknown `OPEN_SCHEDULER_JWT_*` name, or an unknown name that is
 one of the engine's own names misspelt by one or two letters, is a start error; any other unknown `OPEN_SCHEDULER_*`
-name is logged as a warning, since plugins may read names of their own.
+name is logged as a warning, since plugins may read names of their own. The variables Kubernetes adds for a Service
+named `open-scheduler…` (`…_SERVICE_HOST`, `…_SERVICE_PORT…`, `…_PORT_<n>_TCP…`, and `…_PORT=tcp://…`) are skipped,
+except that `OPEN_SCHEDULER_PORT=tcp://…` is an error naming `enableServiceLinks: false`.
+
+An empty value counts as unset, as `.env` files write it. A value wrapped in quotes (`"…"` or `'…'`, which `docker
+run --env-file` keeps) is an error naming the variable.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPEN_SCHEDULER_DATABASE_URL` (`_FILE`) | none: required (the image sets SQLite, §3.8) | SQLAlchemy URL |
+| `OPEN_SCHEDULER_DATABASE_URL` (`_FILE`) | `OPEN_SCHEDULER_DATABASE_URL_DEFAULT`, else none: required | SQLAlchemy URL |
+| `OPEN_SCHEDULER_DATABASE_URL_DEFAULT` | empty (the image sets SQLite, §3.8) | the URL used when neither `OPEN_SCHEDULER_DATABASE_URL` nor its `_FILE` is set, so a deployment's `_FILE` doesn't collide with the image's own value |
 | `OPEN_SCHEDULER_HOST` | `127.0.0.1` (the image: `0.0.0.0`) | address to listen on |
 | `OPEN_SCHEDULER_PORT` | `8080` | port |
 | `OPEN_SCHEDULER_PUBLIC_URL` | empty | the URL clients reach the engine at, e.g. `https://scheduler.example.com/api`; absolute URLs the API answers (feed URLs, M4 §12) are built from it (§3.4) |
@@ -360,6 +366,7 @@ name is logged as a warning, since plugins may read names of their own.
 | `OPEN_SCHEDULER_MAX_BODY_BYTES` | `1048576` | the largest request body (§3.4) |
 | `OPEN_SCHEDULER_SERVE_OPENAPI` | `true` | serve `/openapi.json` |
 | `OPEN_SCHEDULER_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+| `OPEN_SCHEDULER_ACCESS_LOG` | `false` | log every request (uvicorn's access log); it then holds calendar feeds' secret URLs (M4 §12) |
 | `OPEN_SCHEDULER_PLUGINS`, `OPEN_SCHEDULER_DISABLED_PLUGINS` | | as for the other commands (M4) |
 | `OPEN_SCHEDULER_EVENT_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT`, `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | | as for `worker` (M3 §7.7) |
 | `OPEN_SCHEDULER_STREAM_MAX_AGE` | `15m` | how long a live stream runs at most (M3 §6.5, §2.8): `<n>s`, `<n>m` or `<n>h` |
@@ -406,14 +413,17 @@ the identity provider: an engine without keys is still ready, and answers 503 pe
   - exposed answer headers: `ETag`, `Content-Disposition` (the CSV export's file name), `WWW-Authenticate`,
     `Retry-After` and `Location`;
   - preflights are kept 10 minutes. No credentials (cookies): the engine reads tokens, not cookies;
-  - `*` allows every origin, which the docs warn against outside development. Unlisted origins get no CORS headers.
+  - `*` allows every origin, which the docs warn against outside development. Unlisted origins get no CORS headers;
+  - an origin is `http(s)://host[:port]`: scheme and host are lowercased and a default port and a trailing `/` removed,
+    so `HTTPS://App.example.com:443/` matches what browsers send; a path or a query is an error.
 - **Request size:** a body larger than `OPEN_SCHEDULER_MAX_BODY_BYTES` answers 413 as a problem document
   (`request.too_large`, with English and German texts in core's messages), read no further, whether the size comes in
   `Content-Length` or as it streams.
 - **401** answers get `WWW-Authenticate` (§2.6), and **503** answers for missing keys get `Retry-After` (§2.2).
 - **Public URL and proxies:** the API builds absolute URLs (a calendar feed's `url`, M4 §12.3) from the request.
   With `OPEN_SCHEDULER_PUBLIC_URL` set, the engine answers as if every request came to that URL (scheme, host and
-  path), so a feed URL holds the address clients use, not the container's. Without it, `OPEN_SCHEDULER_ROOT_PATH` and
+  path), so a feed URL holds the address clients use, not the container's. Its path may not be `/v1` or start with
+  `/v1/`, and `OPEN_SCHEDULER_ROOT_PATH` may then only be empty or that path. Without it, `OPEN_SCHEDULER_ROOT_PATH` and
   `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` behave as in uvicorn, and the docs say a feed URL then holds what the engine
   sees. Webhook payloads hold no engine address.
 - **TLS** is the proxy's job; the docs say the engine expects one in production.
@@ -469,8 +479,9 @@ The image, `deploy/engine/Dockerfile`:
 - based on `python:3.14-slim`; one image for `linux/amd64` and `linux/arm64`;
 - runs as an unprivileged user (uid 10001), with `/data` as its working directory and volume; the docs say a host
   directory mounted there must be writable by that uid;
-- sets `OPEN_SCHEDULER_HOST=0.0.0.0` and `OPEN_SCHEDULER_DATABASE_URL=sqlite:////data/open-scheduler.db`, so a
-  single engine runs with nothing but a key source, an issuer and an audience;
+- sets `OPEN_SCHEDULER_HOST=0.0.0.0` and `OPEN_SCHEDULER_DATABASE_URL_DEFAULT=sqlite:////data/open-scheduler.db`, so
+  a single engine runs with nothing but a key source, an issuer and an audience, and `OPEN_SCHEDULER_DATABASE_URL` or
+  its `_FILE` replaces it;
 - `ENTRYPOINT ["open-scheduler"]`, `CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from the same
   image;
 - `EXPOSE 8080`; no `HEALTHCHECK` of its own, since a `worker` from the same image serves nothing: compose files and
@@ -688,3 +699,9 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
     secret's default algorithms are those it is long enough for (HS384 needs 48 bytes, HS512 64), a key ring of the
     host's own comes with `custom_keys=True`, a PEM text may hold several keys, a subclass of `JwtHooks` given `users`
     has the user lookups, and control characters in a name become spaces (§2.3).
+15. **Amended with the part B plan** (`docs/plans/2026-12-05-m6b-engine.md`, after its review): the image sets
+    `OPEN_SCHEDULER_DATABASE_URL_DEFAULT` instead of the URL itself, so `_FILE` works on it; the access log is off
+    unless `OPEN_SCHEDULER_ACCESS_LOG=true`, since a feed's URL holds its secret; empty values are unset and quoted
+    ones refused; Kubernetes' service-link variables are skipped; CORS origins are normalized; a public URL's path may
+    not be `/v1`. `create_server` also takes `hooks` (or a factory given the engine's database), `keys` and
+    `plugins`.
