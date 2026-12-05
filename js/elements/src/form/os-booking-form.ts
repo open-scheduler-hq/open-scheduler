@@ -22,16 +22,22 @@ import {
   type Problem,
   pluginMessages,
   type Registry,
+  type RemoveResult,
   type ServerPlugins,
+  type StatusResult,
   type Timeline,
   TimelineController,
   type Translator,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from '../assets';
+import { askComment } from '../comment';
+import { openDialog } from '../dialog';
 import { emit } from '../events';
 import type { HeaderSource } from '../os-timeline';
+import { dialogTexts, MENU_ITEMS } from '../status';
+import { feedbackLines } from './feedback';
 import { buildField, type FieldSlot } from './fields';
-import { type ForChoice, FormModel } from './model';
+import { type ForChoice, type FormAction, FormModel } from './model';
 import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormInit, readFormOptions } from './options';
 import { amountShown, matching, type PickerItem, pickerItems } from './resources';
 import own from './styles.css?inline';
@@ -218,6 +224,7 @@ export class OsBookingForm extends HTMLElement {
     this.#unsubscribe = undefined;
     this.#view?.destroy();
     this.#view = undefined;
+    this.#model?.dispose();
     this.#model = undefined;
     this.#frame.replaceChildren();
   }
@@ -278,7 +285,14 @@ export class OsBookingForm extends HTMLElement {
       registry: this.#registry,
       serverPlugins: plugins ?? undefined,
       locale,
+      host: this.#root,
       close: () => this.#close(),
+      acted: (result) => {
+        if (result.ok) emit(this, 'os-booking-saved', { booking: result.booking, warnings: [], created: false });
+      },
+      removed: (result) => {
+        if (result.ok) emit(this, 'os-booking-deleted', { id: result.id });
+      },
     });
     this.#unsubscribe = model.subscribe(() => this.#view?.sync());
   }
@@ -327,8 +341,21 @@ interface ViewOptions {
   /** Undefined when they couldn't be read. */
   readonly serverPlugins: ServerPlugins | undefined;
   readonly locale: Locale;
+  /** Where the dialogs open: the element's shadow root. */
+  readonly host: ShadowRoot;
   readonly close: () => void;
+  /** A status change's answer. */
+  readonly acted: (result: StatusResult) => void;
+  readonly removed: (result: RemoveResult) => void;
 }
+
+/** The status buttons' texts (spec §4.6): the menu's, and Delete. */
+const ACTION_TEXTS: Readonly<Record<FormAction, string>> = {
+  approve: MENU_ITEMS.approve.text,
+  decline: MENU_ITEMS.decline.text,
+  cancel: MENU_ITEMS.cancel.text,
+  delete: 'ui.form.delete',
+};
 
 /** A custom field's editor on Bryntum's `DateField`, so its format follows the locale as the times do. */
 function dateEditor(readOnly: boolean, document: Document): FieldEditor {
@@ -387,7 +414,12 @@ class FormView {
   #fieldsKey = '';
   readonly #description: HTMLTextAreaElement;
   readonly #feedback: HTMLDivElement;
+  readonly #lines: HTMLDivElement;
+  readonly #backToApproval: HTMLParagraphElement;
+  readonly #overrideField: HTMLLabelElement;
+  readonly #override: HTMLInputElement;
   readonly #save: HTMLButtonElement;
+  readonly #actions = new Map<FormAction, HTMLButtonElement>();
 
   constructor(frame: HTMLFormElement, model: FormModel, view: ViewOptions) {
     this.#model = model;
@@ -458,19 +490,42 @@ class FormView {
     this.#description.addEventListener('input', () => model.setDescription(this.#description.value));
     descriptionField.append(this.#description);
 
+    // What the last check or save said (spec §4.5): lines, then the back-to-approval note and "Save anyway".
     this.#feedback = this.#el('div', 'osf-feedback');
-    this.#feedback.setAttribute('role', 'status');
+    this.#lines = this.#el('div', 'osf-lines');
+    this.#lines.setAttribute('role', 'status');
+    this.#backToApproval = this.#el('p', 'osf-note');
+    this.#backToApproval.textContent = t('ui.form.back_to_approval');
+    this.#overrideField = this.#el('label', 'osf-check');
+    this.#override = this.#el('input');
+    this.#override.type = 'checkbox';
+    this.#override.name = 'override';
+    this.#override.addEventListener('change', () => model.setOverride(this.#override.checked));
+    const overrideText = this.#el('span');
+    overrideText.textContent = t('ui.form.save_anyway');
+    this.#overrideField.append(this.#override, overrideText);
+    this.#feedback.append(this.#lines, this.#backToApproval, this.#overrideField);
 
     const buttons = this.#el('div', 'osf-buttons');
     this.#save = this.#el('button', 'osf-primary');
     this.#save.type = 'submit';
     this.#save.name = 'save';
+    buttons.append(this.#save);
+    for (const action of ['approve', 'decline', 'cancel', 'delete'] as const) {
+      const button = this.#el('button');
+      button.type = 'button';
+      button.name = action;
+      button.textContent = t(ACTION_TEXTS[action]);
+      button.addEventListener('click', () => void this.#act(action));
+      this.#actions.set(action, button);
+      buttons.append(button);
+    }
     const closeButton = this.#el('button');
     closeButton.type = 'button';
     closeButton.name = 'close';
     closeButton.textContent = t('ui.close');
     closeButton.addEventListener('click', close);
-    buttons.append(this.#save, closeButton);
+    buttons.append(closeButton);
 
     frame.replaceChildren(
       head,
@@ -578,8 +633,38 @@ class FormView {
     this.#description.readOnly = readOnly;
     this.#syncFeedback();
     this.#save.hidden = readOnly;
-    this.#save.textContent = this.#t('ui.form.save');
+    this.#save.textContent = this.#t(model.saveLabel);
     this.#save.disabled = model.saving || !model.complete || !model.changed;
+    const offered = new Set(model.statusActions);
+    for (const [action, button] of this.#actions) {
+      button.hidden = !offered.has(action);
+      button.disabled = model.saving;
+    }
+  }
+
+  /**
+   * A status button (spec §4.6): Approve, Decline and Cancel booking ask for a comment, as the timeline's menu does;
+   * Delete asks to confirm.
+   */
+  async #act(action: FormAction): Promise<void> {
+    const model = this.#model;
+    const { host } = this.#view;
+    if (action === 'delete') {
+      const answer = await openDialog(host, {
+        title: this.#t('ui.form.delete_title'),
+        actions: [
+          { id: 'back', text: this.#t('ui.back') },
+          { id: 'delete', text: this.#t('ui.form.delete'), primary: true },
+        ],
+      });
+      if (answer === 'delete') this.#view.removed(await model.remove());
+      return;
+    }
+    const asked = await askComment(
+      host,
+      dialogTexts(action, (code) => this.#t(code)),
+    );
+    if (asked) this.#view.acted(await model.act(action, asked.comment));
   }
 
   /** One row per picked resource with something to choose (spec §4.3 item 2): a number, or its full capacity. */
@@ -767,7 +852,7 @@ class FormView {
   #syncFields(): void {
     const model = this.#model;
     const defs = model.fieldDefs;
-    const key = `${model.type?.id ?? ''}|${defs.map((def) => def.key).join(',')}|${model.readOnly}`;
+    const key = [model.type?.id ?? '', defs.map((def) => def.key).join(','), model.readOnly, model.revision].join('|');
     if (key === this.#fieldsKey) return;
     this.#fieldsKey = key;
     for (const slot of this.#slots) slot.destroy();
@@ -809,21 +894,52 @@ class FormView {
           note.textContent = text;
           row.append(note);
         }
+        const error = this.#el('p', 'osf-error');
+        error.hidden = true;
+        row.append(error);
         slot.editor.onChange(() => model.setField(slot.def.key, slot.read()));
         return row;
       }),
     );
   }
 
+  /**
+   * What the last save, else the last check, said (spec §4.5): a custom field's refusal under that field, the rest
+   * above the buttons.
+   */
   #syncFeedback(): void {
-    const problem = this.#model.saveProblem;
-    if (!problem) {
-      this.#feedback.replaceChildren();
-      return;
+    const model = this.#model;
+    const problem = model.saveProblem;
+    const lines = feedbackLines(problem ? { ok: false, problem, reload: false } : model.check, {
+      translator: this.#translator,
+      read: model.timeline,
+      quotas: model.quotas,
+    });
+    const byField = new Map<string, string[]>();
+    const shown: HTMLParagraphElement[] = [];
+    for (const line of lines) {
+      if (line.field !== undefined && model.fieldDefs.some((def) => def.key === line.field)) {
+        byField.set(line.field, [...(byField.get(line.field) ?? []), line.text]);
+        continue;
+      }
+      const paragraph = this.#el(
+        'p',
+        line.tone === 'error' ? 'osf-error' : line.tone === 'warning' ? 'osf-warning' : 'osf-note',
+      );
+      paragraph.textContent = line.text;
+      shown.push(paragraph);
     }
-    const error = this.#el('p', 'osf-error');
-    error.textContent = this.#translator.formatProblem(problem);
-    this.#feedback.replaceChildren(error);
+    this.#lines.replaceChildren(...shown);
+    for (const row of this.#fields.querySelectorAll<HTMLElement>('.osf-field')) {
+      const error = row.querySelector<HTMLParagraphElement>(':scope > .osf-error');
+      if (!error) continue;
+      const texts = byField.get(row.dataset.key ?? '');
+      error.hidden = !texts;
+      error.textContent = texts?.join('\n') ?? '';
+    }
+    this.#backToApproval.hidden = !model.backToApproval;
+    this.#overrideField.hidden = !model.canOverride;
+    this.#override.checked = model.draft.overrideRules;
   }
 
   destroy(): void {

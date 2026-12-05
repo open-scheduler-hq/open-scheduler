@@ -47,9 +47,15 @@ const DURATION_PARAMS = new Map([
   ['booking.too_far_ahead', 'max'],
 ]);
 /** The params of each code that hold a calendar date, `YYYY-MM-DD`: they read as dates, the same in every zone. */
-const DATE_PARAMS = new Map([['quota.exceeded', ['period_start', 'period_end']]]);
+const DATE_PARAMS = new Map([
+  ['quota.exceeded', ['period_start', 'period_end']],
+  ['ui.form.uses', ['period_start', 'period_end']],
+]);
 /** The params of each code that hold an amount in the unit its `unit` param names (M2 spec §6.4). */
-const AMOUNT_PARAMS = new Map([['quota.exceeded', ['available', 'used']]]);
+const AMOUNT_PARAMS = new Map([
+  ['quota.exceeded', ['available', 'used']],
+  ['ui.form.uses', ['amount', 'remaining']],
+]);
 /** A quota unit's unit of `Intl.NumberFormat`; `bookings` are counted with `ui.bookings_count`. */
 const AMOUNT_UNITS = new Map([
   ['days', 'day'],
@@ -129,6 +135,10 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     hasPeriod: present(params.period_start),
     // a quota finding about a subject the user may not see has no amounts (M3 spec §4.5)
     hasAmounts: params.used === undefined || params.used === null ? 'no' : 'yes',
+    // what a booking leaves of a quota, null when the user may not see it (M5 spec §3.5)
+    hasRemaining: params.remaining === undefined || params.remaining === null ? 'no' : 'yes',
+    // the other bookings a conflict names, those the user may see (M5 spec §4.5)
+    hasBookings: Array.isArray(params.bookings) && params.bookings.length > 0 ? 'yes' : 'no',
   };
   for (const [key, value] of Object.entries(params)) {
     if (typeof value === 'string' && DURATION_PARAMS.get(code) === key) values[key] = durationText(value, locale);

@@ -155,6 +155,7 @@ const UI = [
   'ui.form.delete',
   'ui.form.delete_title',
   'ui.form.uses',
+  'ui.form.conflict_item',
   'ui.form.back_to_approval',
   'ui.form.changed_elsewhere',
   'ui.form.read_only',
@@ -391,6 +392,26 @@ describe('quota messages', () => {
   ] as const)('%s writes amounts in %s', (locale, unit, words) => {
     const used = unit === 'bookings' ? 3 : 2.5;
     expect(createTranslator(locale).t('quota.exceeded', { ...EXCEEDED, unit, used, available: 1 })).toContain(words);
+  });
+
+  it('say what a booking uses of a quota, and what it leaves when the user may see that (M5 spec §4.5)', () => {
+    const uses = {
+      name: 'Annual leave',
+      unit: 'days',
+      amount: '3',
+      remaining: '12',
+      period_start: '2027-01-01',
+      period_end: '2027-12-31',
+    };
+    expect(createTranslator('en').t('ui.form.uses', uses)).toBe(
+      'Uses 3 days of Annual leave (Jan 1, 2027 – Dec 31, 2027): 12 days left after this booking',
+    );
+    expect(createTranslator('de').t('ui.form.uses', uses)).toBe(
+      'Verbraucht 3 Tage von Annual leave (01.01.2027 – 31.12.2027): danach bleiben 12 Tage',
+    );
+    const plain = { name: 'Room bookings', unit: 'bookings', amount: 1, remaining: null, period_start: null };
+    expect(createTranslator('en').t('ui.form.uses', plain)).toBe('Uses 1 booking of Room bookings');
+    expect(createTranslator('de').t('ui.form.uses', plain)).toBe('Verbraucht 1 Buchung von Room bookings');
   });
 
   it('show the period as calendar dates, whatever the zone', () => {

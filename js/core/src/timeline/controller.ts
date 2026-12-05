@@ -49,6 +49,20 @@ export interface Failure {
 export type EditResult = { ok: true; booking: BookingWrite; warnings: Warning[] } | Failure;
 export type RemoveResult = { ok: true; id: string } | Failure;
 export type StatusAction = 'approve' | 'decline' | 'cancel';
+
+/**
+ * How to send a create or an update. `dryRun`: run every check and save nothing (M2 spec §8.5); the answer adds
+ * `usage`, and the controller remembers nothing of it. `signal`: cancels the request, e.g. when a newer check starts.
+ */
+export interface WriteOptions {
+  dryRun?: boolean;
+  signal?: AbortSignal;
+  /**
+   * An update's If-Match: the version the edit was made on, e.g. the one a form showed. Without it, the last version
+   * the controller has seen, which the live stream may have moved past what the user saw.
+   */
+  version?: number;
+}
 /** `shown`: the booking still shows on the timeline (requested or confirmed); if not, the view removes it. */
 export type StatusResult = { ok: true; booking: Booking; shown: boolean } | Failure;
 
@@ -111,8 +125,8 @@ function hasDuplicate(ids: readonly string[]): boolean {
   return new Set(ids).size !== ids.length;
 }
 
-function ifMatch(booking: Booking | undefined): { 'If-Match'?: string } {
-  return booking ? { 'If-Match': `"${booking.version}"` } : {};
+function ifMatch(version: number | undefined): { 'If-Match'?: string } {
+  return version === undefined ? {} : { 'If-Match': `"${version}"` };
 }
 
 /** Another workspace's booking on the timeline, with its type and workspace. */
@@ -469,22 +483,30 @@ export class TimelineController {
     return bookingRows(booking, this.#types.get(booking.booking_type_id), allowed, this.zone);
   }
 
-  async create(input: BookingInput): Promise<EditResult> {
+  async create(input: BookingInput, options: WriteOptions = {}): Promise<EditResult> {
     if (hasDuplicate(input.resources.map((allocation) => allocation.resource_id))) {
       return failure(localProblem('booking.duplicate_resource'));
     }
-    return this.#write(() => this.client.POST('/v1/bookings', { body: input }));
+    const { dryRun = false, signal } = options;
+    return this.#write(dryRun, () =>
+      this.client.POST('/v1/bookings', {
+        params: { query: dryRun ? { dry_run: true } : {} },
+        body: input,
+        ...(signal ? { signal } : {}),
+      }),
+    );
   }
 
-  async update(id: string, patch: BookingPatch): Promise<EditResult> {
+  async update(id: string, patch: BookingPatch, options: WriteOptions = {}): Promise<EditResult> {
     if (patch.resources && hasDuplicate(patch.resources.map((allocation) => allocation.resource_id))) {
       return failure(localProblem('booking.duplicate_resource'));
     }
-    const known = this.#bookings.get(id);
-    return this.#write(() =>
+    const { dryRun = false, signal, version = this.#bookings.get(id)?.version } = options;
+    return this.#write(dryRun, () =>
       this.client.PATCH('/v1/bookings/{booking_id}', {
-        params: { path: { booking_id: id }, header: ifMatch(known) },
+        params: { path: { booking_id: id }, query: dryRun ? { dry_run: true } : {}, header: ifMatch(version) },
         body: patch,
+        ...(signal ? { signal } : {}),
       }),
     );
   }
@@ -563,7 +585,7 @@ export class TimelineController {
     let answer: Answer<unknown>;
     try {
       answer = await this.client.DELETE('/v1/bookings/{booking_id}', {
-        params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)) },
+        params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)?.version) },
       });
     } catch (error) {
       return failure(networkProblem(error));
@@ -595,7 +617,7 @@ export class TimelineController {
   async #act(action: StatusAction, id: string, comment?: string): Promise<StatusResult> {
     const text = comment?.trim() ?? '';
     const init = {
-      params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)) },
+      params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)?.version) },
       ...(text === '' ? {} : { body: { comment: text } }),
     };
     const send = {
@@ -621,7 +643,8 @@ export class TimelineController {
     return { ok: true, booking, shown };
   }
 
-  async #write(send: () => Promise<Answer<BookingWrite>>): Promise<EditResult> {
+  /** Sends a write; remembers what it saved (not what a dry run checked). */
+  async #write(dryRun: boolean, send: () => Promise<Answer<BookingWrite>>): Promise<EditResult> {
     let answer: Answer<BookingWrite>;
     try {
       answer = await send();
@@ -630,6 +653,7 @@ export class TimelineController {
     }
     if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
     const { warnings = [], ...booking } = answer.data;
+    if (dryRun) return { ok: true, booking: answer.data, warnings };
     this.#gone.delete(booking.id);
     this.#bookings.set(booking.id, booking);
     return { ok: true, booking: answer.data, warnings };

@@ -18,8 +18,13 @@ export type OsTimelineEventName = keyof OsTimelineEventMap;
 
 /** The DOM events `<os-booking-form>` dispatches (M5 spec §2.1, §4). They bubble and leave the shadow root. */
 export interface OsBookingFormEventMap {
-  /** The server accepted the form's booking or edit; `created` tells a new booking from an edit. */
+  /**
+   * The server accepted the form's booking, edit, or status change (approve, decline, cancel; `warnings` is then
+   * empty); `created` tells a new booking from the rest.
+   */
   'os-booking-saved': OsTimelineEventMap['os-booking-saved'];
+  /** The user deleted the booking from the form. */
+  'os-booking-deleted': OsTimelineEventMap['os-booking-deleted'];
   /** The user asked to close the form (Close, or Escape); the host takes it away. */
   'os-close': Record<string, never>;
   /** Loading failed, e.g. the workspace couldn't be read. */

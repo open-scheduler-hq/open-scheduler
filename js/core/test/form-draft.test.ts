@@ -10,6 +10,7 @@ import {
   isComplete,
   newDraft,
   privateKeys,
+  rebaseDraft,
   saveLabel,
   storedDraft,
   switchType,
@@ -225,5 +226,33 @@ describe('the save button and the fallback editor', () => {
     expect(fallbackValue('{"a":1}', stored, fallbackText(stored))).toEqual({ a: 1 });
     expect(fallbackValue('APO-8', stored, fallbackText(stored))).toBe('APO-8');
     expect(fallbackText(undefined)).toBe('');
+  });
+});
+
+describe('someone else’s change (412, spec §4.4)', () => {
+  const ours = booking({ version: 3, description: 'Imaging', fields: { sample: 'S1', note: 'old' } });
+  const theirs = booking({
+    version: 4,
+    description: 'Calibration',
+    end: '2026-12-14T13:00:00Z',
+    fields: { sample: 'S1', note: 'theirs', extra: 'x' },
+  });
+
+  it('keeps what the user changed and takes the rest from the new version', () => {
+    const base = storedDraft(ours);
+    const mine = { ...base, start: at('2026-12-14T09:30:00Z'), fields: { ...base.fields, sample: 'S2' } };
+    const rebased = rebaseDraft(mine, base, storedDraft(theirs));
+    expect(rebased.start).toEqual(at('2026-12-14T09:30:00Z'));
+    expect(rebased.end).toEqual(at('2026-12-14T13:00:00Z'));
+    expect(rebased.description).toBe('Calibration');
+    expect(rebased.fields).toStrictEqual({ sample: 'S2', note: 'theirs', extra: 'x' });
+  });
+
+  it('keeps a field the user cleared, and the user’s picks of whom and confirming', () => {
+    const base = storedDraft(ours);
+    const mine = { ...base, fields: { sample: 'S1' }, bookedFor: 'ben', confirm: true };
+    const rebased = rebaseDraft(mine, base, storedDraft(theirs));
+    expect(rebased.fields).toStrictEqual({ sample: 'S1', extra: 'x' });
+    expect([rebased.bookedFor, rebased.confirm]).toEqual(['ben', true]);
   });
 });

@@ -93,6 +93,41 @@ export function storedDraft(booking: Booking): Draft {
   };
 }
 
+/** Whether two values of a draft are the same: dates by instant, the rest by their JSON. */
+function same(a: unknown, b: unknown): boolean {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The user's changes on someone else's newer version (spec §4.4, after a 412): each part of `mine` that differs from
+ * `base`, the version the user started from, keeps the user's value; every other part takes `theirs`. Custom fields
+ * merge key by key, so a field either side changed keeps that side's value, and one the user cleared stays cleared.
+ */
+export function rebaseDraft(mine: Draft, base: Draft, theirs: Draft): Draft {
+  const pick = <K extends keyof Draft>(key: K): Draft[K] => (same(mine[key], base[key]) ? theirs[key] : mine[key]);
+  const fields: Record<string, unknown> = {};
+  for (const key of new Set([
+    ...Object.keys(theirs.fields),
+    ...Object.keys(mine.fields),
+    ...Object.keys(base.fields),
+  ])) {
+    const value = same(mine.fields[key], base.fields[key]) ? theirs.fields[key] : mine.fields[key];
+    if (value !== undefined) fields[key] = value;
+  }
+  return {
+    bookingTypeId: pick('bookingTypeId'),
+    resources: pick('resources'),
+    start: pick('start'),
+    end: pick('end'),
+    bookedFor: pick('bookedFor'),
+    fields,
+    description: pick('description'),
+    confirm: pick('confirm'),
+    overrideRules: pick('overrideRules'),
+  };
+}
+
 /**
  * The draft after the user picks another type (spec §4.3): the times go to the new type's grid, each amount to its
  * default, and the fields to the new type's, keeping the values of keys the two types share.

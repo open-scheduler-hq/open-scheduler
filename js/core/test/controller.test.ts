@@ -196,6 +196,53 @@ describe('TimelineController', () => {
   });
 });
 
+describe('TimelineController dry runs (M5 spec §4.5)', () => {
+  it('checks a new booking without saving it: dry_run, and nothing remembered', async () => {
+    const draft = booking({ id: 'b-draft', status: 'requested' });
+    const { controller, requests } = await loaded(() => written(draft));
+    const before = controller.timeline?.bookings.length;
+    const result = await controller.create(
+      { booking_type_id: TYPE, resources: [{ resource_id: R1 }], start: draft.start, end: draft.end },
+      { dryRun: true },
+    );
+    expect(result).toMatchObject({ ok: true, booking: { status: 'requested' } });
+    expect(new URL(requests[1]?.url ?? '').searchParams.get('dry_run')).toBe('true');
+    expect(controller.known('b-draft')).toBeUndefined();
+    expect(controller.timeline?.bookings.length).toBe(before);
+  });
+
+  it('checks an edit with If-Match and keeps the version it knew', async () => {
+    const { controller, requests } = await loaded(() => written(booking({ version: 4, description: 'Draft' })));
+    const result = await controller.update(B1, { description: 'Draft' }, { dryRun: true });
+    expect(result.ok).toBe(true);
+    expect(new URL(requests[1]?.url ?? '').searchParams.get('dry_run')).toBe('true');
+    expect(requests[1]?.headers.get('if-match')).toBe('"3"');
+    expect(controller.known(B1)?.version).toBe(3);
+    expect(controller.timeline?.bookings[0]?.description).not.toBe('Draft');
+  });
+
+  it('sends the version an edit is based on, when it’s given one', async () => {
+    const { controller, requests } = await loaded(() => written(booking({ version: 4 })));
+    await controller.update(B1, { description: 'Saved' }, { version: 2 });
+    expect(requests[1]?.headers.get('if-match')).toBe('"2"');
+  });
+
+  it('saves without dry_run', async () => {
+    const { controller, requests } = await loaded(() => written(booking({ version: 4 })));
+    await controller.update(B1, { description: 'Saved' });
+    expect(new URL(requests[1]?.url ?? '').searchParams.has('dry_run')).toBe(false);
+  });
+
+  it('passes the signal on, so a newer check can cancel an older one', async () => {
+    const { controller, requests } = await loaded(() => written(booking({ version: 4 })));
+    const abort = new AbortController();
+    const pending = controller.update(B1, { description: 'Draft' }, { dryRun: true, signal: abort.signal });
+    abort.abort();
+    await pending;
+    expect(requests[1]?.signal.aborted).toBe(true);
+  });
+});
+
 describe('TimelineController statuses', () => {
   const AFTER = { approve: 'confirmed', decline: 'declined', cancel: 'cancelled' } as const;
 

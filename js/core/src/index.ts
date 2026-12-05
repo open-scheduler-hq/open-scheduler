@@ -60,6 +60,7 @@ export {
   type StatusResult,
   TimelineController,
   type TimelineControllerOptions,
+  type WriteOptions,
 } from './timeline/controller';
 export {
   type AssignmentRow,

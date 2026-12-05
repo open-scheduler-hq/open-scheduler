@@ -8,6 +8,7 @@ import {
   type BookingInput,
   type BookingPatch,
   type BookingType,
+  type BookingWrite,
   browserZone,
   changedPatch,
   createInput,
@@ -19,6 +20,7 @@ import {
   fromPicker,
   gridOf,
   isComplete,
+  localProblem,
   networkProblem,
   newDraft,
   type PickerValue,
@@ -28,16 +30,40 @@ import {
   placed,
   privateKeys,
   problemFromResponse,
+  type Quota,
+  type RemoveResult,
+  rebaseDraft,
+  type StatusAction,
+  type StatusResult,
   storedDraft,
   switchType,
   type Timeline,
   type TimelineController,
   toPicker,
   type WorkspaceAction,
+  type WriteOptions,
 } from '@open-scheduler/core';
+import { STATUS_ACTIONS, statusItems } from '../status';
+import { type DryRunScheduler, scheduleDryRun } from './dryrun';
+import { allOverridable } from './feedback';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * What the user may do with a booking the form just made, until a load asks the server: what the ready-made
+ * permission model gives its maker (M3 spec §3.3), as the controller assumes too.
+ */
+const MADE_HERE: readonly BookingAction[] = ['update', 'delete', 'cancel'];
+
+/** A button of the form besides Save and Close (spec §4.6). */
+export type FormAction = StatusAction | 'delete';
+
+/** A write's answer as stored: without the write's `warnings` and `usage`. */
+function storedOf(write: BookingWrite): Booking {
+  const { warnings: _warnings, usage: _usage, ...booking } = write;
+  return booking;
+}
 
 /** What a form starts from: the booking to edit, or what to fill a new one with (spec §4.1). */
 export interface FormInit {
@@ -57,9 +83,11 @@ export interface FormModelOptions {
   /** A view's read of the workspace (spec §6); without it the form reads one day itself. */
   readonly timeline?: Timeline | undefined;
   readonly init: FormInit;
-  /** Show without editing, whatever the user may do. */
+  /** Show without editing or acting, whatever the user may do. */
   readonly readOnly?: boolean;
   readonly now?: () => Date;
+  /** How long after the last change a check runs (spec §4.5); 400 ms. */
+  readonly checkDelay?: number;
 }
 
 export type FormState = 'loading' | 'ready' | 'failed';
@@ -86,6 +114,21 @@ export class FormModel {
   stored: Booking | undefined;
   /** What the user may do with the stored booking (M3 spec §3.8). */
   allowed: readonly BookingAction[] = [];
+  /** The last check's answer for the draft as it is (spec §4.5); undefined until one answers after a change. */
+  check: EditResult | undefined;
+  /** Whether a check waits or runs. */
+  checking = false;
+  /** The workspace's quotas by id, read once, when a check's answer first uses one (spec §4.5). */
+  quotas: ReadonlyMap<string, Quota> = new Map();
+  /** Whether the user deleted the booking from the form. */
+  deleted = false;
+  /**
+   * Goes up each time the draft is replaced rather than edited (a save, a status change, someone else's version), so
+   * the controls that keep their own values, such as the custom fields' editors, take the new ones.
+   */
+  revision = 0;
+  #quotasAsked = false;
+  readonly #checks: DryRunScheduler;
   #read: Timeline | undefined;
   #draft: Draft | undefined;
   /** Whether the stored booking is in the read, so the controller knows its version. */
@@ -98,6 +141,17 @@ export class FormModel {
     this.controller = options.controller;
     this.#options = options;
     this.#now = options.now ?? (() => new Date());
+    this.#checks = scheduleDryRun(
+      (signal) => this.#send({ dryRun: true, signal }),
+      (result) => this.#answered(result),
+      options.checkDelay ?? 400,
+    );
+  }
+
+  /** Stops a check that waits or runs, e.g. when the form goes away. */
+  dispose(): void {
+    this.#checks.cancel();
+    this.checking = false;
   }
 
   /** Calls `listener` after every change; answers a function that stops it. */
@@ -137,6 +191,7 @@ export class FormModel {
       this.allowed = inRead ? (read.allowed[inRead.id] ?? []) : [];
       this.#draft = this.stored ? storedDraft(this.stored) : this.#fresh(read);
       this.state = 'ready';
+      this.#recheck();
     } catch (error) {
       this.problem = error instanceof ProblemError ? error.problem : networkProblem(error);
       this.state = 'failed';
@@ -208,7 +263,7 @@ export class FormModel {
    * a booking the read leaves out (declined, cancelled).
    */
   get readOnly(): boolean {
-    if (this.#options.readOnly) return true;
+    if (this.#options.readOnly || this.deleted) return true;
     if (!this.stored) return !this.actions.includes('book');
     return !this.#inRead || !this.allowed.includes('update');
   }
@@ -344,8 +399,57 @@ export class FormModel {
    * that waits (spec §4.3 item 5).
    */
   get showConfirm(): boolean {
-    if (this.type?.approval !== 'required' || !this.actions.includes('approve')) return false;
-    return !this.stored || this.stored.status === 'requested';
+    if (this.readOnly || this.type?.approval !== 'required' || !this.actions.includes('approve')) return false;
+    return !this.stored || this.stored.status === 'requested' || this.backToApproval || this.draft.confirm;
+  }
+
+  /** The status the booking would get: the last check's, else what the type and the stored status suggest. */
+  get #status(): Booking['status'] | undefined {
+    if (this.check?.ok) return this.check.booking.status;
+    if (this.stored) return this.stored.status;
+    return this.type?.approval === 'required' && !this.draft.confirm ? 'requested' : 'confirmed';
+  }
+
+  /** The save button's text code (spec §4.5): "Send request" when the booking would wait for approval. */
+  get saveLabel(): 'ui.form.save' | 'ui.form.request' {
+    return this.#status === 'requested' ? 'ui.form.request' : 'ui.form.save';
+  }
+
+  /** Whether saving an edit sends a confirmed booking back for approval, as the last check says (spec §4.5). */
+  get backToApproval(): boolean {
+    return this.stored?.status === 'confirmed' && this.check?.ok === true && this.check.booking.status === 'requested';
+  }
+
+  /** The refusal the form shows: the last save's, else the last check's. */
+  get refusal(): Problem | undefined {
+    if (this.saveProblem) return this.saveProblem;
+    return this.check && !this.check.ok ? this.check.problem : undefined;
+  }
+
+  /**
+   * Whether "Save anyway" shows (spec §4.5): with `override`, for a refusal every item of which an override lifts,
+   * and while it's ticked, so the user can untick it.
+   */
+  get canOverride(): boolean {
+    if (this.readOnly || !this.actions.includes('override')) return false;
+    return this.draft.overrideRules || allOverridable(this.refusal);
+  }
+
+  setOverride(on: boolean): void {
+    this.#set({ ...this.draft, overrideRules: on });
+  }
+
+  /**
+   * The buttons besides Save and Close (spec §4.6): Approve and Decline for a request the user may decide, Cancel
+   * booking, Delete; none when the host shows the form read-only, nor for a booking that isn't active any more.
+   */
+  get statusActions(): readonly FormAction[] {
+    const stored = this.stored;
+    if (!stored || this.#options.readOnly || this.deleted || !this.#inRead) return [];
+    const offered = statusItems(stored.status, this.allowed);
+    const actions: FormAction[] = STATUS_ACTIONS.filter((action) => offered[action]);
+    if (this.allowed.includes('delete')) actions.push('delete');
+    return actions;
   }
 
   /** The body a new booking sends. */
@@ -362,7 +466,55 @@ export class FormModel {
   #set(draft: Draft): void {
     this.#draft = draft;
     this.saveProblem = undefined;
+    this.#recheck();
     this.#changed();
+  }
+
+  /** Drops the last answer, and checks the draft again in a moment when it's complete and has changes (spec §4.5). */
+  #recheck(): void {
+    this.check = undefined;
+    if (this.state === 'ready' && !this.readOnly && this.complete && this.changed) {
+      this.checking = true;
+      this.#checks.schedule();
+    } else {
+      this.checking = false;
+      this.#checks.cancel();
+    }
+  }
+
+  #answered(result: EditResult): void {
+    this.check = result;
+    this.checking = false;
+    this.#changed();
+    if (result.ok && result.booking.usage?.length && !this.#quotasAsked) void this.#readQuotas();
+  }
+
+  /** The workspace's quotas, for the usage lines' names and units; none when they can't be read. */
+  async #readQuotas(): Promise<void> {
+    this.#quotasAsked = true;
+    const quotas = new Map<string, Quota>();
+    let cursor: string | null | undefined;
+    try {
+      do {
+        const query = { workspace_id: this.timeline.workspace.id, limit: 1000, ...(cursor ? { cursor } : {}) };
+        const answer = await this.controller.client.GET('/v1/quotas', { params: { query } });
+        if (!answer.data) return;
+        for (const quota of answer.data.items) quotas.set(quota.id, quota);
+        cursor = answer.data.next_cursor;
+      } while (cursor);
+    } catch {
+      return;
+    }
+    this.quotas = quotas;
+    this.#changed();
+  }
+
+  /** A create, or an edit's changes on the version the form shows. */
+  #send(options: WriteOptions): Promise<EditResult> {
+    const stored = this.stored;
+    return stored
+      ? this.controller.update(stored.id, this.patch(), { ...options, version: stored.version })
+      : this.controller.create(this.input(), options);
   }
 
   /** Whether the draft can be saved: a type, a resource, times in order, the required fields (spec §4.5). */
@@ -377,14 +529,97 @@ export class FormModel {
 
   /** Creates the booking, or sends an edit's changes (spec §4.4). */
   async save(): Promise<SaveResult> {
+    this.#checks.cancel();
+    this.checking = false;
     const stored = this.stored;
-    const sending = stored ? this.controller.update(stored.id, this.patch()) : this.controller.create(this.input());
+    const sending = this.#send({});
     this.saving = true;
     this.#changed();
     const result = await sending;
     this.saving = false;
-    this.saveProblem = result.ok ? undefined : result.problem;
+    if (result.ok) {
+      this.#show(storedOf(result.booking));
+      if (!stored) {
+        this.#inRead = true;
+        this.allowed = MADE_HERE;
+      }
+    } else if (stored && result.problem.status === 412) {
+      this.saveProblem = await this.#rebase(stored);
+      this.#recheck();
+    } else {
+      this.saveProblem = result.problem;
+    }
     this.#changed();
     return result.ok ? { ...result, created: !stored } : result;
+  }
+
+  /** The form shows `booking` as stored, with nothing to save. */
+  #show(booking: Booking): void {
+    this.stored = booking;
+    this.#draft = storedDraft(booking);
+    this.saveProblem = undefined;
+    this.check = undefined;
+    this.revision += 1;
+  }
+
+  /**
+   * After a 412 (spec §4.4): loads the booking's new version and puts the user's changes on it, so the next save is
+   * made on that version; answers the problem to show.
+   */
+  async #rebase(stored: Booking): Promise<Problem> {
+    let theirs: Booking;
+    try {
+      theirs = await this.#fetch(stored.id);
+    } catch (error) {
+      return error instanceof ProblemError ? error.problem : networkProblem(error);
+    }
+    this.#draft = rebaseDraft(this.draft, storedDraft(stored), storedDraft(theirs));
+    this.stored = theirs;
+    this.revision += 1;
+    return localProblem('ui.form.changed_elsewhere', 412);
+  }
+
+  /** Approves, declines or cancels the booking (spec §4.6), with the comment for its history. */
+  async act(action: StatusAction, comment?: string): Promise<StatusResult> {
+    const stored = this.#editing();
+    this.#checks.cancel();
+    this.checking = false;
+    this.saving = true;
+    this.#changed();
+    const result = await this.controller[action](stored.id, comment);
+    this.saving = false;
+    if (result.ok) {
+      this.#show(result.booking);
+      if (!result.shown) this.#inRead = false; // declined or cancelled: only shown now
+    } else {
+      this.saveProblem = result.problem;
+    }
+    this.#changed();
+    return result;
+  }
+
+  /** Deletes the booking (spec §4.6); the form then only shows it. */
+  async remove(): Promise<RemoveResult> {
+    const stored = this.#editing();
+    this.#checks.cancel();
+    this.checking = false;
+    this.saving = true;
+    this.#changed();
+    const result = await this.controller.remove(stored.id);
+    this.saving = false;
+    if (result.ok) {
+      this.deleted = true;
+      this.check = undefined;
+      this.saveProblem = undefined;
+    } else {
+      this.saveProblem = result.problem;
+    }
+    this.#changed();
+    return result;
+  }
+
+  #editing(): Booking {
+    if (!this.stored) throw new Error('A new booking has no status to change.');
+    return this.stored;
   }
 }

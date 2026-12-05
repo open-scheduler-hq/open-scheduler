@@ -386,3 +386,125 @@ describe('confirm now', () => {
     expect(model.input().status).toBe('confirmed');
   });
 });
+
+describe('someone else changed it (412, spec §4.4)', () => {
+  it('keeps the input, loads the new version, says so, and saves again against it', async () => {
+    const theirs = storedBooking({ version: 5, description: 'Their text' });
+    let patches = 0;
+    const { controller, requests } = serving(formRead(), (request) => {
+      if (request.method === 'GET' && request.url.endsWith(`/v1/bookings/${B1}`)) return json(theirs);
+      if (request.method !== 'PATCH' || new URL(request.url).searchParams.has('dry_run')) return undefined;
+      patches += 1;
+      if (patches === 1) {
+        return json(
+          { status: 412, title: 'Precondition Failed', code: 'version_mismatch', detail: 'x', params: {} },
+          412,
+        );
+      }
+      return json({
+        ...storedBooking({ version: 6, description: 'Their text', start: '2027-01-18T08:30:00Z' }),
+        warnings: [],
+      });
+    });
+    const model = new FormModel({ controller, timeline: formRead(), init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    model.setPicker('start', { date: '2027-01-18', time: '09:30' });
+    const first = await model.save();
+    expect(first.ok).toBe(false);
+    expect(model.saveProblem?.code).toBe('ui.form.changed_elsewhere');
+    expect(model.stored?.version).toBe(5);
+    expect(model.draft.description).toBe('Their text');
+    expect(model.draft.start.toISOString()).toBe('2027-01-18T08:30:00.000Z');
+    expect(model.patch()).toStrictEqual({ start: '2027-01-18T08:30:00.000Z' });
+    const second = await model.save();
+    expect(second.ok).toBe(true);
+    const sent = requests.filter(
+      (request) => request.method === 'PATCH' && !new URL(request.url).searchParams.has('dry_run'),
+    );
+    expect(sent.map((request) => request.headers.get('if-match'))).toEqual(['"3"', '"5"']);
+  });
+});
+
+describe('after saving', () => {
+  it('shows the new booking as stored: nothing more to save until the next change', async () => {
+    const { controller } = serving(formRead(), (request) =>
+      request.method === 'POST' && !new URL(request.url).searchParams.has('dry_run')
+        ? json({ ...storedBooking({ id: 'b-new', version: 1 }), warnings: [], usage: [] }, 201)
+        : undefined,
+    );
+    const model = new FormModel({
+      controller,
+      timeline: formRead(),
+      init: { resources: [{ resourceId: SCOPE }] },
+      now: NOW,
+    });
+    await model.load();
+    await model.save();
+    expect(model.stored?.id).toBe('b-new');
+    expect(model.stored).not.toHaveProperty('warnings');
+    expect([model.changed, model.readOnly]).toEqual([false, false]);
+    model.setDescription('More');
+    expect(model.patch()).toStrictEqual({ description: 'More' });
+  });
+});
+
+describe('status actions (spec §4.6)', () => {
+  const requested = storedBooking({ status: 'requested' });
+
+  async function editing(allowed: string[], status: 'requested' | 'confirmed' = 'requested', readOnly = false) {
+    const booking = storedBooking({ status });
+    const read = formRead({ bookings: [booking], allowed: { [B1]: allowed as never } });
+    const served = serving(read, (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/approve')) return json({ ...requested, status: 'confirmed', version: 4 });
+      if (path.endsWith('/decline')) return json({ ...requested, status: 'declined', version: 4 });
+      if (request.method === 'DELETE') return new Response(null, { status: 204 });
+      return undefined;
+    });
+    const model = new FormModel({
+      controller: served.controller,
+      timeline: read,
+      init: { bookingId: B1 },
+      readOnly,
+      now: NOW,
+    });
+    await model.load();
+    return { model, requests: served.requests };
+  }
+
+  it('offers what the status and the user’s rights allow, even when the form is read-only for lack of update', async () => {
+    expect((await editing(['approve', 'cancel', 'delete'])).model.statusActions).toEqual([
+      'approve',
+      'decline',
+      'cancel',
+      'delete',
+    ]);
+    const { model } = await editing(['approve']);
+    expect([model.readOnly, model.statusActions]).toEqual([true, ['approve', 'decline']]);
+    expect((await editing(['approve', 'cancel'], 'confirmed')).model.statusActions).toEqual(['cancel']);
+    expect((await editing(['approve', 'delete'], 'requested', true)).model.statusActions).toEqual([]);
+  });
+
+  it('approves with the comment, then shows the confirmed booking', async () => {
+    const { model, requests } = await editing(['approve', 'update']);
+    const result = await model.act('approve', 'Fine');
+    expect(result.ok).toBe(true);
+    const sent = requests.find((request) => request.url.endsWith('/approve'));
+    expect(await sent?.json()).toStrictEqual({ comment: 'Fine' });
+    expect([model.stored?.status, model.statusActions]).toEqual(['confirmed', []]);
+  });
+
+  it('declines: the booking leaves the read, so the form only shows it', async () => {
+    const { model } = await editing(['approve', 'update']);
+    await model.act('decline');
+    expect([model.stored?.status, model.readOnly, model.statusActions]).toEqual(['declined', true, []]);
+  });
+
+  it('deletes', async () => {
+    const { model, requests } = await editing(['delete', 'update']);
+    const result = await model.remove();
+    expect(result).toEqual({ ok: true, id: B1 });
+    expect(requests.some((request) => request.method === 'DELETE')).toBe(true);
+    expect([model.deleted, model.readOnly, model.statusActions]).toEqual([true, true, []]);
+  });
+});
