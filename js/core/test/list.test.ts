@@ -6,6 +6,7 @@ import {
   bookingRow,
   type ListOptions,
   listColumns,
+  listMatcher,
   listMatches,
   listRows,
   listWindow,
@@ -247,6 +248,27 @@ describe('listWindow', () => {
 describe('listMatches (M5 spec §8.1, Decision 9)', () => {
   const data = read();
   const context = { userId: 'alice', textFields: textFieldKeys(data) };
+
+  it('has a matcher for a whole pass, which reads the resources once and not again for each row', () => {
+    let reads = 0;
+    const counted: Timeline = {
+      ...data,
+      get resources() {
+        reads += 1;
+        return data.resources;
+      },
+    };
+    const matches = listMatcher(compileFilter({ mine: true }, context), counted);
+    const made = reads;
+    const rows = Array.from({ length: 50 }, (_, index) =>
+      bookingRow(data, booking({ created_by: 'bob', booked_for: index % 2 === 0 ? 'alice' : 'bob' }), OPTIONS),
+    );
+    expect(rows.filter(matches)).toHaveLength(25);
+    expect(reads).toBe(made);
+    expect(rows.map(matches)).toEqual(
+      rows.map((row) => listMatches(compileFilter({ mine: true }, context), row, data)),
+    );
+  });
 
   it('keeps every row with no filter', () => {
     const row = bookingRow(data, booking(), OPTIONS);

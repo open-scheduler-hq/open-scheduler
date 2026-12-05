@@ -500,8 +500,10 @@ What we use of Calendar Community, and what building the two elements found beyo
   null` removes it, so the agenda stays a month, as the reads expect.
 - **The menu:** `eventMenu`'s `editEvent`, `deleteEvent` and `duplicate` are `false`; `processItems` puts in the shared
   booking menu (the timeline's), or returns `false` for no menu. `scheduleMenu` is off.
-- **Keys:** Calendar's `keyMap` has Enter, Escape, `p`, `n`, `t`, `g` and the mode keys, and no Delete. Enter on an
-  entry opens our form, through `eventKeyDown`.
+- **Keys:** Calendar's own `keyMap` has Enter, Escape, `p`, `n`, `t`, `g` and the mode keys, but its views also have
+  the Scheduler's `EventNavigation`: **Delete and Backspace on an entry remove it from the store** (`enableDeleteKey`
+  is on). They fire `beforeEventDelete` with `context.finalize`, as on the timeline, so the session asks the server
+  and the entry goes only when it agrees. Enter on an entry opens our form, through `eventKeyDown`.
 - **Edits:** `features.drag.creatable` follows whether the user may book. `beforeDragMoveEnd` and
   `beforeDragResizeEnd` return the server's answer as a promise; `beforeDragCreateEnd` returns one that the form
   settles; `beforeAutoCreate` is vetoed for a double click, which opens our form instead.
@@ -524,7 +526,8 @@ And of Grid Community, for `<os-list>`:
   the cells show), `cellMenu` with Grid's `removeRow`, `cut`, `copy` and `paste` off and the shared booking menu put in
   by `processItems`, the header menu's Columns as the column picker, `columnResize` and `stripe`. `cellEdit` is off.
 - **The store** has `reapplyFilterOnAdd` and `reapplyFilterOnUpdate`, so the FilterBar's filters and ours apply to rows
-  that come in or change live.
+  that come in or change live, and `reapplySortersOnAdd` and `reapplySortersOnUpdate`, so those rows take their place
+  in the sort too (without them they're appended, or stay where they were).
 - **Enter** on a row opens our form through a keydown on the grid's element, not Grid's `keyMap`.
 
 **Why our own form and toolbar.** Both views open `<os-booking-form>`, as the timeline does, instead of Calendar's

@@ -29,8 +29,11 @@ export interface PluginsHost {
   readonly controller: TimelineController | undefined;
   /** The view's API base and language, once it has its options. */
   readonly options: { apiBase: string; locale: Locale } | undefined;
-  /** The window the view shows, in the display zone's wall clock; undefined until it shows one. */
-  readonly visible: { start: Date; end: Date } | undefined;
+  /**
+   * The window the view shows, in the display zone's wall clock; null for a view without one (the approvals inbox);
+   * undefined until it shows anything.
+   */
+  readonly visible: { start: Date; end: Date } | null | undefined;
   toast(message: unknown, kind: unknown): void;
   dialog(options: DialogOptions): Promise<string | null>;
   reload(): Promise<void>;
@@ -150,13 +153,13 @@ export class ViewPlugins {
   viewContext(): ViewContext | undefined {
     const controller = this.#host.controller;
     const visible = this.#host.visible;
-    if (!controller || !visible) return undefined;
+    if (!controller || visible === undefined) return undefined;
     return {
       workspaceId: controller.workspaceId,
       workspace: structuredClone(controller.workspace),
       actions: [...this.workspaceActions],
       // Bryntum's dates show the display zone's wall clock; a contribution gets the instants they mean (review I1).
-      range: { start: controller.fromDisplay(visible.start), end: controller.fromDisplay(visible.end) },
+      range: visible && { start: controller.fromDisplay(visible.start), end: controller.fromDisplay(visible.end) },
       client: controller.client,
       translator: this.#translator,
       t: (code, params) => this.#translator.t(code, params),

@@ -239,7 +239,11 @@ export class TimelineController {
   #loaded: readonly [number, number] | undefined;
   /** The loaded timeline's `last_seq`, then the seq of each change applied. */
   #lastSeq: number | undefined;
-  /** Bookings the view let go of, with the version they had: a change from before never brings them back. */
+  /**
+   * Bookings the view let go of, with the last version that can't bring them back: the one that made them go, or, for
+   * a booking that only left the window, the one before it, since that same version shows where no window bounds the
+   * view (`takeList`).
+   */
   readonly #gone = new Map<string, number>();
   /** The bookings the view holds (`hold`): how many holds each has, and the changes waiting for the last release. */
   readonly #held = new Map<string, { holds: number; ops: LiveOp[] }>();
@@ -534,8 +538,12 @@ export class TimelineController {
   #putBooking(booking: Booking, allowed: readonly BookingAction[], changes: Changes): void {
     const known = this.#bookings.get(booking.id);
     if (known ? known.version > booking.version : (this.#gone.get(booking.id) ?? 0) >= booking.version) return;
-    if (!isShown(booking.status) || !this.#within(booking.start, booking.end)) {
+    if (!isShown(booking.status)) {
       this.#forget(booking.id, booking.version, changes);
+      return;
+    }
+    if (!this.#within(booking.start, booking.end)) {
+      this.#forget(booking.id, booking.version - 1, changes);
       return;
     }
     this.#gone.delete(booking.id);

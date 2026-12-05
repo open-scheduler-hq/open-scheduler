@@ -9,6 +9,7 @@ export {
   type ListRow,
   type ListWindow,
   listColumns,
+  listMatcher,
   listMatches,
   listRows,
   listWindow,

@@ -39,6 +39,9 @@ test('done-when 12: Alice approves Bob’s request from its menu; the row leaves
   await openPage(page, APPROVALS, 'locale=en', 'Alice', 'os-list');
   const row = rowOf(page, request.id);
   await expect(row).toBeVisible();
+  // Requests at any date are no range to export: the toolbar keeps "Subscribe", not "Export CSV".
+  await expect(page.locator('os-list').getByRole('button', { name: 'Subscribe' })).toBeVisible();
+  await expect(page.locator('os-list').getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
 
   const vacation = await workspaceId(page, 'Vacation');
   const chris = await newPageWindow(

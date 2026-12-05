@@ -192,6 +192,35 @@ describe('ViewSession: edits', () => {
   });
 });
 
+describe('ViewSession: a view that shows a booking its controller no longer holds', () => {
+  it('refuses a drag, a status change and a delete of it without a request, and asks for a reload', async () => {
+    const { host, session, requests } = await setUp();
+    // The page switched to another workspace: the view's entries are the old one's until the new load succeeds.
+    host.controller = new TimelineController({
+      client: createApiClient({
+        baseUrl: 'https://example.test/scheduler/',
+        fetch: fakeFetch(() => jsonResponse({})).fetch,
+      }),
+      workspaceId: 'another-workspace',
+    });
+    const before = requests.length;
+    const dropped = vi.fn();
+    await session.edit((controller) => controller.move(B1, { start: FROM, end: TO }), dropped, { held: B1 });
+    expect(dropped).toHaveBeenCalledWith(false);
+    await session.changeStatus('approve', B1, async () => ({}));
+    const deleted = vi.fn();
+    await session.remove(B1, deleted);
+    expect(deleted).toHaveBeenCalledWith(false);
+    expect(requests.length).toBe(before);
+    expect(host.told).toEqual([
+      ['refused', 'not_found'],
+      ['refused', 'not_found'],
+      ['refused', 'not_found'],
+    ]);
+    expect(session.busy).toBe(false);
+  });
+});
+
 describe('ViewSession: loads', () => {
   it('runs a load at once when idle', async () => {
     const { host, session } = await setUp();

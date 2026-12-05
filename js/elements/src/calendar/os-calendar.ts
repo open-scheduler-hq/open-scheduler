@@ -34,7 +34,6 @@ import {
   type BookingContext,
   type BookingRows,
   type BookingType,
-  type CompiledFilter,
   cleanFilter,
   compileFilter,
   createApiClient,
@@ -42,12 +41,13 @@ import {
   defaultRegistry,
   type Failure,
   type Filter,
+  type FilterEntry,
   filterFields,
   filterParts,
   isZone,
   type LoadKind,
   type Locale,
-  listMatches,
+  listMatcher,
   localProblem,
   ProblemError,
   type Registry,
@@ -105,6 +105,11 @@ interface DragInfo {
   eventRecord: EventModel;
   newStartDate: Date;
   newEndDate: Date;
+}
+
+/** What `beforeEventDelete` gives: `finalize(true)` takes the entries out of the store, `finalize(false)` keeps them. */
+interface DeleteContext {
+  finalize(removeRecords?: boolean): void;
 }
 
 /** Busy blocks, private blocks and other workspaces' bookings: never dragged, edited or offered a menu. */
@@ -553,6 +558,8 @@ export class OsCalendar extends HTMLElement {
       beforeAutoCreate: this.#onAutoCreate,
       eventDblClick: ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord),
       eventKeyDown: this.#onEntryKey,
+      // Delete and Backspace on an entry (Scheduler's EventNavigation, which Calendar has): the server decides.
+      beforeEventDelete: this.#onDelete,
       dateRangeChange: this.#onRange,
       activeItemChange: this.#onMode,
     });
@@ -912,7 +919,10 @@ export class OsCalendar extends HTMLElement {
       this.#refilterPending = true;
       return;
     }
-    const compiled = compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) });
+    const matches = listMatcher(
+      compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) }),
+      read,
+    );
     const resourcesOf = new Map<string, string[]>();
     for (const assignment of calendar.assignmentStore.allRecords as AssignmentModel[]) {
       const eventId = String(assignment.eventId);
@@ -924,8 +934,7 @@ export class OsCalendar extends HTMLElement {
     // Always on: busy entries show only for exactly one picked resource.
     calendar.eventStore.filter({
       id: FILTER_ID,
-      filterBy: (record: Model) =>
-        this.#shows(record, resourcesOf.get(String(record.id)) ?? [], picked, compiled, read),
+      filterBy: (record: Model) => this.#shows(record, resourcesOf.get(String(record.id)) ?? [], picked, matches),
     });
   }
 
@@ -933,8 +942,7 @@ export class OsCalendar extends HTMLElement {
     record: Model,
     resources: readonly string[],
     picked: ReadonlySet<string>,
-    filter: CompiledFilter,
-    read: Timeline,
+    matches: (entry: FilterEntry) => boolean,
   ): boolean {
     const on = picked.size === 0 ? resources : resources.filter((id) => picked.has(id));
     if (isBusyEntry(record)) {
@@ -943,18 +951,14 @@ export class OsCalendar extends HTMLElement {
       return false;
     }
     const block = isInertRecord(record);
-    return listMatches(
-      filter,
-      {
-        kind: block ? 'private' : 'booking',
-        typeId: String(record.get('bookingTypeId') ?? ''),
-        fullDescription: String(record.get('description') ?? ''),
-        bookedForId: (record.get('bookedFor') as string | null | undefined) ?? null,
-        createdById: (record.get('createdBy') as string | null | undefined) ?? null,
-        resourceIds: [...on],
-      },
-      read,
-    );
+    return matches({
+      kind: block ? 'private' : 'booking',
+      typeId: String(record.get('bookingTypeId') ?? ''),
+      fullDescription: String(record.get('description') ?? ''),
+      bookedForId: (record.get('bookedFor') as string | null | undefined) ?? null,
+      createdById: (record.get('createdBy') as string | null | undefined) ?? null,
+      resourceIds: [...on],
+    });
   }
 
   // --- Edits (spec §11.2) -----------------------------------------------------------------------------------
@@ -1069,6 +1073,18 @@ export class OsCalendar extends HTMLElement {
     if (domEvent?.key !== 'Enter' || domEvent.defaultPrevented || !eventRecord) return;
     domEvent.preventDefault();
     this.#openBooking(eventRecord);
+  };
+
+  /**
+   * Delete or Backspace on an entry: Bryntum would take it out of the store at once. The session asks the server, and
+   * the entry goes only when it agrees; other entries can't be deleted.
+   */
+  #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
+    const [record] = eventRecords;
+    if (eventRecords.length !== 1 || !record || isInertRecord(record)) return false;
+    if (!this.#controller?.known(String(record.id))) return false;
+    void this.#session.remove(String(record.id), (ok) => context.finalize(ok));
+    return false;
   };
 
   /** A booking's form: read-only when the user may not update it (the form decides); nothing for other entries. */

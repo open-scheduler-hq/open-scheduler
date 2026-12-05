@@ -145,26 +145,36 @@ export function listColumns(read: Timeline): ListColumn[] {
  * resources it shows them on.
  */
 export function listMatches(filter: CompiledFilter, row: FilterEntry, read: Timeline): boolean {
-  if (!filter.active) return true;
+  return listMatcher(filter, read)(row);
+}
+
+/**
+ * `listMatches` for a whole pass over the rows: what it needs of the read is gathered once, when the matcher is made,
+ * so a store's filter can ask it about every row without reading the read again for each.
+ */
+export function listMatcher(filter: CompiledFilter, read: Timeline): (row: FilterEntry) => boolean {
+  if (!filter.active) return () => true;
   const resources = new Map(read.resources.map((resource) => [resource.id, resource]));
-  const facts: FilterBooking =
-    row.kind === 'private'
-      ? { kind: 'block', resourceUserIds: [] }
-      : {
-          kind: 'booking',
-          bookingTypeId: row.typeId,
-          description: row.fullDescription,
-          bookedFor: row.bookedForId,
-          createdBy: row.createdById,
-          resourceUserIds: row.resourceIds.map((id) => resources.get(id)?.user_id ?? null),
-        };
-  if (!filter.bookingShown(facts)) return false;
-  return row.resourceIds.some((id) => {
-    const resource = resources.get(id);
-    if (!resource) return false;
-    if (!filter.rowsActive) return true;
-    return filter.rowShown({ name: resource.name, fields: resource.fields ?? {}, bookable: true }, [facts]);
-  });
+  return (row) => {
+    const facts: FilterBooking =
+      row.kind === 'private'
+        ? { kind: 'block', resourceUserIds: [] }
+        : {
+            kind: 'booking',
+            bookingTypeId: row.typeId,
+            description: row.fullDescription,
+            bookedFor: row.bookedForId,
+            createdBy: row.createdById,
+            resourceUserIds: row.resourceIds.map((id) => resources.get(id)?.user_id ?? null),
+          };
+    if (!filter.bookingShown(facts)) return false;
+    return row.resourceIds.some((id) => {
+      const resource = resources.get(id);
+      if (!resource) return false;
+      if (!filter.rowsActive) return true;
+      return filter.rowShown({ name: resource.name, fields: resource.fields ?? {}, bookable: true }, [facts]);
+    });
+  };
 }
 
 /** What `listMatches` reads of a row: a booking, or a private one (a block that follows its resources). */

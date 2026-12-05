@@ -1,7 +1,7 @@
 /**
  * `<os-list>` on the demo's list page (M5 spec §12; done-when 13): sorting, Grid's FilterBar, the column picker, and the
- * three filters at once. The sample's Lab equipment bookings lie in the weeks of 2026-12-14 and 2026-12-21; the test
- * that makes bookings makes them on 2027-04-23, after the other files' weeks.
+ * three filters at once. The sample's Lab equipment bookings lie in the weeks of 2026-12-14 and 2026-12-21; the
+ * tests that make bookings make them on 2027-04-23 and in the week of 2027-05-10, after the other files' weeks.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { type Booking, closeWindows, create, items, openPage, workspaceId } from './helpers';
@@ -77,6 +77,33 @@ test('done-when 13: sorting by Type, then by Start descending', async ({ page })
       return times.length > 1 && times.every((time, index) => index === 0 || time <= (times[index - 1] ?? Number.NaN));
     })
     .toBe(true);
+});
+
+test('rows that come or move live take their place in the sort', async ({ page }) => {
+  await openPage(page, LIST, 'locale=en', 'Bob', 'os-list');
+  const lab = await workspaceId(page, 'Lab equipment');
+  const at = async (day: string, description: string) =>
+    create(page, {
+      workspace: 'Lab equipment',
+      type: 'Booking',
+      resource: 'Microscope 2',
+      start: `2027-05-${day}T08:00:00Z`,
+      end: `2027-05-${day}T09:00:00Z`,
+      description,
+    });
+  const tuesday = await at('11', 'Sorted: Tuesday');
+  const thursday = await at('13', 'Sorted: Thursday');
+  await page.goto(`${LIST}?workspace=${lab}&locale=en&from=2027-05-10&to=2027-05-14`);
+  await expect.poll(() => shown(page)).toEqual([tuesday.id, thursday.id]);
+
+  const wednesday = await at('12', 'Sorted: Wednesday');
+  await expect.poll(() => shown(page)).toEqual([tuesday.id, wednesday.id, thursday.id]);
+  const moved = await page.request.patch(`/scheduler/v1/bookings/${tuesday.id}`, {
+    data: { start: '2027-05-14T08:00:00Z', end: '2027-05-14T09:00:00Z' },
+    headers: { 'If-Match': `"${tuesday.version}"` },
+  });
+  expect(moved.status()).toBe(200);
+  await expect.poll(() => shown(page)).toEqual([wednesday.id, thursday.id, tuesday.id]);
 });
 
 test('done-when 13: the FilterBar’s “Microscope” on Resources keeps only the microscopes’ rows', async ({ page }) => {

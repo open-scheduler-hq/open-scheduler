@@ -26,6 +26,8 @@ export const csvUi: UiPlugin = {
       plugin: NAME,
       requires: 'csv',
       label: 'ui.csv.export',
+      // The bookings of a range: a view without one (the approvals inbox) has nothing to export.
+      visible: (ctx) => ctx.range !== null,
       run: exportBookings,
     });
   },
@@ -37,6 +39,8 @@ export const csvUi: UiPlugin = {
  * request is told in a toast.
  */
 async function exportBookings(ctx: ViewContext): Promise<void> {
+  const range = ctx.range;
+  if (!range) return;
   const german = ctx.translator.locale === 'de';
   let file: { blob: Blob; name: string } | Problem;
   try {
@@ -44,8 +48,8 @@ async function exportBookings(ctx: ViewContext): Promise<void> {
       params: {
         query: {
           workspace_id: ctx.workspaceId,
-          from: ctx.range.start.toISOString(),
-          to: ctx.range.end.toISOString(),
+          from: range.start.toISOString(),
+          to: range.end.toISOString(),
           locale: ctx.translator.locale,
           time_zone: ctx.translator.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
           ...(german ? { delimiter: 'semicolon' as const } : {}),

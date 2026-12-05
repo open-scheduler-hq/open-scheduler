@@ -77,6 +77,15 @@ describe('csvUi', () => {
     expect(saved).toHaveLength(1);
   });
 
+  it('isn’t offered in a view without a range (the approvals inbox, at any date), and exports nothing there', async () => {
+    const view = fakeView({ serve: () => csv(), range: null });
+    const action = exportAction();
+    expect(action.visible?.(view.ctx)).toBe(false);
+    await action.run(view.ctx);
+    expect(view.requests).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
   it('saves the bookings of the visible range, in the language and zone of the view, under the server’s name', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     const { requests, toasts } = await exported();

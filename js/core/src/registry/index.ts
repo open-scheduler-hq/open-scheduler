@@ -112,9 +112,10 @@ export interface ViewContext {
   readonly actions: readonly WorkspaceAction[];
   /**
    * The range on screen, as the instants it starts and ends at: December in a Berlin workspace starts at Berlin's
-   * midnight whatever the browser's zone, so `toISOString()` gives what the API expects.
+   * midnight whatever the browser's zone, so `toISOString()` gives what the API expects. Null in a view that has no
+   * range: the approvals inbox, which lists requests at any date. An action about the range hides there (`visible`).
    */
-  readonly range: { readonly start: Date; readonly end: Date };
+  readonly range: { readonly start: Date; readonly end: Date } | null;
   readonly client: ApiClient;
   readonly translator: Translator;
   /** The translator's `t`: a message in the component's language. */

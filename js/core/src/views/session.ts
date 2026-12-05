@@ -17,6 +17,13 @@ import type {
 import type { BookingRows } from '../timeline/mapping';
 import { endingProblem, Throttle } from './live';
 
+/**
+ * A booking the view shows but its controller doesn't hold: the page moved the view to another workspace (or server,
+ * user or zone) and the new load hasn't replaced the entries yet, or failed. Its controller knows neither the booking's
+ * version nor its zone, so nothing is sent; the view says so and loads again (a 404 reloads).
+ */
+const NOT_HELD: Failure = { ok: false, problem: localProblem('not_found', 404), reload: true };
+
 /** `range`: the view's window moved, so it loads if the window left what it holds; `reload`: it loads again. */
 export type LoadKind = 'range' | 'reload';
 
@@ -160,6 +167,11 @@ export class ViewSession {
       finalize(false);
       return;
     }
+    if (options.held !== undefined && !controller.known(options.held)) {
+      finalize(false);
+      this.#host.refused(NOT_HELD);
+      return;
+    }
     this.#pendingEdits++;
     const release = options.held === undefined ? undefined : this.hold(options.held);
     try {
@@ -196,6 +208,10 @@ export class ViewSession {
       const answer = await ask();
       const controller = this.#host.controller;
       if (!answer || !controller) return;
+      if (!controller.known(id)) {
+        this.#host.refused(NOT_HELD);
+        return;
+      }
       this.#pendingEdits++;
       try {
         const result = await controller[action](id, answer.comment);
@@ -224,6 +240,11 @@ export class ViewSession {
     const controller = this.#host.controller;
     if (!controller) {
       finalize?.(false);
+      return;
+    }
+    if (!controller.known(id)) {
+      finalize?.(false);
+      this.#host.refused(NOT_HELD);
       return;
     }
     this.#pendingEdits++;

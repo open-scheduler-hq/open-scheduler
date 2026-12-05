@@ -1465,7 +1465,8 @@ skipped and logged once with `console.error`; so is an action whose `run` throws
 "Something went wrong."
 
 The `ctx` of a toolbar action holds the workspace (`workspaceId`, `workspace`), what the user may do there (`actions`:
-`book`, `book_others`, `approve`, `override`, `admin`), the range shown (`range`, as the instants it starts and ends at), the element's API `client`
+`book`, `book_others`, `approve`, `override`, `admin`), the range shown (`range`, as the instants it starts and ends at; `null` in the approvals inbox, which has none, so an
+action about the range hides there with `visible: (ctx) => ctx.range !== null`, as "Export CSV" does), the element's API `client`
 (openapi-fetch, signed in as the element is), the `translator` and `t(code, params)`, `toast(text, kind)`,
 `dialog({ title, body, actions })`, which answers the id of the button that closed it or null, and `reload()`. A
 booking's `ctx` also holds the `booking`, its `type`, and what the user may do with it (`allowed`: `update`, `delete`,

@@ -803,4 +803,29 @@ describe('TimelineController: names and a list without a window (M5 spec §12)',
     expect(controller.known(B1)?.description).toBe('Newer');
     expect(controller.known(B2)).toBeUndefined();
   });
+
+  it('takes a request that came live while the list was read, outside the window the read had', async () => {
+    const controller = await named();
+    // While the list's pages were read, B2 was edited far from the read's one-day window, still requested.
+    controller.apply(11, [
+      { op: 'booking', booking: booking({ id: B2, ...FAR, status: 'requested', version: 3 }), allowed: ['approve'] },
+    ]);
+    controller.takeList({
+      bookings: [booking({ id: B2, ...FAR, status: 'requested', version: 3 })],
+      allowed: { [B2]: ['approve'] },
+      users: [],
+    });
+    expect(controller.known(B2)?.version).toBe(3);
+    // An older version that comes late still doesn't bring back what a window left out at a newer one.
+    const later = await named();
+    later.apply(11, [
+      { op: 'booking', booking: booking({ id: B2, ...FAR, status: 'requested', version: 3 }), allowed: [] },
+    ]);
+    later.takeList({
+      bookings: [booking({ id: B2, ...FAR, status: 'requested', version: 2 })],
+      allowed: {},
+      users: [],
+    });
+    expect(later.known(B2)).toBeUndefined();
+  });
 });

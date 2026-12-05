@@ -23,6 +23,8 @@ export interface FakeViewOptions {
   readonly timeZone?: string;
   /** The workspace as the last load gave it; undefined before the first load and after a failed one. */
   readonly workspace?: Workspace;
+  /** The range shown; null for a view without one. Default: the week of 2026-12-14. */
+  readonly range?: ViewContext['range'];
 }
 
 export interface FakeView {
@@ -58,7 +60,10 @@ export function fakeView(options: FakeViewOptions): FakeView {
     workspaceId: 'w1',
     workspace: options.workspace,
     actions: [],
-    range: { start: new Date('2026-12-14T00:00:00Z'), end: new Date('2026-12-21T00:00:00Z') },
+    range:
+      options.range === undefined
+        ? { start: new Date('2026-12-14T00:00:00Z'), end: new Date('2026-12-21T00:00:00Z') }
+        : options.range,
     client,
     translator,
     t: (code, params) => translator.t(code, params),

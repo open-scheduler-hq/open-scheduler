@@ -244,6 +244,30 @@ test('a drag of a booking that changed meanwhile is refused, and the server’s 
   await expect(mine).toHaveAttribute('aria-label', /3 PM to 4 PM/, { timeout: SOON });
 });
 
+test('Delete on a booking asks the server, and the entry goes only when it agrees', async ({ page }) => {
+  await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
+  const doomed = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: '2027-04-19T12:00:00Z',
+    end: '2027-04-19T13:00:00Z',
+    description: 'Calendar: deleted by key',
+  });
+  await page.reload();
+  const mine = entry(page, doomed.id);
+  await expect(mine).toHaveCount(1);
+  await mine.click();
+  const removed = page.waitForResponse(
+    (response) => response.request().method() === 'DELETE' && response.url().includes(doomed.id),
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press('Delete');
+  expect((await removed).status()).toBe(204);
+  await expect(mine).toHaveCount(0);
+  expect((await page.request.get(`/scheduler/v1/bookings/${doomed.id}`)).status()).toBe(404);
+});
+
 test('done-when 11: drawing opens the form with Microscope 1 and the drawn times, and saving shows the booking', async ({
   page,
 }) => {

@@ -55,7 +55,7 @@ import {
   type LoadKind,
   type Locale,
   listColumns,
-  listMatches,
+  listMatcher,
   listWindow,
   localProblem,
   ProblemError,
@@ -152,8 +152,8 @@ export class OsList extends HTMLElement {
   #window: ListWindow | undefined;
   /** What the rows hold: the window's dates, or `inbox`; undefined until a read put them there. */
   #loaded: string | undefined;
-  /** The day the inbox read its types and tree for, as its plugins' range. */
-  #inboxDay: { start: Date; end: Date } | undefined;
+  /** Whether the inbox has read its requests: it then shows them at any date, and its plugins get no range. */
+  #inboxRead = false;
   /** Whether the inbox has requests past its limit. */
   #more = false;
   #loadToken = 0;
@@ -237,7 +237,8 @@ export class OsList extends HTMLElement {
       },
       get visible() {
         const window = view.#window;
-        return view.#isInbox() ? view.#inboxDay : window && { start: window.start, end: window.end };
+        if (view.#isInbox()) return view.#inboxRead ? null : undefined;
+        return window && { start: window.start, end: window.end };
       },
       toast: (message, kind) => this.#messages.toast(message, kind),
       dialog: (options) => this.dialog(options),
@@ -506,7 +507,14 @@ export class OsList extends HTMLElement {
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
       emptyText: this.#t(this.#isInbox() ? 'ui.list.inbox_empty' : 'ui.list.empty'),
-      store: { fields: STORE_FIELDS, reapplyFilterOnAdd: true, reapplyFilterOnUpdate: true },
+      // Rows that come or change live are filtered and sorted as the rest (Grid's store skips them otherwise).
+      store: {
+        fields: STORE_FIELDS,
+        reapplyFilterOnAdd: true,
+        reapplyFilterOnUpdate: true,
+        reapplySortersOnAdd: true,
+        reapplySortersOnUpdate: true,
+      },
       columns: [
         {
           id: 'status',
@@ -690,6 +698,7 @@ export class OsList extends HTMLElement {
       ...read.private_bookings.map((block) => privateRow(read, block, options)),
     ].filter((row) => this.#inWindow(row));
     store.data = rows.map((row) => this.#storeRow(row));
+    this.#applyStatus();
     this.#applyFilter();
   }
 
@@ -729,7 +738,7 @@ export class OsList extends HTMLElement {
         const inbox = await readInbox(controller.client, controller.workspaceId);
         if (!current()) return false;
         controller.takeList(inbox);
-        this.#inboxDay = day;
+        this.#inboxRead = true;
         this.#more = inbox.more;
       } else {
         const zoneKnown = controller.zone !== undefined;
@@ -1019,11 +1028,17 @@ export class OsList extends HTMLElement {
       if (store.filters.getBy('id', FILTER_ID)) store.removeFilter(FILTER_ID);
       return;
     }
-    const filter = compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) });
-    store.filter({ id: FILTER_ID, filterBy: (record: Model) => listMatches(filter, listRowOf(record), read) });
+    const matches = listMatcher(
+      compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) }),
+      read,
+    );
+    store.filter({ id: FILTER_ID, filterBy: (record: Model) => matches(listRowOf(record)) });
   }
 
-  /** `status` and `mine` narrow the rows, as a store filter of their own (spec §12.1). */
+  /**
+   * `status` and `mine` narrow the rows, as a store filter of their own (spec §12.1). What `mine` needs of the read is
+   * gathered once per pass, from the read the rows came from (it's applied again with each fill, as the filter is).
+   */
   #applyStatus(): void {
     const store = this.#store();
     const options = this.#options;
@@ -1034,15 +1049,15 @@ export class OsList extends HTMLElement {
       if (store.filters.getBy('id', STATUS_ID)) store.removeFilter(STATUS_ID);
       return;
     }
+    const read = mine ? this.#controller?.timeline : undefined;
+    const isMine =
+      read && listMatcher(compileFilter({ mine: true }, { userId: read.user.id, textFields: new Set() }), read);
     store.filter({
       id: STATUS_ID,
       filterBy: (record: Model) => {
         if (status !== null && record.get('status') !== status) return false;
         if (!mine) return true;
-        const read = this.#controller?.timeline;
-        if (!read || record.get('kind') !== 'booking') return false;
-        const only = compileFilter({ mine: true }, { userId: read.user.id, textFields: new Set() });
-        return listMatches(only, listRowOf(record), read);
+        return isMine !== undefined && record.get('kind') === 'booking' && isMine(listRowOf(record));
       },
     });
   }
