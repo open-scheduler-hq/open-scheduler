@@ -220,13 +220,13 @@ run `roles bootstrap`.
   to its permissions as the library defines them, with the plugins' permissions it holds (M4), not to the tenant's
   role of that preset, which the tenant may have changed; the docs say so.
 - **Binding:** the plugins' permissions are known only once the API is made, so `create_app` binds the hooks to it
-  (§2.7, `bind`) before it serves. `JwtHooks` binds its `RoleMap` then: from there on its presets hold the plugins'
+  (§2.7, `bind_scheduler`) before it serves. `JwtHooks` binds its `RoleMap` then: from there on its presets hold the plugins'
   permissions, and every name in the map is checked. An unknown preset, an unknown permission, or a value that's
   neither raises there, so the engine refuses to start. A map that is never bound refuses every decision, logged.
 - `JwtHooks.authorize` answers `decide()` (M3 §3.3) over the check's permissions plus the mapped ones. Mapped
   permissions are tenant-wide: they count in every workspace and for tenant-wide actions.
 - `RoleMap` doesn't depend on JWTs: any host can use it in its own `authorize`, as `role_map.decide(check)`, after
-  binding it with `role_map.bind(scheduler)` from its own `bind`.
+  binding it with `role_map.bind_scheduler(scheduler)` from its own `bind_scheduler`.
 - Mapped permissions don't count as assignments: `role_assignment.last_admin` (M3 §3.4) still counts the database's
   alone, and role assignments' reads show the database's.
 
@@ -260,7 +260,9 @@ the library can name people in reads (M5 §12.5) and read calendar feeds as thei
   feeds stop at once. Their next request records them again with what the token says, so the identity provider must
   also stop issuing them tokens. Another engine may not record them again for up to 5 minutes; their feeds stay off
   until it does.
-- **Pruning:** the worker's daily run deletes records whose `seen_at` is older than `max_age`.
+- **Pruning:** `KnownUsers` deletes records whose `seen_at` is older than `max_age`, once a day per process, after
+  its first write of the day (the worker runs without the host's hooks, so it doesn't know `max_age`); `prune()` does
+  it on demand.
 - Without `users`, `JwtHooks` has no `get_user`: reads name nobody and the `ics` plugin leaves itself out (M4 §12.6),
   as for any host without one.
 - `KnownUsers` takes the library's database (`Engine`, URL or `Database`), and works with any hooks: an embedded host
@@ -293,7 +295,7 @@ them and none has to:
 | `CredentialsExpiry` | `credentials_expire_at(request) -> datetime \| None` | when a live stream ends (§2.8) | streams end at their maximum age alone |
 | `UserBatchLookup` | `get_users(tenant_id, user_ids) -> Mapping[str, User]` | names in reads (M5 §12.5) | one `get_user` per person, as now |
 | `UserRecords` | `forget_user(tenant_id, user_id) -> bool` | `DELETE /v1/users` (§2.5) | the route answers 404 `user.not_found` |
-| `Bind` | `bind(scheduler) -> None` | binding a `RoleMap` (§2.4), or anything else that needs the plugins | nothing |
+| `BindScheduler` | `bind_scheduler(scheduler) -> None` | binding a `RoleMap` (§2.4), or anything else that needs the plugins | nothing |
 
 The route `DELETE /v1/users` is part of the API for every host, so the OpenAPI document has it. `JwtHooks` has all
 five methods (`get_users` and `forget_user` when it has `users`).
@@ -302,9 +304,12 @@ five methods (`get_users` and `forget_user` when it has `users`).
 
 - **Server:** a live stream (M3 §6) ends with `restart` (`reason`: `max_age`) at the earlier of its maximum age (15
   minutes by default, M3 §6.5) and the time the hooks' `credentials_expire_at` gives, for `JwtHooks` the token's
-  `exp`. A stream can't outlive its token, nor a change of groups by more than the token's life.
+  `exp` plus the leeway (§2.1), the moment its requests stop passing: a stream that ended at `exp` would end at once
+  for a token inside the leeway, and the client would reconnect in a loop. A stream can't outlive its token, nor a
+  change of groups by more than the token's life.
 - **Engine shutdown:** `serve` closes the hub (`Hub.close()`, new) on SIGTERM, which ends every live stream with
-  `restart`, so the elements reconnect to another engine at once.
+  `restart` (`reason`: `closing`), so the elements reconnect to another engine at once. A stream asked of a closed
+  hub answers 503 before it starts, so a client that reaches the closing engine again backs off instead of looping.
 - **Client** (part B): `@open-scheduler/core` already reconnects after `restart` and calls `getHeaders` for it. A 401
   answering a reconnect no longer ends the stream for good when the client has `getHeaders`: it retries up to three
   times, a few seconds apart, for a host whose fresh token is a moment late, and then reports the 401 as today
@@ -445,7 +450,8 @@ balancer needs no stickiness.
 
 New optional dependencies of `open-scheduler`:
 
-- `jwt`: `PyJWT[crypto]` (MIT; `cryptography`, Apache-2.0 or BSD), for `open_scheduler.identity`;
+- `jwt`: `PyJWT[crypto]>=2.10.1` (MIT; `cryptography`, Apache-2.0 or BSD), for `open_scheduler.identity`. 2.10.0
+  compares `iss` as a substring; the library also compares it itself;
 - `server`: `uvicorn` (BSD-3), for `serve` and `open_scheduler.server`.
 
 `open_scheduler.identity` and `open_scheduler.server` import them on use, and say which extra to install when one is
@@ -674,3 +680,6 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
 12. **Webhook signatures checked by hand in Java**, with `javax.crypto`: a few lines that show the scheme, with no
     dependency to vet.
 13. **Django 5.2 LTS, Flask 3, Spring Boot 4, Java 21**: the current long-term or major versions.
+14. **Amended with the part A plan** (`docs/plans/2026-12-05-m6a-identity.md`): the binding hook is `bind_scheduler`
+    (an `isinstance` check on a protocol looks only at names, and `bind` is common, e.g. sockets); `JwtHooks` ends
+    streams at `exp` plus the leeway; a closed hub answers 503; `KnownUsers` prunes itself.
