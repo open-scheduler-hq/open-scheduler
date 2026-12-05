@@ -120,7 +120,14 @@
         formPage: 'Buchungsformular',
       },
     };
-    const EVENTS = ['os-booking-saved', 'os-booking-deleted', 'os-booking-rejected', 'os-error'];
+    const EVENTS = [
+      'os-booking-saved',
+      'os-booking-deleted',
+      'os-series-saved',
+      'os-series-deleted',
+      'os-booking-rejected',
+      'os-error',
+    ];
     // The `time-zone` attribute's choices: none (the workspace's zone), the browser's, and two far-away zones.
     const ZONES = ['local', 'America/New_York', 'Asia/Kolkata'];
     const $ = (id) => document.getElementById(id);
@@ -266,7 +273,7 @@
     function logEvent(event) {
       const { detail } = event;
       if (detail.problem?.status === 401) return start(); // signed out, e.g. by a server restart
-      const what = detail.message ?? detail.booking?.id ?? detail.id ?? '';
+      const what = detail.message ?? detail.booking?.id ?? detail.series?.id ?? detail.id ?? '';
       const warnings = detail.warnings?.length ? ` ⚠ ${detail.warnings.length}` : '';
       const item = document.createElement('li');
       item.textContent = `${new Date().toLocaleTimeString(state.locale)}  ${event.type}  ${what}${warnings}`;
