@@ -2,8 +2,9 @@
 carries `ETag: "<version>"`; writes honour `If-Match`."""
 
 import uuid
+from typing import Annotated, Any
 
-from fastapi import Response
+from fastapi import Query, Response
 
 from ...schemas import Page, SeriesIn, SeriesOut, SeriesPatch, SeriesWrite, StatusChangeIn
 from ..routing import (
@@ -23,6 +24,10 @@ __all__ = ["series"]
 
 series = make_router("series")
 
+SeriesDryRun = Annotated[
+    bool, Query(description="Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1).")
+]
+
 
 @series.get("/series", responses=problems())
 def list_series(
@@ -33,15 +38,24 @@ def list_series(
     return s.series.list(workspace_id, external_id=external_id, limit=limit, cursor=cursor)
 
 
-@series.post("/series", status_code=201, responses=problems(409, 415))
-def create_series(s: Session, body: SeriesIn, response: Response) -> SeriesWrite:
+_DRY_RUN: dict[int | str, dict[str, Any]] = {
+    200: {"description": "A dry run: the series as it would be saved, with its occurrences.", "model": SeriesWrite}
+}
+
+
+@series.post("/series", status_code=201, responses={**problems(409, 415), **_DRY_RUN})
+def create_series(s: Session, body: SeriesIn, response: Response, dry_run: SeriesDryRun = False) -> SeriesWrite:
     """A booking's fields plus `rule` (a subset of an RFC 5545 `RRULE`), `time_zone` (default: the workspace's) and
     `on_conflict`. Each occurrence is authorized and checked like a new booking, in date order, the earlier ones
     counting for the later. With `fail` (default), one rejected occurrence saves nothing: 409 `series.rejected`, whose
     `occurrences` lists each rejected one with its own problem. With `skip`, rejected ones go into `excluded` and are
-    listed in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's."""
-    created = s.series.create(body)
-    set_etag(response, created.version)
+    listed in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's. With `dry_run`,
+    every check runs and nothing is kept: 200, the answer as the write's, without `ETag` (M5 spec §7.1)."""
+    created = s.series.create(body, dry_run=dry_run)
+    if dry_run:
+        response.status_code = 200
+    else:
+        set_etag(response, created.version)
     return created
 
 
@@ -54,7 +68,12 @@ def get_series(s: Session, series_id: uuid.UUID, response: Response) -> SeriesOu
 
 @series.patch("/series/{series_id}", responses=problems(409, 412, 415))
 def update_series(
-    s: Session, series_id: uuid.UUID, body: SeriesPatch, response: Response, if_match: IfMatch = None
+    s: Session,
+    series_id: uuid.UUID,
+    body: SeriesPatch,
+    response: Response,
+    if_match: IfMatch = None,
+    dry_run: SeriesDryRun = False,
 ) -> SeriesWrite:
     """Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,
     `metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking; each
@@ -62,9 +81,10 @@ def update_series(
     ends the series before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new
     series'. The dates excluded from there on stay excluded. A new `start` must be in the future, and so must the new
     series' first occurrence (`series.start_in_past`); a lone `end` is read against the template's start.
-    `on_conflict` as on create."""
-    updated = s.series.update(series_id, body, expected_version=expected_version(if_match))
-    set_etag(response, updated.version)
+    `on_conflict` as on create. `dry_run` as on create; `If-Match` still counts."""
+    updated = s.series.update(series_id, body, expected_version=expected_version(if_match), dry_run=dry_run)
+    if not dry_run:
+        set_etag(response, updated.version)
     return updated
 
 

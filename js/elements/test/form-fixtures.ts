@@ -141,6 +141,7 @@ export function formRead(extra: Partial<Timeline> = {}): Timeline {
     blocked_periods: [],
     actions: ['book'],
     allowed: { [B1]: ['update', 'delete', 'cancel'] },
+    series_allowed: {},
     last_seq: 0,
     ...extra,
   };

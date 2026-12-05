@@ -15,6 +15,11 @@ export type Booking = Schemas['BookingOut'];
 export type BookingWrite = Schemas['BookingWrite'];
 export type BookingInput = Schemas['BookingIn'];
 export type BookingPatch = Schemas['BookingPatch'];
+export type Series = Schemas['SeriesOut'];
+export type SeriesWrite = Schemas['SeriesWrite'];
+export type SeriesInput = Schemas['SeriesIn'];
+export type SeriesPatch = Schemas['SeriesPatch'];
+export type RejectedOccurrence = Schemas['RejectedOccurrence'];
 export type Allocation = Schemas['AllocationOut'];
 export type BusyBlock = Schemas['BusyBlock'];
 export type Calendar = Schemas['CalendarOut'];
@@ -29,6 +34,8 @@ export type OtherWorkspace = Schemas['OtherWorkspaceOut'];
 export type WorkspaceAction = Timeline['actions'][number];
 /** What the user may do with a booking; `approve` covers declining (M3 spec §3.8). */
 export type BookingAction = Timeline['allowed'][string][number];
+/** What the user may do with a series (M5 spec §7.1), asked on its template. */
+export type SeriesAction = Timeline['series_allowed'][string][number];
 export type Warning = Schemas['WarningOut'];
 /** A quota (M2 spec §6): how much bookings of some types may use per period. */
 export type Quota = Schemas['QuotaOut'];

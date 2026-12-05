@@ -97,3 +97,21 @@ def test_the_timeline_says_what_the_user_may_do(client: TestClient, hooks: Heade
         ["book", "book_others", "approve"],
         {booking["id"]: ["update", "cancel", "approve"]},
     )
+
+
+def test_the_timeline_says_what_the_user_may_do_with_each_series(client: TestClient, hooks: HeaderHooks) -> None:
+    """M5 spec §7.1: `series_allowed`, for each series with an occurrence in `bookings`, asked on its template."""
+    room = lab(client)
+    weekly = {"booking_type_id": room.booking_type, "resources": [{"resource_id": room.resource}], "time_zone": "UTC"}
+    shown = create(client, "/series", {**weekly, "start": at(9), "end": at(10), "rule": "FREQ=DAILY;COUNT=2"})
+    later = create(
+        client, "/series", {**weekly, "start": at(9, day=20), "end": at(10, day=20), "rule": "FREQ=DAILY;COUNT=2"}
+    )
+    single = book(client, room, at(12), at(13))
+    path, window = f"/workspaces/{room.workspace}/timeline", {"from": at(0), "to": at(23)}
+    view = call(client, "GET", path, status=200, params=window)
+    assert view["series_allowed"] == {shown["id"]: ["update", "delete", "cancel", "approve"]}
+    assert later["id"] not in view["series_allowed"] and single["id"] not in view["series_allowed"]
+    hooks.deny = {"booking.update", "booking.approve"}
+    view = call(client, "GET", path, status=200, params=window)
+    assert view["series_allowed"] == {shown["id"]: ["delete", "cancel"]}

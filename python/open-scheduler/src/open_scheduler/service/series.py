@@ -41,6 +41,7 @@ from ..engine.statuses import Approval, StatusAction, approve_needed, initial_st
 from ..errors import Conflict, NotFound, SeriesRejected, Stale, ValidationFailed
 from ..ids import uuid7
 from ..schemas import (
+    BookingDraft,
     BookingOut,
     BookingWrite,
     OccurrenceIssue,
@@ -75,7 +76,7 @@ from .event_facts import Facts, facts, of_booking, of_series, pair
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
 from .visibility import Visibility
 
-__all__ = ["Series"]
+__all__ = ["Series", "template_draft"]
 
 # A patch with any of these changes the schedule; otherwise it changes the template (M2 spec §7.4).
 _SCHEDULE = frozenset({"rule", "start", "end", "time_zone"})
@@ -102,10 +103,11 @@ class Series:
 
     # --- writing ------------------------------------------------------------------------------------------------
 
-    def create(self, data: SeriesIn) -> SeriesWrite:
+    def create(self, data: SeriesIn, *, dry_run: bool = False) -> SeriesWrite:
         """Expand the rule and save each occurrence that passes its check (M2 spec §7.3). Raises `SeriesRejected`
-        (409, nothing saved) when an occurrence is rejected with `fail`, or every one with `skip`."""
-        with self._ctx.write() as s:
+        (409, nothing saved) when an occurrence is rejected with `fail`, or every one with `skip`. `dry_run`: every
+        check runs and nothing is kept (M5 spec §7.1)."""
+        with self._ctx.write(dry_run=dry_run) as s:
             issues: list[Issue] = []
             booking_type = lookup(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
             resources = steps.lookup_resources(s, data.resources, issues)
@@ -160,14 +162,16 @@ class Series:
                 s, template, rule, time_zone, data.external_id, planned, resources, quotas, data.on_conflict
             )
 
-    def update(self, id: uuid.UUID, patch: SeriesPatch, *, expected_version: int | None = None) -> SeriesWrite:
+    def update(
+        self, id: uuid.UUID, patch: SeriesPatch, *, expected_version: int | None = None, dry_run: bool = False
+    ) -> SeriesWrite:
         """A template change updates each requested or confirmed occurrence that hasn't started, in place. A schedule
         change (`rule`, `start`, `end` or `time_zone`) ends the series before its next occurrence that hasn't started
         and starts a new series there, which the answer is (M2 spec §7.4); schedule values sent back as stored
         aren't changes. Raises `SeriesRejected` (409, nothing changed) when an occurrence is rejected with `fail`, or
-        every one with `skip`."""
+        every one with `skip`. `dry_run`: every check runs and nothing is kept (M5 spec §7.1)."""
         changes = patch.changes()
-        with self._ctx.write() as s:
+        with self._ctx.write(dry_run=dry_run) as s:
             series = self._find(s, id, "booking.update")
             issues: list[Issue] = []
             resources = steps.lookup_resources(s, patch.resources, issues) if patch.resources is not None else {}
@@ -672,6 +676,11 @@ class Series:
 
 
 # --- the template ---------------------------------------------------------------------------------------------------
+
+
+def template_draft(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> BookingDraft:
+    """The series' template as the booking the hook is asked about for the series' actions (`_find`)."""
+    return _template(series, types).draft()
 
 
 def _template(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> steps.Plan:

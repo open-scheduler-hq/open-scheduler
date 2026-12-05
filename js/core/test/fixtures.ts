@@ -1,4 +1,4 @@
-import type { BlockedPeriod, Booking, Problem, ResourceType, Timeline } from '../src/api/types';
+import type { BlockedPeriod, Booking, Problem, ResourceType, Series, Timeline } from '../src/api/types';
 
 export const WS = '0193a0a0-0000-7000-8000-000000000001';
 export const TYPE = '0193a0a0-0000-7000-8000-0000000000b1';
@@ -34,6 +34,30 @@ export function booking(overrides: Partial<Booking> = {}): Booking {
     updated_at: STAMP,
     series_id: null,
     recurrence_id: null,
+    ...overrides,
+  };
+}
+
+export const S1 = '0193a0a0-0000-7000-8000-0000000000f1';
+
+/** Weekly on Tuesdays, 4 times, from Tuesday 2027-05-04 09:00 Berlin. */
+export function series(overrides: Partial<Series> = {}): Series {
+  const {
+    id: _id,
+    status: _status,
+    series_id: _s,
+    recurrence_id: _r,
+    ...template
+  } = booking({
+    start: '2027-05-04T07:00:00Z',
+    end: '2027-05-04T09:00:00Z',
+  });
+  return {
+    ...template,
+    id: S1,
+    rule: 'FREQ=WEEKLY;COUNT=4;BYDAY=TU',
+    time_zone: 'Europe/Berlin',
+    excluded: [],
     ...overrides,
   };
 }
@@ -150,6 +174,7 @@ export function timeline(): Timeline {
     blocked_periods: [],
     actions: ['book', 'admin'],
     allowed: { [B1]: ['update', 'delete', 'cancel'] },
+    series_allowed: {},
     last_seq: 0,
   };
 }

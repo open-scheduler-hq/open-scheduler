@@ -37,12 +37,14 @@ from ..engine.fields import FieldDef
 from ..hooks import BookingFacts
 from ..schemas import (
     BookingAction,
+    BookingDraft,
     BookingOut,
     BusyBlock,
     NonWorkingOut,
     OtherBookingTypeOut,
     OtherWorkspaceOut,
     ResourceOut,
+    SeriesAction,
     TimelineOut,
     UserOut,
     WorkspaceAction,
@@ -52,12 +54,14 @@ from ..storage.models import (
     BlockedPeriod,
     Booking,
     BookingResource,
+    BookingSeries,
     BookingType,
     Resource,
     ResourceType,
     Workspace,
     WorkspaceNode,
 )
+from ..storage.tenant import OSSession
 from . import events
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import EARLIEST_CALENDAR_TIME, LATEST_CALENDAR_TIME, Context, check_window, field_defs, get_or_404
@@ -70,6 +74,7 @@ from .convert import (
     resource_type_out,
     workspace_out,
 )
+from .series import template_draft
 from .visibility import Visibility, private_block
 
 __all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place", "workspace_actions"]
@@ -82,6 +87,7 @@ _WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (
     ("admin", "workspace.admin"),
 )
 _BOOKING_ACTIONS: tuple[BookingAction, ...] = ("update", "delete", "cancel", "approve")
+_SERIES_ACTIONS: tuple[SeriesAction, ...] = ("update", "delete", "cancel", "approve")
 _BLOCKING = frozenset({Blocks.EVERYWHERE.value, Blocks.SHARED.value})
 
 Place = Literal["bookings", "private_bookings", "others", "busy"]
@@ -124,6 +130,11 @@ def booking_actions(
         name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)
     ]
     return [*names, "view_private"] if view_private else names
+
+
+def series_actions(ctx: Context, template: BookingDraft) -> list[SeriesAction]:
+    """What the hook allows the user on a series, asked on its template as the series routes ask (M5 spec §7.1)."""
+    return [name for name in _SERIES_ACTIONS if ctx.allowed(f"booking.{name}", template)]
 
 
 def busy_blocks(
@@ -293,8 +304,20 @@ def build_timeline(
             blocked_periods=[blocked_period_out(p) for p in blocked],
             actions=workspace_actions(ctx, workspace_view),
             allowed={b.id: booking_actions(ctx, b, view_private=sees_private(b)) for b in listed},
+            series_allowed={
+                series.id: series_actions(ctx, template_draft(series, ctx.plugins.field_types))
+                for series in _listed_series(s, listed)
+            },
             last_seq=last_seq,
         )
+
+
+def _listed_series(s: OSSession, listed: Sequence[BookingOut]) -> Sequence[BookingSeries]:
+    """The series of the listed occurrences, in one query."""
+    ids = sorted({b.series_id for b in listed if b.series_id is not None})
+    if not ids:
+        return []
+    return s.scalars(select(BookingSeries).where(BookingSeries.id.in_(ids)).order_by(BookingSeries.id)).all()
 
 
 def _shown_resource(visibility: Visibility, resource: Resource, defs: Sequence[FieldDef]) -> ResourceOut:

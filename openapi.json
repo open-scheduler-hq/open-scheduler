@@ -7236,6 +7236,25 @@
             "type": "object",
             "title": "Allowed"
           },
+          "series_allowed": {
+            "additionalProperties": {
+              "items": {
+                "type": "string",
+                "enum": [
+                  "update",
+                  "delete",
+                  "cancel",
+                  "approve"
+                ]
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Series Allowed"
+          },
           "last_seq": {
             "type": "integer",
             "title": "Last Seq"
@@ -7259,6 +7278,7 @@
           "blocked_periods",
           "actions",
           "allowed",
+          "series_allowed",
           "last_seq"
         ],
         "title": "TimelineOut",
@@ -12991,8 +13011,22 @@
           "series"
         ],
         "summary": "Create Series",
-        "description": "A booking's fields plus `rule` (a subset of an RFC 5545 `RRULE`), `time_zone` (default: the workspace's) and\n`on_conflict`. Each occurrence is authorized and checked like a new booking, in date order, the earlier ones\ncounting for the later. With `fail` (default), one rejected occurrence saves nothing: 409 `series.rejected`, whose\n`occurrences` lists each rejected one with its own problem. With `skip`, rejected ones go into `excluded` and are\nlisted in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's.",
+        "description": "A booking's fields plus `rule` (a subset of an RFC 5545 `RRULE`), `time_zone` (default: the workspace's) and\n`on_conflict`. Each occurrence is authorized and checked like a new booking, in date order, the earlier ones\ncounting for the later. With `fail` (default), one rejected occurrence saves nothing: 409 `series.rejected`, whose\n`occurrences` lists each rejected one with its own problem. With `skip`, rejected ones go into `excluded` and are\nlisted in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's. With `dry_run`,\nevery check runs and nothing is kept: 200, the answer as the write's, without `ETag` (M5 spec §7.1).",
         "operationId": "create_series",
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1).",
+              "default": false,
+              "title": "Dry Run"
+            },
+            "description": "Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1)."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -13070,6 +13104,16 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A dry run: the series as it would be saved, with its occurrences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesWrite"
                 }
               }
             }
@@ -13154,7 +13198,7 @@
           "series"
         ],
         "summary": "Update Series",
-        "description": "Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,\n`metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking; each\nkeeps its type. A schedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones)\nends the series before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new\nseries'. The dates excluded from there on stay excluded. A new `start` must be in the future, and so must the new\nseries' first occurrence (`series.start_in_past`); a lone `end` is read against the template's start.\n`on_conflict` as on create.",
+        "description": "Only occurrences that haven't started change. A template change (`resources`, `fields`, `description`,\n`metadata`, `external_id`) updates each requested or confirmed one in place, as an update of that booking; each\nkeeps its type. A schedule change (`rule`, `start`, `end` or `time_zone`, where they differ from the stored ones)\nends the series before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new\nseries'. The dates excluded from there on stay excluded. A new `start` must be in the future, and so must the new\nseries' first occurrence (`series.start_in_past`); a lone `end` is read against the template's start.\n`on_conflict` as on create. `dry_run` as on create; `If-Match` still counts.",
         "operationId": "update_series",
         "parameters": [
           {
@@ -13166,6 +13210,18 @@
               "format": "uuid",
               "title": "Series Id"
             }
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1).",
+              "default": false,
+              "title": "Dry Run"
+            },
+            "description": "Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1)."
           },
           {
             "name": "If-Match",

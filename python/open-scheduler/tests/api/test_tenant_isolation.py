@@ -578,6 +578,12 @@ def _(b: TestClient, a: Seed) -> None:
         ("reference.not_found", ["booking_type_id"]),
         ("reference.not_found", ["resources", 0, "resource_id"]),
     ]
+    dry = b.post(
+        "/v1/series",
+        params={"dry_run": "true"},
+        json={**SERIES, "booking_type_id": a.booking_type, "resources": [{"resource_id": a.resource}]},
+    )
+    assert error_items(dry) == error_items(response)  # a dry run sees no more of tenant A than the write
     own = lab(b, "Globex")
     response = b.post(
         "/v1/series", json={**SERIES, "booking_type_id": own.booking_type, "resources": [{"resource_id": a.resource}]}
@@ -595,6 +601,7 @@ def _(b: TestClient, a: Seed) -> None:
 @check("PATCH", "/series/{series_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.patch(f"/v1/series/{a.series}", json={"description": "Taken over"}))
+    not_found(b.patch(f"/v1/series/{a.series}", params={"dry_run": "true"}, json={"description": "Taken over"}))
     not_found(b.patch(f"/v1/series/{a.series}", json={"rule": "FREQ=DAILY;COUNT=3"}, headers={"If-Match": '"1"'}))
     own = lab(b, "Globex")
     mine = create(

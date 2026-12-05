@@ -429,6 +429,7 @@ class Page(BaseModel, Generic[T]):
 # fields, listed only for bookings of types that have some (M5 spec §3.3).
 WorkspaceAction = Literal["book", "book_others", "approve", "override", "admin"]
 BookingAction = Literal["update", "delete", "cancel", "approve", "view_private"]
+SeriesAction = Literal["update", "delete", "cancel", "approve"]  # asked on the series' template (M5 spec §7.1)
 
 
 # --- users (M5 spec §3.1) ---------------------------------------------------------------------------------------------
@@ -1527,6 +1528,7 @@ class TimelineOut(_Out):
     blocked_periods: list[BlockedPeriodOut]  # the workspace's, overlapping the window
     actions: list[WorkspaceAction]  # what the host's hook allows in the workspace
     allowed: dict[uuid.UUID, list[BookingAction]]  # for each booking listed, what the hook allows on it
+    series_allowed: dict[uuid.UUID, list[SeriesAction]]  # for each series with an occurrence listed (M5 spec §7.1)
     last_seq: int  # the log's last seq, read first: the timeline holds at least the events up to it (M3 spec §6.1)
 
 

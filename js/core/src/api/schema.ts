@@ -519,7 +519,8 @@ export interface paths {
          *     `on_conflict`. Each occurrence is authorized and checked like a new booking, in date order, the earlier ones
          *     counting for the later. With `fail` (default), one rejected occurrence saves nothing: 409 `series.rejected`, whose
          *     `occurrences` lists each rejected one with its own problem. With `skip`, rejected ones go into `excluded` and are
-         *     listed in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's.
+         *     listed in `skipped` (409 too if none is left). `start`/`end` become the first occurrence's. With `dry_run`,
+         *     every check runs and nothing is kept: 200, the answer as the write's, without `ETag` (M5 spec §7.1).
          */
         post: operations["create_series"];
         delete?: never;
@@ -555,7 +556,7 @@ export interface paths {
          *     ends the series before its next occurrence and starts a new series there: the answer, and its `ETag`, are the new
          *     series'. The dates excluded from there on stay excluded. A new `start` must be in the future, and so must the new
          *     series' first occurrence (`series.start_in_past`); a lone `end` is read against the template's start.
-         *     `on_conflict` as on create.
+         *     `on_conflict` as on create. `dry_run` as on create; `If-Match` still counts.
          */
         patch: operations["update_series"];
         trace?: never;
@@ -4040,6 +4041,10 @@ export interface components {
             /** Allowed */
             allowed: {
                 [key: string]: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
+            };
+            /** Series Allowed */
+            series_allowed: {
+                [key: string]: ("update" | "delete" | "cancel" | "approve")[];
             };
             /** Last Seq */
             last_seq: number;
@@ -7709,7 +7714,10 @@ export interface operations {
     };
     create_series: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1). */
+                dry_run?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7720,6 +7728,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A dry run: the series as it would be saved, with its occurrences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesWrite"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -7913,7 +7930,10 @@ export interface operations {
     };
     update_series: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Run every check and save nothing: the answer is 200, the write's answer (M5 spec §7.1). */
+                dry_run?: boolean;
+            };
             header?: {
                 /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
                 "If-Match"?: string | null;
