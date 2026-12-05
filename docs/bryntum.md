@@ -476,6 +476,64 @@ What the part D spike found in 8.0.2 (a throwaway page, both widgets in a shadow
   - **Store filters don't apply to rows added or changed later**, unless the store has `reapplyFilterOnAdd` and
     `reapplyFilterOnUpdate`, as on the Scheduler.
 
+### What `<os-calendar>` and `<os-list>` use
+
+What we use of Calendar Community, and what building the two elements found beyond the spike:
+
+- **Calendar's config:** `mode` (one of the five), `date`, `weekStartDay` from the locale (0 in English, 1 in German;
+  it's not in the typings, so it goes through a cast), `modes.agenda.range: 'month'`, `tbar: null`,
+  `sidebar: false`, and the event store's `reapplyFilterOnAdd` and `reapplyFilterOnUpdate`. Our filter is one store
+  filter with its own id, as on the timeline.
+- **Entries:** `eventRenderer` is a setting of each mode, so it goes in `modeDefaults`. A string it returns is
+  HTML-encoded unless the record's name looks like HTML, so we return a DomConfig, `{ class, html }`, with the name
+  encoded by `StringHelper.encodeHtml` and the plugins' line under it.
+- **Classes Calendar puts on entries:** `b-past-event` fades an entry that has ended, `b-read-only` marks a read-only
+  one, and `b-all-day` an all-day or multi-day one, which sits in the all-day row. The type's colour comes through
+  `--b-primary`.
+- **All-day:** an event's `allDay` field puts it in the all-day row. We set it when an entry runs from midnight to
+  midnight in the workspace's zone (always for a `day` type), since Calendar shows a timed entry of whole days as a
+  tall block in each day.
+- **The tooltip:** `features.eventTooltip` takes `renderer` (not `template`, as the Scheduler's does) and
+  `titleRenderer`. Its tip has an Edit and a **Delete** tool; Delete removes the record from the store without asking
+  anyone, so we turn both off with `tooltip: { tools: { edit: false, delete: false } }`.
+- **The agenda's gear** is `listRangeMenu`, which offers Day, Week, Month, Year and Decade; `modes.agenda.listRangeMenu:
+  null` removes it, so the agenda stays a month, as the reads expect.
+- **The menu:** `eventMenu`'s `editEvent`, `deleteEvent` and `duplicate` are `false`; `processItems` puts in the shared
+  booking menu (the timeline's), or returns `false` for no menu. `scheduleMenu` is off.
+- **Keys:** Calendar's `keyMap` has Enter, Escape, `p`, `n`, `t`, `g` and the mode keys, and no Delete. Enter on an
+  entry opens our form, through `eventKeyDown`.
+- **Edits:** `features.drag.creatable` follows whether the user may book. `beforeDragMoveEnd` and
+  `beforeDragResizeEnd` return the server's answer as a promise; `beforeDragCreateEnd` returns one that the form
+  settles; `beforeAutoCreate` is vetoed for a double click, which opens our form instead.
+- **`dateRangeChange`** reports each move, with the range; `activeItemChange` a mode change. Both fire on the first
+  render, which we don't report to the page.
+- **Themes:** Calendar's `svalbard-light.css` is byte for byte the Scheduler's, so the calendar's sheet is
+  `scheduler.css`, `calendar.thin.css`, that theme, and ours.
+- **Driving it in tests:** a day's column in the day and week views is
+  `.b-day-view-day-detail[data-date="YYYY-MM-DD"]`, and its box covers the whole day, so an hour h is at
+  `y + h × height / 24`; the all-day row's cells are `.b-day-view-all-day[data-date=…]`. An entry is
+  `.b-cal-event-wrap[data-event-id=…]`, with an `aria-label` such as "Booking,10 AM to 11 AM." or
+  "Allocation,Monday 30th November to Friday 11th December.". The agenda is `.b-agenda-view`. A drag past the visible
+  hours scrolls the view rather than moving the entry.
+
+And of Grid Community, for `<os-list>`:
+
+- **Imported by its module path,** `lib/Grid/view/Grid.js`, like Calendar's `lib/Calendar/view/Calendar.js`: the
+  packages' entries re-export every class, with their side effects.
+- **Features:** `sort` (by start at first), `filterBar` (a field per column, its `filterable` functions comparing what
+  the cells show), `cellMenu` with Grid's `removeRow`, `cut`, `copy` and `paste` off and the shared booking menu put in
+  by `processItems`, the header menu's Columns as the column picker, `columnResize` and `stripe`. `cellEdit` is off.
+- **The store** has `reapplyFilterOnAdd` and `reapplyFilterOnUpdate`, so the FilterBar's filters and ours apply to rows
+  that come in or change live.
+- **Enter** on a row opens our form through a keydown on the grid's element, not Grid's `keyMap`.
+
+**Why our own form and toolbar.** Both views open `<os-booking-form>`, as the timeline does, instead of Calendar's
+editor or Grid's cell editing: the form knows the booking types' grids, the custom fields and their editors, several
+resources with amounts, the server's dry run and the approval buttons, and it's the same in every view. The toolbar is
+ours for the same reason: one set of controls (Today, Back and Forward, the title, the view, the filter, the plugins'
+buttons) across the three views, with our texts, and the resource picker Calendar's Community tier doesn't have (its
+`ResourceView` and the sidebar's resource filter are paid).
+
 ## Where to look things up
 
 - API docs: <https://bryntum.com/docs/> (for example
@@ -511,3 +569,4 @@ What the part D spike found in 8.0.2 (a throwaway page, both widgets in a shadow
 | 2026-12-05 | 8.0.2 | M5 part C spike: a tree store's `filterBy` with matches deep in it; `reapplyFilterOnAdd`/`reapplyFilterOnUpdate` on add, update and a data load; the event store during a drag and an aborted drag; a year preset with week and day bottom rows, `mainHeaderLevel`, tick widths of 3 and 10 px; `hourAndDay` for a day; `infiniteScroll` switched off and on at runtime | A throwaway Vitest file under happy-dom (stores only, with a `matchMedia` stub); Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as above.** Ancestors of a match stay; the flags reapply on add, update and load; no store change mid-drag; the year needs a day row and `mainHeaderLevel: 0` for 365 day ticks from January 1 |
 | 2026-12-05 | 8.0.2 | M5 part C: regrouping with `resourceStore.loadDataAsync`; the filter reapplied after live changes; filtered-out records in `getById`, `allRecords` and `traverse`; `expandAll`/`collapseAll`; a live move of a booking to another resource | Playwright against the demo host (`globalThis.bryntum.query`) and the end-to-end suite, headless Chromium | **All pass.** Found: `removeUnassignedEvent` removed a booking moved to another resource in other windows when its stale assignment went first (since M3); adding the new one first throws `Duplicate assignment` after a drag (the review found it), so the flag is off while a bar's rows change |
 | 2026-12-05 | 8.0.2 | M5 part D spike: Calendar Community in a shadow root with thin and full CSS; day, week, month, year and agenda (`range: 'month'`); async `beforeDragMoveEnd`, `beforeDragResizeEnd` and `beforeDragCreateEnd`; `beforeAutoCreate` from a drag and a double-click; an event with two assignments; all-day drags; `eventMenu`, `eventTooltip`; Grid Community's `sort`, `filterBar` with `filterable` functions beside a store filter, `cellMenu`, the header menu, filters on added and changed rows | Throwaway page built with Vite from the installed packages, headless Chromium (Playwright 1.65) | **All as in "Calendar and Grid (M5 part D)".** Found: `beforeAutoCreate` also starts a drag-create, and vetoing it stops drawing; Calendar's tooltip shows on click; Grid's filters skip added and changed rows unless told to reapply |
+| 2026-12-05 | 8.0.2 | M5 part D: `<os-calendar>` and `<os-list>` in the demo; Calendar's `eventRenderer` in `modeDefaults` returning a DomConfig, `eventTooltip`'s `renderer` and tools, `listRangeMenu: null`, `allDay` for whole days, `weekStartDay`; Grid's FilterBar with our filter and live rows; drags refused and accepted, drawing, a change during a drag (412) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a returned string is HTML-encoded; the tooltip's Delete removes the record without the server; the agenda's gear changes its range; a timed entry of whole days shows as a block in each day |

@@ -6,8 +6,9 @@
  *
  * `resources` (ids, comma-separated) and the toolbar's picker choose whose bookings show; without them all of the
  * workspace's do. A booking shows once, however many of them it has. With exactly one resource picked, its busy blocks
- * and other workspaces' bookings on it show too, read-only (Decision 4), so a borrower sees whether it's free. A day
- * type's booking is an all-day entry while the calendar shows the workspace's zone (Decision 5).
+ * and other workspaces' bookings on it show too, read-only (Decision 4), so a borrower sees whether it's free. While the
+ * calendar shows the workspace's zone, a day type's booking is an all-day entry, and so is a half-day type's or any
+ * other entry's that runs from midnight to midnight (Decision 5, `isAllDay`).
  *
  * Every change goes through the API, as on the timeline (spec §2.2): a drag or a resize waits for the server and keeps
  * the change only when it agrees, else the entry goes back with the message; drawing, or a double click on an empty spot,

@@ -20,8 +20,10 @@ just demo         # or: just demo 8001
 ```
 
 It builds `<os-timeline>`, loads the sample data into a fresh `examples/fastapi/demo.db` and serves
-<http://127.0.0.1:8000>, with the booking form on its own at <http://127.0.0.1:8000/demo/form> and the webhook inbox at
-<http://127.0.0.1:8000/demo/inbox>. Pick a user to sign in. The page keeps its state in the address, e.g.
+<http://127.0.0.1:8000>, with the booking form on its own at <http://127.0.0.1:8000/demo/form>, the calendar at
+<http://127.0.0.1:8000/demo/calendar>, the bookings list at <http://127.0.0.1:8000/demo/list>, the approvals at
+<http://127.0.0.1:8000/demo/approvals> and the webhook inbox at <http://127.0.0.1:8000/demo/inbox>. Each page links to
+the others. Pick a user to sign in. The page keeps its state in the address, e.g.
 `/?workspace=…&locale=de&view=month&date=2026-12-14&zone=local`.
 
 The two commands behind it, from this folder:
@@ -57,6 +59,9 @@ uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:p
 | [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules and fields (the plugin's among them, when it's active), a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; make a request in Bob's name, with a webhook to the inbox just before it; and make Meeting rooms from the plugin's template, as if at noon on `--today` |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 | [`static/form.html`](static/form.html) | put `<os-booking-form>` on a plain page: a workspace picker from `GET /v1/workspaces?include=actions`, a new booking or the booking or series the address names (`?booking=…`, `?series=…`), English/German, its DOM events |
+| [`static/calendar.html`](static/calendar.html) | put `<os-calendar>` on a plain page: its attributes, Lab equipment with Microscope 1 picked at first, English/German, a time-zone picker, the view, the date and the picked resources kept in the address from its DOM events |
+| [`static/list.html`](static/list.html) | put `<os-list>` on a plain page: a workspace picker, the window's days, the status and "Only mine" as attributes, English/German, its DOM events |
+| [`static/approvals.html`](static/approvals.html) | put `<os-list status="requested">` on a plain page: Vacation's requests for whoever may approve them |
 | [`static/plugin-ui.js`](static/plugin-ui.js) | write a UI plugin: for `<os-timeline>`, a line under a bar's name and in its tooltip, an item in the booking menu that opens a dialog and calls the plugin's routes; for `<os-booking-form>`, an editor for the plugin's field type `demo.ticket`; texts in English and German. Both pages load it unless their address says `?ui-plugins=off` |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
 
@@ -255,6 +260,20 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 - **Grouping:** in Projects, "Group by" Department regroups the people: Engineering, Design, and "No Department" for
   the open role. "None" lists everyone by name. "Collapse all" and "Expand all" act on the grouping shown, and each
   grouping keeps its own.
+- **The calendar:** "Calendar" opens `<os-calendar>` on Lab equipment, with Microscope 1 picked, so a borrower sees
+  its week: the imaging session, the kit it shares with two laptops (shown once) and the training. "Resources" picks
+  others, or "All resources". Signed in as Bob, draw an hour on Tuesday: the form opens with Microscope 1 and the
+  times. Drag a booking onto Saturday and it snaps back with the reason; drag it to a free hour and it's saved. Month,
+  Year and Agenda are in the view picker, and a page under 600 px wide starts as the agenda. In Projects, pick Alice
+  alone and go to the next week: her family visit, a Vacation booking, shows read-only, and to Dana, who may not see
+  Vacation, as "Busy"; pick Bob as well and it goes. In Vacation, vacations are all-day entries; pick New York and they show their times.
+- **The bookings list:** "Bookings list" opens `<os-list>` on today and the next 89 days, or the days the address
+  names (`?from=2026-12-14&to=2026-12-27`). Click a header to sort; type "Microscope" in the field under Resources to
+  keep the microscopes' rows. The header's menu has Columns: in Projects, show Ticket. Right-click a row for the
+  booking menu, or double-click it for the form. The status picker and "Only mine" set `status` and `mine`.
+- **Approvals:** "Approvals" opens Vacation's requests, at any date, as Alice sees them: Bob's skiing among them.
+  Approve one from its menu, with a comment, and the row goes; a list of Vacation open in another window shows it
+  confirmed at once. Signed in as Bob, ask for days off on the timeline, and they show in Alice's approvals at once.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

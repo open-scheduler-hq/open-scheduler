@@ -189,3 +189,26 @@ def test_the_guide_tells_hosts_about_filtering_and_views() -> None:
         assert part in section  # §8.1
     for words in ("Only mine", "Clear", "No <label>", "Expand all", "Collapse all", "a drop onto a group row"):
         assert words in section  # §8.2, §9
+
+
+def test_the_guide_tells_hosts_about_the_calendar_and_the_list() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    timeline = guide[guide.index("## 8. Put `<os-timeline>` on a page") : guide.index("## 9. Permissions")]
+    for element in ("`<os-calendar>`", "`<os-list>`"):
+        assert f"| {element} |" in timeline  # M5 spec §11, §12: the elements on offer
+    assert "@open-scheduler/elements/calendar" in timeline
+    assert "@bryntum/calendar-community" in timeline  # its optional peer
+    section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
+    calendar = section[section.index("### The calendar") : section.index("### The list and the approvals inbox")]
+    for attribute in ("view", "date", "resources", "time-zone", "controls", "live"):
+        assert f"| `{attribute}` |" in calendar  # §11.1
+    for words in ("`agenda`", "600 px", "os-resources-change", "exactly one", "all-day", "snaps back"):
+        assert words in calendar  # §11.1, §11.2
+    inbox = section[section.index("### The list and the approvals inbox") :]
+    for attribute in ("from", "to", "status", "mine"):
+        assert f"| `{attribute}` |" in inbox  # §12.1
+    for words in ('status="requested"', "1,000", "90 days", "FilterBar", "Columns", "Created by", "os-view-change"):
+        assert words in inbox  # §12.1, §12.2
+    api = guide[guide.index("## The REST API") :]
+    assert "include=allowed,users" in api  # §12.4
+    assert "`get_user`" in api  # §12.5: where the names come from

@@ -549,6 +549,20 @@ An app with its own bundler imports the package instead, once it's on npm: `impo
 defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and
 `@bryntum/scheduler-community`, 8.0.2) are peer dependencies, so the app keeps a single copy of Bryntum.
 
+The bundle and the package hold four elements:
+
+| Element | Shows | Section |
+|---|---|---|
+| `<os-timeline>` | a workspace's resources as rows and its bookings as bars | this one |
+| `<os-booking-form>` | one booking, new or existing, or a series | 16 |
+| `<os-calendar>` | a workspace's bookings by day, week, month or year, or as an agenda, for the resources picked | 16 |
+| `<os-list>` | a workspace's bookings as a list, or its requests to approve | 16 |
+
+`<os-calendar>` needs Bryntum Calendar Community too: `@bryntum/calendar-community` 8.0.2, an optional peer
+dependency. An app with a bundler imports `@open-scheduler/elements/calendar`, which defines the calendar and the
+other three; `@open-scheduler/elements` alone defines the other three and never loads Bryntum Calendar. The
+standalone bundle holds all four, with one copy of Bryntum.
+
 | Attribute | Meaning | Default |
 |---|---|---|
 | `api-base` | where you mounted the API (required) | |
@@ -1821,7 +1835,7 @@ applying it uses the same rooms, and the copy's export is the same document. In 
 
 ## 16. The elements
 
-`<os-timeline>` (section 8) and `<os-booking-form>` come in the same bundle and package. Each calls the API with the
+The four elements (section 8) come in the same bundle and package. Each calls the API with the
 browser's cookies, or with the headers its `getHeaders` property returns, e.g. `() => ({ Authorization: 'Bearer …' })`;
 never put a token in an attribute. Each dispatches DOM events that bubble out of its shadow root.
 
@@ -2048,6 +2062,95 @@ resources that isn't private, and "None".
   or a private field's, shows the tree, with one warning in the console. Another grouping takes the rows from the
   last read; it doesn't ask the server again.
 
+### The calendar
+
+`<os-calendar>` shows one workspace's bookings on Bryntum Calendar Community. For a borrower, pick the one resource
+they want to book:
+
+```html
+<os-calendar api-base="/scheduler" workspace="WORKSPACE-ID" locale="de" resources="RESOURCE-ID"></os-calendar>
+```
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `api-base`, `workspace`, `locale`, `credentials` | as on `<os-timeline>` (section 8) | |
+| `view` | `day`, `week`, `month`, `year` or `agenda` (a month as a list of days) | `week`, or `agenda` when the element is under 600 px wide at its first render |
+| `date` | a day of the period to show first, `YYYY-MM-DD` | today |
+| `resources` | the ids of the resources whose bookings show, comma-separated | all of the workspace's |
+| `time-zone` | as on `<os-timeline>` | the workspace's |
+| `controls` | the toolbar's navigation, resource picker and filter; `false` or `off` hides them | on |
+| `live` | follow the workspace's changes as they happen; `false` or `off` turns it off | on |
+
+- **What shows:** each booking once, however many of the picked resources it has, in its type's colour, and a
+  private block with its label. With exactly one resource picked, its busy blocks and other workspaces' bookings on it
+  show too, read-only, as on the timeline: a borrower sees whether the microscope is free. With several picked they
+  don't, since they would pile up. The `filter` property and the Filter button work as on the timeline.
+- **The toolbar** is the timeline's: Today, Back and Forward, the period's title, the view, then "Resources", which
+  picks resources from the workspace's tree with a search box and "All resources", and the Filter, then the plugins'
+  buttons. Calendar's own toolbar and sidebar don't show.
+- **Weeks** start on the locale's first day: Sunday in English, Monday in German.
+- **All-day entries:** while the calendar shows the workspace's zone, a `day` type's bookings are all-day entries, and
+  so are half days and any other entry that runs from midnight to midnight. In another zone they show their times.
+- **Editing** works as on the timeline: a drag or a resize waits for the server, and the entry snaps back with the
+  server's message when it refuses. Times snap to the type's grid. Drawing opens the booking form with the drawn
+  times, and with the picked resource when exactly one is picked; so does a double click on an empty spot. A double
+  click or Enter on a booking opens it. The booking menu and tooltip are the timeline's, with the plugins' items and
+  lines. Calendar's own editor, and the Edit and Delete buttons of its tooltip, are off: every change goes through
+  the API.
+- **Events:** the timeline's booking events (`os-booking-saved` and the others), `os-filter-change`,
+  `os-view-change` with the `view` among the five, and `os-resources-change` with `resources`, the ids picked (empty
+  for all). The element doesn't change its own attributes; the demo's calendar page keeps the view, the date and the
+  resources in its address from these events. Another workspace keeps the picked resources it has too, and reports
+  the rest gone with `os-resources-change`.
+- **Properties:** `getHeaders`, `registry` and `filter`, as on the timeline.
+
+### The list and the approvals inbox
+
+`<os-list>` shows one workspace's bookings as a list on Bryntum Grid Community, one row per booking, or its requests to
+approve:
+
+```html
+<os-list api-base="/scheduler" workspace="WORKSPACE-ID" from="2026-12-01" to="2026-12-31"></os-list>
+<os-list api-base="/scheduler" workspace="WORKSPACE-ID" status="requested"></os-list>
+```
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `api-base`, `workspace`, `locale`, `credentials`, `time-zone`, `live` | as on `<os-calendar>` | |
+| `controls` | the toolbar's navigation and filter; `false` or `off` hides them | on |
+| `from` | the window's first day, `YYYY-MM-DD` | today |
+| `to` | the window's last day, included | 90 days in all; at most 400 |
+| `status` | `requested`: the approvals inbox; `confirmed`: only confirmed bookings | requested and confirmed |
+| `mine` | present: only the user's bookings (booked for them, made by them, or on their own resource) | absent |
+
+- **The columns:** Status, Type, Resources (with the amount when it isn't the whole capacity), Start, End (a day
+  type's is its last day) and For; Created by, Description and one column per custom field are hidden at first. The
+  header's menu has Columns, which shows and hides them.
+- **The window:** Back and Forward move it by its length, and Today to today. Each move dispatches `os-view-change`
+  with `view: 'list'` and the window's `date`, `start` and `end`.
+- **Rows:** private bookings are rows with their label and times only. Busy blocks and other workspaces' bookings
+  aren't listed: they aren't this workspace's bookings.
+- **Sorting and filtering:** a click on a header sorts by its column (by Start at first). The row of fields under the
+  headers, Grid's FilterBar, filters each column. The Filter button and the `filter` property work as on the
+  timeline: a row shows when its booking would show there. All of them apply together, also to rows that change
+  live.
+- **Acting on a row:** its menu (a right click) is the timeline's booking menu: Edit, Approve, Decline, Cancel,
+  Delete and the plugins' items. A double click or Enter opens the booking form. Cells aren't editable: every change
+  goes through the API.
+- **Live:** rows appear, change and leave as changes come in. A row whose menu or form is open keeps what the user
+  sees until they're done.
+- **The approvals inbox:** with `status="requested"` the list shows the workspace's requests at any date, with no
+  window and no navigation. It reads them with
+  `GET /v1/bookings?workspace_id=…&status=requested&include=allowed,users`, page by page, up to 1,000 rows, and says
+  "Showing the first 1,000 requests." when there are more. Approve and Decline in a row's menu ask for an optional
+  comment; the row then leaves.
+- **Names:** For and Created by show the names your `get_user` hook gives (section 14). Without it they show ids.
+- **Properties:** `getHeaders`, `registry` and `filter`, as on the timeline. The events are the timeline's, with
+  `os-view-change` as above.
+
+Bryntum's own texts (its menus and FilterBar) follow one language per page: an English list next to a German timeline
+shows them in the language applied last. Our own texts follow each element's `locale`.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
@@ -2070,6 +2173,11 @@ resources that isn't private, and "None".
   do with each series that has a booking in it: `update`, `delete`, `cancel` and `approve`, each asked of your
   `authorize` hook on the series' template. `GET /v1/series/{id}?include=allowed` answers the same for one series, in
   its `allowed`, with `view_private` when the user sees its private fields.
+- `GET /v1/bookings` lists a workspace's bookings in a window, by status, by `external_id` or by series. With
+  `include=allowed,users` the page adds `allowed`, what the user may do with each of its bookings (as in the
+  timeline read), and `users`: `{id, display_name}` for the bookings' creators and the people they're for, from your
+  `get_user` hook (section 14). The timeline read carries `users` too. Without the hook `users` is empty, and the
+  elements show ids. An unknown `include` value is 422.
 
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
 [its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md),
