@@ -83,6 +83,7 @@ export {
   isEmptyFilter,
   textFieldKeys,
 } from './timeline/filter';
+export { type GroupBy, groupRows, knownGrouping, treeRows } from './timeline/grouping';
 export {
   type AssignmentRow,
   assignmentId,

@@ -33,6 +33,7 @@ import type {
 } from '../api/types';
 import { alignEdit, gridOf } from '../time/grid';
 import { displayZone, fromWallClock, isZone, wallClock } from '../time/zone';
+import { type GroupBy, groupRows } from './grouping';
 import {
   type BookingRows,
   bookingRows,
@@ -40,6 +41,7 @@ import {
   type MappingOptions,
   otherRows,
   privateRows,
+  type ResourceRow,
   type SchedulerData,
   toSchedulerData,
 } from './mapping';
@@ -105,6 +107,17 @@ export interface LiveChange {
 export interface LoadOptions {
   /** The language of holiday names, such as `de` (spec §10.1). Left out: the server's default, English. */
   locale?: string;
+  /** The rows' grouping (M5 spec §9): `tree` (the default), `none` or a resource field's key. */
+  groupBy?: GroupBy;
+  /** The name of the group of resources without a value, e.g. a translated "No Department". */
+  noValue?: (label: string) => string;
+}
+
+function grouping(options: LoadOptions): Pick<MappingOptions, 'groupBy' | 'noValue'> {
+  return {
+    ...(options.groupBy === undefined ? {} : { groupBy: options.groupBy }),
+    ...(options.noValue === undefined ? {} : { noValue: options.noValue }),
+  };
 }
 
 export interface TimelineControllerOptions {
@@ -308,7 +321,11 @@ export class TimelineController {
     if (!answer.data) throw new ProblemError(problemFromResponse(answer.response, answer.error));
     const timeline = answer.data;
     if (token !== this.#loads) {
-      return toSchedulerData(timeline, { ...this.#mapping, zone: this.zone ?? timeline.workspace.time_zone });
+      return toSchedulerData(timeline, {
+        ...this.#mapping,
+        ...grouping(options),
+        zone: this.zone ?? timeline.workspace.time_zone,
+      });
     }
     this.#take(timeline, start, end);
     for (const [seq, ops] of during) {
@@ -317,7 +334,13 @@ export class TimelineController {
       const changes = new Changes();
       for (const op of ops) this.#applyOp(op, changes, true);
     }
-    return toSchedulerData(this.#merged(timeline), { ...this.#mapping, zone: this.#shownZone() });
+    return toSchedulerData(this.#merged(timeline), { ...this.#mapping, ...grouping(options), zone: this.#shownZone() });
+  }
+
+  /** The rows of the last read for another grouping, without asking the server again; undefined before a read. */
+  rows(groupBy: GroupBy, noValue: (label: string) => string): ResourceRow[] | undefined {
+    const read = this.timeline;
+    return read && groupRows(read, groupBy, noValue);
   }
 
   /** What a load holds, as the state live changes apply to. */

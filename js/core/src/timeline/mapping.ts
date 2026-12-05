@@ -29,10 +29,10 @@ import type {
   OtherWorkspace,
   PrivateBooking,
   Timeline,
-  TreeNode,
   WorkspaceAction,
 } from '../api/types';
 import { wallClock } from '../time/zone';
+import { type GroupBy, groupRows, treeRows } from './grouping';
 
 export interface ResourceRow {
   id: string;
@@ -118,6 +118,10 @@ export interface MappingOptions {
   privateName?: string;
   /** The display zone, an IANA name; default: the workspace's. */
   zone?: string;
+  /** The rows' grouping (M5 spec §9): `tree` (the default), `none` or a field's key. */
+  groupBy?: GroupBy;
+  /** The name of the group of resources without a value, e.g. a translated "No Department". */
+  noValue?: (label: string) => string;
 }
 
 export function assignmentId(bookingId: string, resourceId: string): string {
@@ -246,58 +250,6 @@ function classes(booking: Booking): string {
   return names.join(' ');
 }
 
-function byPosition(a: TreeNode, b: TreeNode): number {
-  return a.position - b.position || a.id.localeCompare(b.id);
-}
-
-function treeRows(timeline: Timeline): ResourceRow[] {
-  const resources = new Map(timeline.resources.map((resource) => [resource.id, resource]));
-  const children = new Map<string | null, TreeNode[]>();
-  for (const node of timeline.nodes) {
-    const siblings = children.get(node.parent_id) ?? [];
-    siblings.push(node);
-    children.set(node.parent_id, siblings);
-  }
-
-  function rows(parentId: string | null): ResourceRow[] {
-    const result: ResourceRow[] = [];
-    for (const node of (children.get(parentId) ?? []).sort(byPosition)) {
-      const below = rows(node.id);
-      if (node.resource_id === null) {
-        result.push({
-          id: node.id,
-          name: node.label ?? '',
-          nodeId: node.id,
-          resourceId: null,
-          bookable: false,
-          expanded: true,
-          fields: {},
-          userId: null,
-          children: below,
-        });
-        continue;
-      }
-      const resource = resources.get(node.resource_id);
-      if (!resource) continue;
-      result.push({
-        id: resource.id,
-        name: resource.name,
-        nodeId: node.id,
-        resourceId: resource.id,
-        bookable: true,
-        expanded: true,
-        capacity: resource.capacity,
-        fields: { ...resource.fields },
-        userId: resource.user_id ?? null,
-        ...(below.length > 0 ? { children: below } : {}),
-      });
-    }
-    return result;
-  }
-
-  return rows(null);
-}
-
 function resourceRows(rows: readonly ResourceRow[]): ResourceRow[] {
   return rows.flatMap((row) => [...(row.resourceId === null ? [] : [row]), ...resourceRows(row.children ?? [])]);
 }
@@ -377,6 +329,9 @@ export function toSchedulerData(timeline: Timeline, options: MappingOptions = {}
     });
     assignments.push({ id, eventId: id, resourceId: block.resource_id, amount: block.load });
   });
-  const resources = treeRows(timeline);
-  return { resources, events, assignments, ranges: ranges(timeline, resources, zone), actions: [...timeline.actions] };
+  // Ranges follow each resource's place in the workspace tree, whatever the grouping shows.
+  const tree = treeRows(timeline);
+  const grouped = options.groupBy === undefined || options.groupBy === 'tree';
+  const resources = grouped ? tree : groupRows(timeline, options.groupBy ?? 'tree', options.noValue ?? ((l) => l));
+  return { resources, events, assignments, ranges: ranges(timeline, tree, zone), actions: [...timeline.actions] };
 }
