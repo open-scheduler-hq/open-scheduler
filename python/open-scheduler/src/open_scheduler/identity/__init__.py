@@ -2,7 +2,7 @@
 
 `JwtSettings`, `RoleMap` and `KnownUsers` import without PyJWT, so a host can build and check settings, map groups to
 permissions and remember users in its own hooks, without the `jwt` extra. What checks
-tokens (the key sources, the token checks, and the hooks to come) needs it: those names import lazily and raise an
+tokens (the key sources, the token checks and `JwtHooks`) needs it: those names import lazily and raise an
 `ImportError` that names the extra. The library's core never imports this package."""
 
 from importlib import import_module
@@ -13,6 +13,7 @@ from .settings import JwtSettings
 from .users import KnownUsers
 
 if TYPE_CHECKING:
+    from .hooks import JwtHooks, key_ring
     from .keys import (
         DiscoveredKeys,
         JwksKeys,
@@ -31,6 +32,7 @@ __all__ = [
     "Checked",
     "DiscoveredKeys",
     "JwksKeys",
+    "JwtHooks",
     "JwtSettings",
     "KeyCandidate",
     "KeyRing",
@@ -43,22 +45,27 @@ __all__ = [
     "TokenChecker",
     "default_fetch",
     "http_problem",
+    "key_ring",
 ]
 
-_LAZY = {
-    name: ".keys"
-    for name in (
-        "DiscoveredKeys",
-        "JwksKeys",
-        "KeyCandidate",
-        "KeyRing",
-        "KeysUnavailable",
-        "SecretKey",
-        "StaticKeys",
-        "default_fetch",
-        "http_problem",
-    )
-} | {name: ".tokens" for name in ("Checked", "Refusal", "TokenChecker")}
+_LAZY = (
+    {
+        name: ".keys"
+        for name in (
+            "DiscoveredKeys",
+            "JwksKeys",
+            "KeyCandidate",
+            "KeyRing",
+            "KeysUnavailable",
+            "SecretKey",
+            "StaticKeys",
+            "default_fetch",
+            "http_problem",
+        )
+    }
+    | {name: ".tokens" for name in ("Checked", "Refusal", "TokenChecker")}
+    | {name: ".hooks" for name in ("JwtHooks", "key_ring")}
+)
 
 
 def __getattr__(name: str) -> Any:

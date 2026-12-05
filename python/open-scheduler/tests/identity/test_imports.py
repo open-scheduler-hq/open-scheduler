@@ -38,7 +38,7 @@ def test_the_settings_import_without_pyjwt() -> None:
     assert done.stdout.strip() == "ok", done.stderr
 
 
-@pytest.mark.parametrize("name", ["JwksKeys", "TokenChecker"])
+@pytest.mark.parametrize("name", ["JwksKeys", "TokenChecker", "JwtHooks"])
 def test_what_checks_tokens_names_the_extra_without_pyjwt(name: str) -> None:
     done = run(f"""
         try:
