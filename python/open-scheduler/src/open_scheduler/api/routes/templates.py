@@ -2,14 +2,18 @@
 
 from typing import Annotated, Any
 
-from fastapi import Query
+from fastapi import Query, Response
 
-from ...schemas import LOCALE_PATTERN, TemplateName, TemplateSummaryOut
+from ...schemas import LOCALE_PATTERN, TemplateAppliedOut, TemplateApplyIn, TemplateName, TemplateSummaryOut
 from ..routing import Session, make_router, problems
 
 __all__ = ["templates"]
 
 templates = make_router("templates")
+
+_DRY_RUN: dict[int | str, dict[str, Any]] = {
+    200: {"description": "A dry run: what applying would make, and nothing kept.", "model": TemplateAppliedOut}
+}
 
 
 @templates.get("/templates", responses=problems())
@@ -35,3 +39,16 @@ def get_template(s: Session, template_id: TemplateName) -> dict[str, Any]:
     """A template as its pack gives it, in the template format: its texts in every language it has, its `$ref`,
     `$param` and `$relative` substitutions as they are."""
     return s.templates.get(template_id)
+
+
+@templates.post("/templates/apply", status_code=201, responses={**problems(409, 415), **_DRY_RUN})
+def apply_template(s: Session, body: TemplateApplyIn, response: Response) -> TemplateAppliedOut:
+    """Make a workspace from a template, a pack's (`template`: its id) or a whole document, in one write: everything
+    or nothing. Needs `tenant.admin` and every permission doing it by hand would. 422 with paths into the document
+    (`template.booking_types.2.rules.0.days`) or the parameters (`parameters.seats`). Records shared by the tenant
+    (calendars, resource types, resources) are matched by `id` or `external_id`; sample bookings (`samples`) are best
+    effort: one a rule or the capacity check rejects is left out with a warning. `dry_run`: 200, and nothing is kept."""
+    applied = s.templates.apply(body)
+    if body.dry_run:
+        response.status_code = 200
+    return applied

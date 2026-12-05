@@ -1,0 +1,361 @@
+"""Applying a template (M4 spec §13.3): one write that makes the workspace and everything in it, section by section,
+through the session's services, so every check they make applies, as it would to the same records made by hand. A
+failure anywhere rolls everything back; the dry run always does. Every error is at its place in the document.
+
+An item is made in three steps: its substitutions (`Substitution.item`); its template keys renamed to the API's
+(`RENAMES`), `ref` and `id` dropped and the workspace added where the API takes one; then the input model, whose
+errors, and the service's, are mapped back to the item's keys and put at the item's path.
+"""
+
+import dataclasses
+import uuid
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from datetime import date
+from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from ..engine.fields import Issue, validate_values
+from ..engine.localtime import zone
+from ..errors import AssignmentExists, ExternalIdTaken, UserIdTaken, ValidationFailed
+from ..schemas import (
+    BlockedPeriodIn,
+    BookingTypeIn,
+    BookingTypePatch,
+    CalendarIn,
+    NodeIn,
+    PresetName,
+    Principal,
+    QuotaAllowanceIn,
+    QuotaIn,
+    ResourceIn,
+    ResourceTypeIn,
+    RoleAssignmentIn,
+    TemplateAppliedOut,
+    TemplateApplyIn,
+    TemplateWarningOut,
+    WorkspaceIn,
+    WorkspaceOut,
+)
+from ..templates import Substitution, parameter_defs, refs_of, tree_nodes
+from ..validation import body_issues
+from .context import Context
+
+if TYPE_CHECKING:
+    from . import SchedulerSession
+
+__all__ = ["RENAMES", "Back", "Loader", "Path_"]
+
+Path_ = tuple[str | int, ...]
+Back = Callable[[Path_], Path_]
+"""Maps a path into an item's API form back to the same place in the template's form."""
+M = TypeVar("M", bound=BaseModel)
+
+RENAMES: Final[Mapping[str, Mapping[str, str]]] = {
+    "calendars": {"parent": "parent_id"},
+    "resource_types": {"calendar": "calendar_id"},
+    "resources": {"type": "resource_type_id", "calendar": "calendar_id"},
+    "tree": {"resource": "resource_id"},
+    "quotas": {"booking_types": "booking_type_ids"},
+    "blocked_periods": {"booking_types": "booking_type_ids", "nodes": "node_ids"},
+    "bookings": {"type": "booking_type_id"},
+}
+"""Template keys where the API takes ids, by section: the item's key → the input model's (spec §13.1)."""
+_IN_WORKSPACE: Final = frozenset({"booking_types", "quotas", "blocked_periods"})
+"""Sections whose input models take the workspace's id."""
+_UTC: Final = ZoneInfo("UTC")
+
+
+class _Assignment(BaseModel):
+    """An item of `assignments`: a preset role, in the new workspace, for a principal (spec §13.1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preset: PresetName
+    principal: Principal
+
+
+def _same(path: Path_) -> Path_:
+    return path
+
+
+def _preset_back(path: Path_) -> Path_:
+    """An assignment's `role_id` was its `preset`."""
+    return ("preset", *path[1:]) if path[:1] == ("role_id",) else path
+
+
+def _moved(issue: Issue, path: Path_, back: Back) -> Issue:
+    return Issue(issue.code, (*path, *back(issue.path)), issue.params)
+
+
+def _has_ref(value: object) -> bool:
+    """Whether a `$ref` is anywhere in `value` (a rule: shallow, its depth checked by `check_document`)."""
+    stack: list[object] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            mapping = cast(dict[str, object], current)
+            if "$ref" in mapping:
+                return True
+            stack.extend(mapping.values())
+        elif isinstance(current, list):
+            stack.extend(cast(list[object], current))
+    return False
+
+
+def _rules_back(path: Path_, kept: Sequence[int] | None = None) -> Path_:
+    """A path into a type's API rules, back to its template rules: an overlap rule's `booking_type_ids` was its
+    `booking_types`; `kept` maps the index of a rule among those made first to its index in the template."""
+    if len(path) < 2 or path[0] != "rules" or not isinstance(path[1], int):
+        return path
+    index = kept[path[1]] if kept is not None and path[1] < len(kept) else path[1]
+    rest = path[2:]
+    if rest and rest[0] == "booking_type_ids":
+        rest = ("booking_types", *rest[1:])
+    return ("rules", index, *rest)
+
+
+def _api_rules(rules: object) -> object:
+    """A type's rules with each rule's `booking_types` under the API's name, `booking_type_ids`."""
+    if not isinstance(rules, list):
+        return rules
+    renamed: list[object] = []
+    for rule in cast(list[object], rules):
+        fields = cast(dict[str, object], rule) if isinstance(rule, dict) else None
+        if fields is not None and "booking_types" in fields:
+            renamed.append({("booking_type_ids" if key == "booking_types" else key): v for key, v in fields.items()})
+        else:
+            renamed.append(cast(object, rule))
+    return renamed
+
+
+class Loader:
+    """One application of a template: `run()` once."""
+
+    def __init__(
+        self, session: "SchedulerSession", ctx: Context, document: dict[str, Any], data: TemplateApplyIn
+    ) -> None:
+        self._session = session
+        self._ctx = ctx
+        self._document = document
+        self._data = data
+        self._refs: dict[str, uuid.UUID] = {}
+        self._warnings: list[TemplateWarningOut] = []
+        self._workspace_id: uuid.UUID | None = None
+        self._sub = Substitution(
+            locale=data.locale,
+            parameters=dict(data.parameters),
+            today=date.today(),  # the workspace's own, once its zone is known
+            zone=_UTC,
+            refs=self._refs,  # the same dict: what `_remember` adds, the substitutions see
+            known=frozenset(refs_of(document)),
+        )
+
+    def run(self) -> TemplateAppliedOut:
+        with self._ctx.write(dry_run=self._data.dry_run):
+            self._ctx.authorize("tenant.admin", None)
+            self._check_parameters()
+            workspace = self._workspace()
+            for section in ("calendars", "resource_types", "resources"):
+                self._shared(section)
+            self._tree()
+            self._booking_types()
+            self._quotas()
+            self._blocked_periods()
+            self._assignments()
+            return TemplateAppliedOut(
+                workspace=workspace, refs=dict(self._refs), warnings=self._warnings, dry_run=self._data.dry_run
+            )
+
+    # --- the steps --------------------------------------------------------------------------------------------------
+
+    def _check_parameters(self) -> None:
+        """The parameters' values, checked as custom fields are (spec §13.1), at `parameters.<key>`."""
+        defs = parameter_defs(self._document, self._data.locale)
+        found = validate_values(defs, self._data.parameters, self._ctx.plugins.field_types)
+        if found:
+            raise ValidationFailed([Issue(i.code, ("parameters", *i.path[1:]), i.params) for i in found])
+
+    def _workspace(self) -> WorkspaceOut:
+        path: Path_ = ("template", "workspace")
+        data, back = self._made(WorkspaceIn, "workspace", self._mapping(self._document["workspace"], path), path)
+        with self._at(path, back):
+            out = self._session.workspaces.create(data)
+        self._workspace_id = out.id
+        here = zone(out.time_zone)
+        today = self._ctx.now().astimezone(here).date()
+        self._sub = dataclasses.replace(self._sub, zone=here, today=today)
+        return out
+
+    def _shared(self, section: str) -> None:
+        """Calendars, resource types and resources: the tenant's records (spec §13.2)."""
+        for path, raw in self._items(section):
+            self._remember(raw, self._make_shared(section, raw, path))
+
+    def _make_shared(self, section: str, raw: Mapping[str, object], path: Path_) -> uuid.UUID:
+        if section == "calendars":
+            calendar, back = self._made(CalendarIn, section, raw, path)
+            with self._at(path, back):
+                return self._session.calendars.create(calendar).id
+        if section == "resource_types":
+            resource_type, back = self._made(ResourceTypeIn, section, raw, path)
+            with self._at(path, back):
+                return self._session.resource_types.create(resource_type).id
+        resource, back = self._made(ResourceIn, section, raw, path)
+        with self._at(path, back):
+            return self._session.resources.create(resource).id
+
+    def _tree(self) -> None:
+        """The workspace's tree, depth first in the document's order, each node after its parent and its siblings
+        before it, so the positions follow the document."""
+        found = self._document.get("tree", [])
+        made: dict[Path_, uuid.UUID] = {}
+        for node, path in tree_nodes(cast(list[object], found), ("template", "tree")):
+            raw = {key: value for key, value in self._mapping(node, path).items() if key in ("label", "resource")}
+            parent = made.get(path[:-2]) if len(path) > 3 else None
+            parent_id = None if parent is None else str(parent)
+            data, back = self._made(NodeIn, "tree", raw, path, extra={"parent_id": parent_id})
+            with self._at(path, back):
+                out = self._session.nodes.create(self._ws(), data)
+            made[path] = out.id
+            self._remember(self._mapping(node, path), out.id)
+
+    def _booking_types(self) -> None:
+        """The booking types: first each without its rules that name types (those may name a type made after it, or
+        itself), then, once every type is made, each of those given all its rules."""
+        later: list[tuple[Path_, uuid.UUID, object]] = []
+        for path, raw in self._items("booking_types"):
+            rules = raw.get("rules")
+            if isinstance(rules, list) and any(_has_ref(rule) for rule in cast(list[object], rules)):
+                listed = cast(list[object], rules)
+                kept = [j for j, rule in enumerate(listed) if not _has_ref(rule)]
+                first: dict[str, object] = {**raw, "rules": [listed[j] for j in kept]}
+                data, back = self._made(BookingTypeIn, "booking_types", first, path, kept=kept)
+                with self._at(path, back):
+                    out = self._session.booking_types.create(data)
+                later.append((path, out.id, listed))
+            else:
+                data, back = self._made(BookingTypeIn, "booking_types", raw, path)
+                with self._at(path, back):
+                    out = self._session.booking_types.create(data)
+            self._remember(raw, out.id)
+        for path, id, rules in later:
+            data, back = self._made(BookingTypePatch, "booking_types", {"rules": rules}, path, workspace=False)
+            with self._at(path, back):
+                self._session.booking_types.update(id, data)
+
+    def _quotas(self) -> None:
+        """The quotas, each followed by its allowances."""
+        for path, raw in self._items("quotas"):
+            allowances = raw.get("allowances", [])
+            if not isinstance(allowances, list):
+                raise ValidationFailed([Issue("value.invalid", (*path, "allowances"), {"reason": "list_type"})])
+            quota = {key: value for key, value in raw.items() if key != "allowances"}
+            data, back = self._made(QuotaIn, "quotas", quota, path)
+            with self._at(path, back):
+                out = self._session.quotas.create(data)
+            self._remember(raw, out.id)
+            for k, allowance in enumerate(cast(list[object], allowances)):
+                where = (*path, "allowances", k)
+                given, back = self._made(QuotaAllowanceIn, "allowances", self._mapping(allowance, where), where)
+                with self._at(where, back):
+                    self._session.quota_allowances.create(out.id, given)
+
+    def _blocked_periods(self) -> None:
+        for path, raw in self._items("blocked_periods"):
+            data, back = self._made(BlockedPeriodIn, "blocked_periods", raw, path)
+            with self._at(path, back):
+                out = self._session.blocked_periods.create(data)
+            self._remember(raw, out.id)
+
+    def _assignments(self) -> None:
+        """Preset roles in the new workspace; the missing presets are made first (spec §13.1)."""
+        items = list(self._items("assignments"))
+        if not items:
+            return
+        presets = {str(role.preset): role.id for role in self._session.roles.presets()}
+        for path, raw in items:
+            item, _ = self._made(_Assignment, "assignments", raw, path)
+            data = RoleAssignmentIn(role_id=presets[item.preset], principal=item.principal, workspace_id=self._ws())
+            with self._at(path, _preset_back):
+                out = self._session.role_assignments.create(data)
+            self._remember(raw, out.id)
+
+    # --- one item ---------------------------------------------------------------------------------------------------
+
+    def _ws(self) -> uuid.UUID:
+        assert self._workspace_id is not None, "the workspace is made first"
+        return self._workspace_id
+
+    def _items(self, section: str) -> Iterator[tuple[Path_, dict[str, object]]]:
+        found = self._document.get(section, [])
+        for index, item in enumerate(cast(list[object], found)):
+            path: Path_ = ("template", section, index)
+            yield path, self._mapping(item, path)
+
+    @staticmethod
+    def _mapping(value: object, path: Path_) -> dict[str, object]:
+        if not isinstance(value, dict):
+            raise ValidationFailed([Issue("value.invalid", path, {"reason": "dict_type"})])
+        return cast(dict[str, object], value)
+
+    def _made(
+        self,
+        model: type[M],
+        section: str,
+        raw: Mapping[str, object],
+        path: Path_,
+        *,
+        kept: Sequence[int] | None = None,
+        workspace: bool = True,
+        extra: Mapping[str, object] | None = None,
+    ) -> tuple[M, Back]:
+        """The item at `path` as `model`: substituted, renamed and validated, its errors at its place. `kept`: for a
+        booking type made first, which of its template rules it has. `workspace`: whether to add the workspace's id,
+        in a section whose model takes one. `extra`: what the loader adds itself, such as a node's parent."""
+        made = self._sub.item(raw, path)
+        renames = RENAMES.get(section, {})
+        api: dict[str, object] = {}
+        for key, value in made.items():
+            if key in ("ref", "id"):
+                continue
+            if key in renames.values():  # the API's own name: the template names it otherwise
+                raise ValidationFailed([Issue("value.invalid", (*path, key), {"reason": "extra_forbidden"})])
+            api[renames.get(key, key)] = value
+        if section == "booking_types" and "rules" in api:
+            api["rules"] = _api_rules(api["rules"])
+        if section in _IN_WORKSPACE and workspace:
+            api["workspace_id"] = str(self._ws())
+        api.update(extra or {})
+        reverse = {new: old for old, new in renames.items()}
+
+        def back(where: Path_) -> Path_:
+            if where and where[0] in reverse:
+                where = (reverse[where[0]], *where[1:])
+            return _rules_back(where, kept) if section == "booking_types" else where
+
+        try:
+            return model.model_validate(api), back
+        except ValidationError as error:
+            raise ValidationFailed([_moved(issue, path, back) for issue in body_issues(error, api)]) from None
+
+    @contextmanager
+    def _at(self, path: Path_, back: Back = _same) -> Generator[None]:
+        """A service's errors about one item, at the item's place in the document: a taken external id or user id,
+        or an existing assignment, as a 422 there rather than a 409 without a place."""
+        try:
+            yield
+        except ValidationFailed as error:
+            raise ValidationFailed([_moved(issue, path, back) for issue in error.issues], error.detail) from error
+        except (ExternalIdTaken, UserIdTaken, AssignmentExists) as error:
+            where: Path_ = ("external_id",) if isinstance(error, ExternalIdTaken) else ()
+            where = ("user_id",) if isinstance(error, UserIdTaken) else where
+            raise ValidationFailed([Issue(error.code, (*path, *where), dict(error.params))], error.detail) from error
+
+    def _remember(self, raw: Mapping[str, object], id: uuid.UUID) -> None:
+        """The id an item with a `ref` became, for `refs` and for the substitutions after it."""
+        ref = raw.get("ref")
+        if isinstance(ref, str):
+            self._refs[ref] = id

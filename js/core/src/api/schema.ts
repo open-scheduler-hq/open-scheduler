@@ -1152,6 +1152,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/templates/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Template
+         * @description Make a workspace from a template, a pack's (`template`: its id) or a whole document, in one write: everything
+         *     or nothing. Needs `tenant.admin` and every permission doing it by hand would. 422 with paths into the document
+         *     (`template.booking_types.2.rules.0.days`) or the parameters (`parameters.seats`). Records shared by the tenant
+         *     (calendars, resource types, resources) are matched by `id` or `external_id`; sample bookings (`samples`) are best
+         *     effort: one a rule or the capacity check rejects is left out with a warning. `dry_run`: 200, and nothing is kept.
+         */
+        post: operations["apply_template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plugins/csv/bookings": {
         parameters: {
             query?: never;
@@ -3836,6 +3860,53 @@ export interface components {
             created_at: string;
         };
         /**
+         * TemplateAppliedOut
+         * @description The workspace a template made; `refs`, each ref of the document with the id of the record it became (or
+         *     matched); `warnings`, about its sample bookings.
+         */
+        TemplateAppliedOut: {
+            workspace: components["schemas"]["WorkspaceOut"];
+            /** Refs */
+            refs: {
+                [key: string]: string;
+            };
+            /** Warnings */
+            warnings: components["schemas"]["TemplateWarningOut"][];
+            /** Dry Run */
+            dry_run: boolean;
+        };
+        /**
+         * TemplateApplyIn
+         * @description What to apply (M4 spec §13.3): a pack's template by id, or a whole document; the values of its parameters; the
+         *     locale its texts are picked in; `dry_run`, to check everything and keep nothing; `samples`, whether to make its
+         *     sample bookings.
+         */
+        TemplateApplyIn: {
+            /** Template */
+            template: string | {
+                [key: string]: unknown;
+            };
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Locale
+             * @default en
+             */
+            locale?: string;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run?: boolean;
+            /**
+             * Samples
+             * @default true
+             */
+            samples?: boolean;
+        };
+        /**
          * TemplateSummaryOut
          * @description A pack's template, in the asked locale: what a UI shows to choose one, and the parameters to ask for.
          */
@@ -3848,6 +3919,23 @@ export interface components {
             description: string | null;
             /** Parameters */
             parameters: components["schemas"]["FieldDef"][];
+        };
+        /**
+         * TemplateWarningOut
+         * @description What a sample booking ran into (M4 spec §13.3): a rule that warns (`left_out` false), or the reason it was left
+         *     out (`left_out` true), at its path in the document.
+         */
+        TemplateWarningOut: {
+            /** Path */
+            path: (string | number)[];
+            /** Code */
+            code: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Left Out */
+            left_out: boolean;
         };
         /**
          * TimelineOut
@@ -10747,6 +10835,93 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    apply_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateApplyIn"];
+            };
+        };
+        responses: {
+            /** @description A dry run: what applying would make, and nothing kept. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateAppliedOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateAppliedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

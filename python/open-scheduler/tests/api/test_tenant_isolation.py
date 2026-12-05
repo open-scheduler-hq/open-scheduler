@@ -884,6 +884,26 @@ def _(b: TestClient, a: Seed) -> None:
     assert response.json() == b.get("/v1/templates", headers={"X-User": "alice", "X-Tenant": "acme"}).json()
 
 
+@check("POST", "/templates/apply")
+def _(b: TestClient, a: Seed) -> None:
+    quota = {"name": "Hours", "booking_types": [{"$ref": "meeting"}], "unit": "hours", "per": "resource"}
+    quota |= {"period": "month", "allowances": [{"subject": a.resource, "amount": 5, "valid_from": "2027-01-01"}]}
+    document = {
+        "format": 1,
+        "name": "Taken",
+        "workspace": {"name": "Globex's"},
+        "resource_types": [{"ref": "device", "id": a.resource_type, "name": "Device"}],  # acme's id: not globex's
+        "booking_types": [{"ref": "meeting", "name": "Meeting"}],
+        "quotas": [quota],
+    }
+    response = b.post("/v1/templates/apply", json={"template": document})
+    reference_not_found(response, "template", "quotas", 0, "allowances", 0, "subject")
+    del document["quotas"]
+    applied = b.post("/v1/templates/apply", json={"template": document, "dry_run": True})
+    assert applied.status_code == 200
+    assert applied.json()["refs"]["device"] != a.resource_type  # a new one in globex: acme's isn't found, or used
+
+
 @check("GET", "/templates/{template_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/templates/demo.nothing"))  # no pack has it, in any tenant

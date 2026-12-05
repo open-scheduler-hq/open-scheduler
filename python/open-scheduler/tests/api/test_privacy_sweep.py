@@ -902,6 +902,12 @@ def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", "/templates", status=200) == []  # packs hold no tenant data; the test server has none
 
 
+@probe("POST", "/templates/apply")
+def _(frank: TestClient, s: Seed) -> None:
+    document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
+    ask(frank, "POST", "/templates/apply", {"template": document}, status=403)
+
+
 @probe("GET", "/templates/{template_id}")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/templates/demo.nothing", status=404)

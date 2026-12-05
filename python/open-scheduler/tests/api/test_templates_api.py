@@ -4,6 +4,7 @@ user, summarized in the asked locale, and each document as its pack gives it."""
 from collections.abc import Iterator
 from typing import Any
 
+import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -117,3 +118,60 @@ def test_an_unknown_template_is_not_found_and_a_malformed_id_invalid(alice: Test
 def test_templates_need_a_signed_in_user(alice: TestClient) -> None:
     problem(alice.get("/v1/templates", headers={"X-User": ""}), 401, "unauthenticated")
     problem(alice.get("/v1/templates/rooms.meeting", headers={"X-User": ""}), 401, "unauthenticated")
+
+
+# --- applying (M4 spec §13.3) ----------------------------------------------------------------------------------------
+
+
+def test_a_pack_template_applies_by_id(alice: TestClient) -> None:
+    applied = call(
+        alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
+    )
+    assert (applied["workspace"]["name"], applied["dry_run"], applied["warnings"]) == ("Rooms", False, [])
+    assert list(applied["refs"]) == ["room", "a"]
+    room = call(alice, "GET", f"/resources/{applied['refs']['a']}", status=200)
+    assert (room["capacity"], room["resource_type_id"]) == (4, applied["refs"]["room"])
+
+
+def test_a_document_applies_in_the_asked_locale_and_a_dry_run_keeps_nothing(alice: TestClient) -> None:
+    body = {"template": MEETING, "parameters": {"seats": 2}, "locale": "de"}
+    dry = call(alice, "POST", "/templates/apply", {**body, "dry_run": True}, status=200)
+    assert dry["dry_run"] and dry["workspace"]["name"] == "Räume"
+    assert call(alice, "GET", "/workspaces", status=200)["items"] == []
+    made = call(alice, "POST", "/templates/apply", body, status=201)
+    assert [w["name"] for w in call(alice, "GET", "/workspaces", status=200)["items"]] == ["Räume"]
+    assert made["refs"].keys() == dry["refs"].keys()
+
+
+def test_applying_errors_are_paths_into_the_body(alice: TestClient) -> None:
+    body = problem(alice.post("/v1/templates/apply", json={"template": "rooms.meeting"}), 422, "validation_failed")
+    assert [(e["code"], e["path"]) for e in body["errors"]] == [("field.required", ["parameters", "seats"])]
+    unknown = problem(alice.post("/v1/templates/apply", json={"template": "rooms.nothing"}), 422, "validation_failed")
+    assert [(e["code"], e["path"]) for e in unknown["errors"]] == [("reference.not_found", ["template"])]
+    bad = {**MEETING, "resources": [{"ref": "a", "type": {"$ref": "nowhere"}, "name": "A"}]}
+    found = problem(alice.post("/v1/templates/apply", json={"template": bad}), 422, "validation_failed")
+    assert [(e["path"], e["params"]["reason"]) for e in found["errors"]] == [
+        (["template", "resources", 0, "type"], "unknown_ref")
+    ]
+    for template in ("Rooms", 5, ["rooms.meeting"]):
+        problem(alice.post("/v1/templates/apply", json={"template": template}), 422, "validation_failed")
+
+
+def test_a_document_over_1_mib_or_nested_too_deep_is_refused(alice: TestClient) -> None:
+    big = {**MEETING, "workspace": {"name": "Rooms", "metadata": {"text": "x" * 1_048_576}}}
+    found = problem(alice.post("/v1/templates/apply", json={"template": big}), 422, "validation_failed")
+    assert [(e["path"], e["params"]["reason"]) for e in found["errors"]] == [(["template"], "too_large")]
+    text = '{"template": {"format": 1, "name": "Deep", "workspace": {"name": "Deep", "metadata": {"deep": %s}}}}'
+
+    def nested(depth: int) -> httpx.Response:  # sent as text: the client's own encoder would recurse
+        deep = "[" * depth + '"bottom"' + "]" * depth
+        return alice.post("/v1/templates/apply", content=text % deep, headers={"Content-Type": "application/json"})
+
+    found = problem(nested(100), 422, "validation_failed")
+    assert [e["params"]["reason"] for e in found["errors"]] == ["too_deep"]
+    problem(nested(10_000), 400, "bad_request")  # deeper than the server parses JSON: as any body it can't read
+
+
+def test_applying_needs_a_signed_in_user(alice: TestClient) -> None:
+    response = alice.post("/v1/templates/apply", json={"template": DESKS}, headers={"X-User": ""})
+    problem(response, 401, "unauthenticated")

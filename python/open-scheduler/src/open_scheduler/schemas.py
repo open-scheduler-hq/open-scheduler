@@ -140,8 +140,11 @@ __all__ = [
     "SeriesWrite",
     "StatusChangeIn",
     "StatusChangeOut",
+    "TemplateAppliedOut",
+    "TemplateApplyIn",
     "TemplateName",
     "TemplateSummaryOut",
+    "TemplateWarningOut",
     "TimeZoneName",
     "TimelineOut",
     "UsageOut",
@@ -363,23 +366,26 @@ def to_json_value(value: Any) -> Any:
 
 
 def _check_storable(value: Any) -> None:
-    """Refuse NUL characters in text (keys included) and non-finite numbers, at any depth."""
-    if isinstance(value, str):
-        if "\x00" in value:
-            raise PydanticCustomError("value.invalid", "text can't contain NUL characters", {"reason": "nul_character"})
-    elif isinstance(value, float | Decimal):
-        if not (value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)):
-            raise PydanticCustomError("value.invalid", "numbers must be finite", {"reason": "not_finite"})
-    elif isinstance(value, dict):
-        for key, item in cast(dict[Any, Any], value).items():
-            _check_storable(key)
-            _check_storable(item)
-    elif isinstance(value, list | tuple):
-        for item in cast(list[Any], value):
-            _check_storable(item)
-    elif isinstance(value, BaseModel):
-        for name in type(value).model_fields:
-            _check_storable(getattr(value, name))
+    """Refuse NUL characters in text (keys included) and non-finite numbers, at any depth. Iterative: a document
+    nested deeper than Python recurses (a template's, M4 spec §13.1) is looked through, not a `RecursionError`."""
+    stack: list[Any] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            if "\x00" in current:
+                raise PydanticCustomError(
+                    "value.invalid", "text can't contain NUL characters", {"reason": "nul_character"}
+                )
+        elif isinstance(current, float | Decimal):
+            if not (current.is_finite() if isinstance(current, Decimal) else math.isfinite(current)):
+                raise PydanticCustomError("value.invalid", "numbers must be finite", {"reason": "not_finite"})
+        elif isinstance(current, dict):
+            for key, item in cast(dict[Any, Any], current).items():
+                stack.extend((key, item))
+        elif isinstance(current, list | tuple):
+            stack.extend(cast(list[Any], current))
+        elif isinstance(current, BaseModel):
+            stack.extend(getattr(current, name) for name in type(current).model_fields)
 
 
 class _In(BaseModel):
@@ -1773,3 +1779,35 @@ class TemplateSummaryOut(_Out):
     name: str
     description: str | None
     parameters: list[FieldDef]
+
+
+class TemplateApplyIn(_In):
+    """What to apply (M4 spec §13.3): a pack's template by id, or a whole document; the values of its parameters; the
+    locale its texts are picked in; `dry_run`, to check everything and keep nothing; `samples`, whether to make its
+    sample bookings."""
+
+    template: TemplateName | dict[str, Any]
+    parameters: dict[str, Any] = Field(default_factory=dict[str, Any])
+    locale: LocaleTag = "en"
+    dry_run: bool = False
+    samples: bool = True
+
+
+class TemplateWarningOut(_Out):
+    """What a sample booking ran into (M4 spec §13.3): a rule that warns (`left_out` false), or the reason it was left
+    out (`left_out` true), at its path in the document."""
+
+    path: list[str | int]
+    code: str
+    params: dict[str, Any]
+    left_out: bool
+
+
+class TemplateAppliedOut(_Out):
+    """The workspace a template made; `refs`, each ref of the document with the id of the record it became (or
+    matched); `warnings`, about its sample bookings."""
+
+    workspace: WorkspaceOut
+    refs: dict[str, uuid.UUID]
+    warnings: list[TemplateWarningOut]
+    dry_run: bool

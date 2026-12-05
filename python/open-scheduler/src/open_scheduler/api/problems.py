@@ -8,9 +8,8 @@ that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out 
 """
 
 from collections.abc import Mapping, Sequence
-from decimal import Decimal
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -21,12 +20,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from ..engine.fields import Issue
 from ..errors import Conflict, SchedulerError, SeriesRejected, ValidationFailed
 from ..schemas import RejectedOccurrence, to_json_value
+from ..validation import body_path, pydantic_issue
 
 __all__ = ["PROBLEM_JSON", "Problem", "ProblemItem", "install_problem_handlers", "problem_response"]
 
 PROBLEM_JSON = "application/problem+json"
 
-_OWN_CODES = frozenset({"time.missing_offset", "time.unknown_zone", "value.invalid"})
 _SOURCES = frozenset({"body", "query", "path", "header", "cookie"})
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
@@ -96,57 +95,16 @@ def _issue_item(issue: Issue) -> dict[str, Any]:
     return {"code": issue.code, "path": list(issue.path), "params": dict(issue.params)}
 
 
-def _plain(value: Any) -> Any:
-    if value is None or isinstance(value, str | int | float | bool | Decimal):
-        return value
-    if isinstance(value, list | tuple):
-        return [_plain(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
-    return str(value)
-
-
-_ABSENT = object()
-
-
-def _child(node: object, part: str | int) -> object:
-    """`node[part]` of a JSON value, or `_ABSENT`."""
-    if isinstance(node, dict) and isinstance(part, str):
-        return cast(dict[str, object], node).get(part, _ABSENT)
-    if isinstance(node, list) and isinstance(part, int):
-        items = cast(list[object], node)
-        return items[part] if 0 <= part < len(items) else _ABSENT
-    return _ABSENT
-
-
-def _body_path(loc: Sequence[str | int], body: object) -> list[str | int]:
-    """`loc` without the parts that aren't in `body`, the JSON that was sent. The last part always stays: it may
-    name a property that's missing."""
-    path: list[str | int] = []
-    node = body
-    for position, part in enumerate(loc):
-        child = _child(node, part)
-        if child is not _ABSENT:
-            node = child
-        elif position < len(loc) - 1:
-            continue  # added by Pydantic, such as a union's tag
-        path.append(part)
-    return path
-
-
 def _pydantic_item(error: Mapping[str, Any], body: Any = None) -> dict[str, Any]:
     loc: list[str | int] = list(error.get("loc", ()))
     source = loc[0] if loc and loc[0] in _SOURCES else None
     if source is not None:
         loc = loc[1:]
     if source == "body":
-        loc = _body_path(loc, body)
-    kind = str(error.get("type", "value_error"))
-    if kind == "json_invalid":
+        loc = body_path(loc, body)
+    if error.get("type") == "json_invalid":
         loc = []
-    code = kind if kind in _OWN_CODES else "value.invalid"
-    params: dict[str, Any] = {} if kind in _OWN_CODES else {"reason": kind}
-    context: Mapping[str, Any] = error.get("ctx") or {}
-    params.update({key: _plain(value) for key, value in context.items() if key != "error"})
-    return {"code": code, "path": loc, "params": params}
+    return _issue_item(pydantic_issue(error, loc))
 
 
 def validation_problem(items: Sequence[Mapping[str, Any]], detail: str) -> JSONResponse:

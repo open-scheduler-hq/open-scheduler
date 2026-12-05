@@ -6923,6 +6923,90 @@
         "title": "StatusChangeOut",
         "description": "One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve\nit (M2 spec §5.3)."
       },
+      "TemplateAppliedOut": {
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceOut"
+          },
+          "refs": {
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Refs"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateWarningOut"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace",
+          "refs",
+          "warnings",
+          "dry_run"
+        ],
+        "title": "TemplateAppliedOut",
+        "description": "The workspace a template made; `refs`, each ref of the document with the id of the record it became (or\nmatched); `warnings`, about its sample bookings."
+      },
+      "TemplateApplyIn": {
+        "properties": {
+          "template": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                "description": "A pack's template, `<plugin>.<name>`, as `GET /v1/templates` lists it."
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            ],
+            "title": "Template"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 35,
+            "minLength": 2,
+            "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+            "title": "Locale",
+            "default": "en"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          },
+          "samples": {
+            "type": "boolean",
+            "title": "Samples",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template"
+        ],
+        "title": "TemplateApplyIn",
+        "description": "What to apply (M4 spec §13.3): a pack's template by id, or a whole document; the values of its parameters; the\nlocale its texts are picked in; `dry_run`, to check everything and keep nothing; `samples`, whether to make its\nsample bookings."
+      },
       "TemplateSummaryOut": {
         "properties": {
           "id": {
@@ -6961,6 +7045,46 @@
         ],
         "title": "TemplateSummaryOut",
         "description": "A pack's template, in the asked locale: what a UI shows to choose one, and the parameters to ask for."
+      },
+      "TemplateWarningOut": {
+        "properties": {
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "left_out": {
+            "type": "boolean",
+            "title": "Left Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "code",
+          "params",
+          "left_out"
+        ],
+        "title": "TemplateWarningOut",
+        "description": "What a sample booking ran into (M4 spec §13.3): a rule that warns (`left_out` false), or the reason it was left\nout (`left_out` true), at its path in the document."
       },
       "TimelineOut": {
         "properties": {
@@ -17343,6 +17467,108 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/templates/apply": {
+      "post": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "Apply Template",
+        "description": "Make a workspace from a template, a pack's (`template`: its id) or a whole document, in one write: everything\nor nothing. Needs `tenant.admin` and every permission doing it by hand would. 422 with paths into the document\n(`template.booking_types.2.rules.0.days`) or the parameters (`parameters.seats`). Records shared by the tenant\n(calendars, resource types, resources) are matched by `id` or `external_id`; sample bookings (`samples`) are best\neffort: one a rule or the capacity check rejects is left out with a warning. `dry_run`: 200, and nothing is kept.",
+        "operationId": "apply_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateAppliedOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A dry run: what applying would make, and nothing kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateAppliedOut"
                 }
               }
             }

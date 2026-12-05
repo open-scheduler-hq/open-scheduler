@@ -4,10 +4,12 @@ the server, not to a tenant: every tenant sees the same ones."""
 import copy
 from typing import TYPE_CHECKING, Any
 
-from ..errors import NotFound
-from ..schemas import TemplateSummaryOut
-from ..templates import localized, parameter_defs
+from ..engine.fields import Issue
+from ..errors import NotFound, ValidationFailed
+from ..schemas import TemplateAppliedOut, TemplateApplyIn, TemplateSummaryOut
+from ..templates import check_document, localized, parameter_defs
 from .context import Context
+from .template_apply import Loader
 
 if TYPE_CHECKING:
     from . import SchedulerSession
@@ -42,3 +44,20 @@ class Templates:
         if document is None:
             raise NotFound(f"There's no template {template_id!r}.")
         return copy.deepcopy(document)
+
+    def apply(self, data: TemplateApplyIn) -> TemplateAppliedOut:
+        """Make a workspace from a template (M4 spec §13.3), a pack's by id or a whole document, in one write: all of
+        it or, on any error, nothing; with `dry_run`, nothing either way. Needs `tenant.admin`, and every check the
+        services make along the way. Errors are at their place in the document (`template.booking_types.0.name`), the
+        parameters' at `parameters.<key>`; an unknown pack template is `reference.not_found` at `template`."""
+        if isinstance(data.template, str):
+            found = self._ctx.plugins.templates.get(data.template)
+            if found is None:
+                raise ValidationFailed([Issue("reference.not_found", ("template",))])
+            document = copy.deepcopy(found)
+        else:
+            issues = check_document(data.template, field_types=self._ctx.plugins.field_types)
+            if issues:
+                raise ValidationFailed(issues)
+            document = data.template
+        return Loader(self._session, self._ctx, document, data).run()
