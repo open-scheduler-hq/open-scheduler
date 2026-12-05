@@ -574,6 +574,7 @@ standalone bundle holds all four, with one copy of Bryntum.
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
 | `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
 | `controls` | the toolbar's navigation, grouping and filter (section 16); `false` or `off` hides them, for a page with its own | on |
+| `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off` | off |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -591,7 +592,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-booking-deleted` | `{ id }` |
 | `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
 | `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
-| `os-view-change` | `{ view, date, start, end, groupBy }`: the user (or the page) moved the view, or grouped the rows another way (section 16) |
+| `os-view-change` | `{ view, date, start, end, groupBy, utilization }`: the user (or the page) moved the view, grouped the rows another way, or turned the utilization strip on or off (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 
 ```js
@@ -2006,7 +2007,7 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
   doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
   `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), the visible range as
-  `start` and `end`, and the `groupBy`. The first render isn't a change. Attributes that name the view and the day
+  `start` and `end`, the `groupBy`, and whether the utilization strip shows. The first render isn't a change. Attributes that name the view and the day
   already shown change nothing, so a page may copy each event back into `view` and `date` without undoing the user's
   scroll. The demo page keeps `view` and `date` in its address this way, so a reload comes back to the same place.
 
@@ -2062,6 +2063,40 @@ resources that isn't private, and "None".
 - **The `groupBy` property** reads and sets the grouping: `tree`, `none` or a field's key. A key that no field has,
   or a private field's, shows the tree, with one warning in the console. Another grouping takes the rows from the
   last read; it doesn't ask the server again.
+
+### Utilization
+
+With the `utilization` attribute, `<os-timeline>` draws a strip 14 px high at the bottom of each resource's row: how
+much of the resource's capacity its bookings use, one cell a day in the day, week and month views and a week (from the
+locale's first day) in the year view. It's off by default, since only some workspaces want it.
+
+- **Turning it on:** the attribute, unless its value is `false` or `off`. "Utilization" in the toolbar
+  (`aria-pressed`) and the `utilization` property turn it on or off until the attribute changes again, and
+  `os-view-change` reports the change. The demo page turns it on in Projects and keeps the toggle's choice in its
+  address.
+- **What a cell counts:** the bookings of every workspace of the tenant that use the resource's shared capacity, while
+  it works (its calendar's working time) and isn't wholly away. Bookings whose type blocks `everywhere`, such as
+  vacations, count as time away: a cell of a day the resource is away is hatched and reads "Away". Requested bookings
+  count, as they do for conflicts; cancelled and declined ones don't. A booking that blocks only its own workspace,
+  such as an on-call shift, counts for nothing.
+- **Colours:** up to 80 % booked is calm, up to 100 % full, and above 100 % red; away is hatched grey, and a day off
+  draws nothing. Hosts recolor them through `--os-utilization-calm`, `--os-utilization-full`, `--os-utilization-over`
+  and `--os-utilization-away` (and the text through `--os-utilization-text-color` and
+  `--os-utilization-over-text-color`), which reach into the shadow root.
+- **The text:** a cell shows its percentage, in the locale's format, when it's at least 36 px wide. Hovering anywhere
+  over the row's free space names the cell under the pointer: "Alice, Wed, Dec 16: 120 of 100 % booked (120%)", the
+  average load while she's there against what she has, in the resource's unit; "Bob, Thu, Dec 24: Away"; in the year
+  view "Bob, week 51: …". Each cell is a `.os-u` element with its level as a class (`os-u-calm`, `os-u-full`,
+  `os-u-over`, `os-u-away`) and `data-start` (its first day, `YYYY-MM-DD`), `data-state` and `data-ratio`, for a
+  page's own tests.
+- **Group rows** show their group's strip across the row: the share booked of what its people have, added up over the
+  ones the filter shows, so filtering or grouping by a field changes it. A group of resources in different units adds
+  their shares, which is why its hover names only the percentage.
+- **The bars** end 18 px above the row's bottom while the strip shows (Bryntum's `resourceMargin`), so the strip sits
+  under them; without it they get their usual 10 px back.
+- **Fresh numbers:** the strip reads the API for the time axis on screen when it's turned on, after each load, and
+  500 ms after the last of a burst of changes to the bookings, made here, by the server's refusal or live from
+  elsewhere. An answer for a window or step that has moved on is dropped, and nothing is read while the strip is off.
 
 ### The calendar
 
@@ -2174,6 +2209,14 @@ shows them in the language applied last. Our own texts follow each element's `lo
   do with each series that has a booking in it: `update`, `delete`, `cancel` and `approve`, each asked of your
   `authorize` hook on the series' template. `GET /v1/series/{id}?include=allowed` answers the same for one series, in
   its `allowed`, with `view_private` when the user sees its private fields.
+- `GET /v1/workspaces/{id}/utilization?from=&to=&step=&week_start=` gives, for each resource of the workspace's tree,
+  in the tree's order, how much of its capacity its bookings use in each bucket of the window (at most 400 days).
+  `step` is `day` (the default), `week` or `month` in the workspace's zone, and weeks start on `week_start` (1 for
+  Monday, the default, to 7 for Sunday). Each bucket's `state` is `off` (no working time), `away` or `working`. Its
+  `present` hours are the working time the resource isn't wholly away; `available` and `booked` are the hours weighted
+  by the share of its capacity left after time away (types that block `everywhere`) and the share its `shared`
+  bookings use, from any workspace; `ratio` is `booked ÷ available`, above 1 when it's over-allocated. Being shares,
+  they add up across resources with different units. It needs `workspace.view`, and shows no booking.
 - `GET /v1/bookings` lists a workspace's bookings in a window, by status, by `external_id` or by series. With
   `include=allowed,users` the page adds `allowed`, what the user may do with each of its bookings (as in the
   timeline read), and `users`: `{id, display_name}` for the bookings' creators and the people they're for, from your

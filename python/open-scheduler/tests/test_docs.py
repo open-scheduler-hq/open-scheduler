@@ -212,3 +212,20 @@ def test_the_guide_tells_hosts_about_the_calendar_and_the_list() -> None:
     api = guide[guide.index("## The REST API") :]
     assert "include=allowed,users" in api  # §12.4
     assert "`get_user`" in api  # §12.5: where the names come from
+
+
+def test_the_guide_tells_hosts_about_utilization() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    timeline = guide[guide.index("## 8. Put `<os-timeline>` on a page") : guide.index("## 9. Permissions")]
+    assert "| `utilization` |" in timeline  # M5 spec §14: the attribute
+    assert "groupBy, utilization }" in timeline  # os-view-change's new field
+    section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
+    utilization = section[section.index("### Utilization") : section.index("### The calendar")]
+    for words in ("`utilization`", "aria-pressed", "14 px", "18 px", "80 %", "100 %", "Away", "a week", "500 ms"):
+        assert words in utilization  # §14
+    for prop in ("--os-utilization-calm", "--os-utilization-full", "--os-utilization-over", "--os-utilization-away"):
+        assert f"`{prop}`" in utilization  # §14: theming
+    api = guide[guide.index("## The REST API") :]
+    assert "/v1/workspaces/{id}/utilization" in api  # §13
+    for words in ("`step`", "`week_start`", "`present`", "`available`", "`booked`", "`ratio`", "`everywhere`"):
+        assert words in api  # §13.2, §13.3
