@@ -19,6 +19,7 @@
   "role_assignment.last_admin": "This would leave no one with administrator rights for everything.",
   "booking.stale": "Someone else changed this booking in the meantime. The view now shows the latest state.",
   "unsupported_media_type": "The request was sent in a format the server doesn’t accept.",
+  "request.too_large": "This is too much to send at once: the server takes at most {limit, number} bytes.",
   "validation_failed": "Please check your input.",
   "value.invalid": "{hasPath, select, yes {The value of “{path}” isn’t valid.} other {The request isn’t valid.}}",
   "reference.not_found": "“{path}” refers to something that doesn’t exist.",

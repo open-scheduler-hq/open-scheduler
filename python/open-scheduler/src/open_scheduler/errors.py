@@ -157,6 +157,17 @@ class Stale(SchedulerError):
     default_code = "booking.stale"
 
 
+class RequestTooLarge(SchedulerError):
+    """A request body larger than the server takes (M6 spec §3.4): `params.limit` is the most it takes, in bytes.
+    Raised by the engine's body limit, as the body arrives."""
+
+    status = 413
+    default_code = "request.too_large"
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"the request body is larger than {limit} bytes", params={"limit": limit})
+
+
 class UnsupportedMediaType(SchedulerError):
     """A request body that isn't `application/json` (spec §5.1). Raised by the API only."""
 

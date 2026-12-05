@@ -70,6 +70,7 @@ RESERVED: Final = frozenset(
         "not_found",
         "quota",
         "reference",
+        "request",
         "resource",
         "resource_type",
         "role",

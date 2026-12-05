@@ -1,6 +1,7 @@
 """The database at the engine's start (M6 spec §3.5; part B plan, Task 3 and decisions 4, 9, 10): migrated under a
 PostgreSQL advisory lock, or checked; a database newer than the engine refused; `/readyz`'s answer."""
 
+import logging
 import threading
 import time
 import uuid
@@ -144,6 +145,23 @@ def test_readiness_says_why_a_database_isnt_ready(empty: Database) -> None:
     with empty.engine.begin() as connection:  # a newer engine migrated meanwhile: still ready
         connection.execute(text(f"UPDATE {VERSION_TABLE} SET version_num = 'ffffffffffff'"))
     assert readiness(empty, built_in()) is None
+
+
+def test_readiness_logs_nothing(empty: Database, caplog: pytest.LogCaptureFixture) -> None:
+    """Kubernetes probes every few seconds: a probe that logs floods the engine's log."""
+    prepare_database(empty, built_in(), migrate=True)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        assert readiness(empty, built_in()) is None
+    assert [record.getMessage() for record in caplog.records if record.name != "sqlalchemy.engine.Engine"] == []
+
+
+def test_readiness_names_a_history_with_two_heads(empty: Database) -> None:
+    prepare_database(empty, built_in(), migrate=True)
+    with empty.engine.begin() as connection:
+        connection.execute(text(f"INSERT INTO {VERSION_TABLE} (version_num) VALUES ('aaaaaaaaaaaa')"))
+    reason = readiness(empty, built_in())
+    assert reason is not None and "open-scheduler: at " in reason and "aaaaaaaaaaaa" in reason, reason
 
 
 def test_readiness_of_a_database_that_doesnt_answer_is_a_reason_not_an_exception() -> None:

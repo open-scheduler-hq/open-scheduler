@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, String, column, inspect, select, table, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..storage import Database
@@ -78,21 +78,29 @@ class Histories:
 
     def state(self, connection: Connection) -> tuple[list[str], list[str]]:
         """The histories newer than this engine (`name at revision`) and those behind it (`name: not migrated`,
-        `name: at revision, not head`)."""
-        from alembic.runtime.migration import MigrationContext
-
+        `name: at revision, not head`). It reads the version tables itself: alembic's context logs at INFO each time,
+        and readiness probes call this every few seconds."""
         newer: list[str] = []
         behind: list[str] = []
         for history in self.histories:
-            context = MigrationContext.configure(connection, opts={"version_table": history.version_table})
-            current, head = context.get_current_revision(), history.head
-            if current is not None and not history.knows(current):
-                newer.append(f"{history.name} at {current}")
-            elif current is None:
+            current, head = _revisions(connection, history.version_table), history.head
+            if not current:
                 behind.append(f"{history.name}: not migrated")
-            elif current != head:
-                behind.append(f"{history.name}: at {current}, not {head}")
+            elif len(current) > 1:  # the histories are linear: something else wrote there
+                behind.append(f"{history.name}: at {', '.join(current)}, not {head}")
+            elif not history.knows(current[0]):
+                newer.append(f"{history.name} at {current[0]}")
+            elif current[0] != head:
+                behind.append(f"{history.name}: at {current[0]}, not {head}")
         return newer, behind
+
+
+def _revisions(connection: Connection, version_table: str) -> list[str]:
+    """The revisions in `version_table`, as alembic keeps them; none when it doesn't exist."""
+    if not inspect(connection).has_table(version_table):
+        return []
+    found = connection.execute(select(column("version_num", String)).select_from(table(version_table)))
+    return sorted(found.scalars())
 
 
 def _newer(newer: list[str]) -> str:
