@@ -1,5 +1,5 @@
-"""The demo's plugin (M4 spec): comments on bookings (part A), and a field type and a rule kind (part B), as a plugin of
-your own would add them.
+"""The demo's plugin (M4 spec): comments on bookings (part A), a field type and a rule kind (part B), and a template
+(part E), as a plugin of your own would add them.
 
 - **A table** of its own, `osp_demo_comment`, in a migration history of its own (`plugin_migrations/`). Its key to
   the booking cascades, so the database deletes a booking's comments with the booking.
@@ -16,6 +16,9 @@ your own would add them.
 - **A rule kind**, `demo.weekdays`: bookings only on some weekdays (`days`), in the workspace's zone. Like the core's
   rules, it looks only at what a change moves. On-call's shifts lie on Saturdays and Sundays.
 - **Texts** for its codes, in English and German, which `GET /v1/plugins?locale=` gives clients.
+- **A template**, `demo.meeting_rooms` (`templates/meeting_rooms.json`): two rooms in office hours, a Meeting type in
+  half hours of at most 4 hours, `member` for everyone, and two sample meetings in the next days. Its `seats` parameter
+  is each room's capacity. `POST /v1/templates/apply` makes a workspace of it; `demo-seed` makes "Meeting rooms".
 
 The demo host and `demo-seed` run it. A worker of its own, and the migrations, name it:
 
@@ -45,6 +48,7 @@ from open_scheduler.plugins import (
     RuleKind,
     RuleViolation,
     Session,
+    Template,
     hookimpl,
     router,
 )
@@ -54,6 +58,7 @@ from sqlalchemy import ForeignKeyConstraint, Index, String, Text, UniqueConstrai
 from sqlalchemy.orm import Mapped, mapped_column
 
 __all__ = [
+    "MEETING_ROOMS",
     "MESSAGES",
     "TICKET",
     "WEEKDAYS",
@@ -298,6 +303,9 @@ MESSAGES: dict[str, dict[str, str]] = {
 }
 
 
+MEETING_ROOMS = "demo.meeting_rooms"
+
+
 class DemoPlugin:
     OPEN_SCHEDULER_NAME = "demo"
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it works with
@@ -334,6 +342,10 @@ class DemoPlugin:
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:
         return MESSAGES
+
+    @hookimpl
+    def templates(self) -> list[Template]:
+        return [Template(MEETING_ROOMS, Path(__file__).parent / "templates" / "meeting_rooms.json")]
 
 
 plugin = DemoPlugin()

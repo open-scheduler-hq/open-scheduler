@@ -1,7 +1,7 @@
 """The demo's plugin (M4 spec §1.4). Part A, done when 1 to 4: comments on bookings, the permission and the action
 that adding one asks, a handler that comments on approvals and refusals, its own table and history, and the commands
 that load it. Part B, done when 5 and 6: the field type `demo.ticket`, the rule kind `demo.weekdays`, and their
-texts in English and German."""
+texts in English and German. Part E, done when 11: the template pack `demo.meeting_rooms`."""
 
 import os
 import queue
@@ -414,3 +414,34 @@ def test_without_the_plugin_the_sample_has_no_tickets_and_no_weekdays_rule(datab
         before.db.engine.dispose()
     assert (allocation.field_defs, on_call.rules) == ([], [])
     assert all(b.fields == {} for key, b in report.bookings.items() if key != "bob_sick")
+
+
+# --- part E: a template pack ------------------------------------------------------------------------------------------
+
+
+def test_done_when_11_the_meeting_rooms_template(host: TestClient, report: SeedReport) -> None:
+    """The demo's pack, listed with its plugin and in German; a dry run keeps nothing; applied, the samples that land on
+    working days are on the new workspace's timeline, and the others are warnings (they're relative to today)."""
+    alice = as_user(host, "alice")
+    demo = {p["name"]: p for p in alice.get(f"{API}/plugins").json()}["demo"]
+    assert demo["templates"] == ["demo.meeting_rooms"]
+    [german] = alice.get(f"{API}/templates", params={"locale": "de"}).json()
+    assert (german["id"], german["name"]) == ("demo.meeting_rooms", "Besprechungsräume")
+    assert [(p["key"], p["label"], p["required"]) for p in german["parameters"]] == [("seats", "Plätze pro Raum", True)]
+    before = alice.get(f"{API}/workspaces", params={"limit": 100}).json()["items"]
+    body = {"template": "demo.meeting_rooms", "parameters": {"seats": 8}}
+    dry = alice.post(f"{API}/templates/apply", json={**body, "dry_run": True})
+    assert dry.status_code == 200, dry.text
+    assert alice.get(f"{API}/workspaces", params={"limit": 100}).json()["items"] == before
+    applied = alice.post(f"{API}/templates/apply", json=body)
+    assert applied.status_code == 201, applied.text
+    made = applied.json()
+    assert made["workspace"]["name"] == "Meeting rooms"
+    now = datetime.now(UTC)
+    window = {"from": now.isoformat(), "to": (now + timedelta(days=4)).isoformat()}
+    shown = alice.get(f"{API}/workspaces/{made['workspace']['id']}/timeline", params=window).json()["bookings"]
+    left_out = [w for w in made["warnings"] if w["left_out"]]
+    assert len(shown) + len(left_out) == 2
+    for booking in shown:
+        assert datetime.fromisoformat(booking["start"]).astimezone(ZoneInfo(TIME_ZONE)).weekday() < 5
+    assert all(w["path"][:2] == ["template", "bookings"] for w in left_out)

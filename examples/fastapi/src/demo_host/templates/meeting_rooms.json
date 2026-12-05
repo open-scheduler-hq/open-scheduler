@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "name": {"en": "Meeting rooms", "de": "Besprechungsräume"},
+  "description": {
+    "en": "Two meeting rooms in Building A, booked in half hours during office hours.",
+    "de": "Zwei Besprechungsräume in Gebäude A, in halben Stunden während der Bürozeiten buchbar."
+  },
+  "parameters": [
+    {"key": "seats", "label": {"en": "Seats per room", "de": "Plätze pro Raum"}, "type": "number", "required": true}
+  ],
+  "workspace": {"name": {"en": "Meeting rooms", "de": "Besprechungsräume"}, "time_zone": "Europe/Berlin"},
+  "calendars": [
+    {
+      "ref": "office_hours",
+      "external_id": "demo.office_hours",
+      "name": {"en": "Office hours", "de": "Bürozeiten"},
+      "time_zone": "Europe/Berlin",
+      "weeks": [
+        {
+          "days": {
+            "mon": [{"start": "08:00", "end": "18:00"}],
+            "tue": [{"start": "08:00", "end": "18:00"}],
+            "wed": [{"start": "08:00", "end": "18:00"}],
+            "thu": [{"start": "08:00", "end": "18:00"}],
+            "fri": [{"start": "08:00", "end": "18:00"}]
+          }
+        }
+      ]
+    }
+  ],
+  "resource_types": [
+    {
+      "ref": "room",
+      "external_id": "demo.room",
+      "name": {"en": "Room", "de": "Raum"},
+      "capacity_unit": "seats",
+      "calendar": {"$ref": "office_hours"}
+    }
+  ],
+  "resources": [
+    {
+      "ref": "room_a",
+      "external_id": "demo.room_a",
+      "type": {"$ref": "room"},
+      "name": {"en": "Room A", "de": "Raum A"},
+      "capacity": {"$param": "seats"}
+    },
+    {
+      "ref": "room_b",
+      "external_id": "demo.room_b",
+      "type": {"$ref": "room"},
+      "name": {"en": "Room B", "de": "Raum B"},
+      "capacity": {"$param": "seats"}
+    }
+  ],
+  "tree": [
+    {
+      "label": {"en": "Building A", "de": "Gebäude A"},
+      "children": [{"resource": {"$ref": "room_a"}}, {"resource": {"$ref": "room_b"}}]
+    }
+  ],
+  "booking_types": [
+    {
+      "ref": "meeting",
+      "name": {"en": "Meeting", "de": "Besprechung"},
+      "color": "#2563eb",
+      "granularity": "minute",
+      "minute_step": 30,
+      "rules": [{"kind": "duration", "max": "PT4H"}, {"kind": "working_time"}]
+    }
+  ],
+  "assignments": [{"preset": "member", "principal": {"kind": "everyone"}}],
+  "bookings": [
+    {
+      "type": {"$ref": "meeting"},
+      "resources": [{"$ref": "room_a"}],
+      "description": {"en": "Team meeting", "de": "Teambesprechung"},
+      "start": {"$relative": {"days": 1, "time": "10:00"}},
+      "end": {"$relative": {"days": 1, "time": "11:00"}}
+    },
+    {
+      "type": {"$ref": "meeting"},
+      "resources": [{"$ref": "room_b"}],
+      "description": {"en": "Planning", "de": "Planung"},
+      "start": {"$relative": {"days": 2, "time": "14:00"}},
+      "end": {"$relative": {"days": 2, "time": "15:30"}}
+    }
+  ]
+}

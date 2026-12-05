@@ -31,6 +31,9 @@ spec §4):
   the inbox starts with it.
 - The demo's plugin (M4 spec §1.4) runs from the start, so the member, planner, approver and admin presets let their
   holders comment on the bookings they may see.
+- Meeting rooms (M4 spec §13): the demo plugin's template `demo.meeting_rooms`, applied with 8 seats a room. Its two
+  sample meetings lie on the day after `--today` and the one after: it's applied as if at noon that day in Berlin. One
+  that doesn't land on a working day is left out, and the seed says so.
 
 The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
 them, the whole sample moves on a week.
@@ -82,6 +85,8 @@ from open_scheduler.schemas import (
     RuleIn,
     SeriesIn,
     SeriesWrite,
+    TemplateAppliedOut,
+    TemplateApplyIn,
     WebhookIn,
     WeekPatternIn,
     WorkingTimeRuleIn,
@@ -94,7 +99,7 @@ from open_scheduler.storage import migrate
 from pydantic import ValidationError
 
 from .hooks import TENANT_ID, USERS
-from .plugin import plugin
+from .plugin import MEETING_ROOMS, plugin
 
 __all__ = ["AlreadySeeded", "SeedReport", "main", "seed"]
 
@@ -128,6 +133,7 @@ class SeedReport:
     quota: QuotaOut | None = None  # Annual leave
     requests: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])  # waiting for approval
     series: dict[str, SeriesWrite] = field(default_factory=dict[str, SeriesWrite])  # repeating bookings
+    meeting_rooms: TemplateAppliedOut | None = None  # the demo plugin's template, applied
 
 
 def berlin(day: date, hour: int = 0) -> datetime:
@@ -145,7 +151,13 @@ def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> 
         demo = "demo" in {active.name for active in s.plugins()}
         sample = _Seed(s, monday=today - timedelta(days=today.weekday()), plugin=demo)
         report = sample.run()
-        if inbox_url is not None:
+    if demo:
+        rooms = meeting_rooms(scheduler, today)
+        report = replace(
+            report, workspaces={**report.workspaces, "Meeting rooms": rooms.workspace}, meeting_rooms=rooms
+        )
+    if inbox_url is not None:
+        with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
             s.webhooks.create(WebhookIn(url=inbox_url, description="The demo host's inbox"))
     # Made in Bob's own session, so it's his request: Monday to Friday, three weeks on. It waits for Alice.
     with scheduler.session(tenant_id=TENANT_ID, user=USERS["bob"]) as s:
@@ -159,6 +171,15 @@ def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> 
             )
         )
     return replace(report, requests={"bob_vacation": request})
+
+
+def meeting_rooms(scheduler: Scheduler, today: date) -> TemplateAppliedOut:
+    """The demo plugin's template applied with 8 seats a room, by a scheduler on the same database whose clock shows
+    noon on `today` in Berlin: the template's sample meetings are relative to the day it's applied."""
+    noon = berlin(today, 12)
+    at_noon = Scheduler(scheduler.db, scheduler.hooks, plugins=[plugin], load_entry_points=False, clock=lambda: noon)
+    with at_noon.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
+        return s.templates.apply(TemplateApplyIn(template=MEETING_ROOMS, parameters={"seats": 8}))
 
 
 # The demo plugin's (M4 spec part B). A tenant seeded without it, as before it was installed, has no tickets and no
@@ -646,6 +667,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"Waiting for approval: {who}'s vacation, {first.isoformat()} to {last.isoformat()}. "
             "Sign in as Alice to approve or decline it."
+        )
+    if report.meeting_rooms is not None:
+        left_out = sum(1 for warning in report.meeting_rooms.warnings if warning.left_out)
+        print(
+            f"Meeting rooms: from the demo plugin's template {MEETING_ROOMS}, Room A and Room B with 8 seats each"
+            + (f"; {left_out} of its sample meetings left out, not on a working day." if left_out else ".")
         )
     if args.inbox_url is not None:
         print(f"Webhook deliveries go to {args.inbox_url}, where the demo host shows them.")

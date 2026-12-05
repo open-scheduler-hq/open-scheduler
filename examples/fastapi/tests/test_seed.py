@@ -8,12 +8,21 @@ from typing import TypeAlias
 import pytest
 from open_scheduler.errors import Conflict, Forbidden, ValidationFailed
 from open_scheduler.permissions import PRESETS
-from open_scheduler.schemas import AllocationIn, BookingIn, BookingWrite, CalendarOut, NodeOut, QuotaOut
+from open_scheduler.schemas import (
+    AllocationIn,
+    BookingIn,
+    BookingWrite,
+    CalendarOut,
+    NodeOut,
+    QuotaOut,
+    TemplateApplyIn,
+)
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage.models import Event, Job
 from sqlalchemy import select
 
 from demo_host.hooks import TENANT_ID, USERS, DemoHooks
+from demo_host.plugin import plugin
 from demo_host.seed import AlreadySeeded, SeedReport, main, seed
 
 from .conftest import READER, berlin
@@ -70,7 +79,7 @@ def calendars(s: SchedulerSession) -> dict[str, CalendarOut]:
     return {c.name: c for c in s.calendars.list().items}
 
 
-def test_four_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
+def test_five_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
         names = {id: name for name, id in resource_ids(s).items()}
         trees = {w.name: tree(s.nodes.list(w.id), names) for w in s.workspaces.list().items}
@@ -79,6 +88,7 @@ def test_four_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report
         "Vacation": [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris"])],
         "Projects": ["Alice", "Bob", "Chris"],
         "On-call": ["Alice", "Bob"],
+        "Meeting rooms": [("Building A", ["Room A", "Room B"])],  # from the demo plugin's template
     }
     assert set(report.workspaces) == set(trees)
 
@@ -86,7 +96,9 @@ def test_four_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report
 def test_every_workspace_keeps_berlin_time(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
         zones = {w.name: w.time_zone for w in s.workspaces.list().items}
-    assert zones == dict.fromkeys(["Lab equipment", "Vacation", "Projects", "On-call"], "Europe/Berlin")
+    assert zones == dict.fromkeys(
+        ["Lab equipment", "Vacation", "Projects", "On-call", "Meeting rooms"], "Europe/Berlin"
+    )
 
 
 def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport) -> None:
@@ -110,6 +122,7 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
     working_time = {"kind": "working_time", "scope": "entire", "on_violation": "reject"}
     overlap = {"kind": "overlap", "booking_type_ids": [], "on_violation": "reject"}
     weekends = {"kind": "plugin", "name": "demo.weekdays", "on_violation": "reject", "params": {"days": ["sat", "sun"]}}
+    at_most_4_hours = {"kind": "duration", "min": None, "max": "PT4H", "on_violation": "reject"}
     assert types == {
         "Lab equipment": [
             ("Booking", "shared", "reject", Decimal(1), "minute", 30, [duration, working_time]),
@@ -121,6 +134,7 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
         ],
         "Projects": [("Allocation", "shared", "warn", Decimal(50), "day", 1, [])],
         "On-call": [("On-call", "workspace", "warn", None, "any", 1, [weekends])],
+        "Meeting rooms": [("Meeting", "shared", "reject", None, "minute", 30, [at_most_4_hours, working_time])],
     }
 
 
@@ -129,7 +143,7 @@ def test_calendars_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None
         found = calendars(s)
         types = {t.name: t.calendar_id for t in s.resource_types.list().items}
         own = {r.name: r.calendar_id for r in s.resources.list().items}
-    assert set(found) == {"Germany (Bavaria)", "Lab hours", "Part-time (Mon–Wed)"}
+    assert set(found) == {"Germany (Bavaria)", "Lab hours", "Part-time (Mon–Wed)", "Office hours"}
     germany, lab, part_time = found["Germany (Bavaria)"], found["Lab hours"], found["Part-time (Mon–Wed)"]
     assert (germany.parent_id, germany.time_zone) == (None, "Europe/Berlin")
     assert hours(germany) == every(WEEKDAYS, "09:00", "17:00")
@@ -151,7 +165,10 @@ def test_calendars_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None
         [],
     )
     assert hours(part_time) == every(["mon", "tue", "wed"], "09:00", "17:00")
-    assert types == {"Person": germany.id, "Device": lab.id}
+    office = found["Office hours"]  # the template's: Monday to Friday, 8 to 6, no holidays
+    assert (office.parent_id, office.time_zone, office.external_id) == (None, "Europe/Berlin", "demo.office_hours")
+    assert hours(office) == every(WEEKDAYS, "08:00", "18:00")
+    assert types == {"Person": germany.id, "Device": lab.id, "Room": office.id}
     assert own == {
         "Alice": None,
         "Bob": None,
@@ -159,6 +176,8 @@ def test_calendars_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None
         "Microscope 1": None,
         "Microscope 2": None,
         "Laptops": None,
+        "Room A": None,
+        "Room B": None,
     }
 
 
@@ -374,6 +393,7 @@ def test_vacations_need_approval_and_the_sample_ones_are_confirmed(scheduler: Sc
         "Sick leave": "none",
         "Allocation": "none",
         "On-call": "none",
+        "Meeting": "none",
     }
     assert {b.status for b in report.bookings.values()} == {"confirmed"}
 
@@ -437,9 +457,11 @@ def test_who_may_do_what_as_the_spec_says(scheduler: Scheduler, report: SeedRepo
         ("viewer", "user", "dana", "Lab equipment"),
         ("viewer", "user", "dana", "Projects"),
         ("viewer", "everyone", None, "On-call"),
+        ("member", "everyone", None, "Meeting rooms"),  # the template's
     }
     people = {"Alice": "alice", "Bob": "bob", "Chris": "chris"}
-    assert users == {**people, "Microscope 1": None, "Microscope 2": None, "Laptops": None}
+    rooms = {"Room A": None, "Room B": None}
+    assert users == {**people, "Microscope 1": None, "Microscope 2": None, "Laptops": None, **rooms}
     assert report.bookings["chris_vacation"].booked_for == "chris"  # on his row, so his, though the sample made it
     assert report.bookings["microscope_1_imaging"].booked_for == "demo-seed"
     assert report.requests["bob_vacation"].booked_for == "bob"
@@ -449,12 +471,12 @@ def test_who_may_do_what_as_the_spec_says(scheduler: Scheduler, report: SeedRepo
     for user in USERS:
         with hooked.session(TENANT_ID, USERS[user]) as s:
             seen[user] = [w.name for w in s.workspaces.list().items]
-    everything = ["Lab equipment", "Vacation", "Projects", "On-call"]
+    everything = ["Lab equipment", "Vacation", "Projects", "On-call", "Meeting rooms"]
     assert seen == {
         "alice": everything,
-        "bob": ["Lab equipment", "Vacation", "On-call"],
+        "bob": ["Lab equipment", "Vacation", "On-call", "Meeting rooms"],
         "chris": everything,
-        "dana": ["Lab equipment", "Projects", "On-call"],
+        "dana": ["Lab equipment", "Projects", "On-call", "Meeting rooms"],
     }
 
 
@@ -508,6 +530,9 @@ def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsy
     assert "Lab equipment" in out
     assert "Monday 2026-12-14" in out
     assert "Annual leave: 25 days a year per person" in out
+    assert (
+        "Meeting rooms: from the demo plugin's template demo.meeting_rooms, Room A and Room B with 8 seats each." in out
+    )
     assert "Waiting for approval: Bob's vacation, 2027-01-04 to 2027-01-08" in out
     assert (
         "Every Thursday: Microscopy training on Microscope 1, 14:00 to 16:00, in 8 of 10 weeks from 2026-12-17; "
@@ -519,7 +544,7 @@ def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsy
     assert f"Webhook deliveries go to {INBOX}, where the demo host shows them." in capsys.readouterr().out
     scheduler = Scheduler(f"sqlite:///{db}", load_entry_points=False)
     with open_session(scheduler) as s:
-        assert len(s.workspaces.list().items) == 4
+        assert len(s.workspaces.list().items) == 5
         assert [webhook.url for webhook in s.webhooks.list().items] == [INBOX]
     scheduler.db.engine.dispose()
 
@@ -530,3 +555,49 @@ def test_main_refuses_an_inbox_url_a_webhook_cant_have(tmp_path: Path, capsys: p
         main(["--db", str(db), "--inbox-url", "ftp://127.0.0.1/demo/inbox"])
     assert "isn't a webhook URL" in capsys.readouterr().err
     assert not db.exists()
+
+
+# --- part E: the template pack (M4 spec §13) ---------------------------------------------------------------------
+
+
+def test_meeting_rooms_comes_from_the_template_with_its_samples_after_today(
+    scheduler: Scheduler, report: SeedReport
+) -> None:
+    rooms = report.workspaces["Meeting rooms"]
+    with open_session(scheduler) as s:
+        names = {r.id: r.name for r in s.resources.list().items}
+        assert tree(s.nodes.list(rooms.id), names) == [("Building A", ["Room A", "Room B"])]
+        seats = {r.name: (r.capacity, r.external_id) for r in s.resources.list().items if r.name.startswith("Room")}
+        assert seats == {"Room A": (Decimal(8), "demo.room_a"), "Room B": (Decimal(8), "demo.room_b")}
+        made = s.bookings.list(rooms.id, start=berlin(MONDAY), end=berlin(day(7))).items
+    assert sorted((b.start, b.end, names[b.resources[0].resource_id]) for b in made) == [
+        (berlin(day(3), 10), berlin(day(3), 11), "Room A"),  # tomorrow
+        (berlin(day(4), 14), berlin(day(4), 15) + timedelta(minutes=30), "Room B"),  # the day after
+    ]
+
+
+def test_done_when_12_alice_exports_vacation_and_applies_it(scheduler: Scheduler, report: SeedReport) -> None:
+    """The copy has the same booking types, quotas and tree, with the same people; nothing shared is made again."""
+    vacation = report.workspaces["Vacation"]
+    alice = Scheduler(scheduler.db, DemoHooks(), plugins=[plugin], load_entry_points=False)
+    with alice.session(tenant_id=TENANT_ID, user=USERS["alice"]) as s:
+        before = (len(s.resource_types.list().items), len(s.resources.list().items), len(s.calendars.list().items))
+        exported = s.templates.export(vacation.id, resources=True)
+        copy = s.templates.apply(TemplateApplyIn(template=exported)).workspace
+
+        def types(workspace_id: uuid.UUID) -> list[tuple[object, ...]]:
+            listed = s.booking_types.list(workspace_id).items
+            return [(t.name, t.rules, t.privacy, t.private_label, t.approval, t.field_defs) for t in listed]
+
+        def quotas(workspace_id: uuid.UUID) -> list[tuple[object, ...]]:
+            return [(q.name, q.unit, q.per, q.period, q.allowance) for q in s.quotas.list(workspace_id).items]
+
+        names = {r.id: r.name for r in s.resources.list().items}
+        assert types(copy.id) == types(vacation.id)
+        assert quotas(copy.id) == quotas(vacation.id)
+        assert tree(s.nodes.list(copy.id), names) == tree(s.nodes.list(vacation.id), names)
+        placed = {n.resource_id for n in s.nodes.list(copy.id) if n.resource_id}
+        assert placed == {n.resource_id for n in s.nodes.list(vacation.id) if n.resource_id}
+        after = (len(s.resource_types.list().items), len(s.resources.list().items), len(s.calendars.list().items))
+        assert after == before
+        assert [t.name for t in s.resource_types.list().items].count("Person") == 1

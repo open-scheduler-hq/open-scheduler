@@ -50,9 +50,10 @@ uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:p
 | [`src/demo_host/hooks.py`](src/demo_host/hooks.py) | answer the host hooks: the tenant (`default`), the signed-in user with their groups, and `authorize` with the ready-made permission model, `decide()` |
 | [`src/demo_host/app.py`](src/demo_host/app.py) | mount the API at `/scheduler` next to the host's own routes and session cookie; run the worker from the host's start; receive webhooks at `/demo/inbox` |
 | [`src/demo_host/inbox.py`](src/demo_host/inbox.py) | check a webhook's signature with `hmac` (Standard Webhooks), refusing old timestamps |
-| [`src/demo_host/plugin.py`](src/demo_host/plugin.py) | write a plugin: a table with a key to the booking that cascades, routes under `/v1/plugins/demo/`, a permission in the presets, an action with its rule, an event handler that the worker runs, a type of custom field with settings, a kind of booking rule, and English and German texts for its codes |
+| [`src/demo_host/plugin.py`](src/demo_host/plugin.py) | write a plugin: a table with a key to the booking that cascades, routes under `/v1/plugins/demo/`, a permission in the presets, an action with its rule, an event handler that the worker runs, a type of custom field with settings, a kind of booking rule, English and German texts for its codes, and a template |
 | [`src/demo_host/plugin_migrations/`](src/demo_host/plugin_migrations/) | the plugin's own migration history, in the library's Alembic environment |
-| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules and fields (the plugin's among them, when it's active), a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; and make a request in Bob's name, with a webhook to the inbox just before it |
+| [`src/demo_host/templates/meeting_rooms.json`](src/demo_host/templates/meeting_rooms.json) | write a template (the guide's ["Templates"](../../docs/getting-started.md#15-templates)): a workspace with its calendar, a resource type, two rooms in a group, a booking type with rules, a role for everyone and two sample meetings, in English and German, with a parameter for the rooms' seats; the plugin's `templates()` gives it |
+| [`src/demo_host/seed.py`](src/demo_host/seed.py) | create calendars, resource types, resources, workspaces, trees, booking types with rules and fields (the plugin's among them, when it's active), a blocked period, a quota with an allowance and a grant, bookings and a repeating series with `Scheduler`, without HTTP; give the preset roles to the demo's users and link the people's rows to them; make a request in Bob's name, with a webhook to the inbox just before it; and make Meeting rooms from the plugin's template, as if at noon on `--today` |
 | [`static/index.html`](static/index.html) | put `<os-timeline>` on a plain page: its attributes, a workspace picker, English/German, a time-zone picker, its DOM events |
 | [`static/plugin-ui.js`](static/plugin-ui.js) | write a UI plugin for `<os-timeline>`: a line under a bar's name and in its tooltip, an item in the booking menu that opens a dialog and calls the plugin's routes, texts in English and German; the page loads it unless its address says `?ui-plugins=off` |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
@@ -67,14 +68,21 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 | Vacation | Engineering → Alice, Bob; Design → Chris | Vacation (`everywhere`, `warn`; half days, no two at once for one person; needs approval); Sick leave (`everywhere`, `warn`; whole days; private, labelled "Absent", with a private note) |
 | Projects | Alice, Bob, Chris | Allocation (`shared`, amount 50 %, `warn`; whole days; a Ticket field of the plugin's type `demo.ticket`) |
 | On-call | Alice, Bob | On-call (`workspace`, `warn`; Saturday and Sunday only, the plugin's rule `demo.weekdays`) |
+| Meeting rooms | Building A → Room A, Room B (8 seats each) | Meeting (`shared`, `reject`; 30-minute steps, at most 4 hours, within office hours) |
 
 | Calendar | Hours | Used by |
 |---|---|---|
 | Germany (Bavaria) | Monday to Friday 9:00–17:00; Bavaria's public holidays; Christmas Eve and New Year's Eve 9:00–12:00 | people |
 | Lab hours | inherits from Germany (Bavaria); Monday to Friday 8:00–18:00 | devices |
 | Part-time (Mon–Wed) | inherits from Germany (Bavaria); Monday to Wednesday 9:00–17:00 | Chris |
+| Office hours | Monday to Friday 8:00–18:00 | rooms |
 
 The Vacation workspace has a blocked period, the year-end closing (December 28 to 31), which warns about vacations.
+
+Meeting rooms comes from the demo plugin's template `demo.meeting_rooms`, applied with 8 seats a room. Its two sample
+meetings lie on the day after the seed's day (10:00 to 11:00 in Room A) and the one after (14:00 to 15:30 in Room B).
+One that lands on a weekend is left out: the template's rules apply to its samples as to any booking, and the seed
+says so.
 
 Who may do what comes from the preset roles (see [the guide's "Permissions"
 section](../../docs/getting-started.md#9-permissions)):
@@ -85,7 +93,7 @@ section](../../docs/getting-started.md#9-permissions)):
 | Bob | `member` in Vacation (through the group `staff`), Lab equipment and On-call: books for himself |
 | Chris | `member` in Vacation (through `staff`); `viewer` in Lab equipment and Projects |
 | Dana | `viewer` in Lab equipment and Projects |
-| everyone | `viewer` in On-call |
+| everyone | `viewer` in On-call; `member` in Meeting rooms |
 
 Alice's, Bob's and Chris's rows are linked to their users, so a vacation on Bob's row is his own. Vacations need
 approval, which only Alice gives here: nobody approves their own; the sample's own vacations are confirmed. The quota "Annual leave" allows 25 working days of vacation a year per person. Chris works part-time and
@@ -203,6 +211,13 @@ its sample days, they move on a week; the seed says which Monday they start on. 
   `POST …/feeds/{id}/rotate` gives it a new address, after which the old one is 404; `DELETE` removes it. Alice, a
   tenant admin, lists everyone's with `?all=true`. A private booking shows as a busy block (or its label, with
   details): the demo host doesn't let feeds carry private data (`IcsPlugin(allow_private=True)` would).
+- **Templates:** signed in with `curl` as Alice, `GET /scheduler/v1/templates?locale=de` lists the plugin's template,
+  "Besprechungsräume", with its parameter "Plätze pro Raum". `POST /scheduler/v1/templates/apply` with
+  `{"template": "demo.meeting_rooms", "parameters": {"seats": 4}, "dry_run": true}` answers what it would make, and
+  keeps nothing; without `dry_run` it makes another "Meeting rooms", with the same rooms and calendar, which it finds
+  by their `external_id`. `GET /scheduler/v1/workspaces/{id}/template?resources=true` exports a workspace as a
+  template: Vacation's, applied again, gives a copy with the same booking types, quota, tree and people, and no
+  bookings.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

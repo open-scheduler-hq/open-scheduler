@@ -43,7 +43,7 @@ function writes(page: Page): { count: number } {
 
 test('Dana sees no Vacation workspace', async ({ page }) => {
   await open(page, THIS_WEEK, 'Dana');
-  await expect(page.locator('#workspace option')).toHaveText(['Lab equipment', 'Projects', 'On-call']);
+  await expect(page.locator('#workspace option')).toHaveText(['Lab equipment', 'Projects', 'On-call', 'Meeting rooms']); // everyone is a member of Meeting rooms
 });
 
 test('on Projects, Dana can neither move a bar nor draw a booking', async ({ page }) => {
