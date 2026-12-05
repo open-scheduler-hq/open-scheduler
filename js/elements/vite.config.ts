@@ -31,10 +31,16 @@ export default defineConfig(({ mode }) => {
       // The standalone bundle is mostly Bryntum; its map would be 12 MB.
       sourcemap: !standalone,
       target: 'es2023',
+      // Browsers with `light-dark()`, which Bryntum's `svalbard.css` and our colors use (M5 spec §16.3). For older
+      // targets Lightning CSS rewrites it into a polyfill that needs a literal `color-scheme`; ours comes from the
+      // theme through `var()`, so the polyfill would show both colors at once (docs/bryntum.md).
+      cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
     },
     test: {
       environment: 'node',
       env: { TZ: 'UTC' },
+      // The themes' files as their text (theme.test.ts); other CSS stays empty in tests.
+      css: { include: [/svalbard/] },
     },
   };
 });

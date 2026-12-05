@@ -51,6 +51,8 @@ export interface ControlsParts {
   readonly resources?: boolean;
   /** The Utilization toggle (the timeline's). */
   readonly utilization?: boolean;
+  /** A narrow element's picker leaves the year out, unless it shows (M5 spec §16.1). */
+  readonly dropYear?: boolean;
 }
 
 const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true, utilization: true };
@@ -153,7 +155,9 @@ export class Controls {
     this.#view.setAttribute('aria-label', t('ui.nav.view'));
     this.#options(
       this.#view,
-      parts.views.map((view) => ({ value: view, label: t(`ui.view.${view}`) })),
+      parts.views
+        .filter((view) => !(parts.dropYear && view === 'year' && state.view !== 'year'))
+        .map((view) => ({ value: view, label: t(`ui.view.${view}`) })),
     );
     this.#view.value = state.view;
     const caption = this.#groupLabel.firstElementChild;

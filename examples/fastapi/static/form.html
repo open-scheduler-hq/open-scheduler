@@ -37,7 +37,7 @@
     button { cursor: pointer; }
     button:hover { background: #f3f4f6; }
     main { flex: 1; width: min(680px, 100% - 2rem); margin: 1rem auto; }
-    os-booking-form { padding: 1rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    os-booking-form { padding: 1rem; background: var(--os-surface); border: 1px solid var(--os-toolbar-line); border-radius: 8px; }
     #sign-in { margin: 2rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
     #users { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     #users button { min-width: 6rem; }
@@ -144,6 +144,8 @@
       booking: params.get('booking'),
       series: params.get('series'),
       uiPlugins: params.get('ui-plugins') !== 'off',
+      // ?theme=dark or auto (M5 spec §16.3); the page itself stays light.
+      theme: ['light', 'dark', 'auto'].includes(params.get('theme')) ? params.get('theme') : '',
     };
     let user = null;
     let workspaces = [];
@@ -166,6 +168,7 @@
       const next = new URLSearchParams();
       if (state.workspace) next.set('workspace', state.workspace);
       next.set('locale', state.locale);
+      if (state.theme) next.set('theme', state.theme);
       if (state.booking) next.set('booking', state.booking);
       if (state.series) next.set('series', state.series);
       if (!state.uiPlugins) next.set('ui-plugins', 'off');
@@ -265,6 +268,7 @@
     function showForm() {
       form?.remove();
       form = document.createElement('os-booking-form');
+      if (state.theme) form.setAttribute('theme', state.theme);
       form.setAttribute('api-base', '/scheduler');
       form.setAttribute('workspace', state.workspace);
       form.setAttribute('locale', state.locale);

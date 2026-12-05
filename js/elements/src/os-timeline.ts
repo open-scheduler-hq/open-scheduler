@@ -94,7 +94,7 @@ import {
   type WorkspaceAction,
   weekStartDay,
 } from '@open-scheduler/core';
-import { ensureIconFont, styleSheet } from './assets';
+import { ensureIconFont, viewSheets } from './assets';
 import { barHtml, isInert, privateName } from './bar';
 import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
@@ -109,6 +109,7 @@ import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRang
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
 import { allowedOf, dialogTexts, ITEM_RIGHTS } from './status';
 import { storeEvent } from './store';
+import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { MIN_TEXT_WIDTH, utilizationHtml, utilizationPeriod } from './utilization';
 import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
@@ -285,7 +286,7 @@ export class OsTimeline extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
-    this.#root.adoptedStyleSheets = [styleSheet()];
+    this.#root.adoptedStyleSheets = viewSheets(parseTheme(this.getAttribute('theme')));
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';
     // The toolbar and the timeline share a column of their own, whatever `display` the page gives the element.
@@ -373,6 +374,9 @@ export class OsTimeline extends HTMLElement {
       },
       get locale() {
         return view.#plugins.translator.locale;
+      },
+      get theme() {
+        return parseTheme(view.getAttribute('theme')); // a theme change reads no options (attributeChangedCallback)
       },
       get registry() {
         return view.#plugins.registry;
@@ -496,6 +500,12 @@ export class OsTimeline extends HTMLElement {
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (oldValue === newValue) return;
+    if (name === 'theme') {
+      // A repaint, nothing to load (M5 spec §16.3).
+      const theme = parseTheme(newValue);
+      showTheme(this.#root, viewSheets(theme), theme);
+      return;
+    }
     if (['api-base', 'workspace', 'credentials', 'time-zone'].includes(name)) this.#rebuildClient = true;
     this.#schedule();
   }

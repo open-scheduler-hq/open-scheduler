@@ -1,5 +1,6 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
 import { canonicalLocale } from '@open-scheduler/core';
+import { parseTheme, type Theme } from './theme';
 
 /** Extra request headers for a view's or a form's requests, e.g. `() => ({ Authorization: 'Bearer …' })`. */
 export type HeaderSource = () => Record<string, string> | Promise<Record<string, string>>;
@@ -13,6 +14,8 @@ export interface TimelineOptions {
   workspaceId: string;
   /** A canonical BCP 47 tag (M5 spec §15.1): its language picks our messages, the whole tag the formats. */
   locale: string;
+  /** `light` (default), `dark` or `auto`, which follows the system (M5 spec §16.3). */
+  theme: Theme;
   view: View;
   /** Local midnight of the day to start at. */
   date: Date;
@@ -31,6 +34,7 @@ export const ATTRIBUTES = [
   'api-base',
   'workspace',
   'locale',
+  'theme',
   'view',
   'date',
   'credentials',
@@ -70,6 +74,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       apiBase: text('api-base'),
       workspaceId: text('workspace'),
       locale: parseLocale(read('locale')),
+      theme: parseTheme(read('theme')),
       view: VIEWS.find((view) => view === text('view').toLowerCase()) ?? 'month',
       date: parseDate(read('date'), today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',

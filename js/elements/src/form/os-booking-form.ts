@@ -33,13 +33,14 @@ import {
   type Translator,
   weekStartDay,
 } from '@open-scheduler/core';
-import { ensureIconFont, styleSheet } from '../assets';
+import { ensureIconFont, sharedSheet, viewSheets } from '../assets';
 import { applyBryntumLocale } from '../bryntum-locale';
 import { askComment } from '../comment';
 import { openDialog } from '../dialog';
 import { emit } from '../events';
 import type { HeaderSource } from '../options';
 import { dialogTexts, MENU_ITEMS } from '../status';
+import { parseTheme, showTheme, type Theme } from '../theme';
 import { feedbackLines, seriesLines } from './feedback';
 import { buildField, type FieldSlot } from './fields';
 import { type ForChoice, type FormAction, FormModel, type FormSeriesAction } from './model';
@@ -47,17 +48,6 @@ import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormIni
 import { RepeatSection } from './repeat-section';
 import { amountShown, matching, type PickerItem, pickerItems } from './resources';
 import own from './styles.css?inline';
-
-let sheet: CSSStyleSheet | undefined;
-
-/** The form's own styles, parsed once for every form on the page. */
-function formSheet(): CSSStyleSheet {
-  if (!sheet) {
-    sheet = new CSSStyleSheet();
-    sheet.replaceSync(own);
-  }
-  return sheet;
-}
 
 /** A view's read and controller, so a form opened from it needn't read again (spec §4.1, §6). */
 export interface FormContext {
@@ -122,7 +112,7 @@ export class OsBookingForm extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
-    this.#root.adoptedStyleSheets = [styleSheet(), formSheet()];
+    this.#root.adoptedStyleSheets = this.#sheets(parseTheme(this.getAttribute('theme')));
     this.#frame = this.ownerDocument.createElement('form');
     this.#frame.className = 'osf';
     this.#frame.setAttribute('part', 'form');
@@ -213,7 +203,19 @@ export class OsBookingForm extends HTMLElement {
   }
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
-    if (name && oldValue !== newValue) this.#schedule();
+    if (oldValue === newValue) return;
+    if (name === 'theme') {
+      // A repaint: the form keeps what the user typed (M5 spec §16.3).
+      const theme = parseTheme(newValue);
+      showTheme(this.#root, this.#sheets(theme), theme);
+      return;
+    }
+    if (name) this.#schedule();
+  }
+
+  /** Bryntum's structure, the theme, the views' rules, then the form's own. */
+  #sheets(theme: Theme): CSSStyleSheet[] {
+    return [...viewSheets(theme), sharedSheet('form-own', own)];
   }
 
   /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */

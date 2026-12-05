@@ -14,6 +14,7 @@ import {
 import { emit, type OsTimelineEventMap } from '../events';
 import { type FormRequest, type OpenForm, openBookingForm } from '../form/open';
 import { OsBookingForm } from '../form/os-booking-form';
+import type { Theme } from '../theme';
 
 /** A booking the user drew, which the form is for: it shows until the form saves it or closes. */
 export interface Drawn {
@@ -31,6 +32,8 @@ export interface SheetHost {
   readonly controller: TimelineController | undefined;
   /** The view's locale tag. */
   readonly locale: string;
+  /** The view's theme, which its forms show too. */
+  readonly theme: Theme;
   readonly registry: Registry;
   readonly session: ViewSession;
   /** The server's version of a booking that still shows takes the view's. */
@@ -71,6 +74,7 @@ export class FormSheet {
     const sheet = openBookingForm({
       host: host.root,
       locale: host.locale,
+      theme: host.theme,
       registry: host.registry,
       context: { controller, timeline: controller.timeline },
       request,

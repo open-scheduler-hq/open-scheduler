@@ -1,5 +1,6 @@
 /** The attributes of `<os-calendar>` (M5 spec §11), read into typed options with the documented defaults. */
 import { parseDate, parseLocale } from './options';
+import { parseTheme, type Theme } from './theme';
 
 /** Bryntum Calendar Community's modes the calendar offers (spec §11.1). */
 export type CalendarView = 'day' | 'week' | 'month' | 'year' | 'agenda';
@@ -11,6 +12,8 @@ export interface CalendarOptions {
   workspaceId: string;
   /** A canonical BCP 47 tag (M5 spec §15.1). */
   locale: string;
+  /** `light` (default), `dark` or `auto`, which follows the system (M5 spec §16.3). */
+  theme: Theme;
   /** The view asked for; null: `week`, or `agenda` when the element is under 600 px wide at its first render. */
   view: CalendarView | null;
   /** Local midnight of the day to start at. */
@@ -30,6 +33,7 @@ export const CALENDAR_ATTRIBUTES = [
   'api-base',
   'workspace',
   'locale',
+  'theme',
   'view',
   'date',
   'credentials',
@@ -63,6 +67,7 @@ export function readCalendarOptions(
       apiBase: text('api-base'),
       workspaceId: text('workspace'),
       locale: parseLocale(read('locale')),
+      theme: parseTheme(read('theme')),
       view: CALENDAR_VIEWS.find((known) => known === view) ?? null,
       date: parseDate(read('date'), today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',

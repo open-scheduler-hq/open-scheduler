@@ -63,7 +63,7 @@ import {
   textFieldKeys,
   ViewSession,
 } from '@open-scheduler/core';
-import { ensureIconFont, styleSheet } from './assets';
+import { ensureIconFont, viewSheets } from './assets';
 import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls } from './controls';
@@ -74,6 +74,7 @@ import { LIST_ATTRIBUTES, type ListOptions, readListOptions } from './list-optio
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
 import { dialogTexts } from './status';
+import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
 import { FormSheet, type SheetHost } from './views/form-sheet';
@@ -170,7 +171,7 @@ export class OsList extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
-    this.#root.adoptedStyleSheets = [styleSheet()];
+    this.#root.adoptedStyleSheets = viewSheets(parseTheme(this.getAttribute('theme')));
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';
     this.#container.addEventListener('keydown', this.#onKey);
@@ -256,6 +257,9 @@ export class OsList extends HTMLElement {
       },
       get locale() {
         return view.#plugins.translator.locale;
+      },
+      get theme() {
+        return parseTheme(view.getAttribute('theme')); // a theme change reads no options (attributeChangedCallback)
       },
       get registry() {
         return view.#plugins.registry;
@@ -345,6 +349,12 @@ export class OsList extends HTMLElement {
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (oldValue === newValue) return;
+    if (name === 'theme') {
+      // A repaint, nothing to load (M5 spec §16.3).
+      const theme = parseTheme(newValue);
+      showTheme(this.#root, viewSheets(theme), theme);
+      return;
+    }
     if (['api-base', 'workspace', 'credentials', 'time-zone'].includes(name)) this.#rebuildClient = true;
     this.#schedule();
   }

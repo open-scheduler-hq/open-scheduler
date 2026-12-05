@@ -6,6 +6,7 @@
 import type { Registry } from '@open-scheduler/core';
 import { openSheet } from '../dialog';
 import type { OsBookingFormEventMap } from '../events';
+import type { Theme } from '../theme';
 import type { FormDraft } from './options';
 import type { FormContext } from './os-booking-form';
 
@@ -17,6 +18,8 @@ export interface OpenFormOptions {
   readonly host: ShadowRoot;
   /** The view's locale tag. */
   readonly locale: string;
+  /** The view's theme. */
+  readonly theme: Theme;
   readonly registry: Registry;
   readonly context: FormContext;
   readonly request: FormRequest;
@@ -50,6 +53,7 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   const document = host.ownerDocument;
   const form = document.createElement('os-booking-form') as HTMLElement & Partial<FormProperties>;
   form.setAttribute('locale', options.locale);
+  form.setAttribute('theme', options.theme);
   if ('bookingId' in request) form.setAttribute('booking', request.bookingId);
   form.registry = options.registry;
   form.context = options.context;

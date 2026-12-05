@@ -1,5 +1,6 @@
 /** The attributes of `<os-list>` (M5 spec §12), read into typed options with the documented defaults. */
 import { parseLocale } from './options';
+import { parseTheme, type Theme } from './theme';
 
 /** The statuses `status` narrows the list to; `requested` makes it the approvals inbox (spec §12.1). */
 export type ListStatus = 'requested' | 'confirmed';
@@ -10,6 +11,8 @@ export interface ListOptions {
   workspaceId: string;
   /** A canonical BCP 47 tag (M5 spec §15.1). */
   locale: string;
+  /** `light` (default), `dark` or `auto`, which follows the system (M5 spec §16.3). */
+  theme: Theme;
   credentials: RequestCredentials;
   /** The zone to show: an IANA name, or `local` for the browser's; null shows the workspace's zone. */
   timeZone: string | null;
@@ -30,6 +33,7 @@ export const LIST_ATTRIBUTES = [
   'api-base',
   'workspace',
   'locale',
+  'theme',
   'credentials',
   'time-zone',
   'live',
@@ -56,6 +60,7 @@ export function readListOptions(read: (name: string) => string | null): ListRead
       apiBase: text('api-base'),
       workspaceId: text('workspace'),
       locale: parseLocale(read('locale')),
+      theme: parseTheme(read('theme')),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       live: !off('live'),

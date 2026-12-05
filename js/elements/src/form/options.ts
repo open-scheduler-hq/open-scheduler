@@ -3,12 +3,14 @@
  * model's start.
  */
 import { parseLocale } from '../options';
+import { parseTheme, type Theme } from '../theme';
 import type { FormInit } from './model';
 
 export const FORM_ATTRIBUTES = [
   'api-base',
   'workspace',
   'locale',
+  'theme',
   'credentials',
   'time-zone',
   'booking',
@@ -24,6 +26,8 @@ export interface FormOptions {
   workspaceId: string;
   /** A canonical BCP 47 tag (M5 spec §15.1). */
   locale: string;
+  /** `light` (default), `dark` or `auto`, which follows the system (M5 spec §16.3). */
+  theme: Theme;
   credentials: RequestCredentials;
   /** The zone to show times of day in: an IANA name, or `local`; null: the workspace's. */
   timeZone: string | null;
@@ -90,6 +94,7 @@ export function readFormOptions(
       apiBase: text('api-base'),
       workspaceId: text('workspace'),
       locale: parseLocale(read('locale')),
+      theme: parseTheme(read('theme')),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       init,

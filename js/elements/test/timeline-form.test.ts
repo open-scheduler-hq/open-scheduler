@@ -52,6 +52,7 @@ describe('openBookingForm', () => {
     const opened = openBookingForm({
       host: root,
       locale: 'de',
+      theme: 'dark',
       registry: defaultRegistry,
       context,
       request,
@@ -68,7 +69,11 @@ describe('openBookingForm', () => {
     const { opened, context } = open({ bookingId: 'b1' });
     const form = root.querySelector('dialog.os-sheet os-booking-form') as HTMLElement & Record<string, unknown>;
     expect(form).toBe(opened.form);
-    expect([form.getAttribute('booking'), form.getAttribute('locale')]).toEqual(['b1', 'de']);
+    expect([form.getAttribute('booking'), form.getAttribute('locale'), form.getAttribute('theme')]).toEqual([
+      'b1',
+      'de',
+      'dark',
+    ]);
     expect(form.context).toBe(context);
     expect(form.registry).toBe(defaultRegistry);
   });

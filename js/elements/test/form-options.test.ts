@@ -15,6 +15,7 @@ describe('readFormOptions', () => {
         'api-base': '/scheduler',
         workspace: ' w1 ',
         locale: 'de-AT',
+        theme: 'dark',
         'time-zone': 'local',
         booking: 'b1',
         'booking-type': 't1',
@@ -28,6 +29,7 @@ describe('readFormOptions', () => {
         apiBase: '/scheduler',
         workspaceId: 'w1',
         locale: 'de-AT', // the whole tag (M5 spec §15.1)
+        theme: 'dark',
         credentials: 'same-origin',
         timeZone: 'local',
         init: {

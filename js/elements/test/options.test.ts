@@ -14,6 +14,7 @@ describe('readOptions', () => {
         apiBase: '/scheduler',
         workspaceId: 'w1',
         locale: 'en',
+        theme: 'light',
         view: 'month',
         date: new Date(2026, 11, 2),
         credentials: 'same-origin',
@@ -35,6 +36,7 @@ describe('readOptions', () => {
       'api-base': ' https://api.example.com/scheduler ',
       workspace: ' w1 ',
       locale: 'de',
+      theme: ' DARK ',
       view: 'week',
       date: '2027-02-28',
       credentials: 'include',
@@ -48,6 +50,7 @@ describe('readOptions', () => {
         apiBase: 'https://api.example.com/scheduler',
         workspaceId: 'w1',
         locale: 'de',
+        theme: 'dark',
         view: 'week',
         date: new Date(2027, 1, 28),
         credentials: 'include',
@@ -99,9 +102,10 @@ describe('readOptions', () => {
       view: 'decade',
       credentials: 'omit',
       locale: 'xx_YY!',
+      theme: 'neon',
     };
     expect(readOptions(reader(attributes), TODAY)).toMatchObject({
-      options: { view: 'month', credentials: 'same-origin', locale: 'en' },
+      options: { view: 'month', credentials: 'same-origin', locale: 'en', theme: 'light' },
     });
     expect(readOptions(reader({ ...attributes, view: 'WEEK' }), TODAY)).toMatchObject({ options: { view: 'week' } });
     for (const view of ['day', 'week', 'month', 'year'] as const) {

@@ -609,6 +609,14 @@ tree row would change the tree that drops and filters work on). It uses only wha
   it follows `prefers-color-scheme` both ways. Each file scopes its variables to `:root, :host`, so two elements on
   one page can show two themes. Swapping the theme's sheet in `adoptedStyleSheets` repaints at once, with no refresh.
   Our own colors don't follow by themselves: they need dark values of their own.
+- **`light-dark()` and the build.** Vite 8 minifies CSS with Lightning CSS, which rewrites `light-dark()` for browsers
+  without it into `var(--lightningcss-light, a) var(--lightningcss-dark, b)`, switched by a literal `color-scheme`
+  rule. Bryntum's `svalbard.css` and our colors take the scheme through `var(--b-widget-color-scheme, …)`, so the
+  rewrite shows both colors at once (a custom property reads `#1f1f1f#e8e8e8`) and `auto` stops following the
+  system. `build.cssTarget` is therefore the floor Svalbard needs anyway: Chrome and Edge 123, Firefox 120, Safari 17.5.
+  The dark files set their variables on `:root:not(.b-nothing), :host(:not(.b-nothing))`; ours sit on a plain
+  `:host`, so they never compete. In the dark theme an element paints its own background (`--os-background`), since a
+  page's text color and background would otherwise show through; a page's own rule on the element still wins.
 
 ## Where to look things up
 

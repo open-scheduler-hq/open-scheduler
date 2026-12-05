@@ -38,7 +38,7 @@
     button { cursor: pointer; }
     button:hover { background: #f3f4f6; }
     main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 1rem; }
-    os-list { flex: 1; min-height: 420px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; }
+    os-list { flex: 1; min-height: 420px; background: var(--os-surface); border: 1px solid var(--os-toolbar-line); border-radius: 8px; overflow: hidden; }
     #sign-in { margin: 2rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
     #users { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     #users button { min-width: 6rem; }
@@ -174,6 +174,8 @@
       status: params.get('status') ?? '',
       mine: params.get('mine') === '1',
       uiPlugins: params.get('ui-plugins') !== 'off',
+      // ?theme=dark or auto (M5 spec §16.3); the page itself stays light.
+      theme: ['light', 'dark', 'auto'].includes(params.get('theme')) ? params.get('theme') : '',
     };
     let user = null;
     let workspaces = [];
@@ -193,6 +195,7 @@
       const query = new URLSearchParams();
       if (state.workspace) query.set('workspace', state.workspace);
       query.set('locale', state.locale);
+      if (state.theme) query.set('theme', state.theme);
       if (state.from) query.set('from', state.from);
       if (state.to) query.set('to', state.to);
       if (state.status) query.set('status', state.status);
@@ -277,6 +280,7 @@
     function showList() {
       if (!list) {
         list = document.createElement('os-list');
+        if (state.theme) list.setAttribute('theme', state.theme);
         list.setAttribute('api-base', '/scheduler');
         for (const type of EVENTS) list.addEventListener(type, onEvent);
         $('main').append(list);

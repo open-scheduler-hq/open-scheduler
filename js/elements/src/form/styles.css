@@ -6,7 +6,7 @@
   display: block;
   height: auto;
   font: inherit;
-  color: #1f1f1f;
+  color: var(--os-text);
 }
 
 :host([hidden]) {
@@ -64,11 +64,11 @@
   width: 100%;
   min-height: 32px;
   padding: 4px 8px;
-  border: 1px solid #c4c4c4;
+  border: 1px solid var(--os-line);
   border-radius: 4px;
   font: inherit;
   color: inherit;
-  background: #fff;
+  background: var(--os-surface);
 }
 
 .osf textarea {
@@ -80,7 +80,7 @@
   max-height: 200px;
   overflow: auto;
   padding: 4px 0;
-  border: 1px solid #c4c4c4;
+  border: 1px solid var(--os-line);
   border-radius: 4px;
 }
 
@@ -93,7 +93,7 @@
 }
 
 .osf-heading {
-  color: #5a5a5a;
+  color: var(--os-text-muted);
   font-size: 0.9em;
   font-weight: 600;
 }
@@ -103,7 +103,7 @@
 }
 
 .osf-option:hover {
-  background: #f2f2f2;
+  background: var(--os-surface-hover);
 }
 
 .osf-check {
@@ -128,7 +128,7 @@
 
 .osf-warning {
   margin: 0;
-  color: #8a5a00;
+  color: var(--os-warning-text);
 }
 
 .osf-lines {
@@ -137,12 +137,12 @@
 }
 
 .osf-required {
-  color: #b00020;
+  color: var(--os-error-text);
 }
 
 .osf-empty {
   padding: 4px 8px;
-  color: #5a5a5a;
+  color: var(--os-text-muted);
 }
 
 .osf-amount {
@@ -173,7 +173,7 @@
 
 .osf-note {
   margin: 0;
-  color: #5a5a5a;
+  color: var(--os-text-muted);
   font-size: 0.9em;
 }
 
@@ -188,7 +188,7 @@
 
 .osf-error {
   margin: 0;
-  color: #b00020;
+  color: var(--os-error-text);
   white-space: pre-line;
 }
 
@@ -203,11 +203,11 @@
 .osf-occurrence button {
   min-height: 32px;
   padding: 4px 14px;
-  border: 1px solid #c4c4c4;
+  border: 1px solid var(--os-line);
   border-radius: 4px;
   font: inherit;
   color: inherit;
-  background: #fff;
+  background: var(--os-surface);
   cursor: pointer;
 }
 
@@ -247,7 +247,7 @@
   gap: 8px;
   padding: 8px;
   border-radius: 4px;
-  background: #f2f2f2;
+  background: var(--os-surface-hover);
 }
 
 /* Phones: one column. */

@@ -81,6 +81,7 @@ import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRang
 import { ResourcePicker } from '../resource-picker';
 import { dialogTexts } from '../status';
 import { type StoredEvent, storeEvent } from '../store';
+import { parseTheme, showTheme } from '../theme';
 import { Toolbar } from '../toolbar';
 import { bookingMenuEntries, putMenuEntries } from '../views/booking-menu';
 import { bookingTooltip, tipRecord } from '../views/booking-tooltip';
@@ -89,7 +90,7 @@ import { FormSheet, type SheetHost } from '../views/form-sheet';
 import { ViewMessages } from '../views/messages';
 import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
 import { isAllDay } from './all-day';
-import { calendarSheet } from './assets';
+import { calendarSheets } from './assets';
 
 const RANGE_DEBOUNCE_MS = 200;
 /** Live changes that ask for it load the calendar again, at most once a second (M3 spec §6.6). */
@@ -171,7 +172,7 @@ export class OsCalendar extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
-    this.#root.adoptedStyleSheets = [calendarSheet()];
+    this.#root.adoptedStyleSheets = calendarSheets(parseTheme(this.getAttribute('theme')));
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';
     const frame = this.ownerDocument.createElement('div');
@@ -258,6 +259,9 @@ export class OsCalendar extends HTMLElement {
       },
       get locale() {
         return view.#plugins.translator.locale;
+      },
+      get theme() {
+        return parseTheme(view.getAttribute('theme')); // a theme change reads no options (attributeChangedCallback)
       },
       get registry() {
         return view.#plugins.registry;
@@ -352,6 +356,12 @@ export class OsCalendar extends HTMLElement {
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (oldValue === newValue) return;
+    if (name === 'theme') {
+      // A repaint, nothing to load (M5 spec §16.3).
+      const theme = parseTheme(newValue);
+      showTheme(this.#root, calendarSheets(theme), theme);
+      return;
+    }
     if (['api-base', 'workspace', 'credentials', 'time-zone'].includes(name)) this.#rebuildClient = true;
     this.#schedule();
   }
