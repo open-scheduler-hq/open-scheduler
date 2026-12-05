@@ -517,6 +517,15 @@ What we use of Calendar Community, and what building the two elements found beyo
   `.b-cal-event-wrap[data-event-id=…]`, with an `aria-label` such as "Booking,10 AM to 11 AM." or
   "Allocation,Monday 30th November to Friday 11th December.". The agenda is `.b-agenda-view`. A drag past the visible
   hours scrolls the view rather than moving the entry.
+- **The late scroll to 7 AM.** A day or week view scrolls to `visibleStartTime` (7 AM by default; hours are 42 px)
+  once, at its first layout (`DayView.scrollToVisibleStartTime`). When the view can't scroll that far (its hours fit
+  in about 714 to 1008 px), it waits up to 2 s for the event store's first refresh, then up to 500 ms for the all-day
+  row's height, and only then scrolls as far as it can (`doScrollToVisibleStartTime`, `block: 'start'`, clamped to the
+  bottom). On a page about 1030 to 1280 px tall the view jumps that way half a second after the bookings come, under
+  whatever the user is doing: on CI a drag that had started dropped its entry three hours late. `<os-calendar>` wraps
+  each view's `doScrollToVisibleStartTime` and skips it once the user has pressed, scrolled, touched or typed in the
+  view; nothing else calls it. Tests that drag in the day or week view use a page tall enough for the whole day, and
+  check that the view has nothing to scroll (`.b-day-view-day-content`'s `scrollHeight` against its `clientHeight`).
 
 And of Grid Community, for `<os-list>`:
 

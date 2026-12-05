@@ -50,6 +50,18 @@ async function column(page: Page, date: string) {
 }
 
 /** Where `hour` (10.5: half past ten) is in a day's column. */
+/** How far the day view that shows `date` can scroll, and how far it has. */
+async function scrolling(page: Page, date: string): Promise<{ max: number; top: number }> {
+  return page.locator(`os-calendar .b-day-view-day-detail[data-date="${date}"]`).evaluate((day) => {
+    const view = day.closest('.b-day-view-day-content');
+    return view ? { max: view.scrollHeight - view.clientHeight, top: view.scrollTop } : { max: -1, top: -1 };
+  });
+}
+
+async function overflow(page: Page, date: string): Promise<number> {
+  return (await scrolling(page, date)).max;
+}
+
 function at(day: { x: number; y: number; width: number; height: number }, hour: number): Point {
   return { x: day.x + day.width / 2, y: day.y + (hour * day.height) / 24 };
 }
@@ -153,8 +165,10 @@ test('a private booking shows its label only', async ({ page }) => {
 test('done-when 11: a drag onto a conflict or a resize past the longest booking snaps back with the message; a drag to a free slot saves', async ({
   page,
 }) => {
-  // Tall enough that the day view shows the evening too: a drag that leaves it would scroll it instead.
-  await page.setViewportSize({ width: 1400, height: 1200 });
+  // Tall enough that the day view shows the whole day, with nothing to scroll. A view that can't scroll down to 7 AM
+  // scrolls as far as it can up to 2.5 s after it's drawn (Bryntum's late scroll, docs/bryntum.md): on CI's fonts at
+  // 1200 px that happened in the middle of a drag, and the drop landed three hours late.
+  await page.setViewportSize({ width: 1400, height: 1400 });
   await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
   const moved = await create(page, {
     workspace: 'Lab equipment',
@@ -178,6 +192,7 @@ test('done-when 11: a drag onto a conflict or a resize past the longest booking 
   await listen(page, 'os-booking-saved');
   const tuesday = await column(page, '2027-04-20');
   const hour = tuesday.height / 24;
+  expect(await overflow(page, '2027-04-20'), 'the day view has nothing to scroll').toBe(0);
 
   // Onto the other booking at 2 PM: refused, and back where it was.
   let refused = nextWrite(page, 'PATCH');
@@ -324,4 +339,29 @@ test('vacation days are all-day entries in the workspace’s zone and timed in N
   const saved = (await response.json()) as Booking;
   expect(Date.parse(saved.start)).toBe(Date.parse('2027-04-27T22:00:00Z'));
   expect(Date.parse(saved.end)).toBe(Date.parse('2027-04-29T22:00:00Z'));
+});
+
+test('a day view that cannot scroll down to 7 AM stays put while the user holds it, instead of jumping late', async ({
+  page,
+}) => {
+  // Between about 1030 and 1280 px the week's hours don't fit, and 7 AM is out of reach: Bryntum waits for the
+  // bookings and the all-day row before it scrolls as far as it can (docs/bryntum.md). The bookings come late here.
+  await page.setViewportSize({ width: 1400, height: 1150 });
+  await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
+  await page.route(/\/timeline\?/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await page.reload();
+  const tuesday = page.locator('os-calendar .b-day-view-day-detail[data-date="2027-04-20"]');
+  await expect(tuesday).toBeVisible();
+  const before = await scrolling(page, '2027-04-20');
+  expect(before.max, 'the hours overflow the view').toBeGreaterThan(0);
+  // The user presses on an empty hour and holds, as at the start of a drag, until well after the bookings came.
+  const day = await box(tuesday);
+  await page.mouse.move(day.x + day.width / 2, day.y + 5);
+  await page.mouse.down();
+  await page.waitForTimeout(3_500);
+  expect((await scrolling(page, '2027-04-20')).top).toBe(before.top);
+  await page.mouse.up();
 });

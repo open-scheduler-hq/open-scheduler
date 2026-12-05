@@ -139,6 +139,8 @@ export class OsCalendar extends HTMLElement {
   #getHeaders: HeaderSource | undefined;
   #controller: TimelineController | undefined;
   #calendar: Calendar | undefined;
+  /** Ends the listeners that guard the views' late scroll (`#guardLateScroll`). */
+  #lateScroll: AbortController | undefined;
   /** The view shown: the `view` attribute's until the user picks another. */
   #view: CalendarView = 'week';
   /** The window the stores hold, and the range Calendar shows (a month's six weeks). */
@@ -338,6 +340,8 @@ export class OsCalendar extends HTMLElement {
     this.#messages.clear();
     this.#releaseDrag();
     this.#sheet.close();
+    this.#lateScroll?.abort();
+    this.#lateScroll = undefined;
     this.#calendar?.destroy();
     this.#calendar = undefined;
     this.#loaded = undefined;
@@ -566,7 +570,41 @@ export class OsCalendar extends HTMLElement {
     // What shows depends on the entries' resources: a change to them applies the filter again.
     calendar.eventStore.on('change', this.#refilterSoon);
     calendar.assignmentStore.on('change', this.#refilterSoon);
+    this.#guardLateScroll(calendar);
     return calendar;
+  }
+
+  /**
+   * A day or week view scrolls to 7 AM once, at its first layout. When it can't scroll that far, Bryntum waits up to
+   * 2.5 s for the bookings and the all-day row, then scrolls as far as it can (docs/bryntum.md): under a pointer that's
+   * already pressing, that moves the entry being dragged. So a view the user has pressed, scrolled, touched or typed in
+   * stays where it is; the first layout's own scroll is unchanged.
+   */
+  #guardLateScroll(calendar: Calendar): void {
+    this.#lateScroll?.abort();
+    const listening = new AbortController();
+    this.#lateScroll = listening;
+    const activeView = () => (calendar as unknown as { activeView?: object }).activeView;
+    const touched = new WeakSet<object>();
+    const guarded = new WeakSet<object>();
+    const mark = () => {
+      const view = activeView();
+      if (view) touched.add(view);
+    };
+    for (const type of ['pointerdown', 'wheel', 'touchstart', 'keydown']) {
+      this.#container.addEventListener(type, mark, { capture: true, passive: true, signal: listening.signal });
+    }
+    const guard = () => {
+      const view = activeView() as { doScrollToVisibleStartTime?: (position: number) => void } | undefined;
+      const late = view?.doScrollToVisibleStartTime;
+      if (!view || typeof late !== 'function' || guarded.has(view)) return;
+      guarded.add(view);
+      view.doScrollToVisibleStartTime = function (this: object, position: number) {
+        if (!touched.has(this)) late.call(this, position);
+      };
+    };
+    guard();
+    calendar.on({ activeItemChange: guard });
   }
 
   #stores(): RowStores | undefined {

@@ -217,7 +217,12 @@ export async function create(page: Page, input: NewBooking): Promise<Booking> {
 }
 
 export async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
-  const found = await locator.boundingBox();
+  let found = await locator.boundingBox();
+  if (!found) {
+    // A repaint may have replaced the element between finding and measuring it: find it again.
+    await locator.waitFor({ state: 'visible', timeout: 5_000 });
+    found = await locator.boundingBox();
+  }
   if (!found) throw new Error('not on screen');
   return found;
 }
