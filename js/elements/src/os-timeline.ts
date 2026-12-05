@@ -57,6 +57,7 @@ import {
   type DialogOptions,
   defaultRegistry,
   type EditResult,
+  endingProblem,
   type Failure,
   type Filter,
   type FilterBooking,
@@ -84,6 +85,7 @@ import {
   type ServerPlugins,
   type StatusAction,
   subscribe,
+  Throttle,
   type Timeline,
   TimelineController,
   type Translator,
@@ -103,7 +105,6 @@ import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest, type OpenForm, openBookingForm } from './form/open';
 import { OsBookingForm } from './form/os-booking-form';
-import { endingProblem, Throttle } from './live';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { viewPreset } from './presets';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';

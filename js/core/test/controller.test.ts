@@ -723,3 +723,84 @@ describe('TimelineController: live changes (M3 spec §6.6)', () => {
     expect(controller.lastSeq).toBe(12);
   });
 });
+
+describe('TimelineController: names and a list without a window (M5 spec §12)', () => {
+  const B2 = '0193a0a0-0000-7000-8000-0000000000d2';
+  const B3 = '0193a0a0-0000-7000-8000-0000000000d3';
+  const FAR = { start: '2027-11-30T09:00:00Z', end: '2027-11-30T10:00:00Z' };
+
+  async function named() {
+    const server = fakeFetch(() =>
+      jsonResponse({ ...timeline(), last_seq: 10, users: [{ id: 'alice', display_name: 'Alice' }] }),
+    );
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO);
+    return controller;
+  }
+
+  it("names the read's people, and else shows the id", async () => {
+    const controller = await named();
+    expect(controller.users).toEqual([{ id: 'alice', display_name: 'Alice' }]);
+    expect([controller.nameOf('alice'), controller.nameOf('bob'), controller.nameOf(null)]).toEqual([
+      'Alice',
+      'bob',
+      '',
+    ]);
+    expect(controller.nameOf('open-scheduler')).toBe('open-scheduler');
+  });
+
+  it('takes a list of bookings as its own: they replace the read’s, with their actions and names', async () => {
+    const controller = await named();
+    const requested = booking({ id: B2, ...FAR, status: 'requested', booked_for: 'bob', version: 2 });
+    controller.takeList({
+      bookings: [requested],
+      allowed: { [B2]: ['approve', 'cancel'] },
+      users: [
+        { id: 'bob', display_name: 'Bob' },
+        { id: 'eve', display_name: '' },
+      ],
+    });
+    expect([controller.known(B1), controller.known(B2)?.version]).toEqual([undefined, 2]);
+    expect(controller.timeline?.bookings.map((b) => b.id)).toEqual([B2]);
+    expect(controller.timeline?.allowed).toEqual({ [B2]: ['approve', 'cancel'] });
+    expect([controller.nameOf('bob'), controller.nameOf('alice'), controller.nameOf('eve')]).toEqual([
+      'Bob',
+      'Alice',
+      'eve',
+    ]);
+    expect(controller.timeline?.users.map((user) => user.id).sort()).toEqual(['alice', 'bob', 'eve']);
+  });
+
+  it('after a list, applies live changes at any date', async () => {
+    const controller = await named();
+    controller.takeList({ bookings: [], allowed: {}, users: [] });
+    const change = controller.apply(11, [
+      {
+        op: 'booking',
+        booking: booking({ id: B3, start: '2028-06-01T09:00:00Z', end: '2028-06-01T10:00:00Z' }),
+        allowed: [],
+      },
+    ]);
+    expect(change.put.map(({ event }) => event.id)).toEqual([B3]);
+    expect(controller.known(B3)).toBeDefined();
+  });
+
+  it('keeps a later version it saw while the list was read, and leaves out what went meanwhile', async () => {
+    const controller = await named();
+    // While the list's pages were read, B1 changed and B2 was declined (the window is the read's still).
+    controller.apply(11, [
+      { op: 'booking', booking: booking({ version: 5, description: 'Newer' }), allowed: ['update'] },
+    ]);
+    controller.apply(12, [
+      { op: 'booking', booking: booking({ id: B2, ...FAR, status: 'declined', version: 3 }), allowed: [] },
+    ]);
+    controller.takeList({
+      bookings: [booking({ version: 4 }), booking({ id: B2, ...FAR, status: 'requested', version: 2 })],
+      allowed: {},
+      users: [],
+    });
+    expect(controller.known(B1)?.description).toBe('Newer');
+    expect(controller.known(B2)).toBeUndefined();
+  });
+});

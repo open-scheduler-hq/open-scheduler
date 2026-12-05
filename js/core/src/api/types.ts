@@ -27,6 +27,8 @@ export type WorkingTime = Schemas['WorkingTimeOut'];
 export type NonWorking = Schemas['NonWorkingOut'];
 export type BlockedPeriod = Schemas['BlockedPeriodOut'];
 export type Timeline = Schemas['TimelineOut'];
+/** A person as the host's `get_user` names them (M5 spec §12.5). */
+export type User = Schemas['UserOut'];
 export type PrivateBooking = Schemas['PrivateBookingOut'];
 export type OtherBookingType = Schemas['OtherBookingTypeOut'];
 export type OtherWorkspace = Schemas['OtherWorkspaceOut'];

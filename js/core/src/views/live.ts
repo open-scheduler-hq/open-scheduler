@@ -1,5 +1,7 @@
-/** Helpers for `<os-timeline>`'s live updates (M3 spec §6.6). */
-import { localProblem, type Problem, type StreamEnding } from '@open-scheduler/core';
+/** Helpers for a view's live updates (M3 spec §6.6), shared by the views (M5 spec §2.2). */
+import { localProblem } from '../api/problem';
+import type { Problem } from '../api/types';
+import type { StreamEnding } from '../live/subscribe';
 
 /**
  * Runs `run` at most once per `interval` milliseconds: a call soon after a run waits for the interval's end, and the

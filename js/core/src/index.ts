@@ -97,3 +97,4 @@ export {
   type SchedulerData,
   toSchedulerData,
 } from './timeline/mapping';
+export * from './views';

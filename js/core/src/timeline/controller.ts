@@ -28,6 +28,7 @@ import type {
   SeriesPatch,
   SeriesWrite,
   Timeline,
+  User,
   Warning,
   Workspace,
 } from '../api/types';
@@ -230,9 +231,11 @@ export class TimelineController {
   #seriesAllowed = new Map<string, readonly SeriesAction[]>();
   #privates = new Map<string, PrivateBooking>();
   #others = new Map<string, OtherShown>();
+  /** The names of people the reads gave (M5 spec §12.5), by id: the last load's, and the lists' since. */
+  #users = new Map<string, User>();
   /** The resources of the workspace's tree, from the last load. */
   #tree = new Set<string>();
-  /** The UTC window of the last load, in milliseconds. */
+  /** The UTC window of the last load, in milliseconds; after `takeList`, all of time. */
   #loaded: readonly [number, number] | undefined;
   /** The loaded timeline's `last_seq`, then the seq of each change applied. */
   #lastSeq: number | undefined;
@@ -362,9 +365,51 @@ export class TimelineController {
       ]),
     );
     this.#tree = new Set(timeline.resources.map((resource) => resource.id));
+    this.#users = new Map((timeline.users ?? []).map((user) => [user.id, user]));
     this.#loaded = [start.getTime(), end.getTime()];
     this.#lastSeq = timeline.last_seq;
     for (const id of this.#bookings.keys()) this.#gone.delete(id);
+  }
+
+  /**
+   * Takes a list of bookings as the view's (M5 spec §12.1, the approvals inbox): they replace the last load's, with
+   * what the user may do with each and the names of their people, and no window bounds them: live changes at any date
+   * apply. The load before it still gives the types, the tree, the user and the stream's start. A later version this
+   * controller saw while the list was read stays, and a booking that went meanwhile stays gone.
+   */
+  takeList(list: {
+    bookings: readonly Booking[];
+    allowed: Record<string, BookingAction[]>;
+    users: readonly User[];
+  }): void {
+    const bookings = new Map<string, Booking>();
+    const allowed = new Map<string, readonly BookingAction[]>();
+    for (const listed of list.bookings) {
+      const known = this.#bookings.get(listed.id);
+      if (!known && (this.#gone.get(listed.id) ?? 0) >= listed.version) continue;
+      const newer = known !== undefined && known.version > listed.version;
+      bookings.set(listed.id, newer ? known : listed);
+      allowed.set(listed.id, newer ? this.#allowedFor(known) : (list.allowed[listed.id] ?? []));
+      this.#gone.delete(listed.id);
+    }
+    this.#bookings = bookings;
+    this.#allowed = allowed;
+    this.#privates = new Map();
+    this.#others = new Map();
+    for (const user of list.users) this.#users.set(user.id, user);
+    this.#loaded = [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY];
+  }
+
+  /** The names of people the reads gave (M5 spec §12.5). */
+  get users(): readonly User[] {
+    return [...this.#users.values()];
+  }
+
+  /** A person's name, as the reads gave it; else their id (a library id shows as it is); null is nobody (""). */
+  nameOf(id: string | null): string {
+    if (id === null) return '';
+    const name = this.#users.get(id)?.display_name ?? '';
+    return name === '' ? id : name;
   }
 
   /** The loaded timeline with the changes applied since. */
@@ -372,6 +417,7 @@ export class TimelineController {
     const others = [...this.#others.values()];
     return {
       ...timeline,
+      users: this.users as User[],
       bookings: [...this.#bookings.values()],
       // A booking made since the load has no entry yet: its maker's, as `rowsFor` gives it.
       allowed: Object.fromEntries(

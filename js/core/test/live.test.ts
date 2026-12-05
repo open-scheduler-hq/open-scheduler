@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { endingProblem, Throttle } from '../src/live';
+import { endingProblem, Throttle } from '../src/views/live';
 
 describe('Throttle', () => {
   beforeEach(() => {
