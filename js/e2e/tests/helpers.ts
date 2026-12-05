@@ -54,6 +54,16 @@ export async function open(page: Page, query: string, user = 'Alice'): Promise<v
   await expect(treeRows(page).first()).toBeVisible();
 }
 
+/**
+ * Opens one of the demo's other pages and signs in on it: `/demo/calendar`, `/demo/list` or `/demo/approvals`, which
+ * show `element` once signed in. Each keeps its state in the address too.
+ */
+export async function openPage(page: Page, path: string, query: string, user: string, element: string): Promise<void> {
+  await page.goto(`${path}?${query}`);
+  await page.getByRole('button', { name: user, exact: true }).click();
+  await expect(page.locator(element)).toBeVisible();
+}
+
 /** Projects' rows: people by department, with an open role (M5 part C's sample). */
 export const PROJECTS_ROWS = ['Engineering', 'Alice', 'Bob', 'Design', 'Chris', 'Designer (open)'];
 
@@ -100,6 +110,15 @@ export async function items<T>(page: Page, path: string): Promise<T[]> {
   const response = await page.request.get(`/scheduler/v1/${path}`);
   expect(response.status(), path).toBe(200);
   return ((await response.json()) as { items: T[] }).items;
+}
+
+/** A resource's id, by its name. */
+export async function resourceId(page: Page, name: string): Promise<string> {
+  const found = (await items<{ id: string; name: string }>(page, 'resources?limit=100')).find(
+    (item) => item.name === name,
+  );
+  if (!found) throw new Error(`no resource "${name}"`);
+  return found.id;
 }
 
 export async function workspaceId(page: Page, name: string): Promise<string> {
@@ -220,13 +239,13 @@ export function nextWrite(page: Page, method: 'POST' | 'PATCH') {
   });
 }
 
-/** The sheet a booking opens in over the timeline (M5 spec §6), and the form in it. */
-export function sheet(page: Page): Locator {
-  return page.locator('os-timeline dialog.os-sheet');
+/** The sheet a booking opens in over a view (M5 spec §6): the timeline's unless told otherwise; and the form in it. */
+export function sheet(page: Page, view = 'os-timeline'): Locator {
+  return page.locator(`${view} dialog.os-sheet`);
 }
 
-export function sheetForm(page: Page): Locator {
-  return sheet(page).locator('os-booking-form');
+export function sheetForm(page: Page, view = 'os-timeline'): Locator {
+  return sheet(page, view).locator('os-booking-form');
 }
 
 /** Opens a bar's booking in the form: a double click, then the form shows its title. */
@@ -278,8 +297,9 @@ export async function saveForm(form: Locator, method: 'POST' | 'PATCH'): Promise
   return (await response.json()) as Booking;
 }
 
-export function toast(page: Page): Locator {
-  return page.locator('os-timeline .os-toast-text');
+/** A view's toasts: the timeline's unless told otherwise. */
+export function toast(page: Page, view = 'os-timeline'): Locator {
+  return page.locator(`${view} .os-toast-text`);
 }
 
 export function warning(page: Page): Locator {
@@ -303,13 +323,30 @@ export async function newWindow(
   query: string,
   prepare?: (context: BrowserContext) => Promise<unknown>,
 ): Promise<Page> {
+  const page = await windowPage(browser, prepare);
+  await open(page, query, user);
+  return page;
+}
+
+/** `user` in a browser of their own, signed in on one of the demo's other pages (`openPage`). */
+export async function newPageWindow(
+  browser: Browser,
+  user: string,
+  path: string,
+  query: string,
+  element: string,
+): Promise<Page> {
+  const page = await windowPage(browser);
+  await openPage(page, path, query, user, element);
+  return page;
+}
+
+async function windowPage(browser: Browser, prepare?: (context: BrowserContext) => Promise<unknown>): Promise<Page> {
   const { baseURL, locale, timezoneId, viewport } = test.info().project.use;
   const context = await browser.newContext({ baseURL, locale, timezoneId, viewport });
   windows.push(context);
   await prepare?.(context);
-  const page = await context.newPage();
-  await open(page, query, user);
-  return page;
+  return context.newPage();
 }
 
 export interface Requests {

@@ -1,0 +1,303 @@
+/**
+ * `<os-calendar>` on the demo's calendar page (M5 spec §11; done-when 11). Lab equipment opens with Microscope 1 picked,
+ * in the week view the address asks for. The tests that make bookings make them after the other files' weeks: Lab
+ * equipment in the week of 2027-04-19, Vacation in the week of 2027-04-26 (Berlin is two hours ahead of UTC then).
+ */
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  type Booking,
+  booking,
+  box,
+  center,
+  closeWindows,
+  create,
+  drag,
+  newPageWindow,
+  nextWrite,
+  openPage,
+  type Point,
+  pick,
+  resourceId,
+  saveForm,
+  sheetForm,
+  toast,
+  workspaceId,
+} from './helpers';
+
+const CALENDAR = '/demo/calendar';
+const LAB_WEEK = 'locale=en&view=week&date=2027-04-19';
+/** How soon a change shows in another window. */
+const SOON = 2_000;
+
+test.afterEach(closeWindows);
+
+/** A booking's entries: one for a timed booking; an all-day one may draw several pieces. */
+function entry(page: Page, id: string): Locator {
+  return page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${id}"]`);
+}
+
+function control(page: Page, name: string): Locator {
+  return page.locator(`os-calendar [name="${name}"]`);
+}
+
+function picker(page: Page): Locator {
+  return page.locator('os-calendar .os-resource-picker');
+}
+
+/** A day's column in the day and week views: the whole day, top to bottom. */
+async function column(page: Page, date: string) {
+  return box(page.locator(`os-calendar .b-day-view-day-detail[data-date="${date}"]`));
+}
+
+/** Where `hour` (10.5: half past ten) is in a day's column. */
+function at(day: { x: number; y: number; width: number; height: number }, hour: number): Point {
+  return { x: day.x + day.width / 2, y: day.y + (hour * day.height) / 24 };
+}
+
+/** Keeps the details of the page's `type` events, from now on. */
+async function listen(page: Page, type: string): Promise<void> {
+  await page.evaluate((name) => {
+    const heard: unknown[] = [];
+    (window as unknown as Record<string, unknown[]>)[name] = heard;
+    document.addEventListener(name, (event) => heard.push((event as CustomEvent).detail));
+  }, type);
+}
+
+async function heard<T>(page: Page, type: string): Promise<T[]> {
+  return page.evaluate((name) => (window as unknown as Record<string, unknown[]>)[name] ?? [], type) as Promise<T[]>;
+}
+
+async function bookingNow(page: Page, id: string): Promise<Booking> {
+  const response = await page.request.get(`/scheduler/v1/bookings/${id}`);
+  expect(response.status()).toBe(200);
+  return (await response.json()) as Booking;
+}
+
+test('done-when 11: the picked resource’s bookings show, each once; the picker shows another’s, or all', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2026-12-14', 'Bob', 'os-calendar');
+  const imaging = await booking(page, 'Lab equipment', 'Cell imaging');
+  const kit = await booking(page, 'Lab equipment', 'Microscope kit: Microscope 1 with 2 laptops');
+  const lapse = await booking(page, 'Lab equipment', 'Live-cell time lapse');
+  const [microscope1, microscope2] = [await resourceId(page, 'Microscope 1'), await resourceId(page, 'Microscope 2')];
+  await expect(entry(page, imaging.id)).toHaveCount(1);
+  await expect(entry(page, kit.id)).toHaveCount(1);
+  await expect(entry(page, lapse.id)).toHaveCount(0);
+  await expect(control(page, 'resources')).toHaveText('Resources (1)');
+  await expect(page).toHaveURL(new RegExp(`resources=${microscope1}`));
+
+  await control(page, 'resources').click();
+  await picker(page).locator(`[name="resource"][value="${microscope2}"]`).check();
+  await picker(page).locator(`[name="resource"][value="${microscope1}"]`).uncheck();
+  await expect(entry(page, lapse.id)).toHaveCount(1);
+  await expect(entry(page, imaging.id)).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`resources=${microscope2}(&|$)`));
+
+  // All of them: the kit has Microscope 1 and two laptops, and still shows once.
+  await picker(page).locator('[name="resource-all"]').check();
+  await expect(control(page, 'resources')).toHaveText('Resources');
+  await expect(entry(page, kit.id)).toHaveCount(1);
+  await expect(entry(page, imaging.id)).toHaveCount(1);
+  await expect(entry(page, lapse.id)).toHaveCount(1);
+  await expect(page).toHaveURL(/resources=(&|$)/);
+});
+
+test('with one person picked, another workspace’s booking shows read-only, and as Busy to who may not see it; with two, neither', async ({
+  page,
+  browser,
+}) => {
+  await openPage(page, CALENDAR, 'locale=en', 'Alice', 'os-calendar');
+  const away = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2027-04-26T22:00:00Z',
+    end: '2027-04-28T22:00:00Z',
+    description: 'Calendar: Alice away',
+    status: 'confirmed',
+  });
+  const projects = await workspaceId(page, 'Projects');
+  const alice = await resourceId(page, 'Alice');
+  const query = `workspace=${projects}&locale=en&view=week&date=2027-04-26&resources=${alice}`;
+  await page.goto(`${CALENDAR}?${query}`);
+  await expect(entry(page, away.id).first()).toBeVisible();
+  await expect(entry(page, away.id).first()).toHaveClass(/os-other/);
+  await expect(entry(page, away.id).first()).toContainText('Vacation');
+  await entry(page, away.id).first().click({ button: 'right' });
+  await expect(page.locator('os-calendar').getByRole('menuitem')).toHaveCount(0);
+
+  // Dana may not see Vacation: the same days are Busy for her.
+  const dana = await newPageWindow(browser, 'Dana', CALENDAR, query, 'os-calendar');
+  await expect(dana.locator('os-calendar .b-cal-event-wrap.os-busy').first()).toContainText('Busy');
+  await expect(entry(dana, away.id)).toHaveCount(0);
+
+  // Two people: neither shows, since they would pile up.
+  await control(page, 'resources').click();
+  await picker(page)
+    .locator(`[name="resource"][value="${await resourceId(page, 'Bob')}"]`)
+    .check();
+  await expect(entry(page, away.id)).toHaveCount(0);
+});
+
+test('a private booking shows its label only', async ({ page }) => {
+  await openPage(page, CALENDAR, 'locale=en', 'Chris', 'os-calendar');
+  const vacation = await workspaceId(page, 'Vacation');
+  await page.goto(`${CALENDAR}?workspace=${vacation}&locale=en&view=week&date=2026-12-14`);
+  const absent = page.locator('os-calendar .b-cal-event-wrap.os-private').first();
+  await expect(absent).toHaveText('Absent');
+  await absent.click({ button: 'right' });
+  await expect(page.locator('os-calendar').getByRole('menuitem')).toHaveCount(0);
+});
+
+test('done-when 11: a drag onto a conflict or a resize past the longest booking snaps back with the message; a drag to a free slot saves', async ({
+  page,
+}) => {
+  // Tall enough that the day view shows the evening too: a drag that leaves it would scroll it instead.
+  await page.setViewportSize({ width: 1400, height: 1200 });
+  await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
+  const moved = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: '2027-04-20T08:00:00Z',
+    end: '2027-04-20T09:00:00Z',
+    description: 'Calendar: moved',
+  });
+  await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: '2027-04-20T12:00:00Z',
+    end: '2027-04-20T13:00:00Z',
+    description: 'Calendar: in the way',
+  });
+  await page.reload();
+  const mine = entry(page, moved.id);
+  await expect(mine).toHaveAttribute('aria-label', /10 AM to 11 AM/);
+  await listen(page, 'os-booking-saved');
+  const tuesday = await column(page, '2027-04-20');
+  const hour = tuesday.height / 24;
+
+  // Onto the other booking at 2 PM: refused, and back where it was.
+  let refused = nextWrite(page, 'PATCH');
+  const from = await center(mine);
+  await drag(page, from, { x: from.x, y: from.y + 4 * hour });
+  expect((await refused).status()).toBeGreaterThanOrEqual(400);
+  await expect(toast(page, 'os-calendar').last()).toContainText('Microscope 1');
+  await expect(mine).toHaveAttribute('aria-label', /10 AM to 11 AM/);
+
+  // Its end to 7 PM: nine hours, past the type's eight.
+  refused = nextWrite(page, 'PATCH');
+  const edge = await box(mine);
+  await drag(page, { x: edge.x + edge.width / 2, y: edge.y + edge.height - 3 }, at(tuesday, 19));
+  expect((await refused).status()).toBeGreaterThanOrEqual(400);
+  await expect(mine).toHaveAttribute('aria-label', /10 AM to 11 AM/);
+
+  // To Wednesday at the same time: saved, and still there after a reload.
+  const wednesday = await column(page, '2027-04-21');
+  const saved = nextWrite(page, 'PATCH');
+  const start = await center(mine);
+  await drag(page, start, { x: wednesday.x + wednesday.width / 2, y: start.y });
+  expect((await saved).status()).toBe(200);
+  await expect.poll(async () => (await heard<{ booking: Booking }>(page, 'os-booking-saved')).length).toBe(1);
+  expect(Date.parse((await bookingNow(page, moved.id)).start)).toBe(Date.parse('2027-04-21T08:00:00Z'));
+  await page.reload();
+  const there = await box(entry(page, moved.id));
+  expect(there.x).toBeGreaterThanOrEqual(wednesday.x - 1);
+  expect(there.x).toBeLessThan(wednesday.x + wednesday.width);
+});
+
+test('a drag of a booking that changed meanwhile is refused, and the server’s version shows when it ends', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
+  const meanwhile = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: '2027-04-23T08:00:00Z',
+    end: '2027-04-23T09:00:00Z',
+    description: 'Calendar: changed meanwhile',
+  });
+  await page.reload();
+  const mine = entry(page, meanwhile.id);
+  await expect(mine).toHaveAttribute('aria-label', /10 AM to 11 AM/);
+  const friday = await column(page, '2027-04-23');
+
+  // The drag starts; the booking moves to 3 PM elsewhere, which the calendar holds back while the drag goes on.
+  const from = await center(mine);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 20, { steps: 5 });
+  const elsewhere = await page.request.patch(`/scheduler/v1/bookings/${meanwhile.id}`, {
+    data: { start: '2027-04-23T13:00:00Z', end: '2027-04-23T14:00:00Z' },
+    headers: { 'If-Match': `"${meanwhile.version}"` },
+  });
+  expect(elsewhere.status()).toBe(200);
+  await page.waitForTimeout(1_000);
+  const answer = nextWrite(page, 'PATCH');
+  await page.mouse.move(from.x, at(friday, 12.5).y, { steps: 5 });
+  await page.mouse.up();
+  expect((await answer).status()).toBe(412);
+  await expect(toast(page, 'os-calendar').last()).toBeVisible();
+  await expect(mine).toHaveAttribute('aria-label', /3 PM to 4 PM/, { timeout: SOON });
+});
+
+test('done-when 11: drawing opens the form with Microscope 1 and the drawn times, and saving shows the booking', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
+  const thursday = await column(page, '2027-04-22');
+  await drag(page, at(thursday, 10.1), at(thursday, 10.9));
+  const form = sheetForm(page, 'os-calendar');
+  await expect(form.locator('h2')).toBeVisible();
+  await expect(pick(form, 'Microscope 1')).toBeChecked();
+  await expect(pick(form, 'Microscope 2')).not.toBeChecked();
+  const made = await saveForm(form, 'POST');
+  expect(Date.parse(made.start)).toBe(Date.parse('2027-04-22T08:00:00Z'));
+  expect(Date.parse(made.end)).toBe(Date.parse('2027-04-22T09:00:00Z'));
+  await expect(entry(page, made.id)).toHaveAttribute('aria-label', /10 AM to 11 AM/);
+});
+
+test('done-when 11: in a page 500 px wide it starts as the agenda', async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 800 });
+  await openPage(page, CALENDAR, 'locale=en', 'Bob', 'os-calendar');
+  await expect(control(page, 'view')).toHaveValue('agenda');
+  await expect(page.locator('os-calendar .b-agenda-view')).toBeVisible();
+});
+
+test('vacation days are all-day entries in the workspace’s zone and timed in New York; a drag to another day saves whole days', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, 'locale=en', 'Alice', 'os-calendar');
+  const away = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Bob',
+    start: '2027-04-28T22:00:00Z',
+    end: '2027-04-30T22:00:00Z',
+    description: 'Calendar: Bob away',
+    status: 'confirmed',
+  });
+  const vacation = await workspaceId(page, 'Vacation');
+  await page.goto(`${CALENDAR}?workspace=${vacation}&locale=en&view=week&date=2027-04-26`);
+  const days = entry(page, away.id).first();
+  await expect(days).toHaveAttribute('aria-label', /Thursday 29th April to Friday 30th April\.$/);
+
+  await page.locator('#zone').selectOption('America/New_York');
+  await expect(days).toHaveAttribute('aria-label', /Wednesday 28th April 6:00 PM to Friday 30th April 6:00 PM/);
+
+  await page.locator('#zone').selectOption('');
+  await expect(days).toHaveAttribute('aria-label', /Thursday 29th April to Friday 30th April\.$/);
+  const thursday = await box(page.locator('os-calendar .b-day-view-all-day[data-date="2027-04-29"]'));
+  const wednesday = await box(page.locator('os-calendar .b-day-view-all-day[data-date="2027-04-28"]'));
+  const written = nextWrite(page, 'PATCH');
+  const from = { x: thursday.x + thursday.width / 2, y: (await center(days)).y };
+  await drag(page, from, { x: wednesday.x + wednesday.width / 2, y: from.y });
+  const response = await written;
+  expect(response.status()).toBe(200);
+  const saved = (await response.json()) as Booking;
+  expect(Date.parse(saved.start)).toBe(Date.parse('2027-04-27T22:00:00Z'));
+  expect(Date.parse(saved.end)).toBe(Date.parse('2027-04-29T22:00:00Z'));
+});
