@@ -61,6 +61,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@bryntum/calendar-community':
+        specifier: 8.0.2
+        version: 8.0.2
       '@bryntum/core-community':
         specifier: 8.0.2
         version: 8.0.2
@@ -164,6 +167,10 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@bryntum/calendar-community@8.0.2':
+    resolution: {integrity: sha512-QpOPDkv74EgBs391NTkipjs7lRpA7+nG7IPaTAFVycf9ss7Z6+qgk3vK0aEN9KFL4N6jxqAp4zNl/cAn9Fzkvg==}
+    engines: {node: '>=0.10.0'}
 
   '@bryntum/core-community@8.0.2':
     resolution: {integrity: sha512-DAWZSYAGeHIMARLijJMh/379wn6p4MgTePxbe5e88EliE38kjab69wOw/wDCfeFBF4jFTpIafGmdgWshguIETg==}
@@ -813,6 +820,13 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.9':
     optional: true
+
+  '@bryntum/calendar-community@8.0.2':
+    dependencies:
+      '@bryntum/core-community': 8.0.2
+      '@bryntum/engine-community': 8.0.2
+      '@bryntum/grid-community': 8.0.2
+      '@bryntum/scheduler-community': 8.0.2
 
   '@bryntum/core-community@8.0.2': {}
 

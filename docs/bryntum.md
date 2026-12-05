@@ -15,7 +15,7 @@ paid-tier code; Bryntum is a peer dependency of our TypeScript packages.
 | `@bryntum/core-community` | 8.0.2 | MIT | Widgets, stores, `LocaleManager`, `Toast`, Font Awesome icons |
 | `@bryntum/grid-community` | 8.0.2 | MIT | Grid features, including `Tree` and `TreeColumn` |
 | `@bryntum/engine-community` | 8.0.2 | MIT | Scheduling engine used by the scheduler |
-| `@bryntum/calendar-community` | 8.0.2 | MIT | For the calendar view in M5 |
+| `@bryntum/calendar-community` | 8.0.2 | MIT | `<os-calendar>` (M5 part D): an optional peer dependency, imported only by `@open-scheduler/elements/calendar`. Depends on core, grid, engine and scheduler at the same exact version, so a page with both views has one copy |
 | `@bryntum/*-core`, `@bryntum/*-enterprise` | | Commercial | **Never use.** |
 
 - **Registry:** Bryntum 8 and newer is on the **public npm registry**. Older setups send the `@bryntum` scope to
@@ -435,6 +435,47 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
 
+## Calendar and Grid (M5 part D)
+
+What the part D spike found in 8.0.2 (a throwaway page, both widgets in a shadow root, driven by Playwright):
+
+- **CSS:** Calendar renders the same with `scheduler.css`, `calendar.thin.css` (95 KB) and one theme as with
+  `calendar.css` (457 KB), which repeats the Scheduler's rules. The calendar adds the thin file to what the elements
+  already inline. The theme files of both packages are byte for byte the same.
+- **Calendar's stores are its own** (`EventStore`, `ResourceStore` and `AssignmentStore` are exported by the
+  calendar's package). The models take the same data as the Scheduler's, assignments included.
+- **An event with two assignments shows once** in the day, week and month views.
+- **The async veto works:**
+  - `beforeDragMoveEnd` and `beforeDragResizeEnd` are awaited (`CalendarDrag.js`, `await client.trigger(...)`).
+  - While the promise is open, the entry stays where it was dropped.
+  - `false` puts it back. `true` sets the dates on the real record.
+  - The event has `eventRecord` (the real record, not yet changed), `proxyEventRecord`, `newStartDate` and
+    `newEndDate`. `resourceRecord` is empty outside resource views, which are paid.
+- **Drawing:**
+  - `beforeDragCreateEnd` is awaited too. While its promise is open, the drawn entry stays in the view, though not
+    in the store. `false` removes it.
+  - **`beforeAutoCreate` fires for a drag-create too**: at its start, with `domEvent.type` `mousemove`, and
+    `startDate` equal to `endDate`. Returning `false` there stops the drawing.
+  - A double-click fires it with `dblclick` and a one-hour range (`autoCreate.duration`). So we veto only
+    `dblclick`, and open our form instead.
+- **All-day entries:** dragging one gives local midnights, with the end exclusive, and keeps `allDay`.
+- **`dateRangeChange` fires on the first render.** The ranges are week-aligned from the locale's `weekStartDay`:
+  - week: 7 days;
+  - month: 6 weeks;
+  - year: 54 weeks, under the 400-day limit;
+  - agenda with `range: 'month'`: the calendar month (the default `range` is `year`).
+- **The event tooltip opens on a click** by default (`showOn: 'click'`). We set `showOn: 'hover'`, as on the
+  timeline.
+- **`eventMenu`:** items set to `false` don't show. `processItems` returning `false` shows no menu.
+- **`tbar: null`** removes Calendar's own toolbar (navigation and mode picker); ours takes its place.
+- **Grid:**
+  - `sort: 'start'` sorts at first. `filterBar`'s fields can use a `filterable` function, and combine with our own
+    store filter, which has its own id. Clearing a field leaves ours.
+  - `cellMenu` shows only our items when Grid's own (`removeRow`, `cut`, `copy`, `paste`) are `false`.
+  - The header menu has Columns, which is the column picker, plus hide, resize and sort.
+  - **Store filters don't apply to rows added or changed later**, unless the store has `reapplyFilterOnAdd` and
+    `reapplyFilterOnUpdate`, as on the Scheduler.
+
 ## Where to look things up
 
 - API docs: <https://bryntum.com/docs/> (for example
@@ -469,3 +510,4 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
 | 2026-12-05 | 8.0.2 | M5 part A: `eventEdit: false` with drawing and double clicks opening our form from `eventAutoCreated`, our Edit menu item, the provisional event removed on close; `DateField` and `TimeField` in the form (labels, steps, read-only) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a `DateField` drops attributes set on its input when its value changes (we use `ariaLabel`); a removed bar fades for ~200 ms and takes no drag meanwhile; a double click's start is floored to the resolution |
 | 2026-12-05 | 8.0.2 | M5 part C spike: a tree store's `filterBy` with matches deep in it; `reapplyFilterOnAdd`/`reapplyFilterOnUpdate` on add, update and a data load; the event store during a drag and an aborted drag; a year preset with week and day bottom rows, `mainHeaderLevel`, tick widths of 3 and 10 px; `hourAndDay` for a day; `infiniteScroll` switched off and on at runtime | A throwaway Vitest file under happy-dom (stores only, with a `matchMedia` stub); Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as above.** Ancestors of a match stay; the flags reapply on add, update and load; no store change mid-drag; the year needs a day row and `mainHeaderLevel: 0` for 365 day ticks from January 1 |
 | 2026-12-05 | 8.0.2 | M5 part C: regrouping with `resourceStore.loadDataAsync`; the filter reapplied after live changes; filtered-out records in `getById`, `allRecords` and `traverse`; `expandAll`/`collapseAll`; a live move of a booking to another resource | Playwright against the demo host (`globalThis.bryntum.query`) and the end-to-end suite, headless Chromium | **All pass.** Found: `removeUnassignedEvent` removed a booking moved to another resource in other windows when its stale assignment went first (since M3); adding the new one first throws `Duplicate assignment` after a drag (the review found it), so the flag is off while a bar's rows change |
+| 2026-12-05 | 8.0.2 | M5 part D spike: Calendar Community in a shadow root with thin and full CSS; day, week, month, year and agenda (`range: 'month'`); async `beforeDragMoveEnd`, `beforeDragResizeEnd` and `beforeDragCreateEnd`; `beforeAutoCreate` from a drag and a double-click; an event with two assignments; all-day drags; `eventMenu`, `eventTooltip`; Grid Community's `sort`, `filterBar` with `filterable` functions beside a store filter, `cellMenu`, the header menu, filters on added and changed rows | Throwaway page built with Vite from the installed packages, headless Chromium (Playwright 1.65) | **All as in "Calendar and Grid (M5 part D)".** Found: `beforeAutoCreate` also starts a drag-create, and vetoing it stops drawing; Calendar's tooltip shows on click; Grid's filters skip added and changed rows unless told to reapply |

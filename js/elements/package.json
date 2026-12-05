@@ -29,11 +29,18 @@
     "@open-scheduler/core": "workspace:*"
   },
   "peerDependencies": {
+    "@bryntum/calendar-community": "8.0.2",
     "@bryntum/core-community": "8.0.2",
     "@bryntum/grid-community": "8.0.2",
     "@bryntum/scheduler-community": "8.0.2"
   },
+  "peerDependenciesMeta": {
+    "@bryntum/calendar-community": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@bryntum/calendar-community": "8.0.2",
     "@bryntum/core-community": "8.0.2",
     "@bryntum/grid-community": "8.0.2",
     "@bryntum/scheduler-community": "8.0.2",
