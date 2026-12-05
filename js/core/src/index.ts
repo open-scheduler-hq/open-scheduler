@@ -55,11 +55,14 @@ export {
   type LiveChange,
   type LoadOptions,
   type MoveChange,
+  makerAllowed,
   type RemoveResult,
   type StatusAction,
   type StatusResult,
+  seesPrivate,
   TimelineController,
   type TimelineControllerOptions,
+  type VersionOption,
   type WriteOptions,
 } from './timeline/controller';
 export {

@@ -14,6 +14,7 @@ import {
   openForm,
   saveForm,
   sheet,
+  sheetForm,
   showWorkspace,
   treeRows,
   VACATION_ROWS,
@@ -125,4 +126,66 @@ test('Edit in the menu opens the form too, and Escape closes it without saving',
   await expect(sheet(page)).toHaveCount(0);
   const reread = await page.request.get(`/scheduler/v1/bookings/${imaging.id}`);
   expect(((await reread.json()) as Booking).description).toBe('Opened from the menu');
+});
+
+test('in the dialog, Escape closes an open date picker and not the form, and Enter in the search saves nothing', async ({
+  page,
+}) => {
+  await open(page, LATER_WEEK);
+  const session = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 2',
+    start: '2027-01-20T08:00:00Z', // Wednesday 9:00 to 10:00 in Berlin
+    end: '2027-01-20T09:00:00Z',
+    description: 'Keys only',
+  });
+  await page.reload();
+  await expect(treeRows(page).first()).toBeVisible();
+  const form = await openForm(page, await bar(page, session, 'Microscope 2'));
+  await formField(form, 'description').fill('Typed, not saved');
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (['POST', 'PATCH'].includes(request.method()) && !url.searchParams.has('dry_run')) writes.push(url.pathname);
+  });
+
+  const start = when(form, 'start');
+  await start.date.focus();
+  await start.date.press('ArrowDown'); // the calendar opens from the keyboard
+  const field = form.locator('.osf-time[data-edge="start"] .osf-date');
+  await expect(field).toHaveClass(/\bb-open\b/);
+  await page.keyboard.press('Escape');
+  await expect(field).not.toHaveClass(/\bb-open\b/);
+  await expect(sheet(page)).toHaveCount(1); // the form stays, with what was typed
+  await expect(formField(form, 'description')).toHaveValue('Typed, not saved');
+
+  const search = form.getByRole('searchbox');
+  await search.fill('Micro');
+  await search.press('Enter');
+  await page.waitForTimeout(500); // a save would have gone out by now
+  expect(writes).toEqual([]);
+  await expect(sheet(page)).toHaveCount(1);
+  await expect(formField(form, 'description')).toHaveValue('Typed, not saved');
+});
+
+test('Enter on a focused bar opens its form', async ({ page }) => {
+  await open(page, LATER_WEEK);
+  const session = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: '2027-01-21T08:00:00Z', // Thursday 9:00 to 10:00 in Berlin
+    end: '2027-01-21T09:00:00Z',
+    description: 'Opened from the keyboard',
+  });
+  await page.reload();
+  await expect(treeRows(page).first()).toBeVisible();
+  await (await bar(page, session, 'Microscope 1')).click(); // selects it and gives it the focus
+  await expect(sheet(page)).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  const form = sheetForm(page);
+  await expect(formField(form, 'description')).toHaveValue('Opened from the keyboard');
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
 });

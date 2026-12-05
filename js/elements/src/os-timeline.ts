@@ -512,6 +512,8 @@ export class OsTimeline extends HTMLElement {
       // A drawn or double-clicked bar stays while the form for its booking is open (M5 spec §6).
       eventAutoCreated: this.#onCreated,
       eventDblClick: ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord),
+      // Enter on a focused bar opens it too: with Bryntum's editor off, nothing else does (docs/bryntum.md).
+      eventKeyDown: this.#onBarKey,
       beforeEventDelete: this.#onDelete,
       visibleDateRangeChange: this.#onRange,
       // A drag or resize snaps to its booking's type; afterwards, and for drawing, the finest grid applies.
@@ -927,6 +929,14 @@ export class OsTimeline extends HTMLElement {
     const [type] = this.#controller?.bookingTypes ?? [];
     if (type) record.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color });
   }
+
+  #onBarKey = ({ eventRecords, event }: { eventRecords: EventModel[]; event: KeyboardEvent }): void => {
+    if (event.key !== 'Enter' || event.defaultPrevented) return;
+    const record = this.#scheduler?.resolveEventRecord(event) ?? eventRecords[0]; // the focused bar, else the selected
+    if (!record) return;
+    event.preventDefault();
+    this.#openBooking(record);
+  };
 
   /** Drawing starts: what follows is a drawn range, not a double click. */
   #onDrawStart = (): void => {

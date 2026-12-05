@@ -188,6 +188,61 @@ describe('TimelineController', () => {
     });
   });
 
+  it('gives a booking made since the same rights in its timeline, with view_private where its type has private fields', async () => {
+    const data = timeline();
+    const [type] = data.booking_types;
+    if (!type) throw new Error('no type');
+    const PRIVATE_TYPE = `${TYPE.slice(0, -2)}b2`;
+    data.booking_types.push({
+      ...type,
+      id: PRIVATE_TYPE,
+      name: 'Sick leave',
+      field_defs: [{ key: 'note', label: 'Note', type: 'text', required: false, private: true, settings: {} }],
+    } as never);
+    const server = fakeFetch(async (request) =>
+      request.url.includes('/timeline')
+        ? jsonResponse(data)
+        : written(booking({ ...(await request.json()), id: 'made-since', version: 1 })),
+    );
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO);
+    const input = { start: '2026-12-14T09:00:00Z', end: '2026-12-14T10:00:00Z', resources: [{ resource_id: R1 }] };
+    expect((await controller.create({ ...input, booking_type_id: PRIVATE_TYPE })).ok).toBe(true);
+    const made = ['update', 'delete', 'cancel', 'view_private'];
+    expect(controller.timeline?.allowed['made-since']).toEqual(made); // the form reads its rights from here
+    expect(controller.rowsFor(booking({ id: 'made-since', booking_type_id: PRIVATE_TYPE })).event).toMatchObject({
+      allowed: made,
+    });
+    expect(controller.rowsFor(booking({ id: 'made-elsewhere' })).event).toMatchObject({
+      allowed: ['update', 'delete', 'cancel'], // no private fields: nothing to see
+    });
+  });
+
+  it('gives no view_private to a maker whose host hides private fields: the answer leaves out the value sent', async () => {
+    const data = timeline();
+    const [type] = data.booking_types;
+    if (!type) throw new Error('no type');
+    const PRIVATE_TYPE = `${TYPE.slice(0, -2)}b2`;
+    data.booking_types.push({
+      ...type,
+      id: PRIVATE_TYPE,
+      field_defs: [{ key: 'note', label: 'Note', type: 'text', required: false, private: true, settings: {} }],
+    } as never);
+    const server = fakeFetch(async (request) => {
+      if (request.url.includes('/timeline')) return jsonResponse(data);
+      const sent = await request.json();
+      return written(booking({ ...sent, fields: {}, id: 'made-since', version: 1 })); // the host's privacy at work
+    });
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO);
+    const input = { start: '2026-12-14T09:00:00Z', end: '2026-12-14T10:00:00Z', resources: [{ resource_id: R1 }] };
+    const made = await controller.create({ ...input, booking_type_id: PRIVATE_TYPE, fields: { note: 'Secret' } });
+    expect(made.ok).toBe(true);
+    expect(controller.timeline?.allowed['made-since']).toEqual(['update', 'delete', 'cancel']);
+  });
+
   it('gives the rows of one booking, for updating the stores after an edit', async () => {
     const { controller } = await loaded(() => jsonResponse({}));
     const rows = controller.rowsFor(booking({ resources: [{ resource_id: R3, amount: null }] }));

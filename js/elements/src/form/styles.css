@@ -112,6 +112,11 @@
   gap: 6px;
 }
 
+.osf-confirm {
+  display: grid;
+  gap: 4px;
+}
+
 .osf-fields {
   display: grid;
   gap: 12px;

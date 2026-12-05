@@ -301,6 +301,57 @@ describe('custom fields', () => {
     const model = await editing(['update', 'view_private']);
     expect(model.fieldDefs.map((field) => field.key)).toEqual(['reason', 'note']);
   });
+
+  it('keeps showing and sending a new booking’s private fields once saved: its maker may see them', async () => {
+    const { controller } = serving(formRead(), (request) =>
+      request.method === 'POST' && !new URL(request.url).searchParams.has('dry_run')
+        ? json(
+            {
+              ...storedBooking({ id: 'b-new', version: 1, booking_type_id: LEAVE, fields: { reason: 'Doctor' } }),
+              warnings: [],
+              usage: [],
+            },
+            201,
+          )
+        : undefined,
+    );
+    const model = new FormModel({
+      controller,
+      timeline: formRead(),
+      init: { bookingTypeId: LEAVE, resources: [{ resourceId: ANA }] },
+      now: NOW,
+    });
+    await model.load();
+    model.setField('reason', 'Doctor');
+    await model.save();
+    expect(model.allowed).toContain('view_private');
+    expect(model.fieldDefs.map((field) => field.key)).toEqual(['reason', 'note']);
+    model.setField('note', 'Back on Monday');
+    expect(changedFields(model)).toStrictEqual({ reason: 'Doctor', note: 'Back on Monday' }); // the reason isn't erased
+  });
+});
+
+describe('a host that hides private fields from their maker', () => {
+  it('leaves them alone once saved, when the answer leaves out the value sent', async () => {
+    const { controller } = serving(formRead(), (request) =>
+      request.method === 'POST' && !new URL(request.url).searchParams.has('dry_run')
+        ? json({ ...storedBooking({ id: 'b-new', booking_type_id: LEAVE, fields: {} }), warnings: [], usage: [] }, 201)
+        : undefined,
+    );
+    const model = new FormModel({
+      controller,
+      timeline: formRead(),
+      init: { bookingTypeId: LEAVE, resources: [{ resourceId: ANA }] },
+      now: NOW,
+    });
+    await model.load();
+    model.setField('reason', 'Doctor');
+    await model.save();
+    expect(model.allowed).not.toContain('view_private');
+    expect(model.fieldDefs.map((field) => field.key)).toEqual(['note']); // the server keeps what it hides
+    model.setField('note', 'Back on Monday');
+    expect(changedFields(model)).toStrictEqual({ note: 'Back on Monday' });
+  });
 });
 
 function changedFields(model: FormModel): unknown {
@@ -422,6 +473,50 @@ describe('someone else changed it (412, spec §4.4)', () => {
       (request) => request.method === 'PATCH' && !new URL(request.url).searchParams.has('dry_run'),
     );
     expect(sent.map((request) => request.headers.get('if-match'))).toEqual(['"3"', '"5"']);
+  });
+});
+
+describe('someone else changed it, for the status buttons and Delete', () => {
+  const stale = () =>
+    json({ status: 412, title: 'Precondition Failed', code: 'version_mismatch', detail: 'x', params: {} }, 412);
+
+  it('sends the version the form shows, and a 412 loads the new one as Save does', async () => {
+    const theirs = storedBooking({ version: 5, description: 'Their text' });
+    const sent: (string | null)[] = [];
+    const { controller } = serving(formRead(), (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path.endsWith(`/v1/bookings/${B1}`)) return json(theirs);
+      if (request.method !== 'POST' || !path.endsWith('/cancel')) return undefined;
+      sent.push(request.headers.get('if-match'));
+      return sent.length === 1 ? stale() : json(storedBooking({ version: 6, status: 'cancelled' }));
+    });
+    const model = new FormModel({ controller, timeline: formRead(), init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    const first = await model.act('cancel');
+    expect(first.ok).toBe(false);
+    expect(model.saveProblem?.code).toBe('ui.form.changed_elsewhere');
+    expect(model.stored?.version).toBe(5); // their version, shown
+    expect((await model.act('cancel')).ok).toBe(true);
+    expect(sent).toEqual(['"3"', '"5"']); // not the version the view loaded, again and again
+  });
+
+  it('deletes against the version the form shows after a 412 on save', async () => {
+    const theirs = storedBooking({ version: 5, description: 'Their text' });
+    const deletes: (string | null)[] = [];
+    const { controller } = serving(formRead(), (request) => {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname.endsWith(`/v1/bookings/${B1}`)) return json(theirs);
+      if (request.method === 'PATCH' && !url.searchParams.has('dry_run')) return stale();
+      if (request.method !== 'DELETE') return undefined;
+      deletes.push(request.headers.get('if-match'));
+      return new Response(null, { status: 204 });
+    });
+    const model = new FormModel({ controller, timeline: formRead(), init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    model.setDescription('Mine');
+    expect((await model.save()).ok).toBe(false);
+    expect((await model.remove()).ok).toBe(true);
+    expect(deletes).toEqual(['"5"']);
   });
 });
 

@@ -118,6 +118,9 @@ times). With the feature off:
   closing it unsaved removes the event.
 - **A double click's start** is the pointer's time floored to the time axis resolution (`autoCreate.snapType`), so a
   click a pixel before the hour starts at the hour before. At 100 px a day an hour is 4 px: tests click at half past.
+- **Enter on a focused bar** does nothing by itself: `EventNavigation` calls `onEventEnterKey`, which only
+  `EventEdit` chains. We listen to `eventKeyDown` (fired for keys while bars are selected; a click selects and focuses
+  a bar) and open the form for `resolveEventRecord(event)`, the focused bar.
 - **The event menu's `editEvent` item** comes from `EventEdit`, so it goes too; we add our own (`editBooking`) in
   `eventMenu.items`, with an `onItem` handler, and hide it where the user may not update. `eventDblClick` opens the
   form on a bar.
@@ -361,7 +364,11 @@ to drive:
 - **Floating parts** (the date picker, a combo's list) go to a `.b-float-root` Bryntum creates inside the widget's own
   shadow root, not in `document.body`. So they're in the dialog's top layer, above it, and take clicks; nothing needs
   `floatRoot` or `rootElement`.
-- **Escape** closes an open picker and not the `<dialog>`.
+- **Escape** closes an open picker and not the `<dialog>`, when the picker has the focus (opened from its trigger).
+  Opened from the keyboard (ArrowDown in the field), the focus stays in the field, and the Escape reaches the
+  `<dialog>`, which closes. The form therefore catches Escape in the capture phase on its shadow root while a field
+  has `b-open` (its picker is showing), calls `hidePicker()` and prevents the default; Chromium then fires no
+  `cancel` on the dialog.
 - **Widgets added and destroyed** (the custom fields when the type changes) leave nothing behind in Bryntum's widget
   registry.
 - **A multi-select `Combo`** (chip view) opens from its trigger (`.b-icon-picker`), not from a click in its input.

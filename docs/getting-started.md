@@ -1831,7 +1831,8 @@ never put a token in an attribute. Each dispatches DOM events that bubble out of
 <os-booking-form api-base="/scheduler" workspace="WORKSPACE-ID" booking="BOOKING-ID"></os-booking-form>
 ```
 
-`<os-timeline>` opens the same form in a dialog. A double click on a bar, or Edit in its menu, opens that booking.
+`<os-timeline>` opens the same form in a dialog. A double click on a bar, Enter on a focused bar, or Edit in its menu,
+opens that booking.
 Drawing a bar, or a double click on an empty spot, opens a new booking with that resource and time; closing the form
 without saving takes the drawn bar away again. While the form is open, live changes to its booking wait, and the
 timeline's `os-booking-saved` and `os-booking-deleted` come from what the form saved.

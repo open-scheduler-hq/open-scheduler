@@ -326,6 +326,10 @@ test('a planner who may not see private fields edits a booking without them, and
     await expect(formField(fresh, 'save')).toBeDisabled(); // the cost center is required
     await fresh.locator('.osf-field[data-key="cost_center"] input').fill('CC-9');
     const created = await saveForm(fresh, 'POST');
+    // Saved, the form edits it: its maker still sees the private field, so a second save keeps it.
+    await expect(fresh.locator('.osf-field[data-key="cost_center"] input')).toHaveValue('CC-9');
+    await formField(fresh, 'description').fill('A new audit, second floor');
+    await saveForm(fresh, 'PATCH');
 
     await signInAs(api, 'alice');
     const kept = await json<Stored>(api.get(`/scheduler/v1/bookings/${audit.id}`));
@@ -367,4 +371,48 @@ test('in another time zone, a vacation shows the workspace’s days and saves it
   await expect(end.date).toHaveAttribute('aria-label', 'End'); // its label stays when its value changes
   const saved = await saveForm(form, 'PATCH');
   expect(instants(saved)).toEqual(['2027-03-24T23:00:00.000Z', '2027-03-29T22:00:00.000Z']);
+});
+
+test('an approver who may not approve their own booking sees the refusal under "Confirm now"', async ({ page }) => {
+  await open(page, THIS_WEEK); // as Alice, the owner
+  const api = page.request;
+  const approver = (await items<{ id: string; preset: string | null }>(page, 'roles?limit=100')).find(
+    (role) => role.preset === 'approver', // may approve others' bookings, not their own
+  );
+  if (!approver) throw new Error('no approver preset');
+  const assignment = await json<{ id: string }>(
+    api.post('/scheduler/v1/role-assignments', {
+      data: {
+        role_id: approver.id,
+        principal: { kind: 'user', id: 'bob' },
+        workspace_id: await workspaceId(page, 'Vacation'),
+      },
+    }),
+    201,
+  );
+  try {
+    expect((await api.post('/demo/logout')).status()).toBe(204);
+    await open(page, week('2027-04-12'), 'Bob');
+    await showWorkspace(page, 'Vacation', VACATION_ROWS);
+    const monday = await dayStart(page, 'Mo 12');
+    const y = (await center(await row(page, 'Bob'))).y;
+    await drag(page, { x: monday + 3 * HOUR, y }, { x: monday + 21 * HOUR, y });
+    const form = sheetForm(page);
+    await expect(formField(form, 'save')).toHaveText('Send request');
+    const checked = page.waitForResponse((response) => response.url().includes('dry_run'));
+    await formField(form, 'confirm').check();
+    expect((await checked).status()).toBe(403);
+    const refusal = form.locator('.osf-confirm .osf-error');
+    await expect(refusal).toHaveText(/permission/);
+    await expect(formField(form, 'confirm')).toHaveAttribute('aria-invalid', 'true');
+    const described = await formField(form, 'confirm').getAttribute('aria-describedby');
+    expect(described).toBe(await refusal.getAttribute('id')); // read out with the checkbox
+    await expect(formLines(form)).toHaveCount(0); // not among the other lines
+    await formField(form, 'confirm').uncheck();
+    await expect(refusal).toBeHidden();
+    await formField(form, 'close').click();
+  } finally {
+    await signInAs(api, 'alice');
+    expect((await api.delete(`/scheduler/v1/role-assignments/${assignment.id}`)).status()).toBe(204);
+  }
 });

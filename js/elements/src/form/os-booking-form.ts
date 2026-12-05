@@ -128,6 +128,18 @@ export class OsBookingForm extends HTMLElement {
       void this.#save();
     });
     this.#root.append(this.#frame);
+    // Escape with a picker open closes the picker only. Caught before Bryntum's field sees it, and kept from the
+    // dialog the form may sit in: a picker opened from the keyboard keeps the focus in its field, and the dialog would
+    // close on that Escape (docs/bryntum.md).
+    this.#root.addEventListener(
+      'keydown',
+      (event) => {
+        if (!(event instanceof KeyboardEvent) || event.key !== 'Escape' || !this.#view?.closePicker()) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      { capture: true },
+    );
   }
 
   /** Extra request headers, e.g. `() => ({ Authorization: 'Bearer …' })`. Never put tokens in attributes. */
@@ -402,13 +414,24 @@ class FormView {
   #amountKey = '';
   readonly #times: HTMLFieldSetElement;
   #rows: TimeRow[] = [];
+
+  /** Closes a date or time picker that's open; whether one was. */
+  closePicker(): boolean {
+    const open = this.#rows
+      .flatMap((row): (DateField | TimeField)[] => [row.date, ...(row.time ? [row.time] : [])])
+      .find((field) => field.element.classList.contains('b-open'));
+    open?.hidePicker();
+    return open !== undefined;
+  }
   #granularity: Granularity | undefined;
   readonly #zoneNote: HTMLParagraphElement;
   readonly #forField: HTMLLabelElement;
   readonly #for: HTMLSelectElement;
   #forKey = '';
-  readonly #confirmField: HTMLLabelElement;
+  readonly #confirmField: HTMLDivElement;
   readonly #confirm: HTMLInputElement;
+  /** A 403 while "Confirm now" is ticked: the user may not confirm this booking (spec §4.3 item 5). */
+  readonly #confirmError: HTMLParagraphElement;
   readonly #fields: HTMLDivElement;
   #slots: FieldSlot[] = [];
   #fieldsKey = '';
@@ -453,6 +476,9 @@ class FormView {
     this.#search.placeholder = t('ui.form.search');
     this.#search.setAttribute('aria-label', t('ui.form.search'));
     this.#search.addEventListener('input', () => this.#filter());
+    this.#search.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') event.preventDefault(); // it filters as you type; Enter never saves from here
+    });
     this.#list = this.#el('div', 'osf-list');
     this.#list.setAttribute('role', 'group');
     this.#list.setAttribute('aria-label', t('ui.form.resources'));
@@ -472,14 +498,20 @@ class FormView {
     });
     this.#forField.append(this.#for);
 
-    this.#confirmField = this.#el('label', 'osf-check');
+    this.#confirmField = this.#el('div', 'osf-confirm');
+    const confirmLabel = this.#el('label', 'osf-check');
     this.#confirm = this.#el('input');
     this.#confirm.type = 'checkbox';
     this.#confirm.name = 'confirm';
     this.#confirm.addEventListener('change', () => model.setConfirm(this.#confirm.checked));
     const confirmText = this.#el('span');
     confirmText.textContent = t('ui.form.confirm_now');
-    this.#confirmField.append(this.#confirm, confirmText);
+    confirmLabel.append(this.#confirm, confirmText);
+    this.#confirmError = this.#el('p', 'osf-error');
+    this.#confirmError.id = 'osf-confirm-error';
+    this.#confirmError.hidden = true;
+    this.#confirm.setAttribute('aria-describedby', this.#confirmError.id);
+    this.#confirmField.append(confirmLabel, this.#confirmError);
 
     this.#fields = this.#el('div', 'osf-fields');
 
@@ -930,7 +962,15 @@ class FormView {
     });
     const byField = new Map<string, string[]>();
     const shown: HTMLParagraphElement[] = [];
+    // A 403 while "Confirm now" is ticked says the user may not confirm: it shows under the checkbox.
+    const refusal = problem ?? (model.check && !model.check.ok ? model.check.problem : undefined);
+    const confirmRefused = model.showConfirm && model.draft.confirm && refusal?.status === 403;
+    const confirmTexts: string[] = [];
     for (const line of lines) {
+      if (confirmRefused) {
+        confirmTexts.push(line.text);
+        continue;
+      }
       if (line.field !== undefined && model.fieldDefs.some((def) => def.key === line.field)) {
         byField.set(line.field, [...(byField.get(line.field) ?? []), line.text]);
         continue;
@@ -943,6 +983,10 @@ class FormView {
       shown.push(paragraph);
     }
     this.#lines.replaceChildren(...shown);
+    this.#confirmError.hidden = confirmTexts.length === 0;
+    this.#confirmError.textContent = confirmTexts.join('\n');
+    if (confirmRefused) this.#confirm.setAttribute('aria-invalid', 'true');
+    else this.#confirm.removeAttribute('aria-invalid');
     for (const row of this.#fields.querySelectorAll<HTMLElement>('.osf-field')) {
       const error = row.querySelector<HTMLParagraphElement>(':scope > .osf-error');
       if (!error) continue;

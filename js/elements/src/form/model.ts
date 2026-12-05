@@ -21,6 +21,7 @@ import {
   gridOf,
   isComplete,
   localProblem,
+  makerAllowed,
   networkProblem,
   newDraft,
   type PickerValue,
@@ -35,6 +36,7 @@ import {
   rebaseDraft,
   type StatusAction,
   type StatusResult,
+  seesPrivate,
   storedDraft,
   switchType,
   type Timeline,
@@ -49,12 +51,6 @@ import { allOverridable } from './feedback';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-
-/**
- * What the user may do with a booking the form just made, until a load asks the server: what the ready-made
- * permission model gives its maker (M3 spec §3.3), as the controller assumes too.
- */
-const MADE_HERE: readonly BookingAction[] = ['update', 'delete', 'cancel'];
 
 /** A button of the form besides Save and Close (spec §4.6). */
 export type FormAction = StatusAction | 'delete';
@@ -532,6 +528,7 @@ export class FormModel {
     this.#checks.cancel();
     this.checking = false;
     const stored = this.stored;
+    const sentFields = this.draft.fields;
     const sending = this.#send({});
     this.saving = true;
     this.#changed();
@@ -541,7 +538,8 @@ export class FormModel {
       this.#show(storedOf(result.booking));
       if (!stored) {
         this.#inRead = true;
-        this.allowed = MADE_HERE;
+        // As the controller records it: its maker sees its private fields, unless the answer hides what was sent.
+        this.allowed = makerAllowed(this.type, seesPrivate(this.type, sentFields, result.booking.fields));
       }
     } else if (stored && result.problem.status === 412) {
       this.saveProblem = await this.#rebase(stored);
@@ -586,13 +584,13 @@ export class FormModel {
     this.checking = false;
     this.saving = true;
     this.#changed();
-    const result = await this.controller[action](stored.id, comment);
+    const result = await this.controller[action](stored.id, comment, { version: stored.version });
     this.saving = false;
     if (result.ok) {
       this.#show(result.booking);
       if (!result.shown) this.#inRead = false; // declined or cancelled: only shown now
     } else {
-      this.saveProblem = result.problem;
+      await this.#failed(stored, result.problem);
     }
     this.#changed();
     return result;
@@ -605,17 +603,27 @@ export class FormModel {
     this.checking = false;
     this.saving = true;
     this.#changed();
-    const result = await this.controller.remove(stored.id);
+    const result = await this.controller.remove(stored.id, { version: stored.version });
     this.saving = false;
     if (result.ok) {
       this.deleted = true;
       this.check = undefined;
       this.saveProblem = undefined;
     } else {
-      this.saveProblem = result.problem;
+      await this.#failed(stored, result.problem);
     }
     this.#changed();
     return result;
+  }
+
+  /** A status change or delete refused: on 412, the other version is loaded with the input on top, as for Save. */
+  async #failed(stored: Booking, problem: Problem): Promise<void> {
+    if (problem.status !== 412) {
+      this.saveProblem = problem;
+      return;
+    }
+    this.saveProblem = await this.#rebase(stored);
+    this.#recheck();
   }
 
   #editing(): Booking {

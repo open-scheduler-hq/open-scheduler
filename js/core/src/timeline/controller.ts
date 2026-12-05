@@ -63,6 +63,13 @@ export interface WriteOptions {
    */
   version?: number;
 }
+/**
+ * A status change's or a delete's If-Match: the version the user saw, e.g. in a form. Without it, the last version the
+ * controller has seen.
+ */
+export interface VersionOption {
+  version?: number;
+}
 /** `shown`: the booking still shows on the timeline (requested or confirmed); if not, the view removes it. */
 export type StatusResult = { ok: true; booking: Booking; shown: boolean } | Failure;
 
@@ -106,10 +113,30 @@ const WIDEST_GAP_MS = 26 * HOUR_MS;
 /** The longest window the server gives a timeline for (`time.window_too_large`). */
 const MAX_WINDOW_MS = 400 * 24 * HOUR_MS;
 /**
- * What the user may do with a booking made since the last load, until the next load asks the server: what the
- * ready-made permission model gives whoever made it (M3 spec §3.3). Approving it needs more, so it waits for that load.
+ * What the user may do with a booking they made, until a load asks the server: what the ready-made permission model
+ * gives its maker (M3 spec §3.3), who is involved, so may see its private fields (`view_private`, listed only where its
+ * type has some, as the server does) unless `sees` says the host hides them (`seesPrivate`). Approving it needs more,
+ * so it waits for that load.
  */
-const MADE_SINCE: readonly BookingAction[] = ['update', 'delete', 'cancel'];
+export function makerAllowed(type: Pick<BookingType, 'field_defs'> | undefined, sees = true): BookingAction[] {
+  const made: BookingAction[] = ['update', 'delete', 'cancel'];
+  const hasPrivate = (type?.field_defs ?? []).some((def) => def.private === true);
+  return hasPrivate && sees ? [...made, 'view_private'] : made;
+}
+
+/**
+ * Whether the maker of a booking sees its private fields, from the write's answer: every answer leaves out the private
+ * values its user may not see (M3 spec §4.6), so a value `sent` that `answered` lacks means the host hides them.
+ */
+export function seesPrivate(
+  type: Pick<BookingType, 'field_defs'> | undefined,
+  sent: Readonly<Record<string, unknown>> | undefined,
+  answered: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+  return (type?.field_defs ?? [])
+    .filter((def) => def.private === true)
+    .every((def) => sent?.[def.key] === undefined || sent[def.key] === null || Object.hasOwn(answered ?? {}, def.key));
+}
 
 interface Answer<T> {
   data?: T;
@@ -307,7 +334,10 @@ export class TimelineController {
     return {
       ...timeline,
       bookings: [...this.#bookings.values()],
-      allowed: Object.fromEntries([...this.#allowed].map(([id, allowed]) => [id, [...allowed]])),
+      // A booking made since the load has no entry yet: its maker's, as `rowsFor` gives it.
+      allowed: Object.fromEntries(
+        [...this.#bookings.values()].map((booking) => [booking.id, [...this.#allowedFor(booking)]]),
+      ),
       private_bookings: [...this.#privates.values()],
       others: others.map(({ booking }) => booking),
       other_booking_types: uniqueById([
@@ -479,8 +509,12 @@ export class TimelineController {
    * user may do with it (for one made since: what its maker may do).
    */
   rowsFor(booking: Booking): BookingRows {
-    const allowed = this.#allowed.get(booking.id) ?? MADE_SINCE;
-    return bookingRows(booking, this.#types.get(booking.booking_type_id), allowed, this.zone);
+    return bookingRows(booking, this.#types.get(booking.booking_type_id), this.#allowedFor(booking), this.zone);
+  }
+
+  /** What the last load or live op said the user may do with `booking`; for one made since, what its maker may. */
+  #allowedFor(booking: Booking): readonly BookingAction[] {
+    return this.#allowed.get(booking.id) ?? makerAllowed(this.#types.get(booking.booking_type_id));
   }
 
   async create(input: BookingInput, options: WriteOptions = {}): Promise<EditResult> {
@@ -488,13 +522,18 @@ export class TimelineController {
       return failure(localProblem('booking.duplicate_resource'));
     }
     const { dryRun = false, signal } = options;
-    return this.#write(dryRun, () =>
+    const result = await this.#write(dryRun, () =>
       this.client.POST('/v1/bookings', {
         params: { query: dryRun ? { dry_run: true } : {} },
         body: input,
         ...(signal ? { signal } : {}),
       }),
     );
+    if (result.ok && !dryRun) {
+      const type = this.#types.get(result.booking.booking_type_id);
+      this.#allowed.set(result.booking.id, makerAllowed(type, seesPrivate(type, input.fields, result.booking.fields)));
+    }
+    return result;
   }
 
   async update(id: string, patch: BookingPatch, options: WriteOptions = {}): Promise<EditResult> {
@@ -581,11 +620,12 @@ export class TimelineController {
     return this.fromDisplay(shown);
   }
 
-  async remove(id: string): Promise<RemoveResult> {
+  /** Deletes a booking; `version`: the one the user saw, e.g. in a form (else the last one this controller saw). */
+  async remove(id: string, options: VersionOption = {}): Promise<RemoveResult> {
     let answer: Answer<unknown>;
     try {
       answer = await this.client.DELETE('/v1/bookings/{booking_id}', {
-        params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)?.version) },
+        params: { path: { booking_id: id }, header: ifMatch(options.version ?? this.#bookings.get(id)?.version) },
       });
     } catch (error) {
       return failure(networkProblem(error));
@@ -596,28 +636,28 @@ export class TimelineController {
   }
 
   /** `requested` → `confirmed` (M2 spec §5.2); the comment goes into the booking's history. */
-  approve(id: string, comment?: string): Promise<StatusResult> {
-    return this.#act('approve', id, comment);
+  approve(id: string, comment?: string, options: VersionOption = {}): Promise<StatusResult> {
+    return this.#act('approve', id, comment, options.version);
   }
 
   /** `requested` → `declined`: the booking stops counting and leaves the timeline. */
-  decline(id: string, comment?: string): Promise<StatusResult> {
-    return this.#act('decline', id, comment);
+  decline(id: string, comment?: string, options: VersionOption = {}): Promise<StatusResult> {
+    return this.#act('decline', id, comment, options.version);
   }
 
   /** `requested` or `confirmed` → `cancelled`: the booking stops counting and leaves the timeline. */
-  cancel(id: string, comment?: string): Promise<StatusResult> {
-    return this.#act('cancel', id, comment);
+  cancel(id: string, comment?: string, options: VersionOption = {}): Promise<StatusResult> {
+    return this.#act('cancel', id, comment, options.version);
   }
 
   /**
-   * Sends `If-Match` with the version it knows, and a body only with a comment (trimmed; one of only spaces is none).
-   * Remembers a booking that's still shown and forgets one that isn't.
+   * Sends `If-Match` with `version`, else the version it knows, and a body only with a comment (trimmed; one of only
+   * spaces is none). Remembers a booking that's still shown and forgets one that isn't.
    */
-  async #act(action: StatusAction, id: string, comment?: string): Promise<StatusResult> {
+  async #act(action: StatusAction, id: string, comment?: string, version?: number): Promise<StatusResult> {
     const text = comment?.trim() ?? '';
     const init = {
-      params: { path: { booking_id: id }, header: ifMatch(this.#bookings.get(id)?.version) },
+      params: { path: { booking_id: id }, header: ifMatch(version ?? this.#bookings.get(id)?.version) },
       ...(text === '' ? {} : { body: { comment: text } }),
     };
     const send = {
