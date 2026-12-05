@@ -1,0 +1,161 @@
+"""The database at the engine's start (M6 spec §3.5; part B plan, Task 3 and decisions 4, 9, 10): migrated under a
+PostgreSQL advisory lock, or checked; a database newer than the engine refused; `/readyz`'s answer."""
+
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
+
+from open_scheduler.plugins import Plugins
+from open_scheduler.server.database import MIGRATION_LOCK, DatabaseNotReady, prepare_database, readiness
+from open_scheduler.storage import Database
+from open_scheduler.storage.migrate import CORE_HISTORY, VERSION_TABLE, revisions
+
+from ..conftest import POSTGRES_URL
+
+
+def built_in() -> Plugins:
+    """The built-in plugins and no hooks, as `db upgrade` builds them (decision 4): `ics` has tables."""
+    return Plugins(load_entry_points=False)
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
+def empty(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
+    """A database without a table: a SQLite file, or a PostgreSQL schema of its own."""
+    if request.param == "sqlite":
+        database = Database(f"sqlite:///{tmp_path / 'empty.db'}")
+        yield database
+        database.engine.dispose()
+        return
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    yield from _schema()
+
+
+def _schema() -> Iterator[Database]:
+    assert POSTGRES_URL
+    schema = f"os_test_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(POSTGRES_URL)
+    with admin.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    url = make_url(POSTGRES_URL).update_query_dict({"options": f"-csearch_path={schema}"})
+    database = Database(url)
+    yield database
+    database.engine.dispose()
+    with admin.begin() as connection:
+        connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+    admin.dispose()
+
+
+def tables(database: Database) -> set[str]:
+    with database.engine.connect() as connection:
+        return set(inspect(connection).get_table_names())
+
+
+def at_head(database: Database) -> bool:
+    return all(current == head for current, head in revisions(database.engine, built_in()).values())
+
+
+# --- migrating and checking -------------------------------------------------------------------------------------------
+
+
+def test_migrate_brings_every_history_to_its_head(empty: Database) -> None:
+    prepare_database(empty, built_in(), migrate=True)
+    assert at_head(empty)
+    assert {VERSION_TABLE, "osp_ics_alembic_version"} <= tables(empty)  # the core's and ics', with no hooks to leave it
+    prepare_database(empty, built_in(), migrate=True)  # nothing left to do
+    assert at_head(empty)
+
+
+def test_without_migrate_an_empty_database_is_refused_naming_whats_behind(empty: Database) -> None:
+    with pytest.raises(DatabaseNotReady) as raised:
+        prepare_database(empty, built_in(), migrate=False)
+    assert raised.value.reason == (
+        "the database isn't up to date (open-scheduler: not migrated; ics: not migrated): run "
+        "`open-scheduler db upgrade` with the same plugins first"
+    )
+    assert tables(empty) == set()
+
+
+def test_without_migrate_an_up_to_date_database_is_fine(empty: Database) -> None:
+    prepare_database(empty, built_in(), migrate=True)
+    prepare_database(empty, built_in(), migrate=False)
+
+
+@pytest.mark.parametrize("migrate", [True, False])
+def test_a_database_newer_than_the_engine_is_refused(empty: Database, migrate: bool) -> None:
+    prepare_database(empty, built_in(), migrate=True)
+    with empty.engine.begin() as connection:
+        connection.execute(text(f"UPDATE {VERSION_TABLE} SET version_num = 'ffffffffffff'"))
+    with pytest.raises(DatabaseNotReady) as raised:
+        prepare_database(empty, built_in(), migrate=migrate)
+    assert raised.value.reason.startswith("the database is newer than this engine (open-scheduler at ffffffffffff")
+
+
+# --- the lock (decision 9) --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.postgres
+def test_an_engine_waits_for_anothers_migration_then_finds_nothing_to_do() -> None:
+    if not POSTGRES_URL:
+        pytest.skip("OS_TEST_POSTGRES_URL is not set")
+    schemas = _schema()
+    database = next(schemas)
+    try:
+        holder = create_engine(POSTGRES_URL).connect().execution_options(isolation_level="AUTOCOMMIT")
+        assert holder.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": MIGRATION_LOCK}).scalar_one()
+        failed: list[BaseException] = []
+
+        def start() -> None:
+            try:
+                prepare_database(database, built_in(), migrate=True)
+            except BaseException as error:  # reported below
+                failed.append(error)
+
+        waiting = threading.Thread(target=start)
+        waiting.start()
+        time.sleep(1.5)
+        assert waiting.is_alive() and tables(database) == set()  # it waits for the lock, migrating nothing
+        holder.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK})
+        waiting.join(60)
+        assert (failed, waiting.is_alive(), at_head(database)) == ([], False, True)
+        locks = holder.execute(text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'")).scalar_one()
+        assert locks == 0
+        holder.close()
+        prepare_database(database, built_in(), migrate=True)  # a later engine: nothing to do
+    finally:
+        next(schemas, None)
+
+
+# --- readiness (decision 10) ------------------------------------------------------------------------------------------
+
+
+def test_readiness_says_why_a_database_isnt_ready(empty: Database) -> None:
+    assert readiness(empty, built_in()) == (
+        "the database isn't up to date (open-scheduler: not migrated; ics: not migrated)"
+    )
+    prepare_database(empty, built_in(), migrate=True)
+    assert readiness(empty, built_in()) is None
+    with empty.engine.begin() as connection:  # a newer engine migrated meanwhile: still ready
+        connection.execute(text(f"UPDATE {VERSION_TABLE} SET version_num = 'ffffffffffff'"))
+    assert readiness(empty, built_in()) is None
+
+
+def test_readiness_of_a_database_that_doesnt_answer_is_a_reason_not_an_exception() -> None:
+    closed = Database("postgresql+psycopg://scheduler:hunter2@127.0.0.1:1/scheduler?connect_timeout=2")
+    try:
+        reason = readiness(closed, built_in())
+    finally:
+        closed.engine.dispose()
+    assert reason is not None and reason.startswith("the database doesn't answer")
+    assert "hunter2" not in reason
+
+
+def test_the_lock_key_is_a_64_bit_constant() -> None:
+    assert -(2**63) <= MIGRATION_LOCK < 2**63
+    assert CORE_HISTORY == "open-scheduler"
