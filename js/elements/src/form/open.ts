@@ -3,7 +3,7 @@
  * booking or for the bar the user drew. The form's events stop at the sheet: the view handles them and dispatches its
  * own, so a page hears each change once (spec §2.1).
  */
-import type { Locale, Registry } from '@open-scheduler/core';
+import type { Registry } from '@open-scheduler/core';
 import { openSheet } from '../dialog';
 import type { OsBookingFormEventMap } from '../events';
 import type { FormDraft } from './options';
@@ -15,7 +15,8 @@ export type FormRequest = { readonly bookingId: string } | { readonly draft: For
 export interface OpenFormOptions {
   /** Where the sheet goes: the view's shadow root. */
   readonly host: ShadowRoot;
-  readonly locale: Locale;
+  /** The view's locale tag. */
+  readonly locale: string;
   readonly registry: Registry;
   readonly context: FormContext;
   readonly request: FormRequest;

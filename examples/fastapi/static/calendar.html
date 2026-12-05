@@ -62,7 +62,7 @@
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
       <label><span data-text="language">Language</span>
-        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+        <select id="locale"><option value="en">English</option><option value="en-GB">English (UK)</option><option value="de">Deutsch</option></select></label>
       <label><span data-text="timeZone">Time zone</span>
         <select id="zone"><option value="" data-text="workspaceZone">The workspace’s</option><option value="local" data-text="browserZone">This browser’s</option><option value="America/New_York">America/New_York</option><option value="Asia/Kolkata">Asia/Kolkata</option></select></label>
       <span id="who"></span>
@@ -143,9 +143,25 @@
     // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&resources=…&ui-plugins=off),
     // so a calendar can be bookmarked. `view`, `date` and `resources` are where the calendar starts; its own controls
     // change them from there, and the address follows (os-view-change, os-resources-change).
+    // The page's locale is the address's tag as it is: en-GB starts weeks on Monday, en-US on Sunday (M5 spec §15).
+    // The page's own texts come in its language, German or English.
+    function localeTag(value) {
+      try {
+        return Intl.getCanonicalLocales(value.trim().replace(/_/g, '-'))[0] ?? 'en';
+      } catch {
+        return 'en';
+      }
+    }
+    function language() {
+      return state.locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+    }
+    // The menu shows the tag when it offers it, else the tag's language.
+    function menuLocale() {
+      return [...$('locale').options].some((option) => option.value === state.locale) ? state.locale : language();
+    }
     const params = new URLSearchParams(location.search);
     const state = {
-      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      locale: localeTag(params.get('locale') ?? navigator.language),
       workspace: params.get('workspace'),
       view: VIEWS.includes(params.get('view')) ? params.get('view') : '',
       date: /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : '',
@@ -159,12 +175,12 @@
     let calendar = null;
 
     const t = (key, values = {}) =>
-      (TEXTS[state.locale][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+      (TEXTS[language()][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
 
     function applyTexts() {
       document.documentElement.lang = state.locale;
       for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
-      $('locale').value = state.locale;
+      $('locale').value = menuLocale();
       $('zone').value = state.zone;
       if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
     }

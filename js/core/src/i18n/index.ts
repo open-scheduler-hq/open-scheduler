@@ -1,12 +1,16 @@
 /**
  * Messages for every error, item and warning code (spec §5.6, §6.4), as ICU messages formatted with
- * `intl-messageformat`. Times show in the translator's time zone, by default the browser's (M2 spec §10.2).
+ * `intl-messageformat`. Times show in the translator's time zone, by default the browser's (M2 spec §10.2). A
+ * translator takes any BCP 47 tag (M5 spec §15.1): its language picks the messages, the whole tag the formats.
  */
 import { IntlMessageFormat } from 'intl-messageformat';
 import type { Problem } from '../api/types';
 import { wallClock } from '../time/zone';
 import de from './de.json';
 import en from './en.json';
+import { canonicalLocale, formatLocale, messageLanguage, PSEUDO_LOCALE } from './locale';
+
+export { canonicalLocale, formatLocale, messageLanguage, PSEUDO_LOCALE, weekStartDay } from './locale';
 
 export const LOCALES = ['en', 'de'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -28,7 +32,10 @@ export interface TranslatorOptions {
 }
 
 export interface Translator {
-  readonly locale: Locale;
+  /** The canonical tag, e.g. `de-AT`: what `Intl` formats with. */
+  readonly locale: string;
+  /** The language of the messages: German for any German tag, else English. */
+  readonly language: Locale;
   /** The zone times show in; undefined for the browser's. */
   readonly timeZone: string | undefined;
   /** The message for `code`; `path` (of a validation item) fills `{path}`, `{field}` and `{hasPath}`. */
@@ -69,7 +76,7 @@ const DURATION = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(
 const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second'] as const;
 
 /** An ISO 8601 duration in words, such as "1 day, 12 hours" or "1 Tag, 12 Stunden"; anything else as it is. */
-function durationText(text: string, locale: Locale): string {
+function durationText(text: string, locale: string): string {
   const match = text.endsWith('T') ? null : DURATION.exec(text);
   const parts = DURATION_UNITS.flatMap((unit, index) => {
     const amount = Number(match?.[index + 1] ?? 0);
@@ -81,14 +88,15 @@ function durationText(text: string, locale: Locale): string {
 }
 
 /** A calendar date in words, such as "Jan 1, 2027" or "01.01.2027"; anything else as it is. */
-function dateText(text: string, locale: Locale): string {
+function dateText(text: string, locale: string): string {
   const day = new Date(`${text}T00:00:00Z`);
   if (!DATE.test(text) || Number.isNaN(day.getTime())) return text;
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day);
 }
 
 interface Context {
-  locale: Locale;
+  /** The tag `Intl` formats with. */
+  locale: string;
   timeZone: string | undefined;
   /** "3 bookings": `ui.bookings_count` for `count`. */
   bookings(count: number): string;
@@ -161,7 +169,7 @@ const warned = new Set<string>();
 const AS_TEXT = { ignoreTag: true } as const;
 
 /** `text` as an ICU message, or undefined, with a warning, when it isn't one. */
-function parse(code: string, text: unknown, locale: Locale): IntlMessageFormat | undefined {
+function parse(code: string, text: unknown, locale: string): IntlMessageFormat | undefined {
   let problem: unknown = 'not text';
   if (typeof text === 'string') {
     try {
@@ -178,14 +186,22 @@ function parse(code: string, text: unknown, locale: Locale): IntlMessageFormat |
   return undefined;
 }
 
-export function createTranslator(locale: Locale, options: TranslatorOptions = {}): Translator {
+/**
+ * A translator for `tag`, any BCP 47 tag; a missing or broken one is English. In the pseudo-locale `en-XA` every
+ * message comes back wrapped in `⟦…⟧` (M5 spec §15.3), so a text that isn't ours shows bare.
+ */
+export function createTranslator(tag: string, options: TranslatorOptions = {}): Translator {
   const { timeZone } = options;
+  const locale = canonicalLocale(tag);
+  const language = messageLanguage(locale);
+  const formats = formatLocale(locale);
+  const wrap = locale === PSEUDO_LOCALE ? (text: string) => `⟦${text}⟧` : (text: string) => text;
   // A Map, so that any key is a code, even one a plain object has (`__proto__`, `constructor`).
-  const catalog = new Map<string, string>(Object.entries(messages[locale]));
+  const catalog = new Map<string, string>(Object.entries(messages[language]));
   const compiled = new Map<string, IntlMessageFormat>();
   for (const layer of options.messages ?? []) {
     for (const [code, text] of Object.entries(layer)) {
-      const format = parse(code, text, locale);
+      const format = parse(code, text, formats);
       if (!format) continue;
       catalog.set(code, text);
       compiled.set(code, format);
@@ -195,20 +211,21 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
   function compile(code: string): IntlMessageFormat {
     let format = compiled.get(code);
     if (!format) {
-      format = new IntlMessageFormat(catalog.get(code) ?? catalog.get('unknown') ?? code, locale, undefined, AS_TEXT);
+      format = new IntlMessageFormat(catalog.get(code) ?? catalog.get('unknown') ?? code, formats, undefined, AS_TEXT);
       compiled.set(code, format);
     }
     return format;
   }
 
   const context: Context = {
-    locale,
+    locale: formats,
     timeZone,
-    bookings: (count) => t('ui.bookings_count', { count }),
-    text: (code) => (catalog.has(code) ? t(code) : undefined),
+    bookings: (count) => text('ui.bookings_count', { count }),
+    text: (code) => (catalog.has(code) ? text(code) : undefined),
   };
 
-  function t(code: string, params: Params = {}, path: Path = []): string {
+  /** The message for `code`, unwrapped: what goes inside another message too. */
+  function text(code: string, params: Params = {}, path: Path = []): string {
     const known = catalog.has(code) ? code : 'unknown';
     try {
       return String(compile(known).format(prepare(known, params, path, context)));
@@ -217,13 +234,17 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
     }
   }
 
+  function t(code: string, params: Params = {}, path: Path = []): string {
+    return wrap(text(code, params, path));
+  }
+
   /** The text for "unknown", or the built-in one when a plugin's rewording needs params. */
   function unknown(): string {
     try {
       return String(compile('unknown').format({}));
     } catch {
       return String(
-        new IntlMessageFormat(messages[locale].unknown ?? 'unknown', locale, undefined, AS_TEXT).format({}),
+        new IntlMessageFormat(messages[language].unknown ?? 'unknown', formats, undefined, AS_TEXT).format({}),
       );
     }
   }
@@ -236,5 +257,5 @@ export function createTranslator(locale: Locale, options: TranslatorOptions = {}
     return problem.detail || t('unknown');
   }
 
-  return { locale, timeZone, t, formatProblem };
+  return { locale, language, timeZone, t, formatProblem };
 }

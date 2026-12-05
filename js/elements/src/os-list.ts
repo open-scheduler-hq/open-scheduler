@@ -19,18 +19,12 @@
  * Bryntum's texts follow one locale per page (its `LocaleManager` is global): `<os-list>` and `<os-timeline>` on one
  * page share them. Our own texts follow each element's `locale`.
  */
-import {
-  LocaleManager,
-  type Menu,
-  type MenuItemEntry,
-  type Model,
-  type Store,
-  StringHelper,
-} from '@bryntum/core-community';
+import { type Menu, type MenuItemEntry, type Model, type Store, StringHelper } from '@bryntum/core-community';
 import type { Column, ColumnStore, Grid } from '@bryntum/grid-community';
 import GridView from '@bryntum/grid-community/lib/Grid/view/Grid.js';
 // Bryntum's German texts (Grid's and Core's); English is built in.
 import '@bryntum/grid-community/lib/Grid/localization/De.js';
+import '@bryntum/grid-community/lib/Grid/localization/EnGb.js';
 import {
   type Booking,
   type BookingContext,
@@ -53,7 +47,6 @@ import {
   type ListRow,
   type ListWindow,
   type LoadKind,
-  type Locale,
   listColumns,
   listMatcher,
   listWindow,
@@ -71,6 +64,7 @@ import {
   ViewSession,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
+import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls } from './controls';
 import { openDialog } from './dialog';
@@ -86,7 +80,6 @@ import { FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 
-const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
 /** Live changes that ask for it read the list again, at most once a second (M3 spec §6.6). */
 const RELOAD_EVERY_MS = 1000;
 /** The ids of our filters on the grid's store, beside the filter row's (spec §8.1, §12.1). */
@@ -457,9 +450,9 @@ export class OsList extends HTMLElement {
     console.warn(`<os-list> shows at most 400 days: from ${window.from} to ${window.to}.`);
   }
 
-  #applyLocale(locale: Locale): void {
+  #applyLocale(locale: string): void {
     this.#plugins.syncTranslator(locale);
-    void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    applyBryntumLocale(locale);
     this.#retext();
   }
 

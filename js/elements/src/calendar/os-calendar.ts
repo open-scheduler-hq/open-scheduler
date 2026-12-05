@@ -25,9 +25,10 @@
 
 import type { AssignmentModel, Calendar, EventModel } from '@bryntum/calendar-community';
 import CalendarWidget from '@bryntum/calendar-community/lib/Calendar/view/Calendar.js';
-import { LocaleManager, type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
+import { type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
 // Bryntum's German texts (Calendar's, with the Scheduler's and Grid's they build on); English is built in.
 import '@bryntum/calendar-community/lib/Calendar/localization/De.js';
+import '@bryntum/calendar-community/lib/Calendar/localization/EnGb.js';
 import type { AssignmentStore, EventStore, ProjectModelCommunity } from '@bryntum/scheduler-community';
 import {
   type Booking,
@@ -46,7 +47,6 @@ import {
   filterParts,
   isZone,
   type LoadKind,
-  type Locale,
   listMatcher,
   localProblem,
   ProblemError,
@@ -58,9 +58,11 @@ import {
   TimelineController,
   textFieldKeys,
   ViewSession,
+  weekStartDay,
 } from '@open-scheduler/core';
 import { ensureIconFont } from '../assets';
 import { barHtml, isInert, privateName } from '../bar';
+import { applyBryntumLocale } from '../bryntum-locale';
 import {
   CALENDAR_ATTRIBUTES,
   CALENDAR_VIEWS,
@@ -89,9 +91,6 @@ import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
 import { isAllDay } from './all-day';
 import { calendarSheet } from './assets';
 
-const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
-/** Bryntum's `En` starts weeks on Sunday and `De` on Monday; the calendar follows (spec §11.1). */
-const WEEK_STARTS: Record<Locale, number> = { en: 0, de: 1 };
 const RANGE_DEBOUNCE_MS = 200;
 /** Live changes that ask for it load the calendar again, at most once a second (M3 spec §6.6). */
 const RELOAD_EVERY_MS = 1000;
@@ -470,9 +469,9 @@ export class OsCalendar extends HTMLElement {
     console.warn(`<os-calendar> doesn't know the time zone "${zone}"; it shows the workspace's.`);
   }
 
-  #applyLocale(locale: Locale): void {
+  #applyLocale(locale: string): void {
     this.#plugins.syncTranslator(locale);
-    void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    applyBryntumLocale(locale);
     this.#retext();
   }
 
@@ -495,8 +494,9 @@ export class OsCalendar extends HTMLElement {
     return date instanceof Date ? date : undefined;
   }
 
+  /** The tag's first day of the week (M5 spec §15.2), whatever Bryntum's locale says. */
   #weekStart(): number {
-    return WEEK_STARTS[this.#options?.locale ?? 'en'];
+    return weekStartDay(this.#options?.locale ?? 'en');
   }
 
   // --- The calendar ------------------------------------------------------------------------------------------

@@ -50,7 +50,7 @@ describe('readCalendarOptions (M5 spec §11)', () => {
       options: {
         apiBase: 'https://api.example.com/scheduler',
         workspaceId: 'w1',
-        locale: 'de',
+        locale: 'de-AT', // the whole tag (M5 spec §15.1)
         view: 'agenda',
         date: new Date(2027, 1, 3),
         credentials: 'include',

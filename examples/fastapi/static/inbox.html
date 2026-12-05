@@ -78,14 +78,16 @@
       },
     };
     const $ = (id) => document.getElementById(id);
-    const locale = (new URLSearchParams(location.search).get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en';
+    // The timeline's locale tag, kept whole for the way back; this page's texts come in its language.
+    const tag = new URLSearchParams(location.search).get('locale') ?? navigator.language;
+    const locale = tag.toLowerCase().startsWith('de') ? 'de' : 'en';
     const t = (key) => TEXTS[locale][key];
     let shownUpTo = 0; // the number of the newest delivery on the page
 
     document.documentElement.lang = locale;
     document.title = t('title');
     for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
-    $('back').href = `/?locale=${locale}`;
+    $('back').href = `/?locale=${encodeURIComponent(tag)}`;
 
     function element(tag, text, className) {
       const made = document.createElement(tag);

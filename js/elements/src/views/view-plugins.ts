@@ -6,11 +6,12 @@
 import { StringHelper } from '@bryntum/core-community';
 import {
   type BookingContext,
+  canonicalLocale,
   createTranslator,
   type DialogOptions,
   defaultRegistry,
-  type Locale,
   loadServerPlugins,
+  messageLanguage,
   NO_SERVER_PLUGINS,
   pluginMessages,
   type Registry,
@@ -27,8 +28,8 @@ import type { PluginMenuItem } from './booking-menu';
 /** What the plugins need of their view. */
 export interface PluginsHost {
   readonly controller: TimelineController | undefined;
-  /** The view's API base and language, once it has its options. */
-  readonly options: { apiBase: string; locale: Locale } | undefined;
+  /** The view's API base and locale tag, once it has its options. */
+  readonly options: { apiBase: string; locale: string } | undefined;
   /**
    * The window the view shows, in the display zone's wall clock; null for a view without one (the approvals inbox);
    * undefined until it shows anything.
@@ -113,15 +114,16 @@ export class ViewPlugins {
   }
 
   /**
-   * The server's plugins and their texts in `locale`; then what shows from them follows. A request that fails keeps
-   * what the view had from the same API (their texts perhaps in the language before), and a reload asks again.
+   * The server's plugins and their texts in `locale`'s language; then what shows from them follows. A request that
+   * fails keeps what the view had from the same API (their texts perhaps in the language before), and a reload asks
+   * again.
    */
-  async load(locale: Locale): Promise<void> {
+  async load(locale: string): Promise<void> {
     const controller = this.#host.controller;
     const from = this.#host.options?.apiBase;
     if (!controller) return;
     const token = ++this.#token;
-    const plugins = await loadServerPlugins(controller.client, locale);
+    const plugins = await loadServerPlugins(controller.client, messageLanguage(locale));
     if (token !== this.#token) return;
     this.#failed = plugins === null;
     if (plugins === null && from === this.#from) return;
@@ -140,12 +142,13 @@ export class ViewPlugins {
    * Our messages follow the view's locale, with the plugins' texts (M4 spec §9.3), and show times in the display zone
    * once it's known.
    */
-  syncTranslator(locale: Locale): void {
+  syncTranslator(locale: string): void {
     const zone = this.#host.controller?.zone;
     const current = this.#translator;
-    if (current.locale === locale && current.timeZone === zone && this.#translatorTexts === this.#textsVersion) return;
+    const tag = canonicalLocale(locale);
+    if (current.locale === tag && current.timeZone === zone && this.#translatorTexts === this.#textsVersion) return;
     this.#translatorTexts = this.#textsVersion;
-    const messages = pluginMessages(this.#registry, this.#server, locale);
+    const messages = pluginMessages(this.#registry, this.#server, messageLanguage(tag));
     this.#translator = createTranslator(locale, { ...(zone === undefined ? {} : { timeZone: zone }), messages });
   }
 

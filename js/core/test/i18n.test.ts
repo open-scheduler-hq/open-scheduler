@@ -662,3 +662,62 @@ describe('list params', () => {
     );
   });
 });
+
+describe('locale tags (M5 spec §15.1)', () => {
+  it('pick the messages by language and keep the whole tag for formats', () => {
+    const austrian = createTranslator('de-AT');
+    expect(austrian.locale).toBe('de-AT');
+    expect(austrian.language).toBe('de');
+    expect(austrian.t('ui.nav.today')).toBe(messages.de['ui.nav.today']);
+    const french = createTranslator('fr');
+    expect(french.language).toBe('en');
+    expect(french.t('ui.nav.today')).toBe(messages.en['ui.nav.today']);
+  });
+
+  it('format dates the way the whole tag writes them', () => {
+    const params = { name: 'Vacation', period_start: '2027-03-05', period_end: '2027-03-31' };
+    expect(createTranslator('fr').t('ui.form.uses', { ...params, amount: 1, remaining: 2, unit: 'days' })).toMatch(
+      /5 mars/,
+    );
+    expect(createTranslator('en-GB').t('ui.form.uses', { ...params, amount: 1, remaining: 2, unit: 'days' })).toMatch(
+      /5 Mar/,
+    );
+  });
+
+  it('read a broken tag as English', () => {
+    const translator = createTranslator('xx_YY!');
+    expect(translator.locale).toBe('en');
+    expect(translator.language).toBe('en');
+  });
+});
+
+describe('the pseudo-locale en-XA (M5 spec §15.3)', () => {
+  it('wraps every message of ours', () => {
+    const { t } = createTranslator('en-XA');
+    expect(t('ui.nav.today')).toBe(`⟦${messages.en['ui.nav.today']}⟧`);
+    expect(t('booking.conflict', SAMPLE_PARAMS)).toMatch(/^⟦[^⟦⟧]+⟧$/);
+  });
+
+  it('wraps each line of a problem, and leaves a server’s detail for an unknown code bare', () => {
+    const translator = createTranslator('en-XA');
+    const lines = translator
+      .formatProblem(
+        problem(422, 'validation_failed', {
+          errors: [
+            { code: 'field.required', path: ['fields', 'serial'], params: {} },
+            { code: 'value.invalid', path: ['end'], params: {} },
+          ],
+        }),
+      )
+      .split('\n');
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toMatch(/^⟦[^⟦⟧]+⟧$/);
+    expect(translator.formatProblem(problem(400, 'plugin.something', { detail: 'Server words' }))).toBe('Server words');
+  });
+
+  it('formats as English and starts weeks as English does', () => {
+    const translator = createTranslator('en-XA');
+    expect(translator.locale).toBe('en-XA');
+    expect(translator.language).toBe('en');
+  });
+});

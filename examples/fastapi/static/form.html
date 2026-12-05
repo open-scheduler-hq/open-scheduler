@@ -59,7 +59,7 @@
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
       <label><span data-text="language">Language</span>
-        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+        <select id="locale"><option value="en">English</option><option value="en-GB">English (UK)</option><option value="de">Deutsch</option></select></label>
       <button type="button" id="new" data-text="newBooking">New booking</button>
       <span id="who"></span>
       <button type="button" id="sign-out" data-text="signOut">Sign out</button>
@@ -121,9 +121,25 @@
 
     // The state lives in the address (?workspace=…&locale=de&booking=…&series=…&ui-plugins=off), so a form can be
     // bookmarked.
+    // The page's locale is the address's tag as it is: en-GB starts weeks on Monday, en-US on Sunday (M5 spec §15).
+    // The page's own texts come in its language, German or English.
+    function localeTag(value) {
+      try {
+        return Intl.getCanonicalLocales(value.trim().replace(/_/g, '-'))[0] ?? 'en';
+      } catch {
+        return 'en';
+      }
+    }
+    function language() {
+      return state.locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+    }
+    // The menu shows the tag when it offers it, else the tag's language.
+    function menuLocale() {
+      return [...$('locale').options].some((option) => option.value === state.locale) ? state.locale : language();
+    }
     const params = new URLSearchParams(location.search);
     const state = {
-      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      locale: localeTag(params.get('locale') ?? navigator.language),
       workspace: params.get('workspace'),
       booking: params.get('booking'),
       series: params.get('series'),
@@ -134,7 +150,7 @@
     let form = null;
 
     function t(key, values = {}) {
-      return TEXTS[state.locale][key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
+      return TEXTS[language()][key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
     }
 
     function applyTexts() {
@@ -142,7 +158,7 @@
       document.title = t('title');
       for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
       if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
-      $('locale').value = state.locale;
+      $('locale').value = menuLocale();
       listWorkspaces();
     }
 

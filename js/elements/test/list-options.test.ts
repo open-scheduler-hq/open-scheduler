@@ -49,7 +49,7 @@ describe('readListOptions', () => {
       options: {
         apiBase: 'https://api.example.com/scheduler',
         workspaceId: 'w1',
-        locale: 'de',
+        locale: 'de-AT', // the whole tag (M5 spec §15.1)
         credentials: 'include',
         timeZone: 'Asia/Kolkata',
         live: false,

@@ -29,7 +29,7 @@
  * or none) with Expand all and Collapse all, and the Filter. The `filter` and `groupBy` properties set them, and
  * `os-view-change` and `os-filter-change` tell the page what the user changed.
  */
-import { LocaleManager, type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
+import { type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
 import '@bryntum/grid-community/lib/Grid/column/TreeColumn.js';
 import '@bryntum/grid-community/lib/Grid/feature/Tree.js';
@@ -44,6 +44,7 @@ import type {
 import { Scheduler } from '@bryntum/scheduler-community';
 // Bryntum's German texts; English is built in.
 import '@bryntum/scheduler-community/lib/Scheduler/localization/De.js';
+import '@bryntum/scheduler-community/lib/Scheduler/localization/EnGb.js';
 import {
   type AssignmentRow,
   type Booking,
@@ -68,7 +69,6 @@ import {
   isZone,
   knownGrouping,
   type LoadKind,
-  type Locale,
   localProblem,
   networkProblem,
   ProblemError,
@@ -92,9 +92,11 @@ import {
   utilizationText,
   ViewSession,
   type WorkspaceAction,
+  weekStartDay,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from './assets';
 import { barHtml, isInert, privateName } from './bar';
+import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls } from './controls';
 import { openDialog } from './dialog';
@@ -118,9 +120,6 @@ import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 
 export type { HeaderSource } from './options';
 
-const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
-/** Bryntum's `En` starts weeks on Sunday and `De` on Monday; the week view follows. */
-const WEEK_STARTS: Record<Locale, number> = { en: 0, de: 1 };
 const RANGE_DEBOUNCE_MS = 200;
 /** The current-time line moves every minute. */
 const CLOCK_MS = 60_000;
@@ -577,7 +576,7 @@ export class OsTimeline extends HTMLElement {
       this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()));
     } else if (before && before.locale !== options.locale && anchor) {
       // The middle of the period shown: a week from Sunday becomes the week from Monday that holds most of it.
-      const shown = visibleRange(this.#view, anchor, WEEK_STARTS[before.locale]);
+      const shown = visibleRange(this.#view, anchor, weekStartDay(before.locale));
       const middle = new Date((shown.start.getTime() + shown.end.getTime()) / 2);
       this.#go(this.#view, visibleRange(this.#view, middle, this.#weekStart()));
     }
@@ -608,10 +607,37 @@ export class OsTimeline extends HTMLElement {
     console.warn(`<os-timeline> doesn't know the time zone "${zone}"; it shows the workspace's.`);
   }
 
-  #applyLocale(locale: Locale): void {
+  /**
+   * The tag's words, Bryntum's locale and the first day of the week (M5 spec §15): Bryntum's locale is the page's,
+   * so the scheduler gets the tag's own `weekStartDay`.
+   */
+  #applyLocale(locale: string): void {
     this.#plugins.syncTranslator(locale);
-    void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    applyBryntumLocale(locale);
+    this.#applyWeekStart(weekStartDay(locale));
     this.#retext();
+  }
+
+  /**
+   * The first day of the week, on the scheduler and on its time axis: the axis takes the scheduler's only when it's
+   * made, and keeps its own after (docs/bryntum.md). Built again, the axis draws its week ticks from the new day, as
+   * Bryntum's own locale change does.
+   */
+  #applyWeekStart(day: number): void {
+    const scheduler = this.#scheduler as unknown as
+      | {
+          weekStartDay: number;
+          timeAxis: { weekStartDay: number; autoAdjust: boolean; reconfigure(config: object): void };
+        }
+      | undefined;
+    if (!scheduler) return;
+    scheduler.weekStartDay = day;
+    const axis = scheduler.timeAxis;
+    if (axis.weekStartDay === day) return;
+    axis.weekStartDay = day;
+    const autoAdjust = axis.autoAdjust;
+    axis.reconfigure({ autoAdjust: false });
+    axis.autoAdjust = autoAdjust;
   }
 
   /** Our texts on screen, again in the translator's words: the offline mark, the toolbar, the name column, blocks. */
@@ -642,6 +668,8 @@ export class OsTimeline extends HTMLElement {
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
       ...(this.#utilization ? { resourceMargin: STRIP_MARGIN } : {}),
+      // The tag's first day (M5 spec §15.2), whatever Bryntum's locale says: its week rows and the week view follow.
+      weekStartDay: this.#weekStart(),
       viewPreset: viewPreset(view),
       startDate: visible.start,
       endDate: visible.end,
@@ -961,7 +989,7 @@ export class OsTimeline extends HTMLElement {
   // --- Views, grouping and the filter (M5 spec §8–§10) ----------------------------------------------------------
 
   #weekStart(): number {
-    return WEEK_STARTS[this.#options?.locale ?? 'en'];
+    return weekStartDay(this.#options?.locale ?? 'en');
   }
 
   /**

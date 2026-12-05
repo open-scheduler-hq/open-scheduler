@@ -6,7 +6,6 @@
 import { DateField } from '@bryntum/core-community';
 import {
   firstUntil,
-  type Locale,
   type OnConflict,
   type Repeat,
   type RepeatEnd,
@@ -15,6 +14,7 @@ import {
   type Translator,
   WEEKDAYS,
   type Weekday,
+  weekStartDay,
 } from '@open-scheduler/core';
 import type { FormModel } from './model';
 
@@ -45,7 +45,8 @@ function dayDate(text: string): Date {
 
 interface SectionOptions {
   readonly translator: Translator;
-  readonly locale: Locale;
+  /** The form's locale tag: weekday names and the picker's first day of the week. */
+  readonly locale: string;
   readonly document: Document;
 }
 
@@ -167,6 +168,7 @@ export class RepeatSection {
       cls: 'osf-date',
       clearable: false,
       ariaLabel: t('ui.form.repeat_until_label'),
+      weekStartDay: weekStartDay(options.locale),
       onChange: ({ value, userAction }: { value: unknown; userAction?: boolean }) => {
         if (userAction && value instanceof Date) this.#end({ until: dayText(value) });
       },

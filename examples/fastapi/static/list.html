@@ -62,7 +62,7 @@
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
       <label><span data-text="language">Language</span>
-        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+        <select id="locale"><option value="en">English</option><option value="en-GB">English (UK)</option><option value="de">Deutsch</option></select></label>
       <label><span data-text="from">From</span> <input type="date" id="from"></label>
       <label><span data-text="to">To</span> <input type="date" id="to"></label>
       <label><span data-text="status">Status</span>
@@ -149,9 +149,25 @@
     const $ = (id) => document.getElementById(id);
     // The state lives in the address (?workspace=…&locale=de&from=…&to=…&status=…&mine=1&ui-plugins=off), so a list
     // can be bookmarked.
+    // The page's locale is the address's tag as it is: en-GB starts weeks on Monday, en-US on Sunday (M5 spec §15).
+    // The page's own texts come in its language, German or English.
+    function localeTag(value) {
+      try {
+        return Intl.getCanonicalLocales(value.trim().replace(/_/g, '-'))[0] ?? 'en';
+      } catch {
+        return 'en';
+      }
+    }
+    function language() {
+      return state.locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+    }
+    // The menu shows the tag when it offers it, else the tag's language.
+    function menuLocale() {
+      return [...$('locale').options].some((option) => option.value === state.locale) ? state.locale : language();
+    }
     const params = new URLSearchParams(location.search);
     const state = {
-      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      locale: localeTag(params.get('locale') ?? navigator.language),
       workspace: params.get('workspace'),
       from: params.get('from') ?? '',
       to: params.get('to') ?? '',
@@ -164,12 +180,12 @@
     let list = null;
 
     const t = (key, values = {}) =>
-      (TEXTS[state.locale][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+      (TEXTS[language()][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
 
     function applyTexts() {
       document.documentElement.lang = state.locale;
       for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
-      $('locale').value = state.locale;
+      $('locale').value = menuLocale();
       if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
     }
 

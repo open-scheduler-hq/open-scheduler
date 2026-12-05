@@ -93,7 +93,13 @@ describe('readOptions', () => {
   });
 
   it('falls back to the defaults for values it does not know', () => {
-    const attributes = { 'api-base': '/s', workspace: 'w1', view: 'decade', credentials: 'omit', locale: 'fr' };
+    const attributes = {
+      'api-base': '/s',
+      workspace: 'w1',
+      view: 'decade',
+      credentials: 'omit',
+      locale: 'xx_YY!',
+    };
     expect(readOptions(reader(attributes), TODAY)).toMatchObject({
       options: { view: 'month', credentials: 'same-origin', locale: 'en' },
     });
@@ -116,9 +122,12 @@ describe('parseLocale', () => {
   it.each([
     ['de', 'de'],
     ['DE', 'de'],
-    ['de-AT', 'de'],
-    ['en-GB', 'en'],
-    ['fr', 'en'],
+    ['de-at', 'de-AT'],
+    ['EN_gb', 'en-GB'],
+    ['fr', 'fr'],
+    ['en-XA', 'en-XA'],
+    ['xx_YY!', 'en'],
+    ['', 'en'],
     [null, 'en'],
   ])('%s → %s', (value, locale) => {
     expect(parseLocale(value)).toBe(locale);

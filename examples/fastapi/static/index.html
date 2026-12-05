@@ -60,7 +60,7 @@
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
       <label><span data-text="language">Language</span>
-        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+        <select id="locale"><option value="en">English</option><option value="en-GB">English (UK)</option><option value="de">Deutsch</option></select></label>
       <label><span data-text="timeZone">Time zone</span>
         <select id="zone"><option value="" data-text="workspaceZone">The workspace’s</option><option value="local" data-text="browserZone">This browser’s</option><option value="America/New_York">America/New_York</option><option value="Asia/Kolkata">Asia/Kolkata</option></select></label>
       <span id="who"></span>
@@ -139,9 +139,25 @@
     // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&utilization=on
     // &ui-plugins=off), so a view can be bookmarked. `view` and `date` are where the timeline starts; its own controls move
     // it from there, and the address follows (os-view-change), as it does the Utilization toggle.
+    // The page's locale is the address's tag as it is: en-GB starts weeks on Monday, en-US on Sunday (M5 spec §15).
+    // The page's own texts come in its language, German or English.
+    function localeTag(value) {
+      try {
+        return Intl.getCanonicalLocales(value.trim().replace(/_/g, '-'))[0] ?? 'en';
+      } catch {
+        return 'en';
+      }
+    }
+    function language() {
+      return state.locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+    }
+    // The menu shows the tag when it offers it, else the tag's language.
+    function menuLocale() {
+      return [...$('locale').options].some((option) => option.value === state.locale) ? state.locale : language();
+    }
     const params = new URLSearchParams(location.search);
     const state = {
-      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      locale: localeTag(params.get('locale') ?? navigator.language),
       view: VIEWS.includes(params.get('view')) ? params.get('view') : 'week',
       workspace: params.get('workspace'),
       date: params.get('date'),
@@ -154,7 +170,7 @@
     let timeline = null;
 
     function t(key, values = {}) {
-      return TEXTS[state.locale][key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
+      return TEXTS[language()][key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
     }
 
     function applyTexts() {
@@ -164,7 +180,7 @@
       if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
       $('inbox').href = `/demo/inbox?locale=${state.locale}`;
       linkForm();
-      $('locale').value = state.locale;
+      $('locale').value = menuLocale();
       $('zone').value = state.zone;
     }
 

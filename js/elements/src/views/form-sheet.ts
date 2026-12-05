@@ -6,7 +6,6 @@
 import {
   type Booking,
   isShown,
-  type Locale,
   type Registry,
   type TimelineController,
   type ViewSession,
@@ -30,7 +29,8 @@ export interface SheetHost {
   /** Where the sheet goes. */
   readonly root: ShadowRoot;
   readonly controller: TimelineController | undefined;
-  readonly locale: Locale;
+  /** The view's locale tag. */
+  readonly locale: string;
   readonly registry: Registry;
   readonly session: ViewSession;
   /** The server's version of a booking that still shows takes the view's. */

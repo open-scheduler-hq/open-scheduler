@@ -1,5 +1,4 @@
 /** The attributes of `<os-list>` (M5 spec §12), read into typed options with the documented defaults. */
-import type { Locale } from '@open-scheduler/core';
 import { parseLocale } from './options';
 
 /** The statuses `status` narrows the list to; `requested` makes it the approvals inbox (spec §12.1). */
@@ -9,7 +8,8 @@ export interface ListOptions {
   /** Where the host mounted the API. */
   apiBase: string;
   workspaceId: string;
-  locale: Locale;
+  /** A canonical BCP 47 tag (M5 spec §15.1). */
+  locale: string;
   credentials: RequestCredentials;
   /** The zone to show: an IANA name, or `local` for the browser's; null shows the workspace's zone. */
   timeZone: string | null;

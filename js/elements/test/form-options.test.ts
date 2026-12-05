@@ -27,7 +27,7 @@ describe('readFormOptions', () => {
       options: {
         apiBase: '/scheduler',
         workspaceId: 'w1',
-        locale: 'de',
+        locale: 'de-AT', // the whole tag (M5 spec §15.1)
         credentials: 'same-origin',
         timeZone: 'local',
         init: {

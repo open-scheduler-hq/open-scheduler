@@ -7,7 +7,8 @@
  * form light, accessible and easy for hosts to drive).
  */
 import '@bryntum/core-community/lib/Core/localization/De.js';
-import { DateField, LocaleManager, TimeField } from '@bryntum/core-community';
+import '@bryntum/core-community/lib/Core/localization/EnGb.js';
+import { DateField, TimeField } from '@bryntum/core-community';
 import {
   createApiClient,
   createTranslator,
@@ -15,8 +16,8 @@ import {
   type Edge,
   type FieldEditor,
   type Granularity,
-  type Locale,
   loadServerPlugins,
+  messageLanguage,
   NO_SERVER_PLUGINS,
   type PickerValue,
   type Problem,
@@ -30,8 +31,10 @@ import {
   type Timeline,
   TimelineController,
   type Translator,
+  weekStartDay,
 } from '@open-scheduler/core';
 import { ensureIconFont, styleSheet } from '../assets';
+import { applyBryntumLocale } from '../bryntum-locale';
 import { askComment } from '../comment';
 import { openDialog } from '../dialog';
 import { emit } from '../events';
@@ -44,8 +47,6 @@ import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormIni
 import { RepeatSection } from './repeat-section';
 import { amountShown, matching, type PickerItem, pickerItems } from './resources';
 import own from './styles.css?inline';
-
-const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
 
 let sheet: CSSStyleSheet | undefined;
 
@@ -260,7 +261,7 @@ export class OsBookingForm extends HTMLElement {
     }
     const options = 'options' in read ? read.options : undefined;
     const locale = parseFormLocale(this.getAttribute('locale'));
-    void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    applyBryntumLocale(locale);
     const controller =
       context?.controller ??
       new TimelineController({
@@ -285,11 +286,11 @@ export class OsBookingForm extends HTMLElement {
     this.#translator = createTranslator(locale);
     this.#frame.replaceChildren(this.#note(this.#t('ui.form.loading')));
     // The server's plugins: their texts, and the field types they bring (M4 spec §7). Null: they couldn't be read.
-    const [plugins] = await Promise.all([loadServerPlugins(controller.client, locale), model.load()]);
+    const [plugins] = await Promise.all([loadServerPlugins(controller.client, messageLanguage(locale)), model.load()]);
     if (token !== this.#token) return;
     this.#translator = createTranslator(locale, {
       ...(controller.zone ? { timeZone: controller.zone } : {}),
-      messages: pluginMessages(this.#registry, plugins ?? NO_SERVER_PLUGINS, locale),
+      messages: pluginMessages(this.#registry, plugins ?? NO_SERVER_PLUGINS, messageLanguage(locale)),
     });
     if (model.state === 'failed') {
       this.#showFailure(model.problem);
@@ -362,7 +363,8 @@ interface ViewOptions {
   readonly registry: Registry;
   /** Undefined when they couldn't be read. */
   readonly serverPlugins: ServerPlugins | undefined;
-  readonly locale: Locale;
+  /** The form's locale tag: formats, and the date pickers' first day of the week. */
+  readonly locale: string;
   /** Where the dialogs open: the element's shadow root. */
   readonly host: ShadowRoot;
   readonly close: () => void;
@@ -397,8 +399,11 @@ const SERIES_TITLES: Readonly<Record<StatusAction, string>> = {
   cancel: 'ui.form.cancel_series_title',
 };
 
-/** A custom field's editor on Bryntum's `DateField`, so its format follows the locale as the times do. */
-function dateEditor(readOnly: boolean, document: Document): FieldEditor {
+/**
+ * A custom field's editor on Bryntum's `DateField`, so its format follows the locale as the times do, and its picker
+ * starts weeks on `weekStart` (M5 spec §15.2).
+ */
+function dateEditor(readOnly: boolean, document: Document, weekStart: number): FieldEditor {
   const element = document.createElement('div');
   element.className = 'osf-cell';
   const listeners = new Set<() => void>();
@@ -406,6 +411,7 @@ function dateEditor(readOnly: boolean, document: Document): FieldEditor {
     appendTo: element,
     clearable: true,
     readOnly,
+    weekStartDay: weekStart,
     onChange: ({ userAction }: { userAction?: boolean }) => {
       if (userAction) for (const listener of listeners) listener();
     },
@@ -909,6 +915,7 @@ class FormView {
       cls: 'osf-date',
       clearable: false,
       ariaLabel: label,
+      weekStartDay: weekStartDay(this.#view.locale),
       onChange: changed,
     });
     let half: HTMLSelectElement | undefined;
@@ -1004,7 +1011,9 @@ class FormView {
         initial: model.draft.fields[def.key],
         context,
         document: this.#document,
-        builtins: { date: (_, { readOnly }, document) => dateEditor(readOnly, document) },
+        builtins: {
+          date: (_, { readOnly }, document) => dateEditor(readOnly, document, weekStartDay(this.#view.locale)),
+        },
       }),
     );
     this.#fields.replaceChildren(

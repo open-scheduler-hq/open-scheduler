@@ -1,5 +1,5 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
-import type { Locale } from '@open-scheduler/core';
+import { canonicalLocale } from '@open-scheduler/core';
 
 /** Extra request headers for a view's or a form's requests, e.g. `() => ({ Authorization: 'Bearer …' })`. */
 export type HeaderSource = () => Record<string, string> | Promise<Record<string, string>>;
@@ -11,7 +11,8 @@ export interface TimelineOptions {
   /** Where the host mounted the API. */
   apiBase: string;
   workspaceId: string;
-  locale: Locale;
+  /** A canonical BCP 47 tag (M5 spec §15.1): its language picks our messages, the whole tag the formats. */
+  locale: string;
   view: View;
   /** Local midnight of the day to start at. */
   date: Date;
@@ -44,9 +45,9 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type ReadResult = { options: TimelineOptions } | { missing: string[] };
 
-/** `de`, `de-AT` or `DE` mean German; anything else English. */
-export function parseLocale(value: string | null): Locale {
-  return value?.trim().toLowerCase().split('-')[0] === 'de' ? 'de' : 'en';
+/** The tag as a canonical one (`de-at` → `de-AT`, `en_GB` → `en-GB`); a missing or broken one is `en`. */
+export function parseLocale(value: string | null): string {
+  return canonicalLocale(value);
 }
 
 /** `YYYY-MM-DD` as local midnight; anything else (including impossible dates) means today. */

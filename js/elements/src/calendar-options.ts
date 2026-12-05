@@ -1,5 +1,4 @@
 /** The attributes of `<os-calendar>` (M5 spec §11), read into typed options with the documented defaults. */
-import type { Locale } from '@open-scheduler/core';
 import { parseDate, parseLocale } from './options';
 
 /** Bryntum Calendar Community's modes the calendar offers (spec §11.1). */
@@ -10,7 +9,8 @@ export interface CalendarOptions {
   /** Where the host mounted the API. */
   apiBase: string;
   workspaceId: string;
-  locale: Locale;
+  /** A canonical BCP 47 tag (M5 spec §15.1). */
+  locale: string;
   /** The view asked for; null: `week`, or `agenda` when the element is under 600 px wide at its first render. */
   view: CalendarView | null;
   /** Local midnight of the day to start at. */

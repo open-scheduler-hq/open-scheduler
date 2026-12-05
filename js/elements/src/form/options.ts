@@ -2,7 +2,6 @@
  * The attributes of `<os-booking-form>` (M5 spec §4.1) and its `draft` property, read into typed options and the
  * model's start.
  */
-import type { Locale } from '@open-scheduler/core';
 import { parseLocale } from '../options';
 import type { FormInit } from './model';
 
@@ -23,7 +22,8 @@ export const FORM_ATTRIBUTES = [
 export interface FormOptions {
   apiBase: string;
   workspaceId: string;
-  locale: Locale;
+  /** A canonical BCP 47 tag (M5 spec §15.1). */
+  locale: string;
   credentials: RequestCredentials;
   /** The zone to show times of day in: an IANA name, or `local`; null: the workspace's. */
   timeZone: string | null;

@@ -8,13 +8,18 @@ export { isProblem, localProblem, networkProblem, ProblemError, problemFromRespo
 export type * from './api/types';
 export * from './form';
 export {
+  canonicalLocale,
   createTranslator,
+  formatLocale,
   LOCALES,
   type Locale,
   type Messages,
+  messageLanguage,
   messages,
+  PSEUDO_LOCALE,
   type Translator,
   type TranslatorOptions,
+  weekStartDay,
 } from './i18n';
 export { readEvents, type SseMessage } from './live/sse';
 export {

@@ -579,6 +579,12 @@ tree row would change the tree that drops and filters work on). It uses only wha
   ship in Community, for core, grid, scheduler and calendar. A locale's `weekStartDay` is only its default: Bryntum
   knows three first days, so `<os-timeline>`, `<os-calendar>` and every `DateField` picker get the tag's own
   (`en-IN` writes the day first but starts on Sunday).
+- **Changing the first day at runtime.** A Scheduler hands its `weekStartDay` to its time axis when it makes it, and the
+  axis keeps its own after: a later `scheduler.weekStartDay = 0` leaves the year view's week row on Monday. Set
+  `timeAxis.weekStartDay` too and rebuild the axis (`timeAxis.reconfigure({ autoAdjust: false })`, then put
+  `autoAdjust` back), as Bryntum's own locale change does. A Calendar takes a new `weekStartDay` at once and passes
+  it to every mode; a `DateField` passes its own to its picker. Bryntum 8's classes have hyphens: `b-date-field`,
+  `b-field-trigger`, `b-date-picker`, and the picker's weekday names are `.b-calendar-day-header`.
 - **What `Intl` says in Chromium:** `Intl.Locale('en-GB').getWeekInfo().firstDay` is 1, `en-IN` and `en` 7,
   `en-US-u-fw-mon` 1. The pseudo-locale `en-XA` is the world's default, 1, and formats dates as plain `en`. Firefox has
   neither `getWeekInfo()` nor `weekInfo`, hence our table.
