@@ -4,7 +4,8 @@
 vacation planning, equipment booking, project staffing and more, or embed in your own product as a library.
 
 > **Status: early development.** Nothing is on PyPI or npm yet, but the library's engine, API and UI elements run:
-> see [Getting started](docs/getting-started.md) to try the demo, build it into your own app, or use it from React.
+> see [Getting started](docs/getting-started.md) to try the demo, build it into your own app, use it from React, or
+> run it as a service for a backend in any language.
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## What it will be

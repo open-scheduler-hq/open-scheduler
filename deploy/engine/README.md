@@ -2,8 +2,9 @@
 
 The headless engine: Open Scheduler's REST API with its built-in plugins, for backends in any language (service mode,
 `CLAUDE.md` §4.11). No login, email or admin screens: your backend signs users in and gives them tokens, and the
-engine checks the tokens. [Getting started, "18. Service mode"](../../docs/getting-started.md) explains tokens, roles
-and scaling; this page is about running the image.
+engine checks the tokens. [Getting started, "18. Service mode"](../../docs/getting-started.md) explains tokens and
+roles, and its part "The engine" every setting, proxies, CORS, upgrades and scaling; this page is about running the
+image.
 
 ## Build it
 
@@ -137,4 +138,6 @@ healthcheck:
 ## Stopping
 
 `SIGTERM` (what `docker stop` and Kubernetes send) ends live streams at once with `restart`, so their clients reconnect
-to another engine, waits up to 30 seconds for the other requests and the running jobs, and exits 0.
+to another engine, then waits up to 30 seconds for the other requests and up to 30 more for the running jobs, and exits
+0. Give it that long: `docker stop` kills after 10 seconds unless told `-t 75`; in compose, `stop_grace_period: 75s`;
+in Kubernetes, `terminationGracePeriodSeconds: 75`.

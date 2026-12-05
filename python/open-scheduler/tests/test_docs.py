@@ -17,10 +17,11 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 25, (
+    assert len(blocks) == 26, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "webhooks, the three on plugins, the two on exporting, templates, and the three on service mode"
+        "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, and the engine "
+        "under another server"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -285,3 +286,37 @@ def test_the_guide_tells_service_hosts_what_the_m6_spec_asks_it_to() -> None:
     assert 'error="invalid_token"' in guide and "a client refreshes its token" in guide  # M6 spec §2.6
     assert 'groups_claim="realm_access.roles"' in guide and "past 200 groups" in guide  # plan Task 9: providers
     assert "`bind_scheduler(scheduler) -> None`" in guide and "`forget_user(tenant_id, user_id) -> bool`" in guide
+
+
+def test_the_guide_tells_engine_operators_what_the_m6_spec_asks_it_to() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    engine = guide[guide.index("### The engine: `open-scheduler serve`") : guide.index("## The REST API")]
+    for words in (
+        "pip install 'open-scheduler[jwt,server]'",  # M6 spec §3.8
+        "open-scheduler serve --check",  # §3.1
+        "| `JWT_LEEWAY` | `30s` |",  # §3.2: the settings table
+        "OPEN_SCHEDULER_JWT_SECRET_FILE=/run/secrets/jwt-secret",  # §3.2: values from files
+        "`docker run --env-file` keeps quotes",  # §3.2: .env files without quotes
+        "`enableServiceLinks: false`",  # §3.2: Kubernetes' service links
+        "OPEN_SCHEDULER_JWT_GROUPS_CLAIM=realm_access.roles",  # the providers as variables
+        "proxy_set_header Host $host;",  # §3.4: the engine never reads X-Forwarded-Host
+        "`OPEN_SCHEDULER_PUBLIC_URL`",  # §3.4
+        "keep it for development",  # §3.4: CORS `*`
+        "The engine reads tokens, never cookies",  # §3.4
+        "**The access log** is off",  # §3.6: feed secrets in URLs
+        "`LISTEN`/`NOTIFY`",  # §3.7: scaling
+        "**Upgrades,** in this order",  # §3.3
+        "`terminationGracePeriodSeconds: 75`",  # §3.1, decision 7
+        "psycopg is\nLGPL-3.0",  # §4.1: never bundled
+        "--build-arg EXTRAS=jwt,server,postgres",
+        "The same plugins and the same plugin settings go to every process",  # M4 spec §2.3
+        "readinessProbe:",  # §3.3
+        "`getHeaders`",  # §2.8: UI only
+        "`unauthorizedRetries`",  # §2.8
+        "never in\n`localStorage` or a URL",  # CLAUDE.md §4.9
+        "`create_server`",
+        "since only `serve` ends them at once",  # decision 7
+        "`read_settings(environ, own_keys=True)`",  # a host's own key ring
+        "a function given the engine's\n`Database`",  # the hooks' factory
+    ):
+        assert words in engine, words

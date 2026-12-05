@@ -22,7 +22,7 @@ engine (three devices and a booking type without approval), unless the engine al
 the top: Alice is in the group `scheduler-admins`, which `just engine` maps to the owner role; Bob is a member, who
 books for himself. Open the page twice, as each, and watch one window follow the other's changes.
 
-It needs Node 24, the elements' bundle (`just plain-html` builds it), and `just engine` running. Against an engine
+It needs Node 24 or later, the elements' bundle (`just plain-html` builds it), and `just engine` running. Against an engine
 of your own, set `ENGINE_URL`, `KEY_FILE` (the private key whose public half the engine has), `ISSUER` and `AUDIENCE`;
 the engine must allow the page's origin (`OPEN_SCHEDULER_CORS_ORIGINS`) and map `scheduler-admins` to `owner`
 (`OPEN_SCHEDULER_ROLE_MAP`).

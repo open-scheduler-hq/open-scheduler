@@ -2320,7 +2320,7 @@ export function Plan({ workspace }: { workspace: string }) {
 ## 18. Service mode: tokens from your identity provider
 
 A backend in another language (Java, .NET, Node, PHP, Go) runs Open Scheduler as a service of its own and calls its
-REST API (part B of M6 brings the `open-scheduler serve` command and its image). Its users sign in with your identity
+REST API: the engine, `open-scheduler serve` or its image (below). Its users sign in with your identity
 provider, such as Keycloak, Auth0 or Microsoft Entra ID, and the API checks the provider's access token on each request.
 `open_scheduler.identity.JwtHooks` are the hooks that do this, and a Python app can mount them like any others. They
 need the `jwt` extra: `pip install 'open-scheduler[jwt]'`.
@@ -2482,6 +2482,201 @@ class DirectoryHooks:
 directory_app = create_app("sqlite:///scheduler.db", DirectoryHooks())
 print("booking.approve" in company_roles.permissions_for(User(id="erin", groups=("hr",))))  # True
 ```
+
+### The engine: `open-scheduler serve`
+
+The engine is the library's API run as a service of its own, for a backend in any language: `JwtHooks` built from
+environment variables, the built-in plugins, `/healthz`, `/readyz` and `/openapi.json`, CORS, a limit on request
+bodies, and the jobs. It needs the `jwt` and `server` extras, or the image (below):
+
+```sh
+pip install 'open-scheduler[jwt,server]'
+export OPEN_SCHEDULER_DATABASE_URL=sqlite:///scheduler.db
+export OPEN_SCHEDULER_JWT_ISSUER=https://login.example.com/realms/acme
+export OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler
+open-scheduler serve --check   # every setting, secrets masked, and every problem; serves and migrates nothing
+open-scheduler serve           # migrates, says what it serves, answers on 127.0.0.1:8080
+```
+
+At its start `serve` builds the app, migrates the database (under a lock on PostgreSQL, so engines that start together
+take turns) and logs what it serves: never the database URL nor a secret. `OPEN_SCHEDULER_MIGRATE=false` leaves
+migrating to a job of your own (`open-scheduler db upgrade`) and refuses to start on a database that isn't up to date.
+`--host`, `--port`, `--plugin` and `--disable` override their variables. One process serves; for more, run more
+engines on one PostgreSQL database, whose `LISTEN`/`NOTIFY` carries each change to every engine's live streams. One
+SQLite file takes one engine.
+
+**Settings** are environment variables, each starting with `OPEN_SCHEDULER_`. An empty value counts as unset. A value
+wrapped in quotes is refused, since `docker run --env-file` keeps quotes as part of the value: write such files without
+them (`OPEN_SCHEDULER_ROLE_MAP={"scheduler-admins": "owner"}`). `DATABASE_URL`, `JWT_PUBLIC_KEYS` and `JWT_SECRET` may come
+from a file instead, a Docker or Kubernetes secret: `OPEN_SCHEDULER_JWT_SECRET_FILE=/run/secrets/jwt-secret`. A name the
+engine doesn't know stops it when it's one or two letters from a setting (`OPEN_SCHEDULER_JWT_AUDIANCE`) or starts with
+`OPEN_SCHEDULER_JWT_`; any other is a warning, since a plugin may read settings of its own. Kubernetes' service links
+for a Service named `open-scheduler` are skipped, except `OPEN_SCHEDULER_PORT`, which the engine reads: set
+`enableServiceLinks: false` in the pod's spec, or name the Service otherwise.
+
+| Variable | Default | |
+|---|---|---|
+| `DATABASE_URL` | required | `postgresql+psycopg://user:password@host/db` or `sqlite:///path.db`; `_FILE` too |
+| `DATABASE_URL_DEFAULT` | none | used when neither `DATABASE_URL` nor its `_FILE` is set (the image sets it) |
+| `JWT_ISSUER` | required | the tokens' `iss`, compared exactly |
+| `JWT_AUDIENCE` | required | the `aud` values to accept, separated by commas |
+| `JWT_ANY_AUDIENCE`, `JWT_REQUIRED_CLAIMS` | `false`, none | no audience check, and then claims each token must hold, as JSON: `{"azp": "scheduler-web"}` |
+| `JWT_JWKS_URL`, `JWT_PUBLIC_KEYS`, `JWT_SECRET` | the issuer's discovery document | where the keys come from: at most one; the keys and the secret may come from `_FILE` |
+| `JWT_JWKS_ALLOW_HTTP` | `false` | an `http` JWKS URL on your own network |
+| `JWT_ALGORITHMS` | those the keys allow | separated by commas |
+| `JWT_LEEWAY` | `30s` | for `exp`, `nbf` and `iat`: seconds or minutes, at most `5m` |
+| `JWT_USER_CLAIM`, `JWT_NAME_CLAIMS`, `JWT_GROUPS_CLAIM` | `sub`; `name,preferred_username`; `groups` | claim names, or paths with dots |
+| `TENANT`, `JWT_TENANT_CLAIM` | `default`, none | one tenant, or each token's tenant from a claim |
+| `ROLE_MAP` | none | JSON: a group to a preset or a list of permissions |
+| `KNOWN_USERS`, `KNOWN_USER_MAX_AGE` | `true`, `90d` | users seen; `0` keeps them |
+| `HOST`, `PORT` | `127.0.0.1` (the image: `0.0.0.0`), `8080` | |
+| `PUBLIC_URL` | none | the URL clients reach the engine at |
+| `ROOT_PATH` | none | a path the proxy strips, when there is no public URL |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | proxies whose `X-Forwarded-Proto` and `X-Forwarded-For` count; `*` for any |
+| `CORS_ORIGINS`, `CORS_HEADERS` | none | origins whose pages may call the engine; more request headers to allow |
+| `MAX_BODY_BYTES` | `1048576` | at least `1024`; larger bodies get 413 `request.too_large` |
+| `MIGRATE`, `RUN_JOBS` | `true`, `true` | migrate at the start; run the jobs in this process |
+| `EVENT_RETENTION`, `WEBHOOK_TIMEOUT`, `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `30d`, `15s`, `false` | as for `open-scheduler worker` (section 12) |
+| `STREAM_MAX_AGE` | `15m` | live streams restart after it |
+| `PLUGINS`, `DISABLED_PLUGINS` | none | as `--plugin` and `--disable` (section 13) |
+| `SERVE_OPENAPI` | `true` | `/openapi.json` |
+| `LOG_LEVEL`, `ACCESS_LOG` | `info`, `false` | `debug`, `info`, `warning` or `error`; a line per request |
+
+Flags take `true`, `false`, `1`, `0`, `yes`, `no`, `on` or `off`; durations a number and a unit (`30s`, `15m`, `2h`,
+`30d`). The providers' settings of section 18 as variables, for Keycloak:
+
+```sh
+OPEN_SCHEDULER_JWT_ISSUER=https://login.example.com/realms/acme
+OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler
+OPEN_SCHEDULER_JWT_GROUPS_CLAIM=realm_access.roles
+OPEN_SCHEDULER_ROLE_MAP={"scheduler-admins": "owner", "*": "member"}
+```
+
+For Microsoft Entra ID, `JWT_USER_CLAIM=oid` and `JWT_GROUPS_CLAIM=roles`; for Auth0, the issuer with its trailing
+slash and the namespaced roles claim; for a backend that signs its own tokens, `JWT_PUBLIC_KEYS` (or its JWKS URL),
+its issuer and the audience it writes.
+
+**The public URL and proxies.** TLS is the proxy's job: put the engine behind one in production. A calendar feed's
+`url` (section 14) is built from the request, so set `OPEN_SCHEDULER_PUBLIC_URL` to the address clients use, such as
+`https://example.com/scheduler`: the engine then answers as if every request came there, and a proxy that strips
+`/scheduler` needs nothing else. Without a public URL, `ROOT_PATH` is the path the proxy strips, and the engine takes
+the scheme from `X-Forwarded-Proto` when the request comes from `FORWARDED_ALLOW_IPS`. It never reads
+`X-Forwarded-Host`: a proxy passes the `Host` header on (nginx: `proxy_set_header Host $host;`), or you set the public
+URL.
+
+**CORS.** A page on another origin that calls the engine (UI only, below) needs its origin in
+`OPEN_SCHEDULER_CORS_ORIGINS`, as `https://app.example.com` (scheme, host and a port that isn't the default; no path).
+`*` allows every origin: keep it for development, since a page on any site could then call the engine with a token it
+got hold of. The engine reads tokens, never cookies, so CORS allows no credentials.
+
+**The access log** is off: a calendar feed's secret is in its URL (section 14), and an access log keeps every URL.
+`OPEN_SCHEDULER_ACCESS_LOG=true` turns it on; then treat the log as you treat the feeds.
+
+**Upgrades,** in this order: back up the database; start one engine of the new version (it migrates under the lock),
+or run its `open-scheduler db upgrade`; then replace the others. Engines of the older version keep serving meanwhile:
+`/readyz` counts a database a newer engine migrated as ready, since migrations within a minor version only add. An
+older engine refuses to start on it, saying so. The same plugins and the same plugin settings go to every process,
+engines, workers and `db upgrade` alike (section 13).
+
+**Stopping.** `SIGTERM` and `SIGINT` end the live streams at once with `restart`, so their clients reconnect to another
+engine; then the engine waits up to 30 seconds for the other requests and up to 30 seconds for the running jobs, and
+exits 0. Give it that long: `stop_grace_period: 75s` in compose, `terminationGracePeriodSeconds: 75` in Kubernetes
+(`docker stop` waits 10 seconds unless told `-t 75`).
+
+**The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["open-scheduler"]` and
+`CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001; SQLite in `/data` unless
+`OPEN_SCHEDULER_DATABASE_URL` says otherwise; port 8080 on every address. It has no PostgreSQL driver: psycopg is
+LGPL-3.0, and the project never bundles it. Build with `--build-arg EXTRAS=jwt,server,postgres`, or install it in an
+image of your own, with your plugins:
+
+```dockerfile
+FROM ghcr.io/open-scheduler-hq/open-scheduler-engine:<version>  # or your build of it: open-scheduler-engine:dev
+USER root
+RUN pip install --no-cache-dir 'psycopg[binary]>=3.2' acme-scheduler-rooms
+USER 10001:10001
+ENV OPEN_SCHEDULER_PLUGINS=acme_rooms:plugin
+```
+
+**Probes.** `GET /healthz` answers 200 while the process runs; `GET /readyz` answers 200 when the database answers
+and is up to date, and 503 with the reason otherwise. Neither needs a token.
+
+```yaml
+livenessProbe:
+  httpGet: { path: /healthz, port: 8080 }
+readinessProbe:
+  httpGet: { path: /readyz, port: 8080 }
+  periodSeconds: 10
+```
+
+**UI only.** A page anywhere shows the elements against the engine: `api-base` is the engine's URL, its origin is in
+`CORS_ORIGINS`, and `getHeaders` gives the token, which the page asks its own backend for and keeps in memory (never in
+`localStorage` or a URL). `examples/plain-html` does it with no framework (`just engine`, then `just plain-html`):
+
+```html
+<script type="module" src="/os-elements.js"></script>
+<os-timeline api-base="https://scheduler.example.com" workspace="…"></os-timeline>
+<script type="module">
+  let cached;
+  async function token() {
+    if (!cached || cached.expiresAt - Date.now() < 5_000) {
+      const { token, expires_in } = await (await fetch('/token')).json(); // your backend, with its session cookie
+      cached = { token, expiresAt: Date.now() + expires_in * 1000 };
+    }
+    return cached.token;
+  }
+  document.querySelector('os-timeline').getHeaders = async () => ({ Authorization: `Bearer ${await token()}` });
+</script>
+```
+
+A stream ends when its token does; the element opens another with a fresh token, and tries a reconnect that gets 401
+a few times (`unauthorizedRetries`, 3 by default for a client with `getHeaders`), so a token that just expired doesn't
+end it.
+
+**Under another ASGI server,** or in a Python host that wants the engine's extras, `create_server` builds the same app
+from settings: `read_settings` reads them from a mapping such as `os.environ`. It neither migrates nor connects;
+`serve` runs `prepare_database` first. Under another server, `HOST`, `PORT`, `FORWARDED_ALLOW_IPS`, `LOG_LEVEL`,
+`ACCESS_LOG` and `ROOT_PATH` without a public URL are that server's to set, and live streams end at its graceful
+timeout or their `STREAM_MAX_AGE`, since only `serve` ends them at once. Here the backend of the first example signs the
+tokens:
+
+```python
+from open_scheduler.server.app import create_server, server_state
+from open_scheduler.server.database import prepare_database
+from open_scheduler.server.settings import read_settings
+
+engine_settings = read_settings(
+    {
+        "OPEN_SCHEDULER_DATABASE_URL": "sqlite:///engine.db",
+        "OPEN_SCHEDULER_JWT_ISSUER": "https://app.example.com",
+        "OPEN_SCHEDULER_JWT_AUDIENCE": "open-scheduler",
+        "OPEN_SCHEDULER_JWT_SECRET": SIGNING_SECRET,
+        "OPEN_SCHEDULER_ROLE_MAP": '{"scheduler-admins": "owner", "*": "member"}',
+        "OPEN_SCHEDULER_CORS_ORIGINS": "https://app.example.com",
+        "OPEN_SCHEDULER_RUN_JOBS": "false",  # a worker of its own runs them
+    }
+).settings
+engine_app = create_server(engine_settings)
+engine_state = server_state(engine_app)
+prepare_database(engine_state.database, engine_state.migrations, migrate=True)  # what serve does at its start
+
+with TestClient(engine_app) as engine_client:
+    print(engine_client.get("/readyz").json())  # {'status': 'ready'}
+    dana = {"Authorization": f"Bearer {token_for('dana', 'scheduler-admins')}"}
+    print(engine_client.get("/v1/me", headers=dana).json()["tenant_admin"])  # True
+    preflight = engine_client.options(
+        "/v1/workspaces",
+        headers={
+            "Origin": "https://app.example.com",
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "authorization, if-match",
+        },
+    )
+    print(preflight.headers["access-control-allow-origin"])  # https://app.example.com
+```
+
+`create_server(settings, hooks=...)` takes hooks of your own instead of `JwtHooks`, or a function given the engine's
+`Database` that makes them, for hooks that read it; `keys=` takes a key ring of your own, with settings read by
+`read_settings(environ, own_keys=True)`, which then need no key variable; `plugins=` adds plugin objects.
 
 ## The REST API
 
