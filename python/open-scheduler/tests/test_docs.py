@@ -276,7 +276,11 @@ def test_the_guide_tells_service_hosts_what_the_m6_spec_asks_it_to() -> None:
     assert "but they aren't assignments" in guide  # M6 spec §2.4: the last admin counts assignments alone
     assert "Their groups count for 24" in guide  # M6 spec §2.5
     assert "`DELETE /v1/users?id=<user id>`" in guide and "stop the identity provider" in guide  # M6 spec §2.5
-    assert "for up to 5 minutes" in guide  # M6 spec §2.5: another engine's memory
+    assert "may take up to 5 minutes to record them again" in guide  # M6 spec §2.5: another engine's memory
+    assert "a path can't reach a key that holds a dot" in guide  # M6 spec §2.3
+    assert "ten a\nminute one by one" in guide  # M6 spec §2.6: refusals are logged at a limited rate
+    assert "48 for HS384 and 64 for HS512" in guide and "custom_keys=True" in guide  # the part A review
+    assert "`DELETE /v1/users?id=`, section 18" in guide  # the REST overview lists it
     assert "`Retry-After: 30`" in guide  # M6 spec §2.2: no keys, no new sign-in
     assert 'error="invalid_token"' in guide and "a client refreshes its token" in guide  # M6 spec §2.6
     assert 'groups_claim="realm_access.roles"' in guide and "past 200 groups" in guide  # plan Task 9: providers

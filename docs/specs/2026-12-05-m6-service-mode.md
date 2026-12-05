@@ -195,8 +195,10 @@ More than one of `jwks_url`, `public_keys` and `secret` is a configuration error
 | groups | `groups_claim` | `groups` | a list of strings, or one string; other values in the list are skipped; groups of more than 255 characters are skipped; more than 1000 groups: the token is refused (`the token has too many groups`), never cut, so a mapped group can't go missing |
 | tenant | `tenant_claim`, or `tenant` | `tenant` = `default` | `tenant`: one fixed tenant for every token. `tenant_claim`: the tenant is that claim, a string of 1–64 characters; a token without it is refused. Setting both is a configuration error |
 
-- A claim value with a control character (U+0000–U+001F, U+007F) makes the token refused (`the token is malformed`):
-  PostgreSQL can't store NUL (M1), and the others have no place in ids or names.
+- A claim value with a control character (U+0000–U+001F, U+007F) in the user's id, a group or the tenant makes the
+  token refused (`the token is malformed`): PostgreSQL can't store NUL (M1), and the others have no place in ids. In
+  the name, which is only shown, each becomes a space, so a tab in a directory's display name doesn't lock its person
+  out (amended with the part A review).
 - A claim setting is a claim name. When the token has no claim of that exact name and the name holds dots, it's read
   as a path into nested objects: `realm_access.roles` reads `{"realm_access": {"roles": [...]}}`. A name like Auth0's
   `https://example.com/groups` is found by its exact name first. A path can't reach a key that holds a dot itself; the
@@ -682,4 +684,7 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
 13. **Django 5.2 LTS, Flask 3, Spring Boot 4, Java 21**: the current long-term or major versions.
 14. **Amended with the part A plan** (`docs/plans/2026-12-05-m6a-identity.md`): the binding hook is `bind_scheduler`
     (an `isinstance` check on a protocol looks only at names, and `bind` is common, e.g. sockets); `JwtHooks` ends
-    streams at `exp` plus the leeway; a closed hub answers 503; `KnownUsers` prunes itself.
+    streams at `exp` plus the leeway; a closed hub answers 503; `KnownUsers` prunes itself. With its review: a
+    secret's default algorithms are those it is long enough for (HS384 needs 48 bytes, HS512 64), a key ring of the
+    host's own comes with `custom_keys=True`, a PEM text may hold several keys, a subclass of `JwtHooks` given `users`
+    has the user lookups, and control characters in a name become spaces (§2.3).

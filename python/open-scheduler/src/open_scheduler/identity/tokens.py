@@ -230,9 +230,8 @@ class TokenChecker:
         for claim in settings.name_claims:
             value = _claim(claims, claim)
             if isinstance(value, str) and value:
-                if _CONTROL.search(value):
-                    raise _Refused(MALFORMED)
-                name = value[:MAX_TEXT]
+                # Only shown, never matched: a control character becomes a space instead of refusing the token.
+                name = _CONTROL.sub(" ", value[:MAX_TEXT])
                 break
         return User(id=sub, display_name=name, groups=self._groups(claims))
 

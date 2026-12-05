@@ -16,6 +16,7 @@ import http.client
 import ipaddress
 import json
 import logging
+import re
 import socket
 import ssl
 import threading
@@ -24,14 +25,14 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol, cast
 from urllib.parse import urlsplit
 
 from ..errors import ServiceUnavailable
 from ..service.delivery import USER_AGENT, is_global
-from .settings import url_problems
+from .settings import HMAC_MIN_BYTES, url_problems
 
 try:
     from cryptography.exceptions import UnsupportedAlgorithm
@@ -72,7 +73,7 @@ _CURVES: Final[Mapping[str, type[ec.EllipticCurve]]] = {
     "ES512": ec.SECP521R1,
 }
 _RSA: Final = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512"})
-_HMAC_BYTES: Final[Mapping[str, int]] = {"HS256": 32, "HS384": 48, "HS512": 64}  # RFC 7518 §3.2
+_HMAC_BYTES: Final = HMAC_MIN_BYTES  # RFC 7518 §3.2
 _PRIVATE_MEMBERS: Final = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
 
 _log = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ class KeyCandidate:
     """A key a token may be checked with: the key (a `cryptography` public key, or a secret's bytes), its `kid`, and
     the `alg` it names for itself (None: any it fits)."""
 
-    key: object
+    key: object = field(repr=False)  # a secret's bytes must never show
     kid: str | None
     alg: str | None
 
@@ -144,16 +145,22 @@ def _offered(candidate: KeyCandidate, alg: str) -> bool:
     return (candidate.alg is None or candidate.alg == alg) and fits(candidate.key, alg)
 
 
+_PEM_BLOCK = re.compile(r"-----BEGIN [A-Z0-9 ]+-----.*?-----END [A-Z0-9 ]+-----", re.DOTALL)  # one key
+
+
 # --- keys given ------------------------------------------------------------------------------------------------------
 
 
 class StaticKeys:
-    """PEM public keys (RSA of at least 2048 bits, EC on P-256, P-384 or P-521, or Ed25519): a token signed with any
-    of them passes, so a key can be rotated. `ValueError` for one that isn't such a key, without quoting it."""
+    """PEM public keys (RSA of at least 2048 bits, EC on P-256, P-384 or P-521, or Ed25519), one or more to a text:
+    a token signed with any of them passes, so a key can be rotated. `ValueError` for one that isn't such a key,
+    without quoting it."""
 
     def __init__(self, pems: Sequence[str]) -> None:
         loaded: list[KeyCandidate] = []
-        for n, text in enumerate(pems, 1):
+        # A text may hold several keys, one PEM block after another, as a file of the keys in use does.
+        texts = [block for given in pems for block in (_PEM_BLOCK.findall(given) or [given])]
+        for n, text in enumerate(texts, 1):
             try:
                 key: object = serialization.load_pem_public_key(text.encode())
             except (ValueError, TypeError, UnsupportedAlgorithm):
@@ -452,7 +459,7 @@ class _Fetched:
         """Fetches the JWKS at `url` and keeps its keys; False when that failed (logged), keeping the keys there are."""
         try:
             named, everyone = _read_jwks(self._get_json(url))
-        except (OSError, ValueError) as error:
+        except Exception as error:  # a host's own fetcher may raise anything: a failed fetch all the same
             _log.warning("the JWKS at %s couldn't be fetched: %s; the keys there are stay in use", url, error)
             with self._state:
                 self._failed = True
@@ -521,7 +528,7 @@ class DiscoveredKeys(_Fetched):
         """The JWKS URL the document names, or None (logged)."""
         try:
             document = self._get_json(self.document_url)
-        except (OSError, ValueError) as error:
+        except Exception as error:  # a host's own fetcher may raise anything: a failed fetch all the same
             _log.warning("the issuer's discovery document %s couldn't be read: %s", self.document_url, error)
             return None
         if not isinstance(document, dict):
@@ -577,6 +584,8 @@ def _key(entry: object) -> KeyCandidate | str:
     kid, use, alg, kty = jwk.get("kid"), jwk.get("use"), jwk.get("alg"), jwk.get("kty")
     if kid is not None and not isinstance(kid, str):
         return "a kid that isn't text"
+    if not isinstance(kty, str):
+        return "a key type (kty) that isn't text"
     if alg is not None and not isinstance(alg, str):
         return "an alg that isn't text"
     if use is not None and use != "sig":

@@ -2369,8 +2369,10 @@ such as `{"azp": "scheduler-web"}` or `{"scope": "scheduler"}`. A token stays va
 list of revoked tokens, so a stolen token works until then. Keep access tokens short-lived (5 to 60 minutes, as
 providers do by default).
 
-**Keys** come from one place: the issuer's discovery document (the default), `jwks_url`, `public_keys` (PEM) or
-`secret` (HS256 to HS512, at least 32 bytes; `base64:` before the text if it's base64). Fetched keys are kept and
+**Keys** come from one place: the issuer's discovery document (the default), `jwks_url`, `public_keys` (PEM, one or
+more keys to a text) or `secret` (at least 32 bytes for HS256, 48 for HS384 and 64 for HS512; `base64:` before the
+text if it's base64). A key ring of your own, such as two secrets while one replaces the other, goes in
+`JwtHooks(settings, keys=...)` with `custom_keys=True` and the `algorithms` its keys sign with. Fetched keys are kept and
 fetched again when a token names an unknown `kid`, at most every 30 seconds. While no keys can be had, the API answers
 503 with `Retry-After: 30`, so clients wait instead of asking the user to sign in again. `http` URLs are refused unless
 `jwks_allow_http=True`, which allows them only to hosts on your own network, such as `http://keycloak:8080` in a
@@ -2379,11 +2381,14 @@ compose file. Proxies come from `HTTPS_PROXY` and `NO_PROXY`.
 **Refusals.** A request without a token, or with one that is refused, gets 401 with `WWW-Authenticate:
 Bearer realm="open-scheduler"`. For a refused token it adds `error="invalid_token"` and why, such as `the token has
 expired` or `the token is for another audience`: a client refreshes its token on `invalid_token`, and asks the user to
-sign in on a plain 401. Each refusal is logged at `info` with the token's `kid`, `iss` and `sub`, never the token.
+sign in on a plain 401. Refusals are logged at `info` with the token's `kid`, `iss` and `sub`, never the token: ten a
+minute one by one, then how many more there were.
 
 **Claims.** `user_claim` (default `sub`) is the user's id, the first of `name_claims` (default `name`, then
 `preferred_username`) their name, and `groups_claim` (default `groups`) their groups: a list, or one string. A claim
-name with dots that no claim has is read as a path, as `realm_access.roles`. The tenant is `tenant` (default
+name with dots that no claim has is read as a path, as `realm_access.roles`; a path can't reach a key that holds a dot
+itself. A control character in the id, a group or the tenant refuses the token; in the name, which is only shown, it
+becomes a space. The tenant is `tenant` (default
 `"default"`), or each token's `tenant_claim` for an engine shared by several organizations. Settings for some
 providers (the keys come from each one's discovery document):
 
@@ -2426,13 +2431,15 @@ itself out.
 
 **When someone leaves**, `DELETE /v1/users?id=<user id>` (`tenant.admin`) forgets them, and their calendar feeds stop at
 once. Their next request records them again with what the token says, so stop the identity provider from issuing them
-tokens too. Another engine of the same database may record them again for up to 5 minutes.
+tokens too. If that request goes to another engine of the same database, the engine remembers having recorded them
+and may take up to 5 minutes to record them again.
 
 **Live updates.** A live stream ends when its token stops passing (its `exp` plus the leeway), with `restart`, and the
 elements reconnect with a fresh token from `getHeaders`.
 
-**Your own hooks.** `RoleMap` and `KnownUsers` don't need tokens: a host can use them in its own hooks. These optional
-hook methods are found by their names, so any host may add them:
+**Your own hooks.** `JwtHooks` can be subclassed, for example to add a rule to `authorize`; given `users`, the
+subclass has the user lookups too. `RoleMap` and `KnownUsers` don't need tokens: a host can use them in its own hooks.
+These optional hook methods are found by their names, so any host may add them:
 
 | Method | Used for | Without it |
 |---|---|---|
@@ -2482,7 +2489,8 @@ print("booking.approve" in company_roles.permissions_for(User(id="erin", groups=
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
   types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas, roles, role
-  assignments, the event log, webhooks, the active plugins (`/v1/plugins`, with their routes under
+  assignments, the event log, webhooks, forgetting a user seen (`DELETE /v1/users?id=`, section 18), the active
+  plugins (`/v1/plugins`, with their routes under
   `/v1/plugins/<name>/`) and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also
   holds each row's non-working time and what the user may do.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC

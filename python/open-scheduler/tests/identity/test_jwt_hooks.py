@@ -250,6 +250,10 @@ def test_any_token_gives_a_user_or_none_and_records_only_accepted_ones(
     found = hooks.get_current_user(asked)
     assert found is None or isinstance(found, User)
     assert users.recorded == ([] if found is None else [found.id])
+    assert hooks.challenge(asked).startswith('Bearer realm="open-scheduler"')  # nothing else a request asks raises
+    assert hooks.get_tenant_id(asked) == "default"
+    expires = hooks.credentials_expire_at(asked)
+    assert (expires is None) == (found is None)
 
 
 @hypothesis_settings(max_examples=100, deadline=None)
@@ -262,3 +266,62 @@ def test_any_authorization_header_gives_a_user_or_none(keys: Keys, value: str) -
         return  # not a header a client can send
     assert hooks.get_current_user(asked) is None
     assert hooks.challenge(asked).startswith('Bearer realm="open-scheduler"')
+
+
+# --- review fixes -----------------------------------------------------------------------------------------------------
+
+NEVER = 253402300799  # 9999-12-31T23:59:59Z: .NET's DateTime.MaxValue, for tokens that never expire
+
+
+def test_a_token_that_never_expires_ends_its_streams_at_the_latest_time_there_is(keys: Keys) -> None:
+    hooks = JwtHooks(settings(), keys=StaticKeys([pem(keys.rsa)]))
+    asked = request(f"Bearer {token(keys, exp=NEVER)}")
+    assert hooks.get_current_user(asked) is not None
+    assert hooks.credentials_expire_at(asked) == datetime.max.replace(tzinfo=UTC)
+
+
+class Stricter(JwtHooks):
+    """A host's own rule on top: nobody deletes bookings."""
+
+    def authorize(self, check: AuthCheck) -> bool:
+        return check.action != "booking.delete" and super().authorize(check)
+
+
+def test_a_subclass_given_users_has_the_user_lookups_and_its_own_rules(db: Database, keys: Keys) -> None:
+    with_users = Stricter(settings(), keys=StaticKeys([pem(keys.rsa)]), users=KnownUsers(db))
+    assert isinstance(with_users, Stricter)
+    assert type(with_users).__name__ == "Stricter"
+    assert isinstance(with_users, UserLookup | UserBatchLookup | UserRecords)
+    assert type(Stricter(settings(), keys=StaticKeys([pem(keys.rsa)]), users=KnownUsers(db))) is type(with_users)
+    without = Stricter(settings(), keys=StaticKeys([pem(keys.rsa)]))
+    assert type(without) is Stricter
+    assert not isinstance(without, UserLookup | UserBatchLookup | UserRecords)
+    app = create_app(db, with_users, plugins=[IcsPlugin()], load_entry_points=False, run_jobs=False)
+    plugins = TestClient(app).get("/v1/plugins", headers={"Authorization": f"Bearer {token(keys)}"}).json()
+    assert "ics" in {plugin["name"] for plugin in plugins}
+
+
+class Secrets:
+    """A host's own key ring: the current secret and the one before, while tokens signed with it are still in use."""
+
+    def __init__(self, *secrets: bytes) -> None:
+        self.keys = [KeyCandidate(secret, None, None) for secret in secrets]
+
+    def candidates(self, kid: str | None, alg: str) -> Sequence[KeyCandidate]:
+        return self.keys
+
+    def note_failure(self, kid: str | None) -> None:
+        pass
+
+
+def test_a_hosts_own_key_ring_needs_no_key_setting(keys: Keys) -> None:
+    current, previous = b"c" * 32, b"p" * 32
+    custom = JwtSettings(issuer="acme", audience=(AUDIENCE,), custom_keys=True, algorithms=("HS256",))
+    hooks = JwtHooks(custom, keys=Secrets(current, previous))
+    assert "keys=custom" in repr(hooks)
+    claims = {"iss": "acme", "aud": AUDIENCE, "sub": "alice", "exp": int(time.time()) + 60}
+    for secret in (current, previous):
+        assert hooks.get_current_user(request(f"Bearer {jwt.encode(claims, secret, algorithm='HS256')}")) is not None
+    assert hooks.get_current_user(request(f"Bearer {jwt.encode(claims, b'x' * 32, algorithm='HS256')}")) is None
+    with pytest.raises(ValueError, match="custom_keys=True needs a key ring"):
+        JwtHooks(custom)

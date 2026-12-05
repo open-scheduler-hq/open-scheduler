@@ -17,8 +17,9 @@
 - With `users`, every accepted token records its user, and the hooks have `get_user`, `get_users` and `forget_user`
   (calendar feeds, names in reads, `DELETE /v1/users`); without, they have none of them."""
 
+import threading
 from collections.abc import Collection, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from starlette.requests import Request
@@ -46,6 +47,8 @@ def key_ring(settings: JwtSettings) -> KeyRing:
     """The key source the settings name (M6 spec §2.2): a JWKS URL, PEM public keys, a secret, or the issuer's
     discovery document."""
     source = settings.key_source
+    if source == "custom":
+        raise ValueError("custom_keys=True needs a key ring: JwtHooks(settings, keys=...)")
     if source == "jwks":
         assert settings.jwks_url is not None
         return JwksKeys(settings.jwks_url, allow_http=settings.jwks_allow_http)
@@ -59,8 +62,10 @@ def key_ring(settings: JwtSettings) -> KeyRing:
 
 class JwtHooks:
     """Hooks from a bearer JWT (M6 spec §2). `roles` maps groups to permissions; `users` remembers the users seen,
-    and gives the hooks the user lookups; `keys` replaces the key source the settings name (for tests, or a host's
-    own)."""
+    and gives the hooks the user lookups; `keys` is a key ring of the host's own (with `custom_keys=True` in the
+    settings), or replaces the one the settings name, for tests.
+
+    A host may subclass it, e.g. to add a rule to `authorize`; given `users`, the subclass has the user lookups too."""
 
     def __new__(
         cls,
@@ -70,10 +75,9 @@ class JwtHooks:
         users: KnownUsers | None = None,
         keys: KeyRing | None = None,
     ) -> "JwtHooks":
-        # With users, an instance of the subclass that has the lookups, so `isinstance(hooks, UserLookup)` tells the
-        # two apart (a protocol check looks at the methods there are).
-        chosen: type[JwtHooks] = _JwtHooksWithUsers if users is not None and cls is JwtHooks else cls
-        return object.__new__(chosen)
+        # With users, an instance of a subclass that has the lookups, so `isinstance(hooks, UserLookup)` tells the
+        # two apart (a protocol check looks at the methods there are). A host's subclass gets them the same way.
+        return object.__new__(cls if users is None else _with_lookups(cls))
 
     def __init__(
         self,
@@ -131,7 +135,12 @@ class JwtHooks:
     def credentials_expire_at(self, request: Request) -> datetime | None:
         """When the request's token stops passing: its `exp` plus the leeway (M6 spec §2.8)."""
         found = self._checked(request)
-        return found.expires_at + self.settings.leeway if isinstance(found, Checked) else None
+        if not isinstance(found, Checked):
+            return None
+        try:
+            return found.expires_at + self.settings.leeway
+        except OverflowError:  # an exp near the end of year 9999, for a token that "never" expires
+            return datetime.max.replace(tzinfo=UTC)
 
     # --- decisions ---------------------------------------------------------------------------------------------------
 
@@ -143,8 +152,11 @@ class JwtHooks:
             self.roles.bind_scheduler(scheduler)
 
 
-class _JwtHooksWithUsers(JwtHooks):
-    """`JwtHooks` with `users`: the user lookups of M4 §12.4, M5 §12.5 and M6 §2.5, from `KnownUsers`."""
+class _UserLookups:
+    """What `JwtHooks` with `users` adds: the user lookups of M4 §12.4, M5 §12.5 and M6 §2.5, from `KnownUsers`. A
+    mixin after the hooks' class, so a subclass's own lookups come first."""
+
+    users: KnownUsers | None
 
     @property
     def _known(self) -> KnownUsers:
@@ -159,3 +171,21 @@ class _JwtHooksWithUsers(JwtHooks):
 
     def forget_user(self, tenant_id: str, user_id: str) -> bool:
         return self._known.forget(tenant_id, user_id)
+
+
+_WITH_LOOKUPS: dict[type[JwtHooks], type[JwtHooks]] = {}
+_LOCK = threading.Lock()
+
+
+def _with_lookups(cls: type[JwtHooks]) -> type[JwtHooks]:
+    """`cls` with the user lookups: one class per `cls`, named as it is, so `isinstance(hooks, cls)` still holds."""
+    if issubclass(cls, _UserLookups):
+        return cls
+    with _LOCK:
+        made = _WITH_LOOKUPS.get(cls)
+        if made is None:
+            made = type(
+                cls.__name__, (cls, _UserLookups), {"__module__": cls.__module__, "__qualname__": cls.__qualname__}
+            )
+            _WITH_LOOKUPS[cls] = made
+        return made

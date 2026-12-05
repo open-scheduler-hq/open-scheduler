@@ -486,3 +486,53 @@ def test_a_shorter_deadline_can_be_given(server: Server, clock: Clock) -> None:
     with pytest.raises(KeysUnavailable):
         jwks.candidates("a", "RS256")
     assert time.monotonic() - began < 1.5
+
+
+# --- review fixes -----------------------------------------------------------------------------------------------------
+
+
+def test_an_entry_whose_kty_isnt_text_is_skipped_and_the_rest_used(keys: Keys, clock: Clock) -> None:
+    def fetch(url: str) -> bytes:
+        return json.dumps({"keys": [{"kty": []}, {"kty": {"RSA": 1}}, jwk(keys.rsa, kid="a")]}).encode()
+
+    jwks = JwksKeys("https://login.example.com/certs", clock=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    assert len(jwks.candidates("a", "RS256")) == 1
+
+
+class Flaky:
+    """A host's fetcher whose errors aren't OSErrors (an HTTP library's own), after `good` answers."""
+
+    def __init__(self, keys: Keys, good: int) -> None:
+        self.keys, self.good, self.asked = keys, good, 0
+
+    def __call__(self, url: str) -> bytes:
+        self.asked += 1
+        if self.asked > self.good:
+            raise RuntimeError("ConnectError: the identity provider is down")
+        return json.dumps({"keys": [jwk(self.keys.rsa, kid="a")]}).encode()
+
+
+def test_a_fetcher_raising_anything_counts_as_a_failed_fetch(keys: Keys, clock: Clock) -> None:
+    timing: dict[str, Any] = {"clock": clock.now, "monotonic": clock.monotonic}
+    kept = JwksKeys("https://login.example.com/certs", fetch=Flaky(keys, good=1), **timing)
+    assert len(kept.candidates("a", "RS256")) == 1
+    clock.advance(HOUR + 1)  # time to fetch again, which fails: the keys there are stay in use
+    assert len(kept.candidates("a", "RS256")) == 1
+    with pytest.raises(KeysUnavailable):
+        JwksKeys("https://login.example.com/certs", fetch=Flaky(keys, good=0), **timing).candidates("a", "RS256")
+    with pytest.raises(KeysUnavailable):
+        DiscoveredKeys("https://login.example.com", fetch=Flaky(keys, good=0), **timing).candidates("a", "RS256")
+
+
+def test_one_pem_text_may_hold_several_keys(keys: Keys) -> None:
+    static = StaticKeys([pem(keys.rsa) + "\n" + pem(keys.p256)])
+    assert len(static.candidates(None, "RS256")) == 1
+    assert len(static.candidates(None, "ES256")) == 1
+    with pytest.raises(ValueError, match="key 2 isn't a PEM public key"):
+        StaticKeys([pem(keys.rsa) + "\n-----BEGIN PUBLIC KEY-----\nbm90IGEga2V5\n-----END PUBLIC KEY-----\n"])
+
+
+def test_a_secret_never_shows_in_a_candidates_repr() -> None:
+    secret = b"hunter2-" * 8
+    shown = repr(SecretKey(secret).candidates(None, "HS256"))
+    assert "hunter2" not in shown

@@ -58,7 +58,7 @@ def test_one_key_source() -> None:
 
 def test_a_secret_needs_32_bytes_and_base64_decodes_first() -> None:
     assert "at least 32 bytes" in problems(secret="s" * 31)
-    assert settings(secret="s" * 32).allowed_algorithms == {"HS256", "HS384", "HS512"}
+    assert settings(secret="s" * 32).allowed_algorithms == {"HS256"}  # HS384 and HS512 need longer secrets
     assert "at least 32 bytes" in problems(secret="base64:" + base64.b64encode(b"x" * 31).decode())
     settings(secret="base64:" + base64.b64encode(b"x" * 32).decode())
     assert "isn't base64" in problems(secret="base64:not base64!")
@@ -141,3 +141,46 @@ def test_settings_are_frozen_and_keep_copies() -> None:
         made.issuer = "other"  # type: ignore[misc]
     with pytest.raises(TypeError):
         made.required_claims["azp"] = "x"  # type: ignore[index]
+
+
+# --- review fixes -----------------------------------------------------------------------------------------------------
+
+
+def test_a_string_where_a_tuple_goes_is_one_item_not_its_letters() -> None:
+    made = settings(audience="open-scheduler", name_claims="nickname", algorithms="RS256")
+    assert (made.audience, made.name_claims, made.algorithms) == (("open-scheduler",), ("nickname",), ("RS256",))
+    assert settings(public_keys="-----BEGIN PUBLIC KEY-----", issuer="acme").public_keys == (
+        "-----BEGIN PUBLIC KEY-----",
+    )
+
+
+@pytest.mark.parametrize(
+    ("secret", "algorithms", "expected"),
+    [
+        ("s" * 32, ("HS384",), "HS384 needs a secret of at least 48 bytes"),
+        ("s" * 40, ("HS512",), "HS512 needs a secret of at least 64 bytes"),
+        ("s" * 48, ("HS256", "HS512"), "HS512 needs a secret of at least 64 bytes"),
+    ],
+)
+def test_an_hmac_algorithm_the_secret_is_too_short_for_is_a_settings_problem(
+    secret: str, algorithms: tuple[str, ...], expected: str
+) -> None:
+    assert expected in problems(secret=secret, algorithms=algorithms)
+
+
+@pytest.mark.parametrize(
+    ("length", "allowed"),
+    [(32, {"HS256"}), (47, {"HS256"}), (48, {"HS256", "HS384"}), (64, {"HS256", "HS384", "HS512"})],
+)
+def test_a_secrets_default_algorithms_are_those_it_is_long_enough_for(length: int, allowed: set[str]) -> None:
+    assert settings(secret="s" * length).allowed_algorithms == allowed
+
+
+def test_custom_keys_come_from_the_host_and_name_their_algorithms() -> None:
+    made = settings(issuer="acme", custom_keys=True, algorithms=("HS256", "RS256"))  # an issuer that isn't a URL
+    assert made.key_source == "custom"
+    assert made.allowed_algorithms == {"HS256", "RS256"}  # both families: the ring's keys are checked by kind
+    assert "custom_keys=True needs algorithms" in problems(custom_keys=True)
+    assert "give one key source, not secret and custom_keys" in problems(
+        custom_keys=True, secret="s" * 32, algorithms=("HS256",)
+    )

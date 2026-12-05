@@ -327,10 +327,10 @@ def test_groups(checker: TokenChecker, keys: Keys) -> None:
 
 @pytest.mark.parametrize(
     "given",
-    [{"sub": "ali\x00ce"}, {"sub": "ali\nce"}, {"name": "Al\x7fice"}, {"groups": ["st\x1baff"]}, {"org": "ac\tme"}],
-    ids=["nul-sub", "newline-sub", "del-name", "escape-group", "tab-tenant"],
+    [{"sub": "ali\x00ce"}, {"sub": "ali\nce"}, {"groups": ["st\x1baff"]}, {"org": "ac\tme"}],
+    ids=["nul-sub", "newline-sub", "escape-group", "tab-tenant"],
 )
-def test_a_control_character_is_malformed(keys: Keys, given: dict[str, Any]) -> None:
+def test_a_control_character_in_an_id_a_group_or_a_tenant_is_malformed(keys: Keys, given: dict[str, Any]) -> None:
     checker = TokenChecker(settings(tenant_claim="org"), StaticKeys([pem(keys.rsa)]))
     values: dict[str, Any] = {"org": "acme", **given}
     assert checker.check(bearer(token(keys.rsa, **values))) == MALFORMED
@@ -375,3 +375,10 @@ def test_tenants(keys: Keys) -> None:
     for org in (..., ["globex"], "g" * 65, "", 42):
         assert claimed.check(bearer(token(keys.rsa, org=org))) == NO_TENANT
     assert isinstance(claimed.check(bearer(token(keys.rsa, org="g" * 64))), Checked)
+
+
+def test_a_control_character_in_the_name_becomes_a_space(checker: TokenChecker, keys: Keys) -> None:
+    # The name is only shown: a tab or a line break in a directory's display name mustn't lock its person out.
+    found = checker.check(bearer(token(keys.rsa, name="Ann\tLee\r\nJr\x7f")))
+    assert isinstance(found, Checked)
+    assert found.user.display_name == "Ann Lee  Jr "
