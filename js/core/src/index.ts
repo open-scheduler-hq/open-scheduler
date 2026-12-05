@@ -2,7 +2,7 @@
  * @open-scheduler/core: the typed REST client, timeline data for Bryntum Scheduler, the workspace's stream of changes,
  * the booking form's logic, and translations.
  */
-export { type ApiClient, type ApiClientOptions, createApiClient } from './api/client';
+export { type ApiClient, type ApiClientOptions, createApiClient, refreshesHeaders } from './api/client';
 export { loadServerPlugins, NO_SERVER_PLUGINS, pluginMessages, type ServerPlugins } from './api/plugins';
 export { isProblem, localProblem, networkProblem, ProblemError, problemFromResponse } from './api/problem';
 export type * from './api/types';

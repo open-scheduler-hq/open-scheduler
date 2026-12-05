@@ -18,6 +18,14 @@ export interface ApiClientOptions {
   fetch?: typeof globalThis.fetch;
 }
 
+/** The clients made with `getHeaders`: their next request may carry new headers, such as a fresh token. */
+const refreshing = new WeakSet<ApiClient>();
+
+/** Whether `client` was made with `getHeaders`, so a request it repeats may pass where the last one was refused. */
+export function refreshesHeaders(client: ApiClient): boolean {
+  return refreshing.has(client);
+}
+
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const client = createClient<paths>({
     baseUrl: options.baseUrl.replace(/\/+$/, ''),
@@ -32,6 +40,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         return request;
       },
     });
+    refreshing.add(client);
   }
   return client;
 }

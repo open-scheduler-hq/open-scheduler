@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ApiClient, createApiClient } from '../src/api/client';
+import { type ApiClient, createApiClient, refreshesHeaders } from '../src/api/client';
 import type { LiveOp } from '../src/api/types';
 import { type StreamHandlers, subscribe } from '../src/live/subscribe';
 import { jsonResponse, problem, WS } from './fixtures';
@@ -301,5 +301,99 @@ describe('subscribe', () => {
     wires[0]?.send(ops(6, BUSY), ops(7, ROLE));
     await vi.waitFor(() => expect(seen).toContainEqual(['ops', 7, [ROLE]]));
     expect(error).toHaveBeenCalledOnce();
+  });
+
+  describe('a 401 on a reconnect (M6 spec §2.8)', () => {
+    const unauthenticated = () => jsonResponse(problem(401, 'unauthenticated'), 401);
+    const RESTART = 'event: restart\ndata: {"reason": "expired"}\n\n';
+
+    /** A client with `getHeaders`, counting its calls, and the waits `backoff` was asked for. */
+    function refreshing(answers: Answer[]) {
+      let calls = 0;
+      const made = server(answers, () => ({ Authorization: `Bearer t${++calls}` }));
+      const waits: number[] = [];
+      const backoff = (attempt: number) => {
+        waits.push(attempt);
+        return 0;
+      };
+      return { ...made, waits, backoff, calls: () => calls };
+    }
+
+    it('marks the clients that refresh their headers', () => {
+      expect(refreshesHeaders(server([]).client)).toBe(false);
+      expect(refreshesHeaders(server([], () => ({})).client)).toBe(true);
+    });
+
+    it('tries again after a restart until the headers pass, waiting as after any failure', async () => {
+      const { client, wires, waits, backoff, calls } = refreshing([
+        'wire',
+        unauthenticated(),
+        unauthenticated(),
+        'wire',
+      ]);
+      const { seen, handlers } = recorder(async () => 9);
+      void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+      await vi.waitFor(() => expect(wires).toHaveLength(1));
+      wires[0]?.send(RESTART);
+      await vi.waitFor(() => expect(wires).toHaveLength(2));
+      expect(calls()).toBe(4); // asked for each attempt
+      expect(waits).toEqual([1, 2]);
+      expect(seen.filter(([kind]) => kind === 'end')).toEqual([]);
+    });
+
+    it('ends with `failed` after four 401s in a row', async () => {
+      const answers: Answer[] = ['wire', unauthenticated(), unauthenticated(), unauthenticated(), unauthenticated()];
+      const { client, requests, wires, backoff } = refreshing(answers);
+      const { seen, handlers } = recorder();
+      const done = subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+      await vi.waitFor(() => expect(wires).toHaveLength(1));
+      wires[0]?.drop();
+      await done;
+      expect(requests).toHaveLength(5);
+      expect(seen.at(-1)).toEqual(['end', 'failed', 'unauthenticated']);
+    });
+
+    it('starts the count again after a connection is answered', async () => {
+      const three = () => [unauthenticated(), unauthenticated(), unauthenticated()];
+      const { client, wires, backoff } = refreshing(['wire', ...three(), 'wire', ...three(), 'wire']);
+      const { seen, handlers } = recorder();
+      void subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+      await vi.waitFor(() => expect(wires).toHaveLength(1));
+      wires[0]?.drop();
+      await vi.waitFor(() => expect(wires).toHaveLength(2));
+      wires[1]?.drop();
+      await vi.waitFor(() => expect(wires).toHaveLength(3));
+      expect(seen.filter(([kind]) => kind === 'end')).toEqual([]);
+    });
+
+    it('ends at once on the first connection', async () => {
+      const { client, requests, backoff } = refreshing([unauthenticated()]);
+      const { seen, handlers } = recorder();
+      await subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff });
+      expect(requests).toHaveLength(1);
+      expect(seen).toEqual([['end', 'failed', 'unauthenticated']]);
+    });
+
+    it('ends at once for a client without getHeaders, whose next try would send the same', async () => {
+      const { client, requests, wires } = server(['wire', unauthenticated()]);
+      const { seen, handlers } = recorder();
+      const done = subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff: () => 0 });
+      await vi.waitFor(() => expect(wires).toHaveLength(1));
+      wires[0]?.drop();
+      await done;
+      expect(requests).toHaveLength(2);
+      expect(seen.at(-1)).toEqual(['end', 'failed', 'unauthenticated']);
+    });
+
+    it('ends at once with unauthorizedRetries: 0', async () => {
+      const { client, requests, wires, backoff } = refreshing(['wire', unauthenticated()]);
+      const { seen, handlers } = recorder();
+      const done = subscribe(client, WS, handlers, { after: 5, signal: stopper(), backoff, unauthorizedRetries: 0 });
+      await vi.waitFor(() => expect(wires).toHaveLength(1));
+      wires[0]?.drop();
+      await done;
+      expect(requests).toHaveLength(2);
+      expect(seen.at(-1)).toEqual(['end', 'failed', 'unauthenticated']);
+    });
   });
 });

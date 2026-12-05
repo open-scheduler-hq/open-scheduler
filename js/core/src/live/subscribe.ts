@@ -10,8 +10,12 @@
  * when the stream reached its age or the log no longer reaches back to where it was (`handlers.resync` loads the
  * timeline again, so changes to the host's own rules show too, and says where to go on from), or `forbidden` or `gone`
  * (it stops).
+ *
+ * A stream also ends when the token it was opened with expires (M6 spec §2.8): its client reconnects, and a host's
+ * `getHeaders` may still give the old token for a moment. So a 401 on a reconnect is tried again, `unauthorizedRetries`
+ * times in a row, waiting as after any failure; a 401 on the first connection ends the stream at once.
  */
-import type { ApiClient } from '../api/client';
+import { type ApiClient, refreshesHeaders } from '../api/client';
 import { problemFromResponse } from '../api/problem';
 import type { LiveOp, LiveOps, Problem } from '../api/types';
 import { readEvents } from './sse';
@@ -43,6 +47,11 @@ export interface SubscribeOptions {
   backoff?: (attempt: number) => number;
   /** Milliseconds without a message, or without an answer to connecting, after which a connection counts as dropped. */
   idle?: number;
+  /**
+   * How many 401s in a row a reconnect tries again after (M6 spec §2.8). Default: 3 for a client made with
+   * `getHeaders`, whose next request may carry a fresh token; else 0, as the next one would send the same.
+   */
+  unauthorizedRetries?: number;
 }
 
 /** Three of the server's pings, 15 seconds apart. */
@@ -55,7 +64,11 @@ export function retryDelay(attempt: number): number {
 }
 
 /** What one connection came to. */
-type Outcome = { kind: 'dropped' } | { kind: 'resync' } | { kind: 'ended'; ending: StreamEnding; problem?: Problem };
+type Outcome =
+  | { kind: 'dropped' }
+  | { kind: 'resync' }
+  | { kind: 'unauthorized'; problem: Problem }
+  | { kind: 'ended'; ending: StreamEnding; problem?: Problem };
 
 const ENDINGS: Record<number, StreamEnding> = { 403: 'forbidden', 404: 'gone' };
 
@@ -69,8 +82,11 @@ export async function subscribe(
   const { signal } = options;
   const backoff = options.backoff ?? retryDelay;
   const idle = options.idle ?? IDLE;
+  const retries = options.unauthorizedRetries ?? (refreshesHeaders(client) ? 3 : 0);
   const where = { after: options.after, resume: false, heard: false };
   let failures = 0;
+  let answered = false; // a connection was answered: a 401 now means the credentials changed, not that there are none
+  let refused = 0; // 401s in a row since
   let online: boolean | undefined;
   const say = (now: boolean) => {
     if (online === now) return;
@@ -85,7 +101,12 @@ export async function subscribe(
     const quiet = watchdog(idle, close);
     let outcome: Outcome;
     try {
-      outcome = await follow(client, workspaceId, handlers, where, connection.signal, () => say(true), quiet.reset);
+      const connected = () => {
+        answered = true;
+        refused = 0;
+        say(true);
+      };
+      outcome = await follow(client, workspaceId, handlers, where, connection.signal, connected, quiet.reset);
     } catch {
       outcome = { kind: 'dropped' };
     } finally {
@@ -94,6 +115,12 @@ export async function subscribe(
       close();
     }
     if (signal?.aborted) return;
+    if (outcome.kind === 'unauthorized' && (!answered || refused >= retries)) {
+      const { problem } = outcome;
+      guard(() => handlers.end?.('failed', problem));
+      return;
+    }
+    if (outcome.kind === 'unauthorized') refused += 1;
     if (outcome.kind === 'ended') {
       guard(() => handlers.end?.(outcome.ending, outcome.problem));
       return;
@@ -138,6 +165,7 @@ async function follow(
   if (!response.ok || !answer.data) {
     const status = response.status;
     if (status >= 500 || status === 408 || status === 429) return { kind: 'dropped' };
+    if (status === 401) return { kind: 'unauthorized', problem: problemFromResponse(response, answer.error) };
     return { kind: 'ended', ending: ENDINGS[status] ?? 'failed', problem: problemFromResponse(response, answer.error) };
   }
   alive();
