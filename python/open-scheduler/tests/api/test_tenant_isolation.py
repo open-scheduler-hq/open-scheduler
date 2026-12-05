@@ -171,6 +171,7 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "bookings": get("/bookings", workspace_id=a.workspace, include="allowed,users", **window),
         "booking": get(f"/bookings/{a.booking}"),
         "timeline": get(f"/workspaces/{a.workspace}/timeline", **window),
+        "utilization": get(f"/workspaces/{a.workspace}/utilization", step="week", **window),
         "calendars": get("/calendars"),
         "calendar": get(f"/calendars/{a.calendar}"),
         "working_time": get(f"/calendars/{a.calendar}/working-time", **window),
@@ -449,6 +450,17 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/bookings/{booking_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/bookings/{a.booking}"))
+
+
+@check("GET", "/workspaces/{workspace_id}/utilization")
+def _(b: TestClient, a: Seed) -> None:
+    window = {"from": at(0), "to": at(23)}
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/utilization", params=window))
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/utilization", params={**window, "step": "week", "week_start": 7}))
+    own = lab(b, "Globex")  # its own read holds its own resource, with none of the other tenant's loads
+    view = b.get(f"/v1/workspaces/{own.workspace}/utilization", params=window).json()
+    assert [entry["resource_id"] for entry in view["resources"]] == [own.resource]
+    assert [value["booked"] for value in view["resources"][0]["values"]] == [0]
 
 
 @check("GET", "/workspaces/{workspace_id}/timeline")

@@ -1,0 +1,206 @@
+"""`GET /v1/workspaces/{id}/utilization` (M5 spec §13): what each resource's shared bookings use of what it has, per
+day, week or month, from bookings in any of the tenant's workspaces."""
+
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from .build import call, create, error_items, problem
+from .conftest import HeaderHooks
+
+# The week of Monday 2027-01-11, in Berlin (UTC+1).
+WEEK = {"from": "2027-01-11T00:00:00+01:00", "to": "2027-01-18T00:00:00+01:00"}
+
+
+def berlin(day: int, hour: int = 0) -> str:
+    """`hour` o'clock on 2027-01-`day` in Berlin."""
+    return f"2027-01-{day:02d}T{hour:02d}:00:00+01:00"
+
+
+@dataclass(frozen=True)
+class Team:
+    workspace: str
+    other: str
+    alice: str
+    bob: str
+    allocation: str
+    vacation: str
+    leave: str
+    on_call: str
+    elsewhere: str
+
+
+def team(client: TestClient) -> Team:
+    """A Berlin team: Alice and Bob (Person, %, 100) work Monday to Friday, 09:00–17:00, under Engineering, Bob
+    first. Allocations are shared and Vacation blocks everywhere, both warn on conflicts; Leave needs approval; On
+    call blocks its workspace. Another workspace holds Alice too, with shared allocations of its own."""
+    workspace = create(client, "/workspaces", {"name": "Projects", "time_zone": "Europe/Berlin"})["id"]
+    other = create(client, "/workspaces", {"name": "Support", "time_zone": "Europe/Berlin"})["id"]
+    days = {day: [{"start": "09:00", "end": "17:00"}] for day in ("mon", "tue", "wed", "thu", "fri")}
+    office = create(client, "/calendars", {"name": "Office", "time_zone": "Europe/Berlin", "weeks": [{"days": days}]})
+    person = create(
+        client,
+        "/resource-types",
+        {"name": "Person", "capacity_unit": "%", "default_capacity": 100, "calendar_id": office["id"]},
+    )["id"]
+    alice = create(client, "/resources", {"resource_type_id": person, "name": "Alice"})["id"]
+    bob = create(client, "/resources", {"resource_type_id": person, "name": "Bob"})["id"]
+    group = create(client, f"/workspaces/{workspace}/nodes", {"label": "Engineering"})["id"]
+    create(client, f"/workspaces/{workspace}/nodes", {"resource_id": bob, "parent_id": group})
+    create(client, f"/workspaces/{workspace}/nodes", {"resource_id": alice, "parent_id": group})
+    create(client, f"/workspaces/{other}/nodes", {"resource_id": alice})
+
+    def kind(where: str, name: str, **fields: Any) -> str:
+        return create(client, "/booking-types", {"workspace_id": where, "name": name, "on_conflict": "warn", **fields})[
+            "id"
+        ]
+
+    return Team(
+        workspace=workspace,
+        other=other,
+        alice=alice,
+        bob=bob,
+        allocation=kind(workspace, "Allocation", blocks="shared"),
+        vacation=kind(workspace, "Vacation", blocks="everywhere"),
+        leave=kind(workspace, "Leave", blocks="everywhere", approval="required"),
+        on_call=kind(workspace, "On call", blocks="workspace"),
+        elsewhere=kind(other, "Support", blocks="shared"),
+    )
+
+
+def book(client: TestClient, kind: str, resource: str, start: str, end: str, amount: float | None = None) -> str:
+    allocation: dict[str, Any] = {"resource_id": resource}
+    if amount is not None:
+        allocation["amount"] = amount
+    body = {"booking_type_id": kind, "start": start, "end": end, "resources": [allocation]}
+    return create(client, "/bookings", body)["id"]
+
+
+def read(client: TestClient, workspace: str, **params: Any) -> dict[str, Any]:
+    return call(client, "GET", f"/workspaces/{workspace}/utilization", status=200, params={**WEEK, **params})
+
+
+def values(answer: dict[str, Any], resource: str) -> list[dict[str, Any]]:
+    [entry] = [entry for entry in answer["resources"] if entry["resource_id"] == resource]
+    return entry["values"]
+
+
+def ratios(answer: dict[str, Any], resource: str) -> list[float | None]:
+    return [value["ratio"] for value in values(answer, resource)]
+
+
+def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: TestClient) -> None:
+    t = team(client)
+    book(client, t.allocation, t.alice, berlin(11), berlin(16), 60)  # Monday to Friday
+    book(client, t.allocation, t.alice, berlin(13), berlin(16), 60)  # Wednesday to Friday
+    book(client, t.allocation, t.bob, berlin(11), berlin(16), 50)
+    book(client, t.vacation, t.bob, berlin(14), berlin(16))  # Thursday and Friday
+
+    by_day = read(client, t.workspace)
+    assert by_day["step"] == "day"
+    assert by_day["time_zone"] == "Europe/Berlin"
+    assert [bucket["start"] for bucket in by_day["buckets"]][:2] == [berlin(11), berlin(12)]
+    assert by_day["buckets"][-1]["end"] == berlin(18)
+    assert ratios(by_day, t.alice) == [0.6, 0.6, 1.2, 1.2, 1.2, None, None]
+    assert [value["state"] for value in values(by_day, t.bob)] == ["working"] * 3 + ["away"] * 2 + ["off"] * 2
+    assert values(by_day, t.alice)[2] == {"state": "working", "present": 8, "available": 8, "booked": 9.6, "ratio": 1.2}
+    assert values(by_day, t.bob)[3] == {"state": "away", "present": 0, "available": 0, "booked": 0, "ratio": None}
+
+    [week] = values(read(client, t.workspace, step="week"), t.bob)
+    assert week == {"state": "working", "present": 24, "available": 24, "booked": 12, "ratio": 0.5}
+    entry = next(e for e in by_day["resources"] if e["resource_id"] == t.bob)
+    assert (entry["capacity"], entry["capacity_unit"]) == (100, "%")
+
+
+def test_resources_come_in_tree_order_each_once(client: TestClient) -> None:
+    t = team(client)
+    assert [entry["resource_id"] for entry in read(client, t.workspace)["resources"]] == [t.bob, t.alice]
+    assert [entry["resource_id"] for entry in read(client, t.other)["resources"]] == [t.alice]
+
+
+def test_loads_from_other_workspaces_count_and_workspace_only_ones_do_not(client: TestClient) -> None:
+    t = team(client)
+    book(client, t.elsewhere, t.alice, berlin(11), berlin(12), 25)  # Support's allocation, Monday
+    book(client, t.on_call, t.alice, berlin(11), berlin(16))  # blocks only Projects: no shared capacity
+    assert ratios(read(client, t.workspace), t.alice)[:2] == [0.25, 0]
+    assert ratios(read(client, t.other), t.alice)[:2] == [0.25, 0]
+
+
+def test_cancelled_and_declined_bookings_count_nothing_and_a_request_counts_as_away(
+    client: TestClient,
+) -> None:
+    t = team(client)
+    cancelled = book(client, t.allocation, t.alice, berlin(11), berlin(12), 50)
+    call(client, "POST", f"/bookings/{cancelled}/cancel", {}, status=200)
+    declined = book(client, t.leave, t.alice, berlin(12), berlin(13))
+    call(client, "POST", f"/bookings/{declined}/decline", {}, status=200)
+    requested = book(client, t.leave, t.bob, berlin(12), berlin(13))
+    assert call(client, "GET", f"/bookings/{requested}", status=200)["status"] == "requested"
+    answer = read(client, t.workspace)
+    assert [value["state"] for value in values(answer, t.alice)[:2]] == ["working", "working"]
+    assert ratios(answer, t.alice)[:2] == [0, 0]
+    assert values(answer, t.bob)[1]["state"] == "away"
+
+
+def test_away_at_partial_load_halves_what_is_available(client: TestClient) -> None:
+    t = team(client)
+    book(client, t.vacation, t.bob, berlin(11), berlin(12), 50)
+    book(client, t.allocation, t.bob, berlin(11), berlin(12), 25)
+    [monday, *_] = values(read(client, t.workspace), t.bob)
+    assert monday == {"state": "working", "present": 8, "available": 4, "booked": 2, "ratio": 0.5}
+
+
+def test_a_booking_across_the_window_counts_its_part_inside(client: TestClient) -> None:
+    t = team(client)
+    book(client, t.allocation, t.bob, berlin(4), berlin(26))  # no amount: Bob's whole capacity
+    by_week = read(client, t.workspace, step="week", **{"from": berlin(13, 12), "to": berlin(20, 12)})
+    assert [bucket["start"] for bucket in by_week["buckets"]] == [berlin(13, 12), berlin(18)]
+    assert [(value["present"], value["booked"]) for value in values(by_week, t.bob)] == [(21, 21), (19, 19)]
+
+
+def test_weeks_from_sunday_and_months(client: TestClient) -> None:
+    t = team(client)
+    sundays = read(client, t.workspace, step="week", week_start=7)
+    assert [bucket["start"] for bucket in sundays["buckets"]] == [berlin(11), berlin(17)]
+    months = read(client, t.workspace, step="month", **{"from": berlin(20), "to": "2027-03-10T00:00:00+01:00"})
+    assert [bucket["start"] for bucket in months["buckets"]] == [
+        berlin(20),
+        "2027-02-01T00:00:00+01:00",
+        "2027-03-01T00:00:00+01:00",
+    ]
+
+
+def test_a_workspace_without_resources_has_buckets_and_no_entries(client: TestClient) -> None:
+    empty = create(client, "/workspaces", {"name": "Empty"})["id"]
+    answer = read(client, empty)
+    assert (answer["time_zone"], len(answer["buckets"]), answer["resources"]) == ("UTC", 8, [])
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"to": "2028-02-20T00:00:00+01:00"}, [("time.window_too_large", ["to"])]),
+        ({"to": WEEK["from"]}, [("value.invalid", ["to"])]),
+        ({"step": "year"}, [("value.invalid", ["step"])]),
+        ({"week_start": 0}, [("value.invalid", ["week_start"])]),
+        ({"week_start": 8}, [("value.invalid", ["week_start"])]),
+        ({"from": "2027-01-11T00:00:00"}, [("time.missing_offset", ["from"])]),
+    ],
+)
+def test_invalid_windows_and_steps_are_422(
+    client: TestClient, params: dict[str, Any], expected: list[tuple[str, list[str]]]
+) -> None:
+    t = team(client)
+    response = client.get(f"/v1/workspaces/{t.workspace}/utilization", params={**WEEK, **params})
+    assert error_items(response) == expected
+
+
+def test_it_needs_workspace_view_and_a_workspace(client: TestClient, hooks: HeaderHooks) -> None:
+    t = team(client)
+    problem(
+        client.get("/v1/workspaces/00000000-0000-7000-8000-000000000000/utilization", params=WEEK), 404, "not_found"
+    )
+    hooks.deny.add("workspace.view")
+    problem(client.get(f"/v1/workspaces/{t.workspace}/utilization", params=WEEK), 403, "forbidden")

@@ -42,7 +42,7 @@ from .routes.roles import role_assignments, roles
 from .routes.series import series
 from .routes.templates import templates
 from .routes.webhooks import webhooks
-from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline
+from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline, utilization
 from .routing import STATE_KEY
 
 __all__ = ["create_app", "openapi_document", "render_openapi", "scheduler_of"]
@@ -118,6 +118,7 @@ def create_app(
         bookings,
         series,
         timeline,
+        utilization,
         quotas,
         quota_grants,
         quota_allowances,

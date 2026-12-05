@@ -1547,6 +1547,48 @@ class TimelineOut(_Out):
     last_seq: int  # the log's last seq, read first: the timeline holds at least the events up to it (M3 spec §6.1)
 
 
+# --- utilization (M5 spec §13) ----------------------------------------------------------------------------------------
+
+
+class UtilizationBucketOut(_Out):
+    """A day, week or month of the workspace's zone, clipped to the window; its bounds carry the zone's offset."""
+
+    start: datetime
+    end: datetime
+
+
+class UtilizationValueOut(_Out):
+    """One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.
+    `available` and `booked`: what's left of its capacity and what its shared bookings use, as shares of its
+    capacity over that time. `ratio`: `booked ÷ available` while `working`, else null. `off`: no working time in
+    the bucket; `away`: working time, all of it away."""
+
+    state: Literal["off", "away", "working"]
+    present: Number
+    available: Number
+    booked: Number
+    ratio: Number | None
+
+
+class ResourceUtilizationOut(_Out):
+    """A resource's values, one per bucket."""
+
+    resource_id: uuid.UUID
+    capacity: Number
+    capacity_unit: str
+    values: list[UtilizationValueOut]
+
+
+class UtilizationOut(_Out):
+    """Each resource of the workspace's tree, once, in tree order, bucket by bucket (M5 spec §13.3). Only loads: no
+    booking, type or reason."""
+
+    step: Literal["day", "week", "month"]
+    time_zone: str
+    buckets: list[UtilizationBucketOut]
+    resources: list[ResourceUtilizationOut]
+
+
 # --- live updates (M3 spec §6.2) --------------------------------------------------------------------------------------
 
 

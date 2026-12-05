@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from ..api.plugin_routes import Public, Session, public_router, router
     from ..service.jobs import GiveUp, Retry, Running
     from ..service.plugin_jobs import queue
+    from ..service.tree import tree_order
     from ..service.visibility import private_block_id
 
 __all__ = [
@@ -63,6 +64,7 @@ __all__ = [
     "public_router",
     "queue",
     "router",
+    "tree_order",
 ]
 
 _LAZY: dict[str, str] = {
@@ -75,6 +77,7 @@ _LAZY: dict[str, str] = {
     "public_router": "open_scheduler.api.plugin_routes",
     "queue": "open_scheduler.service.plugin_jobs",
     "router": "open_scheduler.api.plugin_routes",
+    "tree_order": "open_scheduler.service.tree",
 }
 
 

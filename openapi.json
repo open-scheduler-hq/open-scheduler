@@ -6006,6 +6006,46 @@
         "type": "object",
         "title": "ResourceTypePatch"
       },
+      "ResourceUtilizationOut": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "capacity_unit": {
+            "type": "string",
+            "title": "Capacity Unit"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/UtilizationValueOut"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_id",
+          "capacity",
+          "capacity_unit",
+          "values"
+        ],
+        "title": "ResourceUtilizationOut",
+        "description": "A resource's values, one per bucket."
+      },
       "RoleAssignmentIn": {
         "properties": {
           "role_id": {
@@ -7031,6 +7071,16 @@
         "title": "StatusChangeOut",
         "description": "One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve\nit (M2 spec §5.3)."
       },
+      "Step": {
+        "type": "string",
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ],
+        "title": "Step",
+        "description": "A bucket's length: a day, a week or a month in the workspace's zone."
+      },
       "TemplateAppliedOut": {
         "properties": {
           "workspace": {
@@ -7464,6 +7514,137 @@
         ],
         "title": "UserOut",
         "description": "A user as UIs name them: the id and the name the host gives (empty when it gives none)."
+      },
+      "UtilizationBucketOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "UtilizationBucketOut",
+        "description": "A day, week or month of the workspace's zone, clipped to the window; its bounds carry the zone's offset."
+      },
+      "UtilizationOut": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Step"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/UtilizationBucketOut"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceUtilizationOut"
+            },
+            "type": "array",
+            "title": "Resources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "time_zone",
+          "buckets",
+          "resources"
+        ],
+        "title": "UtilizationOut",
+        "description": "Each resource of the workspace's tree, once, in tree order, bucket by bucket (M5 spec §13.3). Only loads: no\nbooking, type or reason."
+      },
+      "UtilizationValueOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "away",
+              "working"
+            ],
+            "title": "State"
+          },
+          "present": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Present"
+          },
+          "available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Available"
+          },
+          "booked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Booked"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "present",
+          "available",
+          "booked",
+          "ratio"
+        ],
+        "title": "UtilizationValueOut",
+        "description": "One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.\n`available` and `booked`: what's left of its capacity and what its shared bookings use, as shares of its\ncapacity over that time. `ratio`: `booked ÷ available` while `working`, else null. `off`: no working time in\nthe bucket; `away`: working time, all of it away."
       },
       "WarningOut": {
         "properties": {
@@ -14013,6 +14194,125 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TimelineOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace_id}/utilization": {
+      "get": {
+        "tags": [
+          "utilization"
+        ],
+        "summary": "Get Utilization",
+        "description": "What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per\nday, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:\nthe hours a resource works and isn't wholly away (`present`), what's left of its capacity and what its shared\nbookings in any workspace use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.\nBookings that block only their own workspace count for nothing. Only loads: no booking, type or reason.",
+        "operationId": "get_utilization",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window start, with an offset (e.g. `Z`).",
+              "title": "From"
+            },
+            "description": "Window start, with an offset (e.g. `Z`)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window end (exclusive), at most 400 days after `from`.",
+              "title": "To"
+            },
+            "description": "Window end (exclusive), at most 400 days after `from`."
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Step",
+              "default": "day"
+            }
+          },
+          {
+            "name": "week_start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 7,
+              "minimum": 1,
+              "default": 1,
+              "title": "Week Start"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UtilizationOut"
                 }
               }
             }

@@ -18,10 +18,11 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Engine
 
+from ..engine.utilization import Step
 from ..hooks import ACTIONS, Hooks, User, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins
-from ..schemas import CurrentUserOut, MeOut, PluginOut, TimelineOut
+from ..schemas import CurrentUserOut, MeOut, PluginOut, TimelineOut, UtilizationOut
 from ..storage import Database, OSSession
 from . import events, jobs
 from .blocked_periods import BlockedPeriods
@@ -44,6 +45,7 @@ from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .templates import Templates
 from .timeline import build_timeline
 from .users import lookup_user, users_known
+from .utilization import build_utilization
 from .webhooks import Webhooks
 from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
@@ -102,6 +104,20 @@ class SchedulerSession:
         """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3, M2 spec §10.1); holiday names
         in the language that matches `locale` (None: each country's own)."""
         return build_timeline(self._ctx, workspace_id, start, end, locale)
+
+    def utilization(
+        self,
+        workspace_id: uuid.UUID,
+        *,
+        start: datetime | None,
+        end: datetime | None,
+        step: Step = Step.DAY,
+        week_start: int = 1,
+    ) -> UtilizationOut:
+        """What each resource of the workspace's tree uses of its capacity over `[start, end)`, per day, week or
+        month of the workspace's zone (M5 spec §13); weeks start on `week_start` (1 Monday to 7 Sunday).
+        `workspace.view`; at most 400 days."""
+        return build_utilization(self._ctx, workspace_id, start=start, end=end, step=step, week_start=week_start)
 
     def stream(self, workspace_id: uuid.UUID, after: int | None = None) -> LiveStream:
         """The user's stream of the workspace's timeline (M3 spec §6.2), going on after the seq `after`: a timeline's

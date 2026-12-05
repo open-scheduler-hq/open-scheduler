@@ -391,6 +391,17 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", f"/nodes/{s.group}", status=204)
 
 
+@probe("GET", "/workspaces/{workspace_id}/utilization")
+def _(frank: TestClient, s: Seed) -> None:
+    found = ask(frank, "GET", f"/workspaces/{s.clinic}/utilization", status=200, params=TIMELINE)
+    assert found.keys() == {"step", "time_zone", "buckets", "resources"}
+    for entry in found["resources"]:
+        assert entry.keys() == {"resource_id", "capacity", "capacity_unit", "values"}
+        for value in entry["values"]:
+            assert value.keys() == {"state", "present", "available", "booked", "ratio"}
+    assert any(value["state"] != "off" for entry in found["resources"] for value in entry["values"])
+
+
 @probe("GET", "/workspaces/{workspace_id}/timeline")
 def _(frank: TestClient, s: Seed) -> None:
     timeline = ask(frank, "GET", f"/workspaces/{s.clinic}/timeline", status=200, params=TIMELINE)

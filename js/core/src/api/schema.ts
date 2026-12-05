@@ -651,6 +651,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/utilization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Utilization
+         * @description What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per
+         *     day, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:
+         *     the hours a resource works and isn't wholly away (`present`), what's left of its capacity and what its shared
+         *     bookings in any workspace use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.
+         *     Bookings that block only their own workspace count for nothing. Only loads: no booking, type or reason.
+         */
+        get: operations["get_utilization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/quotas": {
         parameters: {
             query?: never;
@@ -3552,6 +3576,23 @@ export interface components {
             external_id?: string | null;
         };
         /**
+         * ResourceUtilizationOut
+         * @description A resource's values, one per bucket.
+         */
+        ResourceUtilizationOut: {
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+            /** Capacity */
+            capacity: number;
+            /** Capacity Unit */
+            capacity_unit: string;
+            /** Values */
+            values: components["schemas"]["UtilizationValueOut"][];
+        };
+        /**
          * RoleAssignmentIn
          * @description A role given to a principal in one workspace, or tenant-wide without `workspace_id` (M3 spec §3.2).
          */
@@ -3948,6 +3989,12 @@ export interface components {
             created_at: string;
         };
         /**
+         * Step
+         * @description A bucket's length: a day, a week or a month in the workspace's zone.
+         * @enum {string}
+         */
+        Step: "day" | "week" | "month";
+        /**
          * TemplateAppliedOut
          * @description The workspace a template made; `refs`, each ref of the document with the id of the record it became (or
          *     matched); `warnings`, about its sample bookings.
@@ -4104,6 +4151,62 @@ export interface components {
             id: string;
             /** Display Name */
             display_name: string;
+        };
+        /**
+         * UtilizationBucketOut
+         * @description A day, week or month of the workspace's zone, clipped to the window; its bounds carry the zone's offset.
+         */
+        UtilizationBucketOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+        };
+        /**
+         * UtilizationOut
+         * @description Each resource of the workspace's tree, once, in tree order, bucket by bucket (M5 spec §13.3). Only loads: no
+         *     booking, type or reason.
+         */
+        UtilizationOut: {
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "day" | "week" | "month";
+            /** Time Zone */
+            time_zone: string;
+            /** Buckets */
+            buckets: components["schemas"]["UtilizationBucketOut"][];
+            /** Resources */
+            resources: components["schemas"]["ResourceUtilizationOut"][];
+        };
+        /**
+         * UtilizationValueOut
+         * @description One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.
+         *     `available` and `booked`: what's left of its capacity and what its shared bookings use, as shares of its
+         *     capacity over that time. `ratio`: `booked ÷ available` while `working`, else null. `off`: no working time in
+         *     the bucket; `away`: working time, all of it away.
+         */
+        UtilizationValueOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "away" | "working";
+            /** Present */
+            present: number;
+            /** Available */
+            available: number;
+            /** Booked */
+            booked: number;
+            /** Ratio */
+            ratio: number | null;
         };
         /**
          * WarningOut
@@ -8326,6 +8429,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimelineOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_utilization: {
+        parameters: {
+            query: {
+                /** @description Window start, with an offset (e.g. `Z`). */
+                from: string;
+                /** @description Window end (exclusive), at most 400 days after `from`. */
+                to: string;
+                step?: components["schemas"]["Step"];
+                week_start?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilizationOut"];
                 };
             };
             /** @description Unauthorized */

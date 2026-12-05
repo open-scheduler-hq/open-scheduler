@@ -1,9 +1,12 @@
-"""A workspace's tree, booking types, blocked periods and timeline (spec §5.2, §5.3; M2 spec §4.4, §10.1)."""
+"""A workspace's tree, booking types, blocked periods, timeline and utilization (spec §5.2, §5.3; M2 spec §4.4,
+§10.1; M5 spec §13)."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import Response
+from fastapi import Query, Response
 
+from ...engine.utilization import Step
 from ...schemas import (
     BlockedPeriodIn,
     BlockedPeriodOut,
@@ -16,6 +19,7 @@ from ...schemas import (
     NodePatch,
     Page,
     TimelineOut,
+    UtilizationOut,
 )
 from ..routing import (
     Cursor,
@@ -32,12 +36,13 @@ from ..routing import (
     problems,
 )
 
-__all__ = ["blocked_periods", "booking_types", "nodes", "timeline"]
+__all__ = ["blocked_periods", "booking_types", "nodes", "timeline", "utilization"]
 
 nodes = make_router("tree")
 booking_types = make_router("booking types")
 blocked_periods = make_router("blocked periods")
 timeline = make_router("timeline")
+utilization = make_router("utilization")
 
 
 # --- tree -------------------------------------------------------------------------------------------------------------
@@ -170,3 +175,23 @@ def get_timeline(
     resources in this tree: no ids, types or details. `non_working` holds each calendar's non-working time, once per
     calendar a resource in the tree uses; `blocked_periods` those that overlap the window."""
     return s.timeline(workspace_id, start=start, end=end, locale=locale)
+
+
+# --- utilization ------------------------------------------------------------------------------------------------------
+
+
+@utilization.get("/workspaces/{workspace_id}/utilization", responses=problems())
+def get_utilization(
+    s: Session,
+    workspace_id: uuid.UUID,
+    start: TimeFrom,
+    end: TimeTo,
+    step: Step = Step.DAY,
+    week_start: Annotated[int, Query(ge=1, le=7)] = 1,
+) -> UtilizationOut:
+    """What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per
+    day, week or month of the workspace's zone; weeks start on `week_start` (1 Monday to 7 Sunday). For each bucket:
+    the hours a resource works and isn't wholly away (`present`), what's left of its capacity and what its shared
+    bookings in any workspace use, as shares of its capacity over those hours (`available`, `booked`), and `ratio`.
+    Bookings that block only their own workspace count for nothing. Only loads: no booking, type or reason."""
+    return s.utilization(workspace_id, start=start, end=end, step=step, week_start=week_start)
