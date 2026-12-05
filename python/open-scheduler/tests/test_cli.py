@@ -664,3 +664,33 @@ def test_the_database_url_may_come_from_a_file(
     with pytest.raises(SystemExit):
         main(["db", "upgrade"])
     assert f"{ENV_URL}: give {ENV_URL} or {ENV_URL}_FILE, not both" in capsys.readouterr().err
+
+
+# --- serve (M6 part B, Task 5; its runs are in tests/server/test_serve.py) ---------------------------------------
+
+
+def test_the_help_lists_serve_and_its_options(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "serve" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit_:
+        main(["serve", "--help"])
+    assert exit_.value.code == 0
+    out = capsys.readouterr().out
+    for option in ("--host", "--port", "--check", "--plugin", "--disable", "OPEN_SCHEDULER_"):
+        assert option in out, option
+
+
+def test_serve_names_a_plugin_option_that_wont_load_as_the_option(
+    worker_env: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name, value in {
+        ENV_URL: f"sqlite:///{tmp_path / 'engine.db'}",
+        "OPEN_SCHEDULER_JWT_ISSUER": "https://login.example.com",
+        "OPEN_SCHEDULER_JWT_AUDIENCE": "open-scheduler",
+        "OPEN_SCHEDULER_JWT_SECRET": "s" * 32,
+    }.items():
+        worker_env.setenv(name, value)
+    assert main(["serve", "--check", "--plugin", "nowhere_at_all:plugin"]) == 1
+    err = capsys.readouterr().err
+    assert "error: --plugin: can't load 'nowhere_at_all:plugin'" in err, err

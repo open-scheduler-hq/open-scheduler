@@ -259,8 +259,77 @@ def _parser() -> argparse.ArgumentParser:
     _plugin_arguments(worker)
     worker.set_defaults(named="worker")
 
+    serve = commands.add_parser(
+        "serve",
+        help="run the engine: the API, with tokens from an identity provider, until stopped",
+        description="Runs the engine (service mode) until Ctrl+C or SIGTERM: migrates the database, then serves the "
+        "API with users from bearer tokens, /healthz, /readyz and /openapi.json. At a stop, open streams end at once "
+        "and running requests get up to 30 seconds. Every setting comes from the environment (OPEN_SCHEDULER_*, see "
+        "docs/getting-started.md, section 18); --host and --port override theirs. Needs the server and jwt extras.",
+    )
+    serve.add_argument("--host", help="the address to listen on (default: $OPEN_SCHEDULER_HOST, else 127.0.0.1)")
+    serve.add_argument("--port", type=int, help="the port to listen on (default: $OPEN_SCHEDULER_PORT, else 8080)")
+    serve.add_argument(
+        "--check",
+        action="store_true",
+        help="check the settings as the start would, print them with secrets masked, and exit: 0 when it would start",
+    )
+    _plugin_arguments(serve)
+    serve.set_defaults(named="serve")
+
     commands.add_parser("openapi", help="print the OpenAPI document as JSON")
     return parser
+
+
+def _serve(args: argparse.Namespace) -> int:
+    """`serve`: the settings from the environment, with the options in their place; every problem on stderr."""
+    from .server.settings import PREFIX, SettingsError, describe, read_settings
+
+    environ = dict(os.environ)
+    options: dict[str, str] = {}  # a variable an option fills in, and the option, to name in problems
+    for name, option, given in (
+        (PREFIX + "HOST", "--host", args.host),
+        (PREFIX + "PORT", "--port", None if args.port is None else str(args.port)),
+        (ENV_PLUGINS, "--plugin", ",".join(args.plugin)),
+        (ENV_DISABLED_PLUGINS, "--disable", ",".join(args.disable)),
+    ):
+        if given:
+            environ[name] = given
+            options[name] = option
+
+    def report(problems: Sequence[str]) -> None:
+        for problem in problems:
+            name, colon, rest = problem.partition(":")
+            print(
+                f"error: {options[name]}:{rest}" if colon and name in options else f"error: {problem}", file=sys.stderr
+            )
+
+    try:
+        read = read_settings(environ)
+    except SettingsError as error:
+        report(error.problems)
+        return 1
+    for warning in read.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if read.settings.plugins:
+        _importable_here()
+    for value in args.plugin:  # loaded here first, so that one that won't load is named as the option
+        try:
+            env.load_object(value)
+        except ValueError as error:
+            report([f"{ENV_PLUGINS}: {error}"])
+            return 1
+    if args.check:
+        from .server.app import check_server
+
+        for name, value in describe(read.settings):
+            print(f"{name}: {value}")  # describe gives the whole variable names
+        problems = check_server(read.settings)
+        report(problems)
+        return 1 if problems else 0
+    from .server.serve import serve
+
+    return serve(read.settings)
 
 
 def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
@@ -446,6 +515,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         sys.stdout.write(render_openapi())
         return 0
+    if args.command == "serve":
+        return _serve(args)
     named: str = args.named
     try:
         url: str | None = args.url or env.database_url(os.environ)
