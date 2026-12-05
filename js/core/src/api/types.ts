@@ -27,6 +27,10 @@ export type WorkingTime = Schemas['WorkingTimeOut'];
 export type NonWorking = Schemas['NonWorkingOut'];
 export type BlockedPeriod = Schemas['BlockedPeriodOut'];
 export type Timeline = Schemas['TimelineOut'];
+/** A workspace's utilization, bucket by bucket (M5 spec §13.3). */
+export type Utilization = Schemas['UtilizationOut'];
+/** One resource in one bucket: hours present, available and booked, and their ratio. */
+export type UtilizationValue = Schemas['UtilizationValueOut'];
 /** A person as the host's `get_user` names them (M5 spec §12.5). */
 export type User = Schemas['UserOut'];
 export type PrivateBooking = Schemas['PrivateBookingOut'];

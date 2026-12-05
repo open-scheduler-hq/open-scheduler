@@ -246,6 +246,11 @@ const UI = [
   'ui.form.approve_series_title',
   'ui.form.decline_series_title',
   'ui.form.cancel_series_title',
+  'ui.utilization.button',
+  'ui.utilization.cell',
+  'ui.utilization.away',
+  'ui.utilization.group',
+  'ui.utilization.week',
 ];
 
 const SAMPLE_PARAMS = {
@@ -294,6 +299,9 @@ const SAMPLE_PARAMS = {
   hasPeriod: 'yes',
   dates: ['May 4, 2027', 'May 11, 2027'],
   date: 'May 4, 2027',
+  period: 'week 2',
+  booked: '4.8',
+  percent: '60%',
 };
 
 describe('labels', () => {
