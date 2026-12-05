@@ -260,6 +260,8 @@ export class OsTimeline extends HTMLElement {
   /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
   #viewTimer: ReturnType<typeof setTimeout> | undefined;
   #reportedView: string | undefined;
+  /** Whether the user or the page moved the view since the last report: a change, even before the first report. */
+  #viewMoved = false;
 
   constructor() {
     super();
@@ -385,6 +387,7 @@ export class OsTimeline extends HTMLElement {
     clearTimeout(this.#rangeTimer);
     clearTimeout(this.#viewTimer);
     this.#reportedView = undefined; // back on a page, its first render is no change
+    this.#viewMoved = false;
     this.#storeGrouping = undefined;
     this.#panel.close();
     clearInterval(this.#clock);
@@ -1032,6 +1035,7 @@ export class OsTimeline extends HTMLElement {
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
     else void scheduler.scrollToDate(range.start, { block: 'start' });
     this.#visible = range;
+    this.#viewMoved = true;
     this.#snapToFinest();
     this.#renderControls();
     this.#viewSoon();
@@ -1100,10 +1104,12 @@ export class OsTimeline extends HTMLElement {
       groupBy: this.#groupBy,
     };
     const key = JSON.stringify(detail);
-    const first = this.#reportedView === undefined;
+    // The first render is no change, unless the user or the page moved the view while it settled.
+    const first = this.#reportedView === undefined && !this.#viewMoved;
+    this.#viewMoved = false;
     if (key === this.#reportedView) return;
     this.#reportedView = key;
-    if (!first) emit(this, 'os-view-change', detail); // the first render is no change
+    if (!first) emit(this, 'os-view-change', detail);
   }
 
   /** The grid's tree feature: Expand all and Collapse all. */
@@ -1136,6 +1142,7 @@ export class OsTimeline extends HTMLElement {
       return;
     }
     this.#groupBy = groupBy;
+    this.#viewMoved = true;
     const scheduler = this.#scheduler;
     const rows = controller?.rows(groupBy, this.#noValue);
     if (scheduler && rows) {
@@ -1646,8 +1653,10 @@ export class OsTimeline extends HTMLElement {
     const stale = (
       assignmentStore.query((record: Model) => String((record as AssignmentModel).eventId) === id) as AssignmentModel[]
     ).filter((assignment) => wanted.get(String(assignment.id)) !== String(assignment.resourceId));
-    if (stale.length > 0) assignmentStore.remove(stale);
+    // The new rows first: a bar that loses its last row is gone (Bryntum's removeUnassignedEvent), so a booking moved
+    // to another resource keeps one throughout.
     assignmentStore.add(rows.assignments.filter((row) => !assignmentStore.getById(row.id)));
+    if (stale.length > 0) assignmentStore.remove(stale);
     // Past the engine, which may still hold Bryntum's own version of the edit (docs/bryntum.md).
     if (existing) await putTimes(scheduler.project as ProjectModelCommunity, existing, startDate, endDate);
   }

@@ -1,0 +1,302 @@
+/**
+ * The filter and the grouping in `<os-timeline>`'s toolbar (M5 spec §8, §9; done-when 8 and 9). Projects' tree holds
+ * people by department, with an open role that has none. The tests that make bookings make them after the sample's
+ * weeks: Vacation in the week of 2027-04-05, Lab equipment in the week of 2027-04-12.
+ */
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  bar,
+  booking,
+  box,
+  center,
+  closeWindows,
+  create,
+  DAY,
+  drag,
+  items,
+  newWindow,
+  nextWrite,
+  open,
+  PROJECTS_ROWS,
+  row,
+  rowId,
+  showWorkspace,
+  THIS_WEEK,
+  treeRows,
+  VACATION_ROWS,
+} from './helpers';
+
+/** How soon a change shows in another window. */
+const SOON = 2_000;
+
+test.afterEach(closeWindows);
+
+function control(page: Page, name: string, value?: string): Locator {
+  const selector = value === undefined ? `[name="${name}"]` : `[name="${name}"][value="${value}"]`;
+  return page.locator(`os-timeline ${selector}`);
+}
+
+function filterButton(page: Page): Locator {
+  return control(page, 'filter');
+}
+
+/** Keeps the details of the page's `type` events, from now on. */
+async function listen(page: Page, type: string): Promise<void> {
+  await page.evaluate((name) => {
+    const heard: unknown[] = [];
+    (window as unknown as Record<string, unknown[]>)[name] = heard;
+    document.addEventListener(name, (event) => heard.push((event as CustomEvent).detail));
+  }, type);
+}
+
+async function heard<T>(page: Page, type: string): Promise<T[]> {
+  return page.evaluate((name) => (window as unknown as Record<string, unknown[]>)[name] ?? [], type) as Promise<T[]>;
+}
+
+/** The bars of other workspaces' bookings: blocks, which follow their rows whatever the types. */
+function otherBars(page: Page): Locator {
+  return page.locator('os-timeline .b-sch-event-wrap').filter({ has: page.locator('.os-other') });
+}
+
+test('done-when 8: the filter keeps a department, hides a type, or shows only Alice’s own, and Clear undoes it', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  await listen(page, 'os-filter-change');
+  const zephyr = await bar(page, await booking(page, 'Projects', 'Project Zephyr'), 'Alice');
+  const bobs = await bar(page, await booking(page, 'Projects', 'Project Apollo', await rowId(page, 'Bob')), 'Bob');
+  await expect(zephyr).toBeVisible();
+  await expect(filterButton(page)).toHaveText('Filter');
+
+  await filterButton(page).click();
+  await expect(page.locator('os-timeline .os-filter-panel')).toBeVisible();
+  // A department: Engineering's people, under their group row; Design's group goes with its rows.
+  await control(page, 'filter-field-department', 'engineering').check();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice', 'Bob']);
+  await expect(filterButton(page)).toHaveText('Filter (1)');
+  expect((await heard<{ filter: unknown }>(page, 'os-filter-change')).at(-1)?.filter).toEqual({
+    fields: { department: ['engineering'] },
+  });
+  // "None": the resources without one, the open role.
+  await control(page, 'filter-field-department', 'engineering').uncheck();
+  await control(page, 'filter-field-department', '').check();
+  await expect(treeRows(page)).toHaveText(['Design', 'Designer (open)']);
+  await control(page, 'filter-field-department', '').uncheck();
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+
+  // A type: no Allocation bar is left; the rows stay, and so do other workspaces' bookings on them.
+  const others = await otherBars(page).count();
+  expect(others).toBeGreaterThan(0); // Bob's sick day, which Alice may see
+  await control(page, 'filter-type').uncheck();
+  await expect(zephyr).toHaveCount(0);
+  await expect(bobs).toHaveCount(0);
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  await expect(otherBars(page)).toHaveCount(others);
+  expect((await heard<{ filter: unknown }>(page, 'os-filter-change')).at(-1)?.filter).toEqual({ bookingTypes: [] });
+  await control(page, 'filter-type').check();
+  await expect(zephyr).toBeVisible();
+
+  // "Only mine": Alice's row and her bookings; Bob's Apollo goes with his row.
+  await control(page, 'filter-mine').check();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
+  await expect(zephyr).toBeVisible();
+  await expect(bobs).toHaveCount(0);
+  await control(page, 'filter-field-department', 'engineering').check();
+  await expect(filterButton(page)).toHaveText('Filter (2)');
+
+  // Clear: everything is back, and the page heard it.
+  await control(page, 'filter-clear').click();
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  await expect(filterButton(page)).toHaveText('Filter');
+  await expect(bobs).toBeVisible();
+  expect((await heard<{ filter: unknown }>(page, 'os-filter-change')).at(-1)?.filter).toEqual({});
+  await page.keyboard.press('Escape');
+  await expect(page.locator('os-timeline .os-filter-panel')).toHaveCount(0);
+  await expect(filterButton(page)).toBeFocused();
+});
+
+test('with "Only mine", a booking for Bob made elsewhere shows in his window, and one for Alice doesn’t', async ({
+  page,
+  browser,
+}) => {
+  const week = 'locale=en&view=week&date=2027-04-05';
+  const bob = await newWindow(browser, 'Bob', week);
+  await showWorkspace(bob, 'Vacation', VACATION_ROWS);
+  await bob.locator('os-timeline').evaluate((element) => {
+    (element as HTMLElement & { filter: unknown }).filter = { mine: true };
+  });
+  await expect(treeRows(bob)).toHaveCount(0); // nothing of his that week yet
+  await expect(filterButton(bob)).toHaveText('Filter (1)');
+
+  await open(page, week);
+  const his = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Bob',
+    start: '2027-04-05T22:00:00Z', // Tuesday in Berlin
+    end: '2027-04-06T22:00:00Z',
+    description: 'Dentist',
+    status: 'confirmed',
+  });
+  const hers = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2027-04-06T22:00:00Z',
+    end: '2027-04-07T22:00:00Z',
+    description: 'Garden',
+    status: 'confirmed',
+  });
+  await expect(treeRows(bob)).toHaveText(['Engineering', 'Bob'], { timeout: SOON });
+  await expect(await bar(bob, his, 'Bob')).toBeVisible();
+  await expect(bob.locator(`os-timeline .b-sch-event-wrap[data-event-id="${hers.id}"]`)).toHaveCount(0);
+});
+
+test('live, the search follows a booking moved onto a hidden row, and a resource renamed into it', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2027-04-19');
+  const lab = ['Erlangen', 'Lab A', 'Microscope 1', 'Microscope 2', 'Laptops'];
+  await expect(treeRows(page)).toHaveText(lab);
+  const scan = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 2',
+    start: '2027-04-19T08:00:00Z', // Monday, 10:00 to 12:00 in Berlin
+    end: '2027-04-19T10:00:00Z',
+    description: 'Spectral scan',
+  });
+  await expect(await bar(page, scan, 'Microscope 2')).toBeVisible({ timeout: SOON });
+  await page.locator('os-timeline').evaluate((element) => {
+    (element as HTMLElement & { filter: unknown }).filter = { text: 'spectral' };
+  });
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 2']);
+
+  // Moved elsewhere onto Microscope 1, a row the search hides: that row comes in, and Microscope 2 goes.
+  const resources = await items<{ id: string; name: string }>(page, 'resources?limit=100');
+  const idOf = (name: string) => resources.find((item) => item.name === name)?.id ?? '';
+  const moved = await page.request.patch(`/scheduler/v1/bookings/${scan.id}`, {
+    data: { resources: [{ resource_id: idOf('Microscope 1') }] },
+  });
+  expect(moved.status(), await moved.text()).toBe(200);
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1'], { timeout: SOON });
+
+  // A resource renamed into the search shows; renamed back, it goes again.
+  const rename = (name: string) => page.request.patch(`/scheduler/v1/resources/${idOf('Laptops')}`, { data: { name } });
+  try {
+    expect((await rename('Spectral laptops')).status()).toBe(200);
+    await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Spectral laptops'], {
+      timeout: SOON,
+    });
+  } finally {
+    expect((await rename('Laptops')).status()).toBe(200);
+  }
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1'], { timeout: SOON });
+});
+
+test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  await listen(page, 'os-view-change');
+  const groupBy = control(page, 'group-by');
+  await expect(groupBy.locator('option')).toHaveText(['Workspace tree', 'Department', 'None']);
+
+  await groupBy.selectOption('department');
+  const byDepartment = ['Engineering', 'Alice', 'Bob', 'Design', 'Chris', 'No Department', 'Designer (open)'];
+  await expect(treeRows(page)).toHaveText(byDepartment);
+  await expect
+    .poll(async () => (await heard<{ groupBy: string }>(page, 'os-view-change')).at(-1)?.groupBy)
+    .toBe('department');
+  // Bars stay on their people's rows.
+  const zephyr = await bar(page, await booking(page, 'Projects', 'Project Zephyr'), 'Alice');
+  await expect(zephyr).toBeVisible();
+
+  await control(page, 'collapse-all').click();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Design', 'No Department']);
+  // Each grouping keeps its own: the tree is as it was.
+  await groupBy.selectOption('tree');
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  await control(page, 'collapse-all').click();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Design']);
+  await control(page, 'expand-all').click();
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  await groupBy.selectOption('department');
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Design', 'No Department']);
+  await control(page, 'expand-all').click();
+  await expect(treeRows(page)).toHaveText(byDepartment);
+
+  // "None": the people, by name, and no expanding.
+  await groupBy.selectOption('none');
+  await expect(treeRows(page)).toHaveText(['Alice', 'Bob', 'Chris', 'Designer (open)']);
+  await expect(control(page, 'expand-all')).toBeHidden();
+  await groupBy.selectOption('department');
+
+  // A drop onto a group row is refused, as in the tree: nothing is sent, and the bar goes back.
+  const before = await center(zephyr);
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'PATCH' && request.url().includes('/bookings/')) sent++;
+  });
+  await drag(page, before, { x: before.x, y: (await center(await row(page, 'Design'))).y });
+  await expect.poll(async () => Math.round((await center(zephyr)).y - before.y)).toBe(0);
+  expect(sent).toBe(0);
+});
+
+test('a grouping by a key no field has, set before or after, shows the tree, with one warning', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning' && message.text().includes('"salary"')) warnings.push(message.text());
+  });
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  for (let time = 0; time < 2; time++) {
+    await page.locator('os-timeline').evaluate((element) => {
+      (element as HTMLElement & { groupBy: string }).groupBy = 'salary';
+    });
+    await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  }
+  await expect(control(page, 'group-by')).toHaveValue('tree');
+  expect(warnings).toHaveLength(1);
+});
+
+test('a drop on a row the search keeps saves, and the search still applies after it', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2027-04-12');
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Microscope 2', 'Laptops']);
+  const made = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: '2027-04-12T08:00:00Z', // Monday, 10:00 to 12:00 in Berlin
+    end: '2027-04-12T10:00:00Z',
+    description: 'Filtered drop',
+  });
+  await page
+    .locator('os-timeline')
+    .evaluate((element) => (element as HTMLElement & { reload(): Promise<void> }).reload());
+  await filterButton(page).click();
+  await control(page, 'filter-text').fill('Microscope 1');
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1']);
+  await page.keyboard.press('Escape');
+  const target = await bar(page, made, 'Microscope 1');
+  const before = await box(target);
+  const saved = nextWrite(page, 'PATCH');
+  const from = await center(target);
+  await drag(page, from, { x: from.x + DAY, y: from.y });
+  expect((await saved).status()).toBe(200);
+  await expect.poll(async () => Math.round((await box(target)).x - before.x)).toBe(DAY);
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1']);
+  await expect(filterButton(page)).toHaveText('Filter (1)');
+});
+
+test('controls="off" leaves the navigation, grouping and filter to the page; the plugins’ buttons stay', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  const ours = page.locator('os-timeline .os-toolbar-controls');
+  const theirs = page.locator('os-timeline .os-toolbar-actions').getByRole('button');
+  await expect(ours).toBeVisible();
+  await page.locator('os-timeline').evaluate((element) => element.setAttribute('controls', 'off'));
+  await expect(ours).toBeHidden();
+  await expect(theirs).toHaveText(['Export CSV', 'Subscribe']);
+  await page.locator('os-timeline').evaluate((element) => element.removeAttribute('controls'));
+  await expect(ours).toBeVisible();
+});

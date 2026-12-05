@@ -84,6 +84,30 @@ test('a sick leave Alice moves moves in Chris\'s window too, as his "Absent" blo
   await expect.poll(async () => (await box(block)).x - before.x, { timeout: SOON }).toBeCloseTo(DAY, 0);
 });
 
+test("a booking Alice drags to another microscope moves there in Bob's window too", async ({ page, browser }) => {
+  await open(page, WEEK);
+  const scan = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 2',
+    start: '2027-02-02T08:00:00Z', // Tuesday, 10:00 to 12:00 in Berlin
+    end: '2027-02-02T10:00:00Z',
+    description: 'Moved scan',
+  });
+  await page
+    .locator('os-timeline')
+    .evaluate((element) => (element as HTMLElement & { reload(): Promise<void> }).reload());
+  const bob = await newWindow(browser, 'Bob', WEEK);
+  await expect(await bar(bob, scan, 'Microscope 2')).toBeVisible();
+
+  const from = await center(await bar(page, scan, 'Microscope 2'));
+  const moved = nextWrite(page, 'PATCH');
+  await drag(page, from, { x: from.x, y: (await center(await row(page, 'Microscope 1'))).y });
+  expect((await moved).status()).toBe(200);
+  await expect(await bar(bob, scan, 'Microscope 1')).toBeVisible({ timeout: SOON });
+  await expect(await bar(bob, scan, 'Microscope 2')).toHaveCount(0);
+});
+
 test("a request Alice approves shows approved in Chris's window", async ({ page, browser }) => {
   await open(page, WEEK);
   const request = await create(page, {
