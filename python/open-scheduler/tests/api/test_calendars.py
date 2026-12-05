@@ -63,7 +63,12 @@ def test_an_unknown_time_zone_has_its_own_code(client: TestClient) -> None:
     response = client.post("/v1/calendars", json={"name": "Mars", "time_zone": "Mars/Olympus_Mons"})
     body = problem(response, 422, "validation_failed")
     assert body["errors"] == [
-        {"code": "time.unknown_zone", "path": ["time_zone"], "params": {"zone": "Mars/Olympus_Mons"}}
+        {
+            "code": "time.unknown_zone",
+            "path": ["time_zone"],
+            "params": {"zone": "Mars/Olympus_Mons"},
+            "overridable": False,
+        }
     ]
     response = client.post("/v1/workspaces", json={"name": "Lab", "time_zone": "europe/berlin"})
     assert response.json()["errors"][0]["code"] == "time.unknown_zone"
@@ -79,6 +84,7 @@ def test_calendar_problems_are_items_with_params(client: TestClient) -> None:
             "code": "calendar.unknown_region",
             "path": ["holidays", 0, "country"],
             "params": {"part": "country", "value": "XX"},
+            "overridable": False,
         }
     ]
 
@@ -118,7 +124,7 @@ def test_working_time_windows(client: TestClient) -> None:
     assert error_items(too_long) == [("time.window_too_large", ["to"])]
     first_year = client.get(path, params={"from": "0001-01-01T00:00:00Z", "to": "0001-01-02T00:00:00Z"})
     assert problem(first_year, 422, "validation_failed")["errors"] == [
-        {"code": "value.invalid", "path": ["from"], "params": {"reason": "out_of_range"}}
+        {"code": "value.invalid", "path": ["from"], "params": {"reason": "out_of_range"}, "overridable": False}
     ]
     for locale in ("", "x", "de DE", "a" * 40):
         response = client.get(path, params={**CHRISTMAS_DAY, "locale": locale})

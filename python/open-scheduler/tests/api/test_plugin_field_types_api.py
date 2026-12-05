@@ -40,7 +40,12 @@ def test_a_plugin_fields_values_are_checked_with_its_settings(alice: TestClient)
         "validation_failed",
     )
     assert body["errors"] == [
-        {"code": "kinds.code.invalid", "path": ["fields", "ticket"], "params": {"pattern": "[A-Z]+-[0-9]+"}}
+        {
+            "code": "kinds.code.invalid",
+            "path": ["fields", "ticket"],
+            "params": {"pattern": "[A-Z]+-[0-9]+"},
+            "overridable": False,
+        }
     ]
 
 
@@ -70,9 +75,15 @@ def test_settings_are_checked_and_sized(alice: TestClient) -> None:
         "code": "value.invalid",
         "path": ["field_defs", 0, "settings"],
         "params": {"reason": "settings_not_allowed"},
+        "overridable": False,
     }
     [item] = field_problems({**TICKET, "type": "nosuch.code"})
-    assert item == {"code": "field.unknown_type", "path": ["field_defs", 0, "type"], "params": {"type": "nosuch.code"}}
+    assert item == {
+        "code": "field.unknown_type",
+        "path": ["field_defs", 0, "type"],
+        "params": {"type": "nosuch.code"},
+        "overridable": False,
+    }
 
 
 def test_without_the_plugin_a_field_is_read_only(db: Database, hooks: HeaderHooks) -> None:
@@ -85,7 +96,12 @@ def test_without_the_plugin_a_field_is_read_only(db: Database, hooks: HeaderHook
         assert kept["fields"] == {"ticket": "OPS-12"}
         response = alice.patch(f"/v1/bookings/{made['id']}", json={"fields": {"ticket": "OPS-13"}})
         assert problem(response, 422, "validation_failed")["errors"] == [
-            {"code": "field.type_unavailable", "path": ["fields", "ticket"], "params": {"type": "kinds.code"}}
+            {
+                "code": "field.type_unavailable",
+                "path": ["fields", "ticket"],
+                "params": {"type": "kinds.code"},
+                "overridable": False,
+            }
         ]
 
 
@@ -116,4 +132,6 @@ def test_a_plugin_fields_value_is_json_of_at_most_16_kib(db: Database, hooks: He
             422,
             "validation_failed",
         )
-        assert body["errors"] == [{"code": "value.invalid", "path": ["fields", "blob"], "params": {"max_bytes": 16384}}]
+        assert body["errors"] == [
+            {"code": "value.invalid", "path": ["fields", "blob"], "params": {"max_bytes": 16384}, "overridable": False}
+        ]

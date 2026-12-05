@@ -284,7 +284,7 @@ def test_the_row_limit_holds_for_resources(db: Database, hooks: HeaderHooks) -> 
     with TestClient(app, headers={"X-User": "alice"}) as limited:
         o = org(limited)
         body = problem(resources(limited, workspace_id=o.lab), 422, "validation_failed")
-        assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 2}}]
+        assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 2}, "overridable": False}]
 
 
 # --- balances ------------------------------------------------------------------------------------------------------
@@ -427,5 +427,5 @@ def test_balance_errors_and_the_row_limit(client: TestClient, db: Database, hook
     app = create_app(db, hooks, plugins=[CsvPlugin(max_rows=1)], load_entry_points=False, run_jobs=False)
     with TestClient(app, headers={"X-User": "alice"}) as limited:
         body = problem(balances(limited, t.annual), 422, "validation_failed")
-        assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 1}}]
+        assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 1}, "overridable": False}]
         assert call(limited, "GET", f"/quotas/{t.annual}", status=200)["name"] == "Annual leave"

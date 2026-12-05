@@ -963,7 +963,10 @@ def _rejected(occurrence: Occurrence, error: ValidationFailed | Conflict) -> Rej
     conflicts: list[dict[str, object]] | None = None
     if isinstance(error, ValidationFailed):
         errors = [
-            OccurrenceIssue(code=i.code, path=list(i.path), params=to_json_value(dict(i.params))) for i in error.issues
+            OccurrenceIssue(
+                code=i.code, path=list(i.path), params=to_json_value(dict(i.params)), overridable=i.overridable
+            )
+            for i in error.issues
         ]
     else:
         conflicts = to_json_value(error.conflicts)

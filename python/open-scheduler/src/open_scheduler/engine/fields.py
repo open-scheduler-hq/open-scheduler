@@ -71,11 +71,13 @@ class CustomFieldType:
 
 @dataclass(frozen=True, slots=True)
 class Issue:
-    """One validation problem: an error code (spec §5.6), where it is, and values for the message."""
+    """One validation problem: an error code (spec §5.6), where it is, and values for the message. `overridable`: a
+    request with `override_rules` from a user allowed it would save anyway (M3 spec §3.7, M5 spec §3.4)."""
 
     code: str
     path: tuple[str | int, ...]
     params: Mapping[str, object] = field(default_factory=dict[str, object])
+    overridable: bool = False
 
 
 class FieldOption(BaseModel):

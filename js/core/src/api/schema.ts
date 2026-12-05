@@ -2655,6 +2655,11 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /**
+             * Overridable
+             * @default false
+             */
+            overridable?: boolean;
         };
         /**
          * OccurrenceProblem
@@ -4058,6 +4063,8 @@ export interface components {
             period_end: string | null;
             /** Amount */
             amount: number;
+            /** Remaining */
+            remaining: number;
         };
         /**
          * UserOut
@@ -4428,6 +4435,11 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /**
+             * Overridable
+             * @default false
+             */
+            overridable?: boolean;
         };
         /**
          * Problem

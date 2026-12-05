@@ -8,20 +8,16 @@ characters), or "" for `per: workspace`.
 import uuid
 from collections.abc import Sequence
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import delete, select
 
-from ..engine import ACTIVE_STATUSES, BookingStatus
 from ..engine.fields import Issue
 from ..engine.localtime import at, local_date, zone
-from ..engine.quotas import balance
 from ..schemas import (
     EARLIEST_DATE,
     LATEST_DATE,
     BalanceOut,
-    ExpiringOut,
     Page,
     QuotaAllowanceIn,
     QuotaAllowanceOut,
@@ -62,7 +58,7 @@ from .context import (
     raise_issues,
 )
 from .convert import quota_allowance_out, quota_grant_out, quota_out, workspace_out
-from .quota_usage import allowance_specs, grant_specs, quota_spec, recount
+from .quota_usage import recount, subject_balances
 from .visibility import Visibility, subject_users
 
 __all__ = ["QuotaAllowances", "QuotaGrants", "Quotas"]
@@ -351,7 +347,7 @@ class Quotas(_QuotaAccess):
                 names = _every_subject(s, quota)
             ordered = sorted(name for name in names if after is None or name > after)
             page, more = _first_shown(visibility, shown, ordered, limit)
-            items = _balances(s, quota, day, page)
+            items = subject_balances(s, quota, day, page)
             return Page[BalanceOut](items=items, next_cursor=encode_text_cursor(page[-1]) if more else None)
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
@@ -382,43 +378,6 @@ def _every_subject(s: OSSession, quota: Quota) -> set[str]:
             return found
         case _:
             return {""}
-
-
-def _balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[str]) -> list[BalanceOut]:
-    if not subjects:
-        return []
-    spec = quota_spec(quota)
-    active = [status.value for status in ACTIVE_STATUSES]
-    booked: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
-    requested: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
-    rows = s.execute(
-        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status)
-        .join(Booking, Booking.id == QuotaUsage.booking_id)
-        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(subjects), Booking.status.in_(active))
-    )
-    for subject, when, amount, status in rows:
-        for totals in (booked, requested) if status == BookingStatus.REQUESTED.value else (booked,):
-            totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount
-    grants = grant_specs(s, quota.id, subjects)
-    allowances = allowance_specs(s, quota.id, subjects)
-    found: list[BalanceOut] = []
-    for subject in subjects:
-        result = balance(spec, day, booked[subject], requested[subject], allowances[subject], grants[subject])
-        found.append(
-            BalanceOut(
-                subject=subject,
-                period_start=None if result.period is None else result.period[0],
-                period_end=None if result.period is None else result.period[1],
-                allowance=result.allowance,
-                granted=result.granted,
-                deducted=result.deducted,
-                used=result.used,
-                requested=result.requested,
-                remaining=result.remaining,
-                expiring=[ExpiringOut(amount=amount, on=on) for amount, on in result.expiring],
-            )
-        )
-    return found
 
 
 class QuotaGrants(_QuotaAccess):

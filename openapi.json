@@ -3487,6 +3487,11 @@
             "additionalProperties": true,
             "title": "Params",
             "type": "object"
+          },
+          "overridable": {
+            "default": false,
+            "title": "Overridable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7304,6 +7309,17 @@
               }
             ],
             "title": "Amount"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Remaining"
           }
         },
         "type": "object",
@@ -7312,7 +7328,8 @@
           "subject",
           "period_start",
           "period_end",
-          "amount"
+          "amount",
+          "remaining"
         ],
         "title": "UsageOut",
         "description": "What a booking uses of a quota for one subject in one period (`period_start`/`period_end` None for a quota\nwithout periods)."
@@ -8254,6 +8271,11 @@
             "additionalProperties": true,
             "title": "Params",
             "type": "object"
+          },
+          "overridable": {
+            "default": false,
+            "title": "Overridable",
+            "type": "boolean"
           }
         },
         "required": [

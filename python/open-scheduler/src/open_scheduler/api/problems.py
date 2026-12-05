@@ -48,6 +48,7 @@ class ProblemItem(BaseModel):
     code: str
     path: list[str | int]
     params: dict[str, Any]
+    overridable: bool = False  # `override_rules` would lift this refusal (M3 spec §3.7, M5 spec §3.4)
 
 
 class Problem(BaseModel):
@@ -92,7 +93,12 @@ def problem_response(
 
 
 def _issue_item(issue: Issue) -> dict[str, Any]:
-    return {"code": issue.code, "path": list(issue.path), "params": dict(issue.params)}
+    return {
+        "code": issue.code,
+        "path": list(issue.path),
+        "params": dict(issue.params),
+        "overridable": issue.overridable,
+    }
 
 
 def _pydantic_item(error: Mapping[str, Any], body: Any = None) -> dict[str, Any]:

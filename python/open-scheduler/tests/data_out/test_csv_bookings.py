@@ -292,7 +292,7 @@ def test_past_the_row_limit_nothing_is_sent(db: Database, hooks: HeaderHooks) ->
             },
         )
         body = problem(export(limited, w), 422, "validation_failed")
-        assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 3}}]
+        assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 3}, "overridable": False}]
 
 
 def test_the_limit_is_at_least_one_row() -> None:

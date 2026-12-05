@@ -55,7 +55,7 @@ def test_missing_body_and_malformed_json_are_422(client: TestClient) -> None:
     assert error_items(response) == [("value.invalid", [])]
 
 
-def test_problem_items_have_code_path_and_params(client: TestClient) -> None:
+def test_problem_items_have_code_path_params_and_overridable(client: TestClient) -> None:
     room = lab(client)
     response = client.post(
         "/v1/bookings",
@@ -70,7 +70,7 @@ def test_problem_items_have_code_path_and_params(client: TestClient) -> None:
         ("time.missing_offset", ["start"]),
         ("value.invalid", ["resources", 0, "amount"]),
     ]
-    assert all(set(item) == {"code", "path", "params"} for item in response.json()["errors"])
+    assert all(set(item) == {"code", "path", "params", "overridable"} for item in response.json()["errors"])
 
 
 def test_unknown_route_and_method_are_problems(client: TestClient) -> None:

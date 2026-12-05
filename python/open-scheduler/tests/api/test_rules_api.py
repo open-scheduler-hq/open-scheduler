@@ -128,7 +128,7 @@ def test_a_rule_failure_is_a_422_with_every_broken_rule(client: TestClient) -> N
     )
     body = problem(response, 422, "validation_failed")
     assert body["errors"] == [
-        {"code": "booking.too_long", "path": ["end"], "params": {"max": "PT8H"}},
+        {"code": "booking.too_long", "path": ["end"], "params": {"max": "PT8H"}, "overridable": True},
         {
             "code": "booking.outside_working_time",
             "path": ["resources", 0],
@@ -139,6 +139,7 @@ def test_a_rule_failure_is_a_422_with_every_broken_rule(client: TestClient) -> N
                 "start": "2026-12-14T17:00:00Z",
                 "end": "2026-12-14T19:00:00Z",
             },
+            "overridable": True,
         },
     ]
     misaligned = client.post(
@@ -149,6 +150,7 @@ def test_a_rule_failure_is_a_422_with_every_broken_rule(client: TestClient) -> N
             "code": "booking.misaligned",
             "path": ["start"],
             "params": {"granularity": "minute", "minute_step": 30, "time_zone": "Europe/Berlin"},
+            "overridable": False,
         }
     ]
 
@@ -166,7 +168,7 @@ def test_notice_counts_from_the_apps_clock(client: TestClient) -> None:
     ahead = booking_type(client, lab, "Ahead", rules=[{"kind": "notice", "min": "PT1H", "max": "P30D"}])
     soon = client.post("/v1/bookings", json=booking(ahead, lab.scope, "2026-12-11T12:30:00Z", "2026-12-11T13:00:00Z"))
     assert problem(soon, 422, "validation_failed")["errors"] == [
-        {"code": "booking.too_soon", "path": ["start"], "params": {"min": "PT1H"}}
+        {"code": "booking.too_soon", "path": ["start"], "params": {"min": "PT1H"}, "overridable": True}
     ]
     far = client.post("/v1/bookings", json=booking(ahead, lab.scope, "2027-01-11T13:00:00Z", "2027-01-11T14:00:00Z"))
     assert error_items(far) == [("booking.too_far_ahead", ["start"])]
@@ -214,6 +216,7 @@ def test_blocked_periods_over_http(client: TestClient) -> None:
             "resource_id": lab.scope,
             "resource_name": "Microscope",
         },
+        "overridable": True,
     }
     assert problem(client.post("/v1/bookings", json=monday), 422, "validation_failed")["errors"] == [blocked]
     warn = call(client, "PATCH", f"/blocked-periods/{closing['id']}", {"on_violation": "warn"}, status=200)

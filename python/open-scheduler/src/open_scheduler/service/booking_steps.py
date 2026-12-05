@@ -6,7 +6,7 @@ every occurrence of a series in one transaction.
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, cast
 
@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, visible_values
-from ..engine.localtime import zone
+from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaSpec
 from ..engine.rules import Granularity
 from ..errors import Conflict, RuleRejected
@@ -34,9 +34,9 @@ from .blocked_periods import covering_periods
 from .booking_status import record_status
 from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
-from .context import Context, calendar_range_issues, raise_issues
+from .context import Context, calendar_range_issues, get_or_404, raise_issues
 from .convert import booking_out, quota_out
-from .quota_usage import Usage, quota_checks, quota_spec, usage_of, usage_out, write_usage
+from .quota_usage import Usage, quota_checks, quota_spec, subject_balances, usage_of, usage_out, write_usage
 from .visibility import SplitIds, Visibility
 
 __all__ = [
@@ -309,7 +309,7 @@ def check(
         splits = _split(visibility, workspace_id, broken, "booking_ids")
         raise RuleRejected(
             [
-                Issue(f.code, f.path, _with_name(_listed(f.params, split), resources))
+                Issue(f.code, f.path, _with_name(_listed(f.params, split), resources), overridable=f.overridable)
                 for f, split in zip(broken, splits, strict=True)
             ]
         )
@@ -352,9 +352,24 @@ def _quota_shown(visibility: Visibility, quotas: Sequence[Quota], findings: Sequ
     return shown
 
 
-def shown_usage(visibility: Visibility, quotas: Sequence[Quota], usage: Usage) -> list[UsageOut]:
-    """A dry run's `usage` of `quotas`, without the subjects whose numbers the user may not see (M3 spec §4.5)."""
-    return visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage))
+def shown_usage(
+    ctx: Context, s: OSSession, visibility: Visibility, quotas: Sequence[Quota], usage: Usage
+) -> list[UsageOut]:
+    """A dry run's `usage` of `quotas`, without the subjects whose numbers the user may not see (M3 spec §4.5). Each
+    entry says what the subject has left in its period after the write (M5 spec §3.5): its balance as the balances
+    would answer, on today in the workspace's zone, or on the period's nearest day when today isn't in it. Run after
+    the write's usage is written, in its transaction."""
+    by_id = {str(quota.id): quota for quota in quotas}
+    zones = {quota.workspace_id: zone(get_or_404(s, Workspace, quota.workspace_id).time_zone) for quota in quotas}
+
+    def remaining(quota_id: str, subject: str, period: tuple[date, date] | None) -> Decimal:
+        quota = by_id[quota_id]
+        day = local_date(ctx.now(), zones[quota.workspace_id])
+        if period is not None:
+            day = min(max(day, period[0]), period[1])
+        return subject_balances(s, quota, day, [subject])[0].remaining
+
+    return visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage, remaining))
 
 
 def _split(

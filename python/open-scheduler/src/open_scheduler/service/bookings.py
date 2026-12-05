@@ -133,7 +133,10 @@ class Bookings:
                 overridden=steps.overridden(warnings),
             )
             answer = steps.answer(
-                booking, plan.defs, warnings, steps.shown_usage(visibility, quotas, usage) if dry_run else None
+                booking,
+                plan.defs,
+                warnings,
+                steps.shown_usage(self._ctx, s, visibility, quotas, usage) if dry_run else None,
             )
             return visibility.redacted(answer, plan.defs)
 
@@ -266,7 +269,9 @@ class Bookings:
                 booking,
                 defs,
                 warnings,
-                steps.shown_usage(visibility, quotas, stored_usage(s, booking.id) if usage is None else usage),
+                steps.shown_usage(
+                    self._ctx, s, visibility, quotas, stored_usage(s, booking.id) if usage is None else usage
+                ),
             )
             return visibility.redacted(answer, defs)
 

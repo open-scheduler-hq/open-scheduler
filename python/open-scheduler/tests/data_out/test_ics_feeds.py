@@ -224,7 +224,9 @@ def test_a_change_may_keep_a_workspace_deleted_since(client: TestClient, lab: st
 def test_private_data_is_refused_unless_the_plugin_allows_it(client: TestClient, lab: str) -> None:
     response = client.post(f"/v1{FEEDS}", json={"name": "Mine", "workspace_ids": [lab], "include_private": True})
     body = problem(response, 422, "validation_failed")
-    assert body["errors"] == [{"code": "ics.private_not_allowed", "path": ["include_private"], "params": {}}]
+    assert body["errors"] == [
+        {"code": "ics.private_not_allowed", "path": ["include_private"], "params": {}, "overridable": False}
+    ]
     feed = create(client, FEEDS, {"name": "Mine", "workspace_ids": [lab]})
     path = f"{FEEDS}/{feed['id']}"
     assert error_items(client.patch(f"/v1{path}", json={"include_private": True})) == [
@@ -255,7 +257,7 @@ def test_private_data_needs_view_private_in_each_named_workspace(
 def test_a_user_has_at_most_50_feeds(client: TestClient) -> None:
     feeds = [create(client, FEEDS, {"name": f"Feed {n}"}) for n in range(50)]
     body = problem(client.post(f"/v1{FEEDS}", json={"name": "One more"}), 422, "validation_failed")
-    assert body["errors"] == [{"code": "ics.too_many_feeds", "path": [], "params": {"max": 50}}]
+    assert body["errors"] == [{"code": "ics.too_many_feeds", "path": [], "params": {"max": 50}, "overridable": False}]
     call(client, "POST", FEEDS, {"name": "Bob's"}, status=201, headers=BOB)  # each user has their own
     call(client, "POST", FEEDS, {"name": "Globex"}, status=201, headers=GLOBEX)  # and in each tenant
     call(client, "DELETE", f"{FEEDS}/{feeds[0]['id']}", status=204)

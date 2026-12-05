@@ -30,7 +30,7 @@ def test_a_plugin_rule_refuses_a_tuesday_unless_overridden(alice: TestClient) ->
     assert book(alice, pager, at(9, day=SATURDAY), at(17, day=SATURDAY))["warnings"] == []
     tuesday = booking_body(pager, at(9, day=TUESDAY), at(17, day=TUESDAY))
     assert problem(alice.post("/v1/bookings", json=tuesday), 422, "validation_failed")["errors"] == [
-        {"code": "kinds.weekdays.outside", "path": ["start"], "params": {"days": ["sat", "sun"]}}
+        {"code": "kinds.weekdays.outside", "path": ["start"], "params": {"days": ["sat", "sun"]}, "overridable": True}
     ]
     saved = call(alice, "POST", "/bookings", {**tuesday, "override_rules": True}, status=201)
     assert [(w["code"], w["params"], w["overridden"]) for w in saved["warnings"]] == [
@@ -46,10 +46,15 @@ def test_an_unknown_kind_and_bad_params_are_refused(alice: TestClient) -> None:
         return problem(alice.post("/v1/booking-types", json=body), 422, "validation_failed")["errors"]
 
     assert errors({"kind": "plugin", "name": "nope.x"}) == [
-        {"code": "rule.unknown_kind", "path": ["rules", 0, "name"], "params": {"name": "nope.x"}}
+        {"code": "rule.unknown_kind", "path": ["rules", 0, "name"], "params": {"name": "nope.x"}, "overridable": False}
     ]
     assert errors({**WEEKENDS, "params": {"days": ["fri"], "x": 1}}) == [
-        {"code": "value.invalid", "path": ["rules", 0, "params", "x"], "params": {"reason": "extra_forbidden"}}
+        {
+            "code": "value.invalid",
+            "path": ["rules", 0, "params", "x"],
+            "params": {"reason": "extra_forbidden"},
+            "overridable": False,
+        }
     ]
     [item] = errors({**WEEKENDS, "params": {"days": ["sat"], "pad": "x" * 5000}})
     assert (item["code"], item["path"], item["params"]) == (

@@ -10,7 +10,7 @@ a quota's usage takes turns (M2 spec §8.3).
 """
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -30,6 +30,7 @@ from ..engine.quotas import (
     QuotaSpec,
     QuotaUnit,
     SubjectUsage,
+    balance,
     buckets,
     by_period,
     combined,
@@ -37,7 +38,7 @@ from ..engine.quotas import (
 )
 from ..engine.rules import OnViolation
 from ..engine.usage import booking_usage
-from ..schemas import UsageOut
+from ..schemas import BalanceOut, ExpiringOut, UsageOut
 from ..storage import Database
 from ..storage.models import Booking, BookingType, Quota, QuotaAllowance, QuotaGrant, QuotaUsage, Resource, Workspace
 from ..storage.tenant import OSSession
@@ -54,6 +55,7 @@ __all__ = [
     "quotas_of",
     "recount",
     "stored_usage",
+    "subject_balances",
     "usage_of",
     "usage_out",
     "write_usage",
@@ -212,8 +214,11 @@ def _rows(booking_id: uuid.UUID, usage: Usage) -> list[QuotaUsage]:
     ]
 
 
-def usage_out(quotas: Sequence[QuotaSpec], usage: Usage) -> list[UsageOut]:
-    """`usage` per quota, subject and period, in that order."""
+def usage_out(
+    quotas: Sequence[QuotaSpec], usage: Usage, remaining: Callable[[str, str, tuple[date, date] | None], Decimal]
+) -> list[UsageOut]:
+    """`usage` per quota, subject and period, in that order; `remaining(quota_id, subject, period)`, what the
+    subject has left in the period."""
     found: list[UsageOut] = []
     for quota in sorted(quotas, key=lambda quota: quota.id):
         for subject, days in sorted(usage.get(quota.id, {}).items()):
@@ -227,6 +232,7 @@ def usage_out(quotas: Sequence[QuotaSpec], usage: Usage) -> list[UsageOut]:
                     period_start=None if period is None else period[0],
                     period_end=None if period is None else period[1],
                     amount=amount,
+                    remaining=remaining(quota.id, subject, period),
                 )
                 for period, amount in periods
             )
@@ -299,3 +305,42 @@ def _booking_spec(booking: Booking, booking_type: BookingType) -> BookingSpec:
         booked_for=booking.booked_for,
         status=BookingStatus(booking.status),
     )
+
+
+def subject_balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[str]) -> list[BalanceOut]:
+    """The balances of `subjects` for the period that contains `day`, from the stored usage of active bookings
+    (M2 spec §6.5); inside a write, they count its changes."""
+    if not subjects:
+        return []
+    spec = quota_spec(quota)
+    active = [status.value for status in ACTIVE_STATUSES]
+    booked: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
+    requested: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
+    rows = s.execute(
+        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status)
+        .join(Booking, Booking.id == QuotaUsage.booking_id)
+        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(subjects), Booking.status.in_(active))
+    )
+    for subject, when, amount, status in rows:
+        for totals in (booked, requested) if status == BookingStatus.REQUESTED.value else (booked,):
+            totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount
+    grants = grant_specs(s, quota.id, subjects)
+    allowances = allowance_specs(s, quota.id, subjects)
+    found: list[BalanceOut] = []
+    for subject in subjects:
+        result = balance(spec, day, booked[subject], requested[subject], allowances[subject], grants[subject])
+        found.append(
+            BalanceOut(
+                subject=subject,
+                period_start=None if result.period is None else result.period[0],
+                period_end=None if result.period is None else result.period[1],
+                allowance=result.allowance,
+                granted=result.granted,
+                deducted=result.deducted,
+                used=result.used,
+                requested=result.requested,
+                remaining=result.remaining,
+                expiring=[ExpiringOut(amount=amount, on=on) for amount, on in result.expiring],
+            )
+        )
+    return found

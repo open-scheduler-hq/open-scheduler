@@ -181,6 +181,7 @@ def test_dry_runs_answer_the_usage_per_quota_subject_and_period(s: SchedulerSess
             "period_start": "2027-01-01",
             "period_end": "2027-12-31",
             "amount": 2,
+            "remaining": 23,
         },
         {
             "quota_id": str(quota.id),
@@ -188,12 +189,16 @@ def test_dry_runs_answer_the_usage_per_quota_subject_and_period(s: SchedulerSess
             "period_start": "2028-01-01",
             "period_end": "2028-12-31",
             "amount": 3,
+            "remaining": 22,
         },
     ]
     assert s.bookings.list(office.ws.id, statuses=["confirmed"]).items == []
     saved = s.bookings.create(data)
     unchanged = s.bookings.update(saved.id, BookingPatch(description="Skiing"), dry_run=True)
-    assert unchanged.usage == answer.usage  # nothing checked: the stored usage
+    assert unchanged.usage == answer.usage  # nothing checked: the stored usage, counted once in what's left
     moved = s.bookings.update(saved.id, BookingPatch(end=midnight(date(2028, 1, 5))), dry_run=True)
-    assert [u.amount for u in moved.usage or []] == [Decimal(2), Decimal(2)]
+    assert [(u.amount, u.remaining) for u in moved.usage or []] == [
+        (Decimal(2), Decimal(23)),
+        (Decimal(2), Decimal(23)),
+    ]
     assert balance_of(s, quota, office.alice, date(2028, 1, 1)).used == Decimal(3)

@@ -1222,6 +1222,7 @@ class UsageOut(_Out):
     period_start: date | None
     period_end: date | None
     amount: Number
+    remaining: Number  # what the subject has left in the period after the write, as the balances say (M5 spec §3.5)
 
 
 class BookingWrite(BookingOut):
@@ -1334,6 +1335,7 @@ class OccurrenceIssue(_Out):
     code: str
     path: list[str | int]
     params: dict[str, Any]
+    overridable: bool = False  # as a problem item's (M5 spec §3.4)
 
 
 class OccurrenceProblem(_Out):

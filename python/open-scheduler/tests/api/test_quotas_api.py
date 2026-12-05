@@ -167,6 +167,28 @@ def test_a_dry_run_answers_the_usage(client: TestClient) -> None:
     ]
 
 
+def test_a_dry_run_says_what_the_booking_leaves(client: TestClient) -> None:
+    """`remaining`: the subject's balance in the period after the write, as the balances would answer (M5 spec §3.5);
+    an edit counts the stored booking once."""
+    team = office(client)
+    annual_leave(client, team)
+    first, last = days("2027-01-04", "2027-01-07")  # Monday to Wednesday
+    stored = create(client, "/bookings", booking_body(team, first, last))
+    first, last = days("2027-01-11", "2027-01-13")
+    dry = call(client, "POST", "/bookings", booking_body(team, first, last), status=200, params={"dry_run": "true"})
+    assert [(u["amount"], u["remaining"]) for u in dry["usage"]] == [(2, 20)]
+    first, last = days("2027-01-18", "2027-01-21")  # the stored three days, a fortnight later
+    path, dry_run = f"/bookings/{stored['id']}", {"dry_run": "true"}
+    moved = call(client, "PATCH", path, {"start": first, "end": last}, status=200, params=dry_run)
+    assert [(u["amount"], u["remaining"]) for u in moved["usage"]] == [(3, 22)]
+    first, last = days("2027-12-30", "2028-01-04")
+    across = call(client, "POST", "/bookings", booking_body(team, first, last), status=200, params={"dry_run": "true"})
+    assert [(u["period_start"], u["amount"], u["remaining"]) for u in across["usage"]] == [
+        ("2027-01-01", 2, 20),
+        ("2028-01-01", 1, 24),
+    ]
+
+
 def test_quota_dates_outside_the_years_2_to_9998_are_invalid(client: TestClient) -> None:
     """Periods and buckets are computed past their ends, which the years 1 and 9999 can't always hold: like booking
     times, quota dates stay within the years 2 to 9998, so a typo is a 422, never a 500 on every later booking."""

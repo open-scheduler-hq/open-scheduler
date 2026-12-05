@@ -253,9 +253,13 @@ def test_a_plugin_decides_which_of_its_findings_can_be_overridden(db: Database, 
             book(s, lab.strict, local(14, 9), local(14, 10), lab.scope)
         soft = book(s, lab.strict, local(14, 9), local(14, 10), lab.scope, override_rules=True)
         assert [(w.code, w.params, w.overridden) for w in soft.warnings] == [("house.soft", {"why": "late"}, True)]
+        with pytest.raises(ValidationFailed) as soft_refusal:
+            book(s, lab.strict, local(14, 10), local(14, 11), lab.scope)
+        assert overridable(soft_refusal.value) == [("house.soft", True)]
         findings[:] = [Finding("house.hard", True, kind="rule")]
-        with pytest.raises(ValidationFailed):
+        with pytest.raises(ValidationFailed) as hard:
             book(s, lab.strict, local(14, 10), local(14, 11), lab.scope, override_rules=True)
+        assert overridable(hard.value) == [("house.hard", False)]
         findings[:] = [Finding("house.clash", True, overridable=True)]  # a conflict
         with pytest.raises(Conflict):
             book(s, lab.strict, local(14, 11), local(14, 12), lab.scope)
@@ -280,3 +284,58 @@ def test_a_series_overrides_for_each_occurrence(s: SchedulerSession, lab: Lab) -
         s.series.update(series.id, SeriesPatch(rule="FREQ=WEEKLY;COUNT=2"))
     rescheduled = s.series.update(series.id, SeriesPatch(rule="FREQ=WEEKLY;COUNT=2", override_rules=True))
     assert [marks(b) for b in rescheduled.bookings] == too_long[:2]
+
+
+# --- what a refusal says (M5 spec §3.4) -------------------------------------------------------------------------------
+
+
+def overridable(error: ValidationFailed) -> list[tuple[str, bool]]:
+    return [(issue.code, issue.overridable) for issue in error.issues]
+
+
+def test_each_refusal_says_whether_an_override_would_lift_it(s: SchedulerSession, lab: Lab) -> None:
+    with pytest.raises(ValidationFailed) as rule:
+        book(s, lab.strict, local(14, 8), local(14, 16, 30), lab.scope)
+    assert overridable(rule.value) == [("booking.too_long", True)]
+    s.blocked_periods.create(
+        BlockedPeriodIn(workspace_id=lab.ws.id, name="Service", start=local(15, 0), end=local(16, 0))
+    )
+    with pytest.raises(ValidationFailed) as blocked:
+        book(s, lab.strict, local(15, 9), local(15, 10), lab.scope)
+    assert overridable(blocked.value) == [("booking.blocked", True)]
+    with pytest.raises(ValidationFailed) as misaligned:
+        book(s, lab.strict, local(14, 9, 10), local(14, 10, 10), lab.scope)
+    assert overridable(misaligned.value) == [("booking.misaligned", False), ("booking.misaligned", False)]
+    s.quotas.create(
+        QuotaIn(
+            workspace_id=lab.ws.id,
+            name="One booking",
+            booking_type_ids=[lab.strict.id],
+            unit="bookings",
+            per="resource",
+            period="none",
+            allowance=Decimal(1),
+        )
+    )
+    book(s, lab.strict, local(14, 9), local(14, 10), lab.robot)
+    with pytest.raises(ValidationFailed) as quota:
+        book(s, lab.strict, local(14, 11), local(14, 12), lab.robot)
+    assert overridable(quota.value) == [("quota.exceeded", False)]
+
+
+def test_a_dry_run_and_a_series_say_it_too(s: SchedulerSession, lab: Lab) -> None:
+    with pytest.raises(ValidationFailed) as dry:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=lab.strict.id,
+                start=local(14, 8),
+                end=local(14, 16, 30),
+                resources=[alloc(lab.scope)],
+            ),
+            dry_run=True,
+        )
+    assert overridable(dry.value) == [("booking.too_long", True)]
+    with pytest.raises(SeriesRejected) as series:
+        repeat(s, lab.strict, local(14, 8), local(14, 16, 30), lab.scope, rule=THREE_WEEKS)
+    errors = [occurrence.problem.errors for occurrence in series.value.occurrences]
+    assert [[(e.code, e.overridable) for e in found or []] for found in errors] == [[("booking.too_long", True)]] * 3
