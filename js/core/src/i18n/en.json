@@ -182,6 +182,7 @@
   "ui.form.repeat_until": "The last date can’t be before the first.",
   "ui.form.repeat_rule_empty": "Enter a rule.",
   "ui.form.schedule_note": "Saving ends this series before its next date and starts a new series there with the new schedule.",
+  "ui.form.series_begun": "This series has begun. Changed times need a start in the future: dates that have started stay as they are.",
   "ui.form.series_title": "Edit the series",
   "ui.form.occurrence_note": "Part of a repeating series. A change here changes this date only.",
   "ui.form.edit_series": "Edit the series",

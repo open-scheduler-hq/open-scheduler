@@ -37,14 +37,12 @@ from ..engine.fields import FieldDef
 from ..hooks import BookingFacts
 from ..schemas import (
     BookingAction,
-    BookingDraft,
     BookingOut,
     BusyBlock,
     NonWorkingOut,
     OtherBookingTypeOut,
     OtherWorkspaceOut,
     ResourceOut,
-    SeriesAction,
     TimelineOut,
     UserOut,
     WorkspaceAction,
@@ -74,7 +72,7 @@ from .convert import (
     resource_type_out,
     workspace_out,
 )
-from .series import template_draft
+from .series import series_actions, template_draft
 from .visibility import Visibility, private_block
 
 __all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place", "workspace_actions"]
@@ -87,7 +85,6 @@ _WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (
     ("admin", "workspace.admin"),
 )
 _BOOKING_ACTIONS: tuple[BookingAction, ...] = ("update", "delete", "cancel", "approve")
-_SERIES_ACTIONS: tuple[SeriesAction, ...] = ("update", "delete", "cancel", "approve")
 _BLOCKING = frozenset({Blocks.EVERYWHERE.value, Blocks.SHARED.value})
 
 Place = Literal["bookings", "private_bookings", "others", "busy"]
@@ -130,11 +127,6 @@ def booking_actions(
         name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)
     ]
     return [*names, "view_private"] if view_private else names
-
-
-def series_actions(ctx: Context, template: BookingDraft) -> list[SeriesAction]:
-    """What the hook allows the user on a series, asked on its template as the series routes ask (M5 spec §7.1)."""
-    return [name for name in _SERIES_ACTIONS if ctx.allowed(f"booking.{name}", template)]
 
 
 def busy_blocks(

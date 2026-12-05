@@ -39,10 +39,18 @@ interface ConflictItem {
   booking_ids?: unknown;
 }
 
-/** Whether "Save anyway" would lift a refusal: a 422 every item of which is overridable (spec §3.4). */
+/**
+ * Whether "Save anyway" would lift a refusal (spec §3.4): a 422 every item of which is overridable; for a series'
+ * `series.rejected`, every refused occurrence such a 422 (review I6).
+ */
 export function allOverridable(problem: Problem | undefined): boolean {
-  const errors = problem?.errors ?? [];
-  return errors.length > 0 && errors.every((item) => item.overridable === true);
+  const lifted = (errors: readonly { overridable?: boolean }[] | null | undefined) =>
+    (errors ?? []).length > 0 && (errors ?? []).every((item) => item.overridable === true);
+  if (problem?.code === 'series.rejected') {
+    const occurrences = problem.occurrences ?? [];
+    return occurrences.length > 0 && occurrences.every((occurrence) => lifted(occurrence.problem.errors));
+  }
+  return lifted(problem?.errors);
 }
 
 /** The lines for an answer; none before one comes. */
@@ -62,8 +70,11 @@ export function feedbackLines(result: EditResult | undefined, context: FeedbackC
 }
 
 export interface SeriesFeedbackContext extends FeedbackContext {
-  /** The type books whole or half days: the dates show without a time. */
-  readonly days: boolean;
+  /**
+   * For a type of whole or half days: a translator in the zone the days are picked in (the series'), which names each
+   * date without a time. A day at midnight in Berlin is the day before in New York (review I4).
+   */
+  readonly dayTranslator?: Translator;
 }
 
 /** How many dates a line names before it says how many more (M5 part B's ruling). */
@@ -77,7 +88,9 @@ const SHOWN_DATES = 12;
 export function seriesLines(result: SeriesResult | undefined, context: SeriesFeedbackContext): FeedbackLine[] {
   if (!result) return [];
   const { translator } = context;
-  const when = (start: string) => translator.t(context.days ? 'ui.form.series_day' : 'ui.form.series_date', { start });
+  const { dayTranslator } = context;
+  const when = (start: string) =>
+    dayTranslator ? dayTranslator.t('ui.form.series_day', { start }) : translator.t('ui.form.series_date', { start });
   const more = (count: number) => translator.t('ui.form.series_more', { count });
   const each = (occurrences: readonly RejectedOccurrence[], code: string): string[] => {
     const texts = occurrences

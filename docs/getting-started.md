@@ -1951,8 +1951,11 @@ A new booking, and a series (section 7), show a **Repeat** section after the des
   dates) ends the series before its next date and starts a new series there with the new schedule: the form says so
   before you save, and then holds the new series. A rule the choices can't show stays as text, and is sent back only
   if you edit it.
-- **The buttons** follow the timeline read's `series_allowed`: Approve and Decline, "Cancel the series", and "Delete the
-  series", which asks first and deletes the dates that haven't started.
+- **The buttons** follow what the series read with `include=allowed` says (the timeline read's `series_allowed` when
+  the server doesn't say): Approve and Decline, "Cancel the series", and "Delete the series", which asks first and
+  deletes the dates that haven't started.
+- **A series that has begun** shows its first date, so the form says under the times that changed times need a start
+  in the future: the dates that have started stay as they are.
 - **A booking of a series** opens on its own, with a note that it's part of a series: a change there changes that date
   only (section 7).
 
@@ -1979,7 +1982,8 @@ A new booking, and a series (section 7), show a **Repeat** section after the des
   answer what the write would, as 200 and without an `ETag`.
 - The timeline read's `allowed` says what the user may do with each booking in it, and `series_allowed` what they may
   do with each series that has a booking in it: `update`, `delete`, `cancel` and `approve`, each asked of your
-  `authorize` hook on the series' template.
+  `authorize` hook on the series' template. `GET /v1/series/{id}?include=allowed` answers the same for one series, in
+  its `allowed`, with `view_private` when the user sees its private fields.
 
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
 [its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md),

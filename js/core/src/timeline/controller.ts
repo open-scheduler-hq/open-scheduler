@@ -738,7 +738,10 @@ export class TimelineController {
   async getSeries(id: string): Promise<SeriesReadResult> {
     let answer: Answer<Series>;
     try {
-      answer = await this.client.GET('/v1/series/{series_id}', { params: { path: { series_id: id } } });
+      // With what the user may do with it: the view's read lists only the series it shows (M5 spec §7.1).
+      answer = await this.client.GET('/v1/series/{series_id}', {
+        params: { path: { series_id: id }, query: { include: 'allowed' } },
+      });
     } catch (error) {
       return failure(networkProblem(error));
     }

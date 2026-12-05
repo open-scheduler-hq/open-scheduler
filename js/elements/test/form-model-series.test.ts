@@ -4,7 +4,17 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FormModel } from '../src/form/model';
-import { fakeController, formRead, json, S1, SCOPE, seriesWrite, storedBooking, storedSeries } from './form-fixtures';
+import {
+  fakeController,
+  formRead,
+  json,
+  LEAVE,
+  S1,
+  SCOPE,
+  seriesWrite,
+  storedBooking,
+  storedSeries,
+} from './form-fixtures';
 
 const NOW = () => new Date('2027-01-18T07:12:00Z');
 // Monday 2027-01-25, 09:00–11:00 in Berlin.
@@ -171,7 +181,7 @@ describe('a series (spec §7.3)', () => {
   it('opens from its template with its rule as a choice, a locked type and no "Confirm now"', async () => {
     const { model, requests } = seriesForm(() => undefined);
     await model.load();
-    expect(requests.map(path)).toEqual([`GET /v1/series/${S1}`]);
+    expect(requests.map(path)).toEqual([`GET /v1/series/${S1}?include=allowed`]);
     expect([model.state, model.isSeries, model.showRepeat, model.showConfirm, model.readOnly]).toEqual([
       'ready',
       true,
@@ -329,5 +339,170 @@ describe('an occurrence (spec §7.3)', () => {
       true,
     ]);
     expect(model.hidden.size).toBe(0); // the occurrence's view_private
+  });
+});
+
+describe('the rights the series read answers (review I1, I2)', () => {
+  const EVERY = ['update', 'delete', 'cancel', 'approve'] as const;
+
+  it('asks the series read for them, and uses them when the view’s read doesn’t list the series', async () => {
+    const { model, requests } = seriesForm(
+      (request) =>
+        request.method === 'GET' && request.url.includes('/v1/series/')
+          ? json(storedSeries({ allowed: [...EVERY] }))
+          : undefined,
+      {},
+    );
+    await model.load();
+    expect(new URL(requests[0]?.url ?? '').searchParams.get('include')).toBe('allowed');
+    expect([model.readOnly, model.seriesActions]).toEqual([false, ['approve', 'decline', 'cancel', 'delete']]);
+  });
+
+  it('opens from an occurrence whose series came in live, with the series’ own rights', async () => {
+    const occurrence = storedBooking({ id: 'b-live', series_id: S1, recurrence_id: '2027-01-25T08:00:00Z' });
+    const read = formRead({ bookings: [occurrence], allowed: { 'b-live': ['approve'] }, series_allowed: {} });
+    const { controller } = fakeController((request) =>
+      request.url.includes('/v1/series/') ? json(storedSeries({ allowed: ['approve'] })) : json(read),
+    );
+    const model = new FormModel({ controller, timeline: read, init: { bookingId: 'b-live' }, now: NOW });
+    await model.load();
+    await model.editSeries();
+    expect([model.isSeries, model.readOnly, model.seriesActions]).toEqual([true, true, ['approve', 'decline']]);
+  });
+
+  it('shows the private fields as the series read says, whatever an occurrence in the view says', async () => {
+    const leave = { booking_type_id: LEAVE, fields: { reason: 'Surgery', note: 'x' } };
+    type Right = 'update' | 'view_private';
+    const hidden = async (allowed: Right[], occurrenceAllowed: Right[]) => {
+      const occurrence = storedBooking({ id: 'b-o', series_id: S1, recurrence_id: '2027-01-25T08:00:00Z', ...leave });
+      const read = formRead({ bookings: [occurrence], allowed: { 'b-o': occurrenceAllowed } });
+      const { controller } = fakeController((request) =>
+        request.url.includes('/v1/series/') ? json(storedSeries({ ...leave, allowed })) : json(read),
+      );
+      const model = new FormModel({ controller, timeline: read, init: { seriesId: S1 }, now: NOW });
+      await model.load();
+      return [...model.hidden];
+    };
+    expect(await hidden(['update', 'view_private'], [])).toEqual([]);
+    expect(await hidden(['update'], ['update', 'view_private'])).toEqual(['reason']);
+  });
+
+  it('keeps them for the new series a change of schedule starts', async () => {
+    const { model } = seriesForm((request) => {
+      if (request.method === 'GET' && request.url.includes('/v1/series/')) {
+        return json(storedSeries({ allowed: [...EVERY] }));
+      }
+      return request.method === 'PATCH' ? json(seriesWrite(MONDAYS.slice(1), { id: 's-new', version: 1 })) : undefined;
+    }, {});
+    await model.load();
+    model.setRepeat({ kind: 'weekly', interval: 1, days: ['MO', 'TH'], end: { count: 4 } });
+    await model.save();
+    expect([model.storedSeries?.id, model.readOnly, model.seriesActions.length]).toEqual(['s-new', false, 4]);
+  });
+});
+
+describe('"Edit the series" that fails (review I3)', () => {
+  it('keeps the occurrence, editable, and says why', async () => {
+    const occurrence = storedBooking({ id: 'b-occ', series_id: S1, recurrence_id: '2027-01-25T08:00:00Z' });
+    const read = formRead({ bookings: [occurrence], allowed: { 'b-occ': ['update'] } });
+    const forbidden = { status: 403, title: 'Forbidden', code: 'forbidden', detail: 'x', params: {} };
+    const { controller, requests } = fakeController((request) => {
+      if (request.url.includes('/v1/series/')) return json(forbidden, 403);
+      if (request.method === 'PATCH') return json({ ...occurrence, version: 4, description: 'Mine' });
+      return json(read);
+    });
+    const model = new FormModel({ controller, timeline: read, init: { bookingId: 'b-occ' }, now: NOW });
+    await model.load();
+    await model.editSeries();
+    expect([model.state, model.isSeries, model.occurrenceOf, model.saveProblem?.code]).toEqual([
+      'ready',
+      false,
+      S1,
+      'forbidden',
+    ]);
+    model.setDescription('Mine');
+    expect((await model.save()).ok).toBe(true);
+    expect(requests.filter((r) => r.method === 'PATCH').map(path)).toEqual(['PATCH /v1/bookings/b-occ']);
+  });
+});
+
+describe('whom a stored series is for (review I5)', () => {
+  it('shows the series’ own booked_for, not the default for its resources', async () => {
+    const { model } = seriesForm((request) =>
+      request.method === 'GET' && request.url.includes('/v1/series/')
+        ? json(storedSeries({ booked_for: 'bob', allowed: ['update'] }))
+        : undefined,
+    );
+    await model.load();
+    expect(model.bookedFor).toBe('bob');
+    model.setBookedFor(null);
+    expect(model.bookedFor).toBeNull();
+  });
+});
+
+describe('"Save anyway" for a series (review I6)', () => {
+  it('offers it when every refused occurrence can be overridden, and checks again with override_rules', async () => {
+    const short = { code: 'booking.too_short', path: ['end'], params: {}, overridable: true };
+    const refused = {
+      status: 409,
+      title: 'Conflict',
+      code: 'series.rejected',
+      detail: 'x',
+      params: { count: 1 },
+      occurrences: [
+        {
+          recurrence_id: MONDAYS[1],
+          start: MONDAYS[1],
+          end: '2027-02-01T10:00:00Z',
+          problem: { status: 422, code: 'validation_failed', detail: 'x', params: {}, errors: [short] },
+        },
+      ],
+    };
+    const bodies: Record<string, unknown>[] = [];
+    const { controller } = fakeController(async (request) => {
+      if (request.url.includes('/timeline')) return json(formRead({ actions: ['book', 'override'] as never }));
+      const body = (await request.json()) as Record<string, unknown>;
+      bodies.push(body);
+      return body.override_rules ? json(seriesWrite(MONDAYS)) : json(refused, 409);
+    });
+    const model = new FormModel({
+      controller,
+      timeline: formRead({ actions: ['book', 'override'] as never }),
+      init: { resources: [{ resourceId: SCOPE }], start: START, end: END },
+      now: NOW,
+    });
+    await model.load();
+    model.setRepeat(WEEKLY);
+    await vi.advanceTimersByTimeAsync(400);
+    expect([model.seriesCheck?.ok, model.canOverride]).toEqual([false, true]);
+    model.setOverride(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(bodies.at(-1)).toMatchObject({ override_rules: true, rule: expect.any(String) });
+    expect([model.seriesCheck?.ok, model.canOverride]).toEqual([true, true]);
+  });
+});
+
+describe('a series that has begun (review I7)', () => {
+  const opened = async (start: string, allowed: readonly string[] = ['update']) => {
+    const { model } = seriesForm((request) =>
+      request.method === 'GET' && request.url.includes('/v1/series/')
+        ? json(storedSeries({ start, end: '2027-01-25T10:00:00Z', allowed: allowed as never }))
+        : undefined,
+    );
+    await model.load();
+    return model;
+  };
+
+  it('says so when its first date is before now, for a user who may change it', async () => {
+    expect((await opened('2027-01-11T08:00:00Z')).seriesBegun).toBe(true); // NOW is January 18
+    expect((await opened('2027-01-25T08:00:00Z')).seriesBegun).toBe(false);
+    expect((await opened('2027-01-11T08:00:00Z', ['delete'])).seriesBegun).toBe(false); // read-only
+  });
+
+  it('says nothing for a new booking, even one that starts before now', async () => {
+    const model = newForm(serving(() => undefined).controller);
+    await model.load();
+    model.setRepeat(WEEKLY);
+    expect(model.seriesBegun).toBe(false);
   });
 });

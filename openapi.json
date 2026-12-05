@@ -6526,6 +6526,27 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "allowed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "update",
+                    "delete",
+                    "cancel",
+                    "approve",
+                    "view_private"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed"
           }
         },
         "type": "object",
@@ -6550,7 +6571,7 @@
           "updated_at"
         ],
         "title": "SeriesOut",
-        "description": "`start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it."
+        "description": "`start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it.\n`allowed`: only in `GET /v1/series/{id}?include=allowed`, what the user may do with the series, asked on its\ntemplate, with `view_private` when its type has private fields and the user may see them; null otherwise."
       },
       "SeriesPatch": {
         "properties": {
@@ -6823,6 +6844,27 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "allowed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "update",
+                    "delete",
+                    "cancel",
+                    "approve",
+                    "view_private"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed"
           },
           "bookings": {
             "items": {
@@ -13127,6 +13169,7 @@
           "series"
         ],
         "summary": "Get Series",
+        "description": "`include=allowed` adds `allowed`: what the user may do with the series, as the timeline's `series_allowed`\nsays, and `view_private` when they see its private fields (M5 spec §7.1).",
         "operationId": "get_series",
         "parameters": [
           {
@@ -13138,6 +13181,25 @@
               "format": "uuid",
               "title": "Series Id"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4).",
+              "title": "Include"
+            },
+            "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4)."
           }
         ],
         "responses": {

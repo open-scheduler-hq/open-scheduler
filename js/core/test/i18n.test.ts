@@ -195,6 +195,7 @@ const UI = [
   'ui.form.repeat_until',
   'ui.form.repeat_rule_empty',
   'ui.form.schedule_note',
+  'ui.form.series_begun',
   'ui.form.series_title',
   'ui.form.occurrence_note',
   'ui.form.edit_series',

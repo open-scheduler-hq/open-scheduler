@@ -115,3 +115,34 @@ def test_the_timeline_says_what_the_user_may_do_with_each_series(client: TestCli
     hooks.deny = {"booking.update", "booking.approve"}
     view = call(client, "GET", path, status=200, params=window)
     assert view["series_allowed"] == {shown["id"]: ["delete", "cancel"]}
+
+
+def test_a_series_read_says_what_the_user_may_do_with_it(client: TestClient, hooks: HeaderHooks) -> None:
+    """M5 part B review I1, I2: `GET /v1/series/{id}?include=allowed` answers `allowed`, asked on the template as
+    `series_allowed` is, with `view_private` when its type has private fields and the user may see them; a form opens
+    a series the timeline read doesn't list with it."""
+    agenda = {"key": "agenda", "label": "Agenda", "type": "text", "private": True}
+    room = lab(client, field_defs=[agenda])
+    body = {
+        "booking_type_id": room.booking_type,
+        "resources": [{"resource_id": room.resource}],
+        "time_zone": "UTC",
+        "start": at(9),
+        "end": at(10),
+        "rule": "FREQ=DAILY;COUNT=2",
+        "fields": {"agenda": "Budget"},
+    }
+    series = create(client, "/series", body)
+    path = f"/series/{series['id']}"
+    assert call(client, "GET", path, status=200).get("allowed") is None
+    answer = call(client, "GET", path, status=200, params={"include": "allowed"})
+    assert answer["allowed"] == ["update", "delete", "cancel", "approve", "view_private"]
+    assert answer["fields"] == {"agenda": "Budget"}
+    hooks.deny = {"booking.update", "booking.approve", "booking.view_private"}
+    answer = call(client, "GET", path, status=200, params={"include": "allowed"})
+    assert answer["allowed"] == ["delete", "cancel"]
+    assert answer["fields"] == {}
+    hooks.deny = set()
+    assert sorted(error_items(client.get(f"/v1{path}", params={"include": "actions"}))) == [
+        ("value.invalid", ["include"])
+    ]

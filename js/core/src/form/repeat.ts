@@ -3,7 +3,7 @@
  * any other rule the server accepts stays a `rule` choice that keeps its text, which the form shows and saves
  * unchanged unless the user edits it.
  */
-import { wallClock } from '../time/zone';
+import { naiveMs } from '../time/zone';
 
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
 /** `until`: the last local day, `YYYY-MM-DD`, in the series' zone. A series needs one or the other (M2 §7.2). */
@@ -20,6 +20,8 @@ export const WEEKDAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA',
 
 /** How many times a new choice repeats. */
 const FIRST_COUNT = 10;
+/** How far after the start's day an end date first goes. */
+const FIRST_UNTIL_DAYS = 28;
 const UNTIL = /^(\d{4})(\d{2})(\d{2})$/;
 const POSITIVE = /^[1-9]\d*$/;
 
@@ -52,11 +54,21 @@ export function ruleText(repeat: Repeat): string | null {
   }
 }
 
-/** The local date and weekday of `start` in `zone`. */
+/**
+ * The local date and weekday of `start` in `zone`, whatever the process's own zone: the fields of the wall clock,
+ * read as UTC.
+ */
 function localDay(start: Date, zone: string): { date: string; weekday: Weekday; day: number } {
-  const local = wallClock(start, zone);
+  const local = new Date(naiveMs(start.getTime(), zone));
   const weekday = WEEKDAYS[(local.getUTCDay() + 6) % 7] as Weekday;
   return { date: local.toISOString().slice(0, 10), weekday, day: local.getUTCDate() };
+}
+
+/** A first end date, `YYYY-MM-DD`: four weeks after the start's day in `zone`. */
+export function firstUntil(start: Date, zone: string): string {
+  const local = new Date(naiveMs(start.getTime(), zone));
+  local.setUTCDate(local.getUTCDate() + FIRST_UNTIL_DAYS);
+  return local.toISOString().slice(0, 10);
 }
 
 /** The rule's parts, by name, in upper case; undefined when a part repeats or isn't `NAME=value`. */

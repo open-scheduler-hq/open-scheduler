@@ -536,7 +536,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Series */
+        /**
+         * Get Series
+         * @description `include=allowed` adds `allowed`: what the user may do with the series, as the timeline's `series_allowed`
+         *     says, and `view_private` when they see its private fields (M5 spec §7.1).
+         */
         get: operations["get_series"];
         put?: never;
         post?: never;
@@ -3706,6 +3710,8 @@ export interface components {
         /**
          * SeriesOut
          * @description `start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it.
+         *     `allowed`: only in `GET /v1/series/{id}?include=allowed`, what the user may do with the series, asked on its
+         *     template, with `view_private` when its type has private fields and the user may see them; null otherwise.
          */
         SeriesOut: {
             /**
@@ -3769,6 +3775,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Allowed */
+            allowed?: ("update" | "delete" | "cancel" | "approve" | "view_private")[] | null;
         };
         /**
          * SeriesPatch
@@ -3881,6 +3889,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Allowed */
+            allowed?: ("update" | "delete" | "cancel" | "approve" | "view_private")[] | null;
             /** Bookings */
             bookings: components["schemas"]["BookingWrite"][];
             /** Skipped */
@@ -7804,7 +7814,10 @@ export interface operations {
     };
     get_series: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
+                include?: string | null;
+            };
             header?: never;
             path: {
                 series_id: string;

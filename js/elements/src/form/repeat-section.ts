@@ -5,6 +5,7 @@
  */
 import { DateField } from '@bryntum/core-community';
 import {
+  firstUntil,
   type Locale,
   type OnConflict,
   type Repeat,
@@ -14,7 +15,6 @@ import {
   type Translator,
   WEEKDAYS,
   type Weekday,
-  wallClock,
 } from '@open-scheduler/core';
 import type { FormModel } from './model';
 
@@ -27,8 +27,6 @@ const KIND_TEXTS: Readonly<Record<Kind, string>> = {
   monthly: 'ui.form.repeat_monthly',
   rule: 'ui.form.repeat_rule',
 };
-/** How far after the start an end date first goes, when the user picks "On" a date. */
-const FIRST_UNTIL_DAYS = 28;
 
 function pad(value: number): string {
   return String(value).padStart(2, '0');
@@ -160,7 +158,9 @@ export class RepeatSection {
     const untilHolder = this.#el('div', 'osf-cell');
     this.#endsRow.append(endsText, afterLabel, this.#count, timesText, onLabel, untilHolder);
     this.#endCount.addEventListener('change', () => this.#end({ count: this.#lastCount }));
-    this.#endUntil.addEventListener('change', () => this.#end({ until: this.#lastUntil ?? this.#firstUntil() }));
+    this.#endUntil.addEventListener('change', () =>
+      this.#end({ until: this.#lastUntil ?? firstUntil(this.#model.draft.start, this.#model.seriesZone) }),
+    );
     // Named through `ariaLabel`: Bryntum renders the input again on a change, dropping attributes set on it.
     this.#until = new DateField({
       appendTo: untilHolder,
@@ -341,13 +341,6 @@ export class RepeatSection {
     if (repeat.kind === 'daily' || repeat.kind === 'weekly' || repeat.kind === 'monthly') {
       this.#model.setRepeat({ ...repeat, end });
     }
-  }
-
-  /** A first end date: four weeks after the start's day, in the series' zone. */
-  #firstUntil(): string {
-    const model = this.#model;
-    const local = wallClock(new Date(model.draft.start.getTime() + FIRST_UNTIL_DAYS * 86_400_000), model.seriesZone);
-    return local.toISOString().slice(0, 10);
   }
 
   /** Puts `value` in a control unless the user is typing in it. */

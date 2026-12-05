@@ -11,9 +11,11 @@ from ..routing import (
     Cursor,
     ExternalIdFilter,
     IfMatch,
+    Include,
     Limit,
     Session,
     expected_version,
+    included,
     make_router,
     no_content,
     problems,
@@ -60,8 +62,10 @@ def create_series(s: Session, body: SeriesIn, response: Response, dry_run: Serie
 
 
 @series.get("/series/{series_id}", responses=problems())
-def get_series(s: Session, series_id: uuid.UUID, response: Response) -> SeriesOut:
-    found = s.series.get(series_id)
+def get_series(s: Session, series_id: uuid.UUID, response: Response, include: Include = None) -> SeriesOut:
+    """`include=allowed` adds `allowed`: what the user may do with the series, as the timeline's `series_allowed`
+    says, and `view_private` when they see its private fields (M5 spec §7.1)."""
+    found = s.series.get(series_id, include_allowed="allowed" in included(include, ("allowed",)))
     set_etag(response, found.version)
     return found
 

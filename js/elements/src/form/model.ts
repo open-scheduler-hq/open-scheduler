@@ -74,8 +74,9 @@ type Checked =
 
 /** A series as stored: without a write's `bookings` and `skipped`. */
 function plainSeries(series: Series | SeriesWrite): Series {
-  if (!('bookings' in series)) return series;
-  const { bookings: _bookings, skipped: _skipped, ...plain } = series;
+  const { allowed: _allowed, ...rest } = series;
+  if (!('bookings' in rest)) return rest;
+  const { bookings: _bookings, skipped: _skipped, ...plain } = rest;
   return plain;
 }
 
@@ -156,6 +157,8 @@ export class FormModel {
   #storedRepeat: Repeat = { kind: 'none' };
   /** Whether the user sees the series' private fields: an occurrence in the read says so, or they made it here. */
   #seriesSeesPrivate = false;
+  /** What the user may do with the series the form shows, as the series read said (spec §7.1). */
+  #seriesRights: { readonly id: string; readonly allowed: readonly SeriesAction[] } | undefined;
   /** Whether a check waits or runs. */
   checking = false;
   /** The workspace's quotas by id, read once, when a check's answer first uses one (spec §4.5). */
@@ -250,23 +253,35 @@ export class FormModel {
   }
 
   /**
-   * Loads a series to edit (spec §7.3), and the timeline for its first day when there's none. Its private fields show
-   * when the read lists one of its occurrences with `view_private` (M5 part B's ruling).
+   * Loads a series to edit (spec §7.3), and the timeline for its first day when there's none. The series read says
+   * what the user may do with it and whether they see its private fields; a server that doesn't say leaves both to
+   * the view's read: the series' rights there, and `view_private` on one of its occurrences.
    */
   async #loadSeries(id: string): Promise<void> {
     const answer = await this.controller.getSeries(id);
     if (!answer.ok) throw new ProblemError(answer.problem);
     const read = this.#read ?? this.#options.timeline ?? (await this.#readDay(new Date(answer.series.start)));
     this.#read = read;
-    const occurrence = read.bookings.find((booking) => booking.series_id === id);
-    this.#seriesSeesPrivate = occurrence !== undefined && (read.allowed[occurrence.id] ?? []).includes('view_private');
+    const rights = answer.series.allowed;
+    if (rights) {
+      this.#seriesRights = { id, allowed: rights.filter((right): right is SeriesAction => right !== 'view_private') };
+      this.#seriesSeesPrivate = rights.includes('view_private');
+    } else {
+      const occurrence = read.bookings.find((booking) => booking.series_id === id);
+      this.#seriesRights = undefined;
+      this.#seriesSeesPrivate =
+        occurrence !== undefined && (read.allowed[occurrence.id] ?? []).includes('view_private');
+    }
     this.stored = undefined;
     this.allowed = [];
     this.#inRead = false;
     this.#showSeries(answer.series);
   }
 
-  /** "Edit the series" on an occurrence (spec §7.3): the form loads its series instead. */
+  /**
+   * "Edit the series" on an occurrence (spec §7.3): the form loads its series instead. When it can't (the series is
+   * gone, the user may not see it, the network failed), the occurrence stays, as it was, and the form says why.
+   */
   async editSeries(): Promise<void> {
     const id = this.occurrenceOf;
     if (id === undefined) return;
@@ -279,8 +294,8 @@ export class FormModel {
       this.state = 'ready';
       this.#recheck();
     } catch (error) {
-      this.problem = error instanceof ProblemError ? error.problem : networkProblem(error);
-      this.state = 'failed';
+      this.state = 'ready';
+      this.saveProblem = error instanceof ProblemError ? error.problem : networkProblem(error);
     }
     this.#changed();
   }
@@ -288,6 +303,11 @@ export class FormModel {
   /** The form shows `series` as stored, with nothing to save. */
   #showSeries(series: Series | SeriesWrite): void {
     const plain = plainSeries(series);
+    // A change of schedule answers a new series: the user may do with it what they could with the old one.
+    const rights = this.#seriesRights;
+    if (rights && this.storedSeries?.id === rights.id && plain.id !== rights.id) {
+      this.#seriesRights = { id: plain.id, allowed: rights.allowed };
+    }
     this.storedSeries = plain;
     this.#draft = storedSeriesDraft(plain);
     this.repeat = repeatOf(plain.rule, new Date(plain.start), plain.time_zone);
@@ -464,10 +484,14 @@ export class FormModel {
     return this.actions.includes('book_others');
   }
 
-  /** Whom the booking is for, as the form shows it: the user's pick, the stored value, or the server's default. */
+  /**
+   * Whom the booking (or series) is for, as the form shows it: the user's pick, the stored value, or the server's
+   * default.
+   */
   get bookedFor(): string | null {
     const draft = this.draft;
     if (draft.bookedFor !== undefined) return draft.bookedFor;
+    if (this.storedSeries) return this.storedSeries.booked_for;
     if (this.stored) return this.stored.booked_for;
     const users = new Map(this.timeline.resources.map((resource) => [resource.id, resource.user_id]));
     return defaultBookedFor(draft.resources, (id) => users.get(id), this.timeline.user.id);
@@ -524,10 +548,11 @@ export class FormModel {
     return this.stored?.status === 'confirmed' && this.check?.ok === true && this.check.booking.status === 'requested';
   }
 
-  /** The refusal the form shows: the last save's, else the last check's. */
+  /** The refusal the form shows: the last save's, else the last check's (the series' when it writes one). */
   get refusal(): Problem | undefined {
     if (this.saveProblem) return this.saveProblem;
-    return this.check && !this.check.ok ? this.check.problem : undefined;
+    const checked = this.writesSeries ? this.seriesCheck : this.check;
+    return checked && !checked.ok ? checked.problem : undefined;
   }
 
   /**
@@ -587,6 +612,15 @@ export class FormModel {
   }
 
   /** Whether saving changes the series' schedule, which ends it and starts a new one (spec §7.3). */
+  /**
+   * Whether the series the form shows has begun, for a user who may change it: its times show its first date, so a
+   * change of them needs a start in the future (`series.start_in_past`; review I7).
+   */
+  get seriesBegun(): boolean {
+    const series = this.storedSeries;
+    return series !== undefined && !this.readOnly && new Date(series.start) <= this.#now();
+  }
+
   get scheduleNote(): boolean {
     return this.isSeries && this.repeatProblem === undefined && changesSchedule(this.seriesChanges());
   }
@@ -601,10 +635,12 @@ export class FormModel {
   }
 
   /**
-   * What the user may do with a series: what the controller knows (its last load, and its writes since), else the
-   * read the form was given, a view's whose controller may not have loaded it (spec §7.1).
+   * What the user may do with a series: what its read said, for the series the form shows (and the new one a change of
+   * schedule started); else what the controller knows (its last load, and its writes since); else the read the form
+   * was given, a view's whose controller may not have loaded it (spec §7.1).
    */
   #seriesAllowed(id: string): readonly SeriesAction[] {
+    if (this.#seriesRights?.id === id) return this.#seriesRights.allowed;
     const known = this.controller.seriesAllowed(id);
     return known.length > 0 ? known : (this.#read?.series_allowed?.[id] ?? []);
   }

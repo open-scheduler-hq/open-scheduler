@@ -33,10 +33,10 @@ interface SeriesWrite {
   skipped: { start: string }[];
 }
 
-/** Signs `user` in for the page and its requests (the demo's login), then shows the lab in `query`'s week. */
-async function openLab(page: Page, query: string, user: string): Promise<void> {
+/** Signs `user` in for the page and its requests (the demo's login), then shows a workspace in `query`'s week. */
+async function openLab(page: Page, query: string, user: string, workspace = 'Lab equipment'): Promise<void> {
   await signIn(page, user);
-  await page.goto(`/?${query}&workspace=${await workspaceId(page, 'Lab equipment')}&ui-plugins=off`);
+  await page.goto(`/?${query}&workspace=${await workspaceId(page, workspace)}&ui-plugins=off`);
   await expect(treeRows(page).first()).toBeVisible();
 }
 
@@ -231,6 +231,7 @@ test('an occurrence opens on its own with a note; "Edit the series" changes ever
     await expect(formField(form, 'type')).toBeDisabled();
     await expect(repeat(form).kind).toHaveValue('weekly');
     await expect(repeat(form).count).toHaveValue('4');
+    await expect(form.getByText('This series has begun')).toBeHidden(); // it hasn't
     await formField(form, 'description').fill('Weekly calibration, new probe');
     await expect(repeat(form).note).toBeHidden(); // a template change keeps the series
     const written = nextSeriesWrite(page, 'PATCH');
@@ -247,6 +248,36 @@ test('an occurrence opens on its own with a note; "Edit the series" changes ever
     const target = await bar(page, second, 'Microscope 2');
     await target.hover();
     await expect(page.locator('os-timeline .b-sch-event-tooltip')).toContainText('Weekly calibration, new probe');
+  } finally {
+    await cleanUp(page, { series: made });
+  }
+});
+
+test('a series that has begun says, under its times, that changed times need a start in the future (review I7)', async ({
+  page,
+}) => {
+  let made: string[] = [];
+  try {
+    await signIn(page, 'Bob');
+    const made1 = await makeSeries(page, {
+      resource: 'Microscope 2',
+      start: '2027-07-06T08:00:00Z', // Tuesdays 10:00 to 11:00 in Berlin
+      end: '2027-07-06T09:00:00Z',
+      rule: 'FREQ=WEEKLY;COUNT=4',
+      description: 'Weekly alignment',
+    });
+    made = [made1.id];
+    await page.clock.setFixedTime(new Date('2027-07-14T12:00:00Z')); // the browser's clock: after the first two
+    await openLab(page, week('2027-07-19'), 'Bob');
+    const third = made1.bookings[2];
+    if (!third) throw new Error('no third occurrence');
+    const form = await openForm(page, await bar(page, third, 'Microscope 2'));
+    await expect(form.getByText('This series has begun')).toBeHidden(); // an occurrence's own times are its own
+    await formField(form, 'edit-series').click();
+    await expect(form.locator('h2')).toHaveText('Edit the series');
+    await expect(form.locator('.osf-when').getByText('This series has begun')).toBeVisible();
+    await formField(form, 'close').click();
+    await expect(sheet(page)).toHaveCount(0);
   } finally {
     await cleanUp(page, { series: made });
   }
@@ -414,4 +445,28 @@ test('Dana, a viewer, sees an occurrence and its series read-only, without the s
   } finally {
     await cleanUp(page, { series: made });
   }
+});
+
+test.describe('in a browser east of UTC', () => {
+  test.use({ timezoneId: 'Europe/Berlin' });
+
+  test('a whole day drawn on a Tuesday repeats on Tuesdays, and monthly on its own day (review C1)', async ({
+    page,
+  }) => {
+    await openLab(page, week('2027-10-11'), 'Bob', 'Vacation');
+    const tuesday = await dayStart(page, 'Tu 12');
+    const y = (await center(await row(page, 'Bob'))).y;
+    await drag(page, { x: tuesday + 10 * (100 / 24), y }, { x: tuesday + 14 * (100 / 24), y });
+    const form = sheetForm(page);
+    await expect(form.locator('h2')).toHaveText('New booking');
+    await expect(form.locator('.osf-time[data-edge="start"] .osf-date input')).toHaveValue('10/12/2027');
+    const choice = repeat(form);
+    await choice.kind.selectOption('weekly');
+    await expect(choice.day('TU')).toBeChecked();
+    await expect(choice.day('MO')).not.toBeChecked();
+    await choice.kind.selectOption('monthly');
+    await expect(formField(form, 'repeat-month-day')).toHaveValue('12');
+    await formField(form, 'close').click();
+    await expect(sheet(page)).toHaveCount(0);
+  });
 });

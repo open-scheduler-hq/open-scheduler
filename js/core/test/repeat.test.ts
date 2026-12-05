@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  firstUntil,
   type Repeat,
   type RepeatEnd,
   repeatOf,
@@ -144,5 +145,33 @@ describe('the repeat choices as a rule (M5 spec §7.2)', () => {
     );
     expect(repeatProblem({ kind: 'daily', interval: 1, end: { until: '2027-05-04' } }, START, BERLIN)).toBeUndefined();
     expect(repeatProblem({ kind: 'rule', text: '' }, START, BERLIN)).toBe('ui.form.repeat_rule_empty');
+  });
+});
+
+// Run under four process zones (test:zones): the days are the series' zone's, whatever the browser's (review C1).
+describe('the start’s day, in the series’ zone whatever the browser’s', () => {
+  const tuesdayMidnight = new Date('2027-10-11T22:00:00Z'); // Tuesday 12 October, 00:00 in Berlin
+  const fridayMidnight = new Date('2027-10-14T22:00:00Z'); // Friday 15 October, 00:00 in Berlin
+  const tuesdayEvening = new Date('2027-03-10T01:00:00Z'); // Tuesday 9 March, 20:00 in New York
+
+  it('ticks the weekday and picks the day of the month the start has there', () => {
+    expect(startRepeat('weekly', tuesdayMidnight, 'Europe/Berlin')).toMatchObject({ days: ['TU'] });
+    expect(startRepeat('weekly', tuesdayEvening, 'America/New_York')).toMatchObject({ days: ['TU'] });
+    expect(startRepeat('monthly', fridayMidnight, 'Europe/Berlin')).toMatchObject({ day: 15 });
+    expect(repeatOf('FREQ=WEEKLY;COUNT=3', tuesdayMidnight, 'Europe/Berlin')).toMatchObject({ days: ['TU'] });
+    expect(repeatOf('FREQ=MONTHLY;COUNT=3', fridayMidnight, 'Europe/Berlin')).toMatchObject({ day: 15 });
+  });
+
+  it('refuses an end date before the start’s day, and takes the start’s day itself', () => {
+    const repeat = (until: string): Repeat => ({ kind: 'daily', interval: 1, end: { until } });
+    expect(repeatProblem(repeat('2027-10-11'), tuesdayMidnight, 'Europe/Berlin')).toBe('ui.form.repeat_until');
+    expect(repeatProblem(repeat('2027-10-12'), tuesdayMidnight, 'Europe/Berlin')).toBeUndefined();
+    expect(repeatProblem(repeat('2027-03-08'), tuesdayEvening, 'America/New_York')).toBe('ui.form.repeat_until');
+    expect(repeatProblem(repeat('2027-03-09'), tuesdayEvening, 'America/New_York')).toBeUndefined();
+  });
+
+  it('starts an end date four weeks after the start’s day', () => {
+    expect(firstUntil(tuesdayMidnight, 'Europe/Berlin')).toBe('2027-11-09');
+    expect(firstUntil(tuesdayEvening, 'America/New_York')).toBe('2027-04-06'); // across the clock change
   });
 });

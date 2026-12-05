@@ -430,6 +430,8 @@ class Page(BaseModel, Generic[T]):
 WorkspaceAction = Literal["book", "book_others", "approve", "override", "admin"]
 BookingAction = Literal["update", "delete", "cancel", "approve", "view_private"]
 SeriesAction = Literal["update", "delete", "cancel", "approve"]  # asked on the series' template (M5 spec §7.1)
+# What a series read with `include=allowed` lists: its actions, and `view_private` as for a booking (M5 spec §7.1).
+SeriesRight = Literal["update", "delete", "cancel", "approve", "view_private"]
 
 
 # --- users (M5 spec §3.1) ---------------------------------------------------------------------------------------------
@@ -1310,7 +1312,9 @@ class SeriesPatch(_Patch):
 
 
 class SeriesOut(_Out):
-    """`start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it."""
+    """`start`/`end`: the first occurrence's. `excluded`: the `recurrence_id`s of the occurrences taken out of it.
+    `allowed`: only in `GET /v1/series/{id}?include=allowed`, what the user may do with the series, asked on its
+    template, with `view_private` when its type has private fields and the user may see them; null otherwise."""
 
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -1330,6 +1334,7 @@ class SeriesOut(_Out):
     version: int
     created_at: datetime
     updated_at: datetime
+    allowed: list[SeriesRight] | None = None
 
 
 class OccurrenceIssue(_Out):

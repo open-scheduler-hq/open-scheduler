@@ -450,6 +450,9 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23)}))
     not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23), "locale": "de"}))
+    own = lab(b, "Globex")  # its own read lists nothing of the other tenant's, `series_allowed` included
+    view = b.get(f"/v1/workspaces/{own.workspace}/timeline", params={"from": at(0), "to": at(23)}).json()
+    assert (view["bookings"], view["series_allowed"]) == ([], {})
 
 
 @check("GET", "/calendars")
@@ -596,6 +599,7 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/series/{series_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/series/{a.series}"))
+    not_found(b.get(f"/v1/series/{a.series}", params={"include": "allowed"}))
 
 
 @check("PATCH", "/series/{series_id}")

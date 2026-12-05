@@ -48,10 +48,12 @@ from ..schemas import (
     OccurrenceProblem,
     Page,
     RejectedOccurrence,
+    SeriesAction,
     SeriesConflictMode,
     SeriesIn,
     SeriesOut,
     SeriesPatch,
+    SeriesRight,
     SeriesWrite,
     to_json_value,
 )
@@ -88,9 +90,11 @@ class Series:
 
     # --- reading ------------------------------------------------------------------------------------------------
 
-    def get(self, id: uuid.UUID) -> SeriesOut:
+    def get(self, id: uuid.UUID, *, include_allowed: bool = False) -> SeriesOut:
         """`workspace.view`, then `booking.view` of the template (403); private fields only with
-        `booking.view_private` (M3 spec §4.4)."""
+        `booking.view_private` (M3 spec §4.4). With `include_allowed`, `allowed` lists what the user may do with the
+        series, as the timeline's `series_allowed` does, and `view_private` when the user sees its private fields
+        (M5 spec §7.1)."""
         with self._ctx.read() as s:
             series = get_or_404(s, BookingSeries, id)
             workspace = get_or_404(s, Workspace, series.workspace_id)
@@ -99,7 +103,15 @@ class Series:
             shown = series_out(series, defs)
             visibility = Visibility(self._ctx, s)
             visibility.require(shown)
-            return visibility.redacted(shown, defs)
+            redacted = visibility.redacted(shown, defs)
+            if not include_allowed:
+                return redacted
+            rights: list[SeriesRight] = [
+                *series_actions(self._ctx, template_draft(series, self._ctx.plugins.field_types))
+            ]
+            if any(d.private for d in defs) and visibility.booking_fields(shown, defs):
+                rights.append("view_private")
+            return redacted.model_copy(update={"allowed": rights})
 
     # --- writing ------------------------------------------------------------------------------------------------
 
@@ -676,6 +688,14 @@ class Series:
 
 
 # --- the template ---------------------------------------------------------------------------------------------------
+
+
+_SERIES_ACTIONS: tuple[SeriesAction, ...] = ("update", "delete", "cancel", "approve")
+
+
+def series_actions(ctx: Context, template: BookingDraft) -> list[SeriesAction]:
+    """What the hook allows the user on a series, asked on its template as the series routes ask (M5 spec §7.1)."""
+    return [name for name in _SERIES_ACTIONS if ctx.allowed(f"booking.{name}", template)]
 
 
 def template_draft(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> BookingDraft:

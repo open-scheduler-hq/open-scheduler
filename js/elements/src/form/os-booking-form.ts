@@ -429,6 +429,7 @@ function dateEditor(readOnly: boolean, document: Document): FieldEditor {
 class FormView {
   readonly #model: FormModel;
   readonly #translator: Translator;
+  #days: { readonly zone: string; readonly translator: Translator } | undefined;
   readonly #view: ViewOptions;
   readonly #document: Document;
   readonly #items: PickerItem[];
@@ -453,6 +454,7 @@ class FormView {
   }
   #granularity: Granularity | undefined;
   readonly #zoneNote: HTMLParagraphElement;
+  readonly #begunNote: HTMLParagraphElement;
   readonly #forField: HTMLLabelElement;
   readonly #for: HTMLSelectElement;
   #forKey = '';
@@ -520,6 +522,8 @@ class FormView {
 
     this.#times = this.#fieldset(t('ui.form.when'), 'osf-when');
     this.#zoneNote = this.#el('p', 'osf-note');
+    this.#begunNote = this.#el('p', 'osf-note');
+    this.#begunNote.textContent = t('ui.form.series_begun');
 
     this.#forField = this.#labelled(t('ui.form.for'));
     this.#for = this.#el('select');
@@ -859,7 +863,7 @@ class FormView {
       this.#granularity = granularity;
       for (const row of this.#rows) this.#destroyRow(row);
       this.#rows = (['start', 'end'] as const).map((edge) => this.#timeRow(edge, granularity));
-      this.#times.append(...this.#rows.map((row) => row.element), this.#zoneNote);
+      this.#times.append(...this.#rows.map((row) => row.element), this.#zoneNote, this.#begunNote);
     }
     for (const row of this.#rows) {
       const value = model.picker(row.edge);
@@ -879,6 +883,7 @@ class FormView {
     }
     const zone = model.zoneNote;
     this.#zoneNote.hidden = zone === undefined;
+    this.#begunNote.hidden = !model.seriesBegun;
     this.#zoneNote.textContent = zone === undefined ? '' : this.#t('ui.form.zone_note', { zone });
   }
 
@@ -1033,6 +1038,13 @@ class FormView {
     );
   }
 
+  /** A translator that names whole days in `zone`, the one they're picked in (review I4); kept per zone. */
+  #dayTranslator(zone: string): Translator {
+    if (this.#days?.zone !== zone)
+      this.#days = { zone, translator: createTranslator(this.#view.locale, { timeZone: zone }) };
+    return this.#days.translator;
+  }
+
   /**
    * What the last save, else the last check, said (spec §4.5): a custom field's refusal under that field, the rest
    * above the buttons.
@@ -1043,10 +1055,11 @@ class FormView {
     const context = { translator: this.#translator, read: model.timeline, quotas: model.quotas };
     const failed = problem ? ({ ok: false, problem, reload: false } as const) : undefined;
     const granularity = model.type?.granularity;
+    const days = granularity === 'day' || granularity === 'half_day';
     const lines = model.writesSeries
       ? seriesLines(failed ?? model.seriesCheck, {
           ...context,
-          days: granularity === 'day' || granularity === 'half_day',
+          ...(days ? { dayTranslator: this.#dayTranslator(model.seriesZone) } : {}),
         })
       : feedbackLines(failed ?? model.check, context);
     const byField = new Map<string, string[]>();
