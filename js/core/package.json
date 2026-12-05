@@ -25,7 +25,7 @@
     "build": "vite build && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:zones": "for z in UTC America/New_York Europe/Berlin Australia/Lord_Howe; do TZ=$z vitest run test/zone.test.ts test/grid.test.ts test/form-times.test.ts test/form-draft.test.ts test/repeat.test.ts || exit 1; done"
+    "test:zones": "for z in UTC America/New_York Europe/Berlin Australia/Lord_Howe; do TZ=$z vitest run test/zone.test.ts test/grid.test.ts test/form-times.test.ts test/form-draft.test.ts test/repeat.test.ts test/list.test.ts || exit 1; done"
   },
   "dependencies": {
     "intl-messageformat": "^12.2.1",
