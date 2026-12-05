@@ -24,7 +24,7 @@
  * tooltip lines, items in the booking menu, and buttons in a toolbar of our own above the timeline, which shows only
  * when it has buttons. Their texts, and the server plugins' (`GET /v1/plugins`), join the element's messages.
  */
-import { LocaleManager, type MenuItemEntry, type Model, Store, StringHelper } from '@bryntum/core-community';
+import { LocaleManager, type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
 import '@bryntum/grid-community/lib/Grid/column/TreeColumn.js';
 import '@bryntum/grid-community/lib/Grid/feature/Tree.js';
@@ -53,6 +53,7 @@ import {
   type Failure,
   finestGrid,
   gridOf,
+  isShown,
   isZone,
   type LiveChange,
   type Locale,
@@ -79,15 +80,16 @@ import { ensureIconFont, styleSheet } from './assets';
 import { barHtml, isInert, markerLines, privateName, workspaceLine } from './bar';
 import { askComment } from './comment';
 import { barLine, runAction, tooltipLines, visibleActions } from './contributions';
-import { daysFields, daysText, refitFields, type Span, spanFromFields } from './days';
+import { daysText } from './days';
 import { openDialog } from './dialog';
-import { createInput, type EditorValues, followTypeDefault, updatePatch } from './edits';
 import { emit, type OsTimelineEventMap } from './events';
+import { drawnDraft, type FormRequest, type OpenForm, openBookingForm } from './form/open';
+import { OsBookingForm } from './form/os-booking-form';
 import { endingProblem, Throttle } from './live';
 import { ATTRIBUTES, readOptions, type TimelineOptions, type View } from './options';
 import { covers, loadWindow, type Range, visibleRange } from './range';
 import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
-import { allowedOf, BRYNTUM_ITEMS, dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
+import { allowedOf, dialogTexts, EDIT_ITEM, ITEM_RIGHTS, MENU_ITEMS, STATUS_ACTIONS, statusItems } from './status';
 import { storeEvent } from './store';
 import { putTimes } from './times';
 import { type ToastKind, Toasts } from './toast';
@@ -124,45 +126,12 @@ interface DropContext extends FinalizeContext {
   newResource?: ResourceModel;
 }
 
-interface SaveContext {
-  async?: boolean;
-  finalize: (ok: boolean) => void;
-}
-
 interface DeleteContext {
   finalize: (ok: boolean) => void;
 }
 
-interface TypeChange {
-  value: unknown;
-  oldValue: unknown;
-  userAction?: boolean;
-}
-
-/** The event editor, a Bryntum popup: whether it saves, deletes, cancels or is closed by code, it hides. */
-interface EditorPopup {
-  widgetMap: EditorFields;
-  on: (event: 'hide', handler: () => void) => void;
-}
-
-interface EditorFields {
-  typeField?: { label: string; on: (event: 'change', handler: (change: TypeChange) => void) => void };
-  descriptionField?: { label: string };
-  amountField?: { label: string; placeholder: string; hidden: boolean; value: number | null };
-  /** Bryntum's date fields, each partnered with a time field: the two share one full Date. */
-  startDateField?: { value: Date | null };
-  endDateField?: { value: Date | null };
-  startTimeField?: { hidden: boolean; step: unknown };
-  endTimeField?: { hidden: boolean; step: unknown };
-}
-
-/**
- * How an accepted edit settles: `provisional` is the bar a new booking was drawn as; `fromEditor`, saved there; `held`,
- * the booking whose live changes wait until the answer is in.
- */
+/** How an accepted edit settles: `held`, the booking whose live changes wait until the answer is in. */
 interface Settling {
-  provisional?: EventModel;
-  fromEditor?: boolean;
   held?: string;
 }
 
@@ -214,8 +183,6 @@ export class OsTimeline extends HTMLElement {
   #repaintPending = false;
   /** What the user may do in the workspace, from the last load (M3 spec §3.8). */
   #workspaceActions: readonly WorkspaceAction[] = [];
-  /** The booking types of the workspace, for the editor's type field. */
-  readonly #types = new Store({ data: [] });
   #translator: Translator = createTranslator('en');
   #options: TimelineOptions | undefined;
   #getHeaders: HeaderSource | undefined;
@@ -231,11 +198,10 @@ export class OsTimeline extends HTMLElement {
   #scheduled = false;
   #rebuildClient = true;
   #warnedMissing = false;
-  /** The booking in the editor, and the editors whose type field we listen to. */
-  #editing: EventModel | undefined;
-  readonly #watchedEditors = new WeakSet<object>();
-  /** For a booking in the editor: its fields as the editor opened, and its times. Undefined for a new booking. */
-  #opened: { fields: Span; span: Span } | undefined;
+  /** The form's sheet while it's open (M5 spec §6). */
+  #sheet: OpenForm | undefined;
+  /** Whether the bar Bryntum is about to make comes from a double click, not from drawing. */
+  #doubleClicked = false;
   /** Non-working time and blocked periods by row id, from the last load. */
   #ranges: Record<string, RangeRow[]> = {};
   /** Whether the user may book here, from the last load (M3 spec §3.8); until it says so, nothing is drawn. */
@@ -247,11 +213,10 @@ export class OsTimeline extends HTMLElement {
   /** The "offline" mark, shown while the stream is down. */
   readonly #offline: HTMLDivElement;
   readonly #reloadSoon = new Throttle(() => void this.#requestLoad('reload'), RELOAD_EVERY_MS);
-  /** Holds on the bars the user drags, resizes, edits or changes, and the open editor: their changes and loads wait. */
+  /** Holds on the bars the user drags, resizes or changes, and the open form: their changes and loads wait. */
   #holding = 0;
   #dragHold: (() => void) | undefined;
   #resizeHold: (() => void) | undefined;
-  #editorHold: (() => void) | undefined;
   /** What waits until nothing keeps loads waiting: a resync of the stream. */
   readonly #idleWaiters: Array<() => void> = [];
 
@@ -344,7 +309,7 @@ export class OsTimeline extends HTMLElement {
     // The bars the user was busy with went with the scheduler; back on a page, a new controller starts afresh.
     this.#releaseDrag();
     this.#releaseResize();
-    this.#releaseEditor();
+    this.#sheet?.close();
     for (const wake of this.#idleWaiters.splice(0)) wake(); // a waiting resync gives up: the timeline is gone
     this.#rebuildClient = true;
   }
@@ -515,7 +480,7 @@ export class OsTimeline extends HTMLElement {
             unassignEvent: false,
             copyEvent: false,
             cutEvent: false,
-            ...this.#statusMenuItems(),
+            ...this.#bookingMenuItems(),
           },
           processItems: this.#processMenu,
         },
@@ -530,25 +495,8 @@ export class OsTimeline extends HTMLElement {
           validatorFn: ({ resourceRecord }: { resourceRecord?: ResourceModel }) =>
             bookableRow(resourceRecord, this.#t('ui.group_not_bookable')),
         },
-        eventEdit: {
-          items: {
-            nameField: null,
-            resourceField: null,
-            typeField: {
-              type: 'combo',
-              name: 'bookingTypeId',
-              label: this.#t('ui.type'),
-              weight: 50,
-              store: this.#types,
-              valueField: 'id',
-              displayField: 'name',
-              editable: false,
-              required: true,
-            },
-            descriptionField: { type: 'textarea', name: 'description', label: this.#t('ui.description'), weight: 700 },
-            amountField: { type: 'number', name: 'amount', label: this.#t('ui.amount'), weight: 750, min: 0 },
-          },
-        },
+        // Bookings open in <os-booking-form> instead (M5 spec §6).
+        eventEdit: false,
       },
     });
     // Attached here rather than in the config: the typings describe some of these payloads more loosely than Bryntum
@@ -560,11 +508,10 @@ export class OsTimeline extends HTMLElement {
       beforeDragCreateFinalize: this.#onDragCreate,
       // A double click on an empty spot creates a booking there: not on a group row, and only for a user who may book
       // here (docs/bryntum.md).
-      beforeAutoCreate: ({ resourceRecord }: { resourceRecord?: ResourceModel }) =>
-        this.#canBook && isBookable(resourceRecord),
-      beforeEventEdit: ({ eventRecord }: { eventRecord: EventModel }) => !isInertRecord(eventRecord),
-      beforeEventEditShow: this.#onEditorShow,
-      beforeEventSave: this.#onSave,
+      beforeAutoCreate: this.#onAutoCreate,
+      // A drawn or double-clicked bar stays while the form for its booking is open (M5 spec §6).
+      eventAutoCreated: this.#onCreated,
+      eventDblClick: ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord),
       beforeEventDelete: this.#onDelete,
       visibleDateRangeChange: this.#onRange,
       // A drag or resize snaps to its booking's type; afterwards, and for drawing, the finest grid applies.
@@ -572,7 +519,7 @@ export class OsTimeline extends HTMLElement {
       beforeEventResize: this.#snapToType,
       eventDragAbort: this.#snapToFinest,
       eventResizeEnd: this.#snapToFinest,
-      beforeDragCreate: this.#snapToFinest,
+      beforeDragCreate: this.#onDrawStart,
       presetChange: this.#snapToFinest,
     });
     scheduler.on('afterEventDrop', this.#snapToFinest);
@@ -594,15 +541,18 @@ export class OsTimeline extends HTMLElement {
     return scheduler;
   }
 
-  /** Approve, decline and cancel (M2 spec §5.2), between Bryntum's Edit and Delete. */
-  #statusMenuItems(): Record<string, object> {
-    return Object.fromEntries(
-      STATUS_ACTIONS.map((action) => {
-        const { id, text, icon, weight } = MENU_ITEMS[action];
+  /** Edit, which opens the form (M5 spec §6), then approve, decline and cancel (M2 spec §5.2), before Bryntum's Delete. */
+  #bookingMenuItems(): Record<string, object> {
+    const edit = ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord);
+    const { id, text, icon, weight } = EDIT_ITEM;
+    return Object.fromEntries([
+      [id, { text: this.#t(text), icon, weight, onItem: edit }],
+      ...STATUS_ACTIONS.map((action) => {
+        const item = MENU_ITEMS[action];
         const onItem = ({ eventRecord }: { eventRecord: EventModel }) => void this.#changeStatus(action, eventRecord);
-        return [id, { text: this.#t(text), icon, weight, onItem }];
+        return [item.id, { text: this.#t(item.text), icon: item.icon, weight: item.weight, onItem }];
       }),
-    );
+    ]);
   }
 
   /**
@@ -620,7 +570,9 @@ export class OsTimeline extends HTMLElement {
       item.text = this.#t(MENU_ITEMS[action].text);
       item.hidden = !offered[action] || eventRecord.isCreating;
     }
-    for (const [id, action] of Object.entries(BRYNTUM_ITEMS)) {
+    const edit = items[EDIT_ITEM.id];
+    if (typeof edit === 'object' && edit !== null) edit.text = this.#t(EDIT_ITEM.text);
+    for (const [id, action] of Object.entries(ITEM_RIGHTS)) {
       const item = items[id];
       if (typeof item === 'object' && item !== null && !allowed.includes(action)) item.hidden = true;
     }
@@ -854,7 +806,6 @@ export class OsTimeline extends HTMLElement {
     try {
       const data = await controller.load(window.start, window.end, { locale: this.#options?.locale ?? 'en' });
       if (token !== this.#loadToken || this.#scheduler !== scheduler) return false;
-      this.#types.data = controller.bookingTypes.map((type) => ({ id: type.id, name: type.name, color: type.color }));
       this.#ranges = data.ranges;
       this.#applyActions(scheduler, data.actions);
       await (scheduler.project as ProjectModelCommunity).loadInlineData(this.#storeData(data, scheduler));
@@ -953,7 +904,7 @@ export class OsTimeline extends HTMLElement {
     );
   };
 
-  /** Drawing a booking only opens the editor; saving it creates the booking. */
+  /** Drawing a booking only opens the form (M5 spec §6); saving it there creates the booking. */
   #onDragCreate = ({
     context,
     eventRecord,
@@ -968,66 +919,114 @@ export class OsTimeline extends HTMLElement {
       context.finalize(false);
       return;
     }
+    this.#markDrawn(eventRecord);
+  };
+
+  /** A drawn bar shows as the workspace's first type until the form says otherwise. */
+  #markDrawn(record: EventModel): void {
     const [type] = this.#controller?.bookingTypes ?? [];
-    if (type) {
-      // The editor shows the type's default amount, so what it shows is what gets booked.
-      eventRecord.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color, amount: type.default_amount });
-    }
+    if (type) record.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color });
+  }
+
+  /** Drawing starts: what follows is a drawn range, not a double click. */
+  #onDrawStart = (): void => {
+    this.#doubleClicked = false;
+    this.#snapToFinest();
   };
 
-  #onEditorShow = ({ editor, eventRecord }: { editor: EditorPopup; eventRecord: EventModel }) => {
-    this.#editing = eventRecord;
-    // The editor saves against the version it opened with: live changes to the booking wait until it closes. So do
-    // loads, which would close it and lose what the user typed, also on a new booking, which holds no bar.
-    this.#releaseEditor();
-    const held = this.#holdAll([eventRecord]);
+  /**
+   * A double click on an empty spot creates a booking there (docs/bryntum.md): not on a group row, and only for a user
+   * who may book here.
+   */
+  #onAutoCreate = ({ resourceRecord }: { resourceRecord?: ResourceModel }): boolean => {
+    const creates = this.#canBook && isBookable(resourceRecord);
+    this.#doubleClicked = creates;
+    return creates;
+  };
+
+  /**
+   * Bryntum made a bar, drawn or double-clicked: it stays while the form for the new booking is open. A double-clicked
+   * one's booking lasts one step of its type's grid, which the form gives an end that isn't after the start.
+   */
+  #onCreated = ({ eventRecord, resourceRecord }: { eventRecord: EventModel; resourceRecord?: ResourceModel }) => {
+    const controller = this.#controller;
+    const doubleClicked = this.#doubleClicked;
+    this.#doubleClicked = false;
+    const start = eventRecord.startDate;
+    const end = eventRecord.endDate;
+    if (!controller || !resourceRecord || !(start instanceof Date) || !(end instanceof Date)) {
+      this.#removeBooking(String(eventRecord.id));
+      return;
+    }
+    this.#markDrawn(eventRecord);
+    const draft = drawnDraft({
+      typeId: controller.bookingTypes[0]?.id,
+      resourceId: String(resourceRecord.id),
+      start,
+      end: doubleClicked ? start : end,
+      toUtc: (shown) => controller.fromDisplay(shown),
+    });
+    this.#openForm({ draft }, eventRecord);
+  };
+
+  /** A booking's form: read-only when the user may not update it (the form decides); nothing for other bars. */
+  #openBooking(record: EventModel): void {
+    if (isInertRecord(record) || !this.#controller?.known(String(record.id))) return;
+    this.#openForm({ bookingId: String(record.id) });
+  }
+
+  /**
+   * Opens the form in a sheet (M5 spec §6), with the timeline's read as its context. While it's open, the booking's
+   * live changes and loads wait: a load would replace the stores, and with them a drawn bar. However it closes, a
+   * drawn bar the form didn't save goes, and the waits end.
+   */
+  #openForm(request: FormRequest, drawn?: EventModel): void {
+    const controller = this.#controller;
+    if (!controller || this.#sheet) {
+      if (drawn) this.#removeBooking(String(drawn.id));
+      return;
+    }
+    const registry = this.ownerDocument.defaultView?.customElements ?? customElements;
+    if (!registry.get('os-booking-form')) registry.define('os-booking-form', OsBookingForm);
+    const release = 'bookingId' in request ? this.#hold(request.bookingId) : () => undefined;
     const busy = this.#busyUntil();
-    this.#editorHold = () => {
-      held();
+    let saved = false;
+    const sheet = openBookingForm({
+      host: this.#root,
+      locale: this.#translator.locale,
+      registry: this.#registry,
+      context: { controller, timeline: controller.timeline },
+      request,
+      saved: (detail) => {
+        saved = true;
+        void this.#formSaved(detail, drawn).catch((error: unknown) => console.error(error));
+      },
+      deleted: (detail) => {
+        this.#removeBooking(detail.id);
+        emit(this, 'os-booking-deleted', detail);
+      },
+      failed: (detail) => emit(this, 'os-error', detail),
+    });
+    this.#sheet = sheet;
+    void sheet.closed.then(() => {
+      if (this.#sheet === sheet) this.#sheet = undefined;
+      if (drawn && !saved) this.#removeBooking(String(drawn.id));
+      release();
       busy();
-    };
-    const fields = editor.widgetMap;
-    const { typeField, descriptionField, amountField } = fields;
-    if (!this.#watchedEditors.has(editor)) {
-      this.#watchedEditors.add(editor);
-      editor.on('hide', this.#releaseEditor);
-      typeField?.on('change', ({ value, oldValue, userAction }) => {
-        if (!userAction) return;
-        // On a new booking the amount follows the chosen type's default until the user picks an amount.
-        if (amountField && this.#editing?.isCreating) {
-          amountField.value = followTypeDefault(
-            amountField.value,
-            this.#defaultAmount(oldValue),
-            this.#defaultAmount(value),
-          );
-        }
-        // Switching to or from a day type switches the end between the last day included and the end itself.
-        const after = this.#typeOf(value);
-        const shown = this.#fieldsOf(fields);
-        if (shown) {
-          this.#setFields(fields, refitFields(shown, this.#showsDays(this.#typeOf(oldValue)), this.#showsDays(after)));
-        }
-        this.#fitTimeFields(fields, after);
-      });
-    }
-    if (typeField) typeField.label = this.#t('ui.type');
-    if (descriptionField) descriptionField.label = this.#t('ui.description');
-    if (amountField) {
-      amountField.label = this.#t('ui.amount');
-      amountField.placeholder = this.#t('ui.full_capacity');
-      amountField.hidden = !eventRecord.isCreating && eventRecord.assignments.length > 1;
-    }
-    // A day type's editor shows the last day included (M2 spec §10.4). The fields hold what Bryntum loaded.
-    const type = this.#typeOf(eventRecord.get('bookingTypeId'));
-    const span = { start: eventRecord.startDate as Date, end: eventRecord.endDate as Date };
-    if (this.#showsDays(type)) this.#setFields(fields, daysFields(span));
-    this.#opened = eventRecord.isCreating ? undefined : { fields: this.#fieldsOf(fields) ?? span, span };
-    // Bryntum sets the time fields' step from the time resolution after this event (docs/bryntum.md).
-    queueMicrotask(() => this.#fitTimeFields(fields, type));
-  };
+    });
+  }
 
-  #defaultAmount(typeId: unknown): number | null {
-    return this.#typeOf(typeId)?.default_amount ?? null;
+  /**
+   * The form saved a booking, an edit or a status change: the server's version takes the bar's place (a drawn bar's
+   * too), or the bar goes when the booking no longer shows (declined, cancelled); then the page hears of it.
+   */
+  async #formSaved(detail: OsTimelineEventMap['os-booking-saved'], drawn?: EventModel): Promise<void> {
+    const { warnings: _warnings, usage: _usage, ...booking } = detail.booking;
+    if (drawn && drawn.id !== booking.id) this.#removeBooking(String(drawn.id));
+    if (isShown(booking.status)) await this.#applyBooking(booking);
+    else this.#removeBooking(booking.id);
+    this.#warn(detail.warnings);
+    emit(this, 'os-booking-saved', detail);
   }
 
   #typeOf(typeId: unknown): BookingType | undefined {
@@ -1039,98 +1038,6 @@ export class OsTimeline extends HTMLElement {
     const controller = this.#controller;
     return controller?.workspaceZone !== undefined && controller.zone === controller.workspaceZone;
   }
-
-  /**
-   * Whether the editor shows a type's bookings as whole days, with the last day included and no times: `day` types,
-   * in the workspace's zone. In another zone their days don't fall on the shown days, so times show as for others.
-   */
-  #showsDays(type: BookingType | undefined): boolean {
-    return type?.granularity === 'day' && this.#showsWorkspaceZone();
-  }
-
-  #fieldsOf(fields: EditorFields): Span | undefined {
-    const start = fields.startDateField?.value;
-    const end = fields.endDateField?.value;
-    return start instanceof Date && end instanceof Date ? { start, end } : undefined;
-  }
-
-  /** The start first: Bryntum then moves the end to keep the duration, and the end is set after it. */
-  #setFields(fields: EditorFields, span: Span): void {
-    if (fields.startDateField) fields.startDateField.value = new Date(span.start.getTime());
-    if (fields.endDateField) fields.endDateField.value = new Date(span.end.getTime());
-  }
-
-  /** The time fields step by the type's grid (half days: 12 hours), and hide while the editor shows whole days. */
-  #fitTimeFields(fields: EditorFields, type: BookingType | undefined): void {
-    const own = (type && resolutionFor(gridOf(type))) ?? this.#presetResolution();
-    const step = own && own.unit !== 'day' ? `${own.increment}${own.unit}` : undefined;
-    for (const field of [fields.startTimeField, fields.endTimeField]) {
-      if (!field) continue;
-      field.hidden = this.#showsDays(type);
-      if (step) field.step = step;
-    }
-  }
-
-  #onSave = ({
-    eventRecord,
-    resourceRecords,
-    values,
-    context,
-  }: {
-    eventRecord: EventModel;
-    resourceRecords?: ResourceModel[];
-    values: EditorValues;
-    context: SaveContext;
-  }): void => {
-    context.async = true;
-    const finalize = (ok: boolean) => context.finalize(ok);
-    const controller = this.#controller;
-    const id = String(eventRecord.id);
-    const known = eventRecord.isCreating ? undefined : controller?.known(id);
-    if (!controller || (!eventRecord.isCreating && !known)) {
-      finalize(false);
-      if (controller) this.#reject({ ok: false, problem: localProblem('not_found', 404), reload: true });
-      return;
-    }
-    // The fields show display-zone times, or whole days for a day type; a field left alone keeps the booking's time.
-    // What's sent is UTC, on the type's grid in the workspace's zone (M2 spec §10.2, §10.4).
-    const typeId = values.bookingTypeId || known?.booking_type_id || '';
-    const fields = {
-      start: values.startDate ?? (eventRecord.startDate as Date),
-      end: values.endDate ?? (eventRecord.endDate as Date),
-    };
-    const span = spanFromFields(fields, this.#showsDays(this.#typeOf(typeId)), known ? this.#opened : undefined);
-    const times = controller.timesToSend(typeId, span.start, span.end, known);
-    const edited = { ...values, startDate: times.start, endDate: times.end };
-    if (!known) {
-      const resource = resourceRecords?.[0] ?? eventRecord.resource;
-      const input = createInput(edited, String(resource?.id ?? ''));
-      void this.#edit((controller) => controller.create(input), finalize, {
-        provisional: eventRecord,
-        fromEditor: true,
-      });
-      return;
-    }
-    const patch = updatePatch(edited, {
-      bookingTypeId: known.booking_type_id,
-      startDate: new Date(known.start),
-      endDate: new Date(known.end),
-      description: known.description ?? null,
-      resources: known.resources.map((allocation) => ({
-        resource_id: allocation.resource_id,
-        amount: allocation.amount ?? null,
-      })),
-    });
-    if (Object.keys(patch).length === 0) {
-      // Nothing to send, but Bryntum still writes the fields to the bar (a day type's end on its last day).
-      this.#pendingEdits++;
-      void this.#settle(finalize, known, { fromEditor: true })
-        .catch((error: unknown) => console.error(error))
-        .finally(() => this.#editDone());
-      return;
-    }
-    void this.#edit((controller) => controller.update(id, patch), finalize, { fromEditor: true, held: id });
-  };
 
   #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
     const [record] = eventRecords;
@@ -1206,10 +1113,7 @@ export class OsTimeline extends HTMLElement {
     if (event) eventStore.remove(event);
   }
 
-  /**
-   * Sends one edit, then lets Bryntum keep or revert it, then brings the stores in line with the server's answer.
-   * `provisional` is the bar a new booking was drawn as; it gives way to the saved booking.
-   */
+  /** Sends a drag or a resize, then lets Bryntum keep or revert it, then brings the stores in line with the answer. */
   async #edit(
     send: (controller: TimelineController) => Promise<EditResult>,
     finalize: (ok: boolean) => void,
@@ -1230,12 +1134,12 @@ export class OsTimeline extends HTMLElement {
         return;
       }
       const { warnings: _warnings, ...booking } = result.booking;
-      await this.#settle(finalize, booking, options);
+      await this.#settle(finalize, booking);
       this.#warn(result.warnings);
       emit(this, 'os-booking-saved', {
         booking: result.booking,
         warnings: result.warnings,
-        created: options.provisional !== undefined,
+        created: false,
       });
     } catch (error) {
       finalize(false);
@@ -1267,20 +1171,10 @@ export class OsTimeline extends HTMLElement {
     void this.#requestLoad(kind);
   }
 
-  /**
-   * Lets Bryntum keep its edit, then shows the server's version of the booking. Bryntum writes the editor's fields to
-   * the bar as it keeps an edit made there, and they can differ from the server's version (a day type's end on its
-   * last day), so the bar redraws once, with both in.
-   */
-  async #settle(finalize: (ok: boolean) => void, booking: Booking, options: Settling): Promise<void> {
-    const scheduler = options.fromEditor ? this.#scheduler : undefined;
-    scheduler?.suspendRefresh();
-    try {
-      finalize(true);
-      await this.#applyBooking(booking, options.provisional);
-    } finally {
-      if (scheduler && !scheduler.isDestroyed) void scheduler.resumeRefresh(true);
-    }
+  /** Lets Bryntum keep its edit, then shows the server's version of the booking. */
+  async #settle(finalize: (ok: boolean) => void, booking: Booking): Promise<void> {
+    finalize(true);
+    await this.#applyBooking(booking);
   }
 
   /** The server's version of a booking replaces whatever Bryntum shows for it. */
@@ -1452,12 +1346,6 @@ export class OsTimeline extends HTMLElement {
     release?.();
   };
 
-  #releaseEditor = (): void => {
-    const release = this.#editorHold;
-    this.#editorHold = undefined;
-    release?.();
-  };
-
   /** The "offline" mark, in the element's language; its title says what it means. */
   #showOffline(on: boolean): void {
     this.#offline.textContent = this.#t('ui.offline');
@@ -1550,10 +1438,6 @@ export class OsTimeline extends HTMLElement {
   #reject(failure: Failure): void {
     this.#fail('os-booking-rejected', failure.problem);
     if (!failure.reload) return;
-    const editor = this.#scheduler?.features.eventEdit?.editor as
-      | { isVisible?: boolean; close?: () => void }
-      | undefined;
-    if (editor?.isVisible) editor.close?.();
     void this.#requestLoad('reload');
   }
 

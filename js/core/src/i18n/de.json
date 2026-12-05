@@ -85,6 +85,7 @@
   "ui.occurrence": "Teil einer Serie",
   "ui.comment": "Kommentar",
   "ui.back": "Zurück",
+  "ui.edit": "Bearbeiten",
   "ui.approve_title": "Diese Buchung genehmigen?",
   "ui.decline_title": "Diese Buchung ablehnen?",
   "ui.cancel_title": "Diese Buchung stornieren?",

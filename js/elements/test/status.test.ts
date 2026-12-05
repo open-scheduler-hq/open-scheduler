@@ -1,6 +1,6 @@
 import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { allowedOf, BRYNTUM_ITEMS, dialogTexts, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../src/status';
+import { allowedOf, dialogTexts, EDIT_ITEM, ITEM_RIGHTS, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../src/status';
 
 const EVERYTHING = ['update', 'delete', 'cancel', 'approve'] as const;
 
@@ -33,8 +33,9 @@ describe('what the user may do with a bar', () => {
     expect(allowedOf('update')).toEqual([]);
   });
 
-  it('guards Bryntum’s own Edit and Delete items', () => {
-    expect(BRYNTUM_ITEMS).toEqual({ editEvent: 'update', deleteEvent: 'delete' });
+  it('guards the Edit and Delete items', () => {
+    expect(ITEM_RIGHTS).toEqual({ editBooking: 'update', deleteEvent: 'delete' });
+    expect(EDIT_ITEM).toMatchObject({ id: 'editBooking', text: 'ui.edit', weight: 100 });
   });
 });
 

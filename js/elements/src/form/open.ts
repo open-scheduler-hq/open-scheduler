@@ -1,0 +1,89 @@
+/**
+ * How a view opens `<os-booking-form>` (M5 spec §6): in a sheet over the view, with the view's read as `context`, for a
+ * booking or for the bar the user drew. The form's events stop at the sheet: the view handles them and dispatches its
+ * own, so a page hears each change once (spec §2.1).
+ */
+import type { Locale, Registry } from '@open-scheduler/core';
+import { openSheet } from '../dialog';
+import type { OsBookingFormEventMap } from '../events';
+import type { FormDraft } from './options';
+import type { FormContext } from './os-booking-form';
+
+/** What the form opens: a booking, or a new one from a draft. */
+export type FormRequest = { readonly bookingId: string } | { readonly draft: FormDraft };
+
+export interface OpenFormOptions {
+  /** Where the sheet goes: the view's shadow root. */
+  readonly host: ShadowRoot;
+  readonly locale: Locale;
+  readonly registry: Registry;
+  readonly context: FormContext;
+  readonly request: FormRequest;
+  /** The form saved the booking, an edit or a status change; the sheet then closes. */
+  readonly saved: (detail: OsBookingFormEventMap['os-booking-saved']) => void;
+  /** The form deleted the booking; the sheet then closes. */
+  readonly deleted: (detail: OsBookingFormEventMap['os-booking-deleted']) => void;
+  /** The form couldn't load; it says so itself, and stays until the user closes it. */
+  readonly failed: (detail: OsBookingFormEventMap['os-error']) => void;
+}
+
+export interface OpenForm {
+  readonly form: HTMLElement;
+  readonly closed: Promise<void>;
+  close(): void;
+}
+
+/** The form's properties a view sets before it connects, so it builds once, from them. */
+interface FormProperties {
+  registry: Registry;
+  context: FormContext;
+  draft: FormDraft | null;
+}
+
+export function openBookingForm(options: OpenFormOptions): OpenForm {
+  const { host, request } = options;
+  const document = host.ownerDocument;
+  const form = document.createElement('os-booking-form') as HTMLElement & Partial<FormProperties>;
+  form.setAttribute('locale', options.locale);
+  if ('bookingId' in request) form.setAttribute('booking', request.bookingId);
+  form.registry = options.registry;
+  form.context = options.context;
+  if ('draft' in request) form.draft = request.draft;
+  const sheet = openSheet(host, form);
+  const on = <K extends keyof OsBookingFormEventMap>(type: K, then: (detail: OsBookingFormEventMap[K]) => void) => {
+    form.addEventListener(type, (event) => {
+      event.stopPropagation();
+      then((event as CustomEvent<OsBookingFormEventMap[K]>).detail);
+    });
+  };
+  on('os-booking-saved', (detail) => {
+    options.saved(detail);
+    sheet.close();
+  });
+  on('os-booking-deleted', (detail) => {
+    options.deleted(detail);
+    sheet.close();
+  });
+  on('os-close', () => sheet.close());
+  on('os-error', (detail) => options.failed(detail));
+  return { form, closed: sheet.closed, close: sheet.close };
+}
+
+/**
+ * A drawn bar's booking (spec §6): the workspace's first type, the bar's row, and the instants of the times the bar
+ * shows (`toUtc`: from the view's display zone). The form puts the times on the type's grid.
+ */
+export function drawnDraft(bar: {
+  readonly typeId?: string | undefined;
+  readonly resourceId: string;
+  readonly start: Date;
+  readonly end: Date;
+  readonly toUtc: (shown: Date) => Date;
+}): FormDraft {
+  return {
+    ...(bar.typeId === undefined ? {} : { booking_type_id: bar.typeId }),
+    resources: [bar.resourceId],
+    start: bar.toUtc(bar.start),
+    end: bar.toUtc(bar.end),
+  };
+}

@@ -1,8 +1,10 @@
 /* <os-booking-form>'s own styles, inside its shadow root after Bryntum's CSS (M5 spec §4). Native controls look like
    the timeline's dialogs; dates and times are Bryntum's fields, whose formats follow the locale. Hosts size and place
    the element; `--os-form-accent` recolors the primary button. */
+/* The shared sheet before this one sizes <os-timeline> (`height: 600px`); the form is as tall as its content. */
 :host {
   display: block;
+  height: auto;
   font: inherit;
   color: #1f1f1f;
 }

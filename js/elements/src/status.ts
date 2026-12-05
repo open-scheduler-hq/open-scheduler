@@ -30,8 +30,8 @@ export function allowedOf(value: unknown): BookingAction[] {
   return value.filter((item): item is BookingAction => BOOKING_ACTIONS.includes(item as BookingAction));
 }
 
-/** Bryntum's own items of a booking's menu, and what each needs: Edit `update`, Delete `delete`. */
-export const BRYNTUM_ITEMS: Readonly<Record<string, BookingAction>> = { editEvent: 'update', deleteEvent: 'delete' };
+/** The menu items that need a right: our Edit `update`, Bryntum's own Delete `delete`. */
+export const ITEM_RIGHTS: Readonly<Record<string, BookingAction>> = { editBooking: 'update', deleteEvent: 'delete' };
 
 export interface MenuItem {
   /** The item's key in Bryntum's event menu. */
@@ -43,6 +43,9 @@ export interface MenuItem {
   /** Its place: Bryntum's Edit is at 100, its Delete at 500. */
   weight: number;
 }
+
+/** Edit opens `<os-booking-form>` (M5 spec §6), where Bryntum's editor sat. */
+export const EDIT_ITEM: MenuItem = { id: 'editBooking', text: 'ui.edit', icon: 'b-icon b-icon-edit', weight: 100 };
 
 export const MENU_ITEMS: Readonly<Record<StatusAction, MenuItem>> = {
   approve: { id: 'approveBooking', text: 'ui.approve', icon: 'b-icon b-icon-check', weight: 200 },

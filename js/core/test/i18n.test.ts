@@ -108,6 +108,7 @@ const UI = [
   'ui.occurrence',
   'ui.comment',
   'ui.back',
+  'ui.edit',
   'ui.approve_title',
   'ui.decline_title',
   'ui.cancel_title',

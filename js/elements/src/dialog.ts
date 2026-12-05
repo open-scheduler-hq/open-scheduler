@@ -83,3 +83,44 @@ function plainButtons(node: Node): void {
   if ('querySelectorAll' in node) buttons.push(...(node as ParentNode).querySelectorAll('button'));
   for (const button of buttons) if (!button.hasAttribute('type')) button.setAttribute('type', 'button');
 }
+
+/** A sheet `openSheet` put up: `closed` settles once it's gone, however it closed. */
+export interface Sheet {
+  readonly closed: Promise<void>;
+  /** Closes it; once it's closed, does nothing. */
+  close(): void;
+}
+
+/**
+ * Puts `element` in a modal `<dialog>` in `host` (M5 spec §6), e.g. a booking form: Escape or `close()` takes it away.
+ * Whatever the element shows decides its size; the dialog only frames it.
+ */
+export function openSheet(host: ShadowRoot | HTMLElement, element: HTMLElement): Sheet {
+  const document = host.ownerDocument ?? globalThis.document;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'os-sheet';
+  dialog.append(element);
+  let open = true;
+  const closed = new Promise<void>((resolve) => {
+    dialog.addEventListener(
+      'close',
+      () => {
+        open = false;
+        dialog.remove();
+        resolve();
+      },
+      { once: true },
+    );
+  });
+  const close = (): void => {
+    if (open) dialog.close();
+  };
+  // Escape: the browser's own close, made explicit so every close path goes through `close`.
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    close();
+  });
+  host.append(dialog);
+  dialog.showModal();
+  return { closed, close };
+}

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDialog } from '../src/dialog';
+import { openDialog, openSheet } from '../src/dialog';
 
 describe('openDialog', () => {
   let root: ShadowRoot;
@@ -120,5 +120,38 @@ describe('openDialog', () => {
     expect(dialog().open).toBe(true);
     dialog().close();
     expect(await second).toBeNull();
+  });
+});
+
+describe('openSheet', () => {
+  let root: ShadowRoot;
+
+  beforeEach(() => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = host.attachShadow({ mode: 'open' });
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('holds the element in a modal dialog until close(), then goes', async () => {
+    const element = document.createElement('section');
+    const sheet = openSheet(root, element);
+    const dialog = root.querySelector<HTMLDialogElement>('dialog.os-sheet');
+    expect(dialog?.open).toBe(true);
+    expect(dialog?.contains(element)).toBe(true);
+    sheet.close();
+    await sheet.closed;
+    expect(root.querySelector('dialog')).toBeNull();
+    sheet.close(); // again: nothing
+  });
+
+  it('closes on Escape', async () => {
+    const sheet = openSheet(root, document.createElement('section'));
+    root.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await sheet.closed;
+    expect(root.querySelector('dialog')).toBeNull();
   });
 });
