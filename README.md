@@ -3,9 +3,9 @@
 **One timeline for people and things.** An open-source, self-hostable scheduling platform you can configure for
 vacation planning, equipment booking, project staffing and more, or embed in your own product as a library.
 
-> **Status: early development.** Nothing is on PyPI or npm yet, but the first milestone runs: see
-> [Getting started](docs/getting-started.md) to try the demo or build it into your own app. Star or watch the repo to
-> follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
+> **Status: early development.** Nothing is on PyPI or npm yet, but the library's engine, API and UI elements run:
+> see [Getting started](docs/getting-started.md) to try the demo, build it into your own app, or use it from React.
+> Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## What it will be
 
@@ -13,7 +13,8 @@ vacation planning, equipment booking, project staffing and more, or embed in you
   types with rules: approvals, quotas, capacity, availability. Start from a template, or describe your use case and let
   AI set it up.
 - **Library first.** A Python engine and API you can embed in FastAPI, Django or Flask, a headless service for any other
-  backend (Java/Spring Boot, .NET, Node, …), and TypeScript UI components (web components + React) built on
+  backend (Java/Spring Boot, .NET, Node, …), and TypeScript UI components (web components + React: a timeline, a
+  calendar, a list and a booking form, in light and dark, on phones too) built on
   [Bryntum Scheduler Community](https://github.com/bryntum/bryntum) (MIT).
 - **Self-host anywhere.** One container, SQLite by default or PostgreSQL in production, no cloud lock-in.
 - **Bring your own AI key, optional.** OpenAI, Anthropic, or a local model via any OpenAI-compatible endpoint

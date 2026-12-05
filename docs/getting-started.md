@@ -1,13 +1,14 @@
 # Getting started
 
 Open Scheduler is a scheduling engine you build into your own app: a Python library with a REST API that you mount
-next to your own routes, and a timeline web component, `<os-timeline>`, for your pages. This guide shows the three
-ways to use the library, how to say when resources work and what bookings may do, how to put the timeline on a page,
-and how plugins add to it.
+next to your own routes, and web components for your pages (a timeline, a calendar, a list and a booking form), also
+as React components. This guide shows the three ways to use the library, how to say when resources work and what
+bookings may do, how to put the elements on a page, and how plugins add to them.
 
-> **Status:** M4 under way: the walking skeleton, the rules engine (calendars, time zones, booking rules, approvals,
-> quotas, series), permissions, privacy, events with live updates and webhooks, and plugins. Nothing is on PyPI or npm
-> yet, so install from a checkout of this repository. Names and APIs may still change before 0.1.0.
+> **Status:** M5 done: the walking skeleton, the rules engine (calendars, time zones, booking rules, approvals,
+> quotas, series), permissions, privacy, events with live updates and webhooks, plugins, exports and templates, and
+> the elements in English and German, on phones, in light and dark, and in React. Nothing is on PyPI or npm yet, so
+> install from a checkout of this repository. Names and APIs may still change before 0.1.0.
 
 ## Try the demo first
 
@@ -567,7 +568,8 @@ standalone bundle holds all four, with one copy of Bryntum.
 |---|---|---|
 | `api-base` | where you mounted the API (required) | |
 | `workspace` | the workspace's id (required) | |
-| `locale` | `en` or `de` (`de-AT` and other German variants count as German) | `en` |
+| `locale` | a BCP 47 tag such as `en`, `en-GB`, `de` or `de-AT`: German texts for German tags, English for the rest, and dates, numbers and the first day of the week as the tag has them (section 16) | `en` |
+| `theme` | `light`, `dark`, or `auto`, which follows the system's setting (section 16) | `light` |
 | `view` | `day`, `week`, `month` or `year` (section 16) | `month` |
 | `date` | a day of the period to show first, `YYYY-MM-DD` | today |
 | `time-zone` | the zone to show times in: an IANA name such as `America/New_York`, or `local` for the browser's | the workspace's |
@@ -2190,6 +2192,124 @@ approve:
 Bryntum's own texts (its menus and FilterBar) follow one language per page: an English list next to a German timeline
 shows them in the language applied last. Our own texts follow each element's `locale`.
 
+### Language and region
+
+Every element's `locale` takes a BCP 47 tag: `en`, `en-US`, `en-GB`, `de`, `de-AT`, `fr`, and so on. `en_GB` and
+`de-at` are read as `en-GB` and `de-AT`; a missing or broken tag is `en`.
+
+- **Texts:** German for any German tag, English for every other, so `fr` shows English texts. Other languages are to
+  come from translators.
+- **Formats:** dates, times and numbers follow the whole tag, through the browser's `Intl`: `fr` writes French dates,
+  `en-GB` puts the day before the month and `en-US` the month first.
+- **The first day of the week** follows the tag's region: Sunday for `en` (whose region is the US), `en-US`, `en-IN`
+  and `pt-BR`; Monday for `en-GB`, `de`, `de-AT` and `fr`; Saturday for `ar-EG`. A tag without a region takes the one
+  it usually means. The day applies to every view, the form's date pickers, the year view's weeks and the utilization
+  strip's weeks. The browser's `Intl` says it where it can; elsewhere (Firefox) a table from CLDR's data does.
+- **Bryntum's own texts** (its date picker, its built-in menu items such as a column's menu, the FilterBar) come from
+  Bryntum's locales: German for German tags; British English for English tags of regions that write the day first,
+  such as `en-GB` and `en-IN`; US English for the rest. Bryntum keeps one language per page: with two languages on one
+  page, its texts show in the language applied last. Each element's own texts, formats and first day of the week stay
+  its own.
+- **Changing `locale`** on a shown element switches its texts, formats and first day of the week at once.
+- **Checking a page's texts:** `locale="en-XA"` is a pseudo-locale for tests. Every text of the elements comes
+  wrapped in `⟦…⟧`, with English formats, so a text that shows without the brackets wasn't written through the message
+  files. Names from your data, dates and numbers come as they are. The project's own end-to-end tests tour every
+  element in `en-XA` this way, and in `de` to find English left among the German.
+
+### Themes
+
+`theme` takes three values on every element: `light` (the default), `dark`, and `auto`, which follows the system's
+light or dark setting (`prefers-color-scheme`) and switches when it does. The elements use Bryntum's Svalbard theme:
+`svalbard-light.css`, `svalbard-dark.css`, or `svalbard.css` for `auto`. The files come with the elements; each is
+parsed once per page, when an element first shows it, and two elements on one page can show two themes. Changing
+`theme` repaints at once, and a form open in a view's sheet changes with its view. In the dark theme an element
+paints its own background.
+
+Our own colors (private blocks, pending stripes, the utilization strip, the toolbar and the form) have dark values
+too. They're CSS custom properties, set on the element's `:host`, so a rule of your page on the element wins over
+them. Give both values with `light-dark()` when the element may show either theme:
+
+```css
+os-timeline {
+  --os-surface: light-dark(#fffdf5, #202020);
+  --os-toolbar-background: light-dark(#fdf6e3, #1b1b1b);
+}
+```
+
+The general ones are `--os-background`, `--os-text`, `--os-text-muted`, `--os-surface`, `--os-surface-hover`,
+`--os-line`, `--os-toolbar-background`, `--os-toolbar-line`, `--os-error-text` and `--os-warning-text`. The shading's
+are in section 8, and the utilization strip's above.
+
+### Phones and touch
+
+The elements lay themselves out for their own width, not the window's: under 600 px an element is narrow, also in a
+narrow column of a wide page. Crossing 600 px either way lays it out again, and closes the "⋯" panel if it's open.
+
+- **Timeline:** the name column is 120 px wide. The toolbar becomes one "⋯" button whose panel holds every control and
+  plugin button; Escape, a click outside or any action in it closes it. The view picker leaves out the year view,
+  unless it's the view shown. Bars stay at least 32 px high.
+- **Booking form:** one column. Opened from a narrow view, its sheet covers the element (on a phone, about the whole
+  screen) instead of floating in the middle.
+- **Calendar:** starts in the agenda when it's under 600 px wide at its first render (see "The calendar" above).
+- **List:** shows Status, Type, Start and Resources, and offers the rest in the column picker. Widening brings back
+  the columns it hid.
+
+On a touch screen:
+
+- **A tap** on a booking (a bar, a calendar entry or a list row) opens it in the form, as a double click does, or in
+  its read-only view for someone who may only look. A tap on an empty spot does nothing.
+- **Tap and hold** is Bryntum's own: holding a booking for 700 ms opens the booking menu, and holding it for 200 ms,
+  then moving, drags it. The drag waits for the server as a mouse drag does. Moving at once scrolls.
+
+## 17. React
+
+`@open-scheduler/react` puts the elements in React 18 or newer, as components:
+
+| Component | Element | Import from |
+|---|---|---|
+| `Timeline` | `<os-timeline>` | `@open-scheduler/react` |
+| `BookingList` | `<os-list>` | `@open-scheduler/react` |
+| `BookingForm` | `<os-booking-form>` | `@open-scheduler/react` |
+| `Calendar` | `<os-calendar>` | `@open-scheduler/react/calendar`, which needs `@bryntum/calendar-community` |
+
+```tsx
+import { BookingForm, Timeline } from '@open-scheduler/react';
+
+export function Plan({ workspace }: { workspace: string }) {
+  return (
+    <Timeline
+      apiBase="/scheduler"
+      workspace={workspace}
+      locale="de"
+      theme="auto"
+      onBookingSaved={(event) => console.log('saved', event.detail.booking.id)}
+      style={{ height: 600 }}
+    />
+  );
+}
+```
+
+- **Install:** `@open-scheduler/react`, which brings `@open-scheduler/elements`, and Bryntum's Community packages,
+  which are peer dependencies as for the elements, so the page keeps one copy of Bryntum. The components wrap our
+  elements, not Bryntum's widgets, so Bryntum's own React wrappers aren't needed: they would bypass the API.
+- **Attributes** are props in camelCase: `apiBase` is `api-base`, `timeZone` is `time-zone`, `bookingType` is
+  `booking-type`. A value is written as text, so `live={false}` writes `live="false"`, which reads as off. A prop that
+  goes away, or becomes `undefined` or `null`, removes its attribute.
+- **Properties** take objects: `registry`, `getHeaders` and `filter`; also `groupBy` on `Timeline`, and `draft`,
+  `context` and `readOnly` on `BookingForm`.
+- **Events:** `on<Name>` hears `os-<name>`: `onBookingSaved`, `onBookingDeleted`, `onBookingRejected`,
+  `onSeriesSaved`, `onSeriesDeleted`, `onViewChange`, `onFilterChange` and `onError`; `onClose` on `BookingForm`;
+  `onResourcesChange` on `Calendar`. Each gets the `CustomEvent`, with its `detail` typed. A new callback on every
+  render is fine: the element keeps one listener, which calls the latest.
+- **`ref`** gives the element, for its methods and properties. `id`, `className` and `style` go on the element.
+- **Server rendering:** a component renders the bare tag, `<os-timeline></os-timeline>`, on the server and in the
+  first render in the browser, so hydration matches. In the browser it then sets the attributes, properties and
+  listeners, and imports the element, which needs a browser. Each module starts with `'use client'`, for the Next.js
+  App Router and other frameworks with React Server Components.
+
+[`examples/react`](../examples/react) is a small Vite app with the timeline and a "New booking" dialog. Run
+`just demo`, then `just react-demo` in a second terminal, and open <http://127.0.0.1:5173>.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
@@ -2242,3 +2362,4 @@ M3's in [its spec](specs/2026-12-03-m3-permissions-events.md), M4's in
 | `just e2e` | the end-to-end tests in Chromium |
 | `just gen-client` | regenerate `openapi.json` and the TypeScript types |
 | `just demo` | the demo on <http://127.0.0.1:8000> |
+| `just react-demo` | the React example on <http://127.0.0.1:5173>, against `just demo` |

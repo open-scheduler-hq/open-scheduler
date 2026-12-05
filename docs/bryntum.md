@@ -625,6 +625,12 @@ tree row would change the tree that drops and filters work on). It uses only wha
   `container-type: inline-size` gives a shrink-to-fit host a width of 0. Bryntum draws only the bars in view, and a
   week at 100 px a day shows about two days on a phone, so a test that needs a bar scrolls one into view first
   (`scheduler.scrollEventIntoView(record, { animate: false })`).
+- **React.** `@open-scheduler/react` wraps our elements, never Bryntum's React wrappers (`@bryntum/*-react`), which
+  wrap Bryntum's widgets and would bypass our API path. Bryntum can't be imported outside a browser, so a component
+  imports its element in an effect, and server rendering writes the bare tag. In `examples/react` the elements and
+  Bryntum make one lazily loaded chunk of about 2.9 MB (930 KB gzipped), fetched when the first component mounts;
+  Vite's dev server and its build both leave one Bryntum on the page (one `bryntum` global), since pnpm's links
+  resolve to the same files.
 
 ## Where to look things up
 

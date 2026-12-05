@@ -229,3 +229,35 @@ def test_the_guide_tells_hosts_about_utilization() -> None:
     assert "/v1/workspaces/{id}/utilization" in api  # §13
     for words in ("`step`", "`week_start`", "`present`", "`available`", "`booked`", "`ratio`", "`everywhere`"):
         assert words in api  # §13.2, §13.3
+
+
+def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    timeline = guide[guide.index("## 8. Put `<os-timeline>` on a page") : guide.index("## 9. Permissions")]
+    assert "BCP 47" in timeline  # M5 spec §15.1: `locale` takes a tag
+    assert "| `theme` |" in timeline  # §16.3
+    section = guide[guide.index("## 16. The elements") : guide.index("## The REST API")]
+    language = section[section.index("### Language and region") : section.index("### Themes")]
+    for words in ("`en-GB`", "`de-AT`", "`fr`", "Sunday", "Monday", "`en-XA`", "⟦", "one language per page"):
+        assert words in language  # §15
+    themes = section[section.index("### Themes") : section.index("### Phones and touch")]
+    for words in ("`light`", "`dark`", "`auto`", "prefers-color-scheme", "`--os-surface`", "`--os-text`"):
+        assert words in themes  # §16.3
+    phones = section[section.index("### Phones and touch") : section.index("## 17. React")]
+    for words in ("600 px", "own width", "⋯", "120 px", "agenda", "Status, Type, Start and Resources", "tap"):
+        assert words in phones  # §16.1, §16.2
+    for words in ("700 ms", "200 ms"):
+        assert words in phones  # §16.2: Bryntum's hold and drag
+    react = section[section.index("## 17. React") :]
+    for words in (
+        "@open-scheduler/react/calendar",
+        "`BookingList`",
+        "camelCase",
+        "onBookingSaved",
+        "`ref`",
+        "'use client'",
+        "<os-timeline></os-timeline>",
+        "examples/react",
+        "just react-demo",
+    ):
+        assert words in react  # §17
