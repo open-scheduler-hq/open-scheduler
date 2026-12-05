@@ -20,6 +20,7 @@ from open_scheduler.storage.models import (
     Event,
     EventCounter,
     Job,
+    KnownUserRow,
     Resource,
     ResourceType,
     Webhook,
@@ -216,6 +217,23 @@ def test_jobs_are_not_filtered_and_webhooks_are(db: Database) -> None:
         assert [w.url for w in s.scalars(select(Webhook))] == ["https://a.example.org/"]
         assert len(s.scalars(select(WebhookAttempt)).all()) == 1
         assert sorted(j.tenant_id for j in s.scalars(select(Job))) == ["a", "b"]
+
+
+def test_known_users_are_not_filtered_and_are_written_without_a_tenant(db: Database) -> None:
+    """`os_known_user` is a system table (M6 spec §2.5): `KnownUsers` writes it through `Database.system_write()`,
+    outside any tenant, and names the tenant in every statement itself; a tenant's session isn't filtered on it."""
+    from open_scheduler.hooks import User
+    from open_scheduler.identity import KnownUsers
+
+    known = KnownUsers(db)
+    for tenant in ("a", "b"):
+        known.record(tenant, User(id="alice", display_name=tenant.upper()), issued_at=None)
+    with db.session("a") as s:
+        assert sorted((u.tenant_id, u.display_name) for u in s.scalars(select(KnownUserRow))) == [
+            ("a", "A"),
+            ("b", "B"),
+        ]
+    assert known.get("a", "alice") == User(id="alice", display_name="A")
 
 
 def test_flush_with_another_tenants_object_fails(db: Database) -> None:

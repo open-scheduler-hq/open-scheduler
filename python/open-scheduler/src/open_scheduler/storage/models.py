@@ -39,6 +39,7 @@ __all__ = [
     "Event",
     "EventCounter",
     "Job",
+    "KnownUserRow",
     "Quota",
     "QuotaAllowance",
     "QuotaGrant",
@@ -560,6 +561,22 @@ class Job(Base):
     locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class KnownUserRow(Base):
+    """A user that tokens showed (M6 spec §2.5), one row per tenant and user: their name and groups from the newest
+    token seen (`issued_at`), and when they were last seen. A system table, like the jobs: the tenant filter doesn't
+    touch it; `KnownUsers` writes it outside any tenant and names the tenant in every statement."""
+
+    __tablename__ = "os_known_user"
+    __table_args__ = (Index("ix_os_known_user_seen_at", "seen_at"),)
+
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    groups: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 class Webhook(MainEntity, Base):
