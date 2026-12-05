@@ -139,6 +139,11 @@ def create_host(
         """<os-list status="requested"> on Vacation: the approvals inbox (static/approvals.html)."""
         return FileResponse(STATIC_DIR / "approvals.html", headers={"Cache-Control": "no-store"})
 
+    @host.get("/demo/calendar", include_in_schema=False)
+    def calendar_page() -> FileResponse:
+        """<os-calendar>: Lab equipment with Microscope 1 picked at first (static/calendar.html)."""
+        return FileResponse(STATIC_DIR / "calendar.html", headers={"Cache-Control": "no-store"})
+
     @host.get("/demo/plugin-ui.js", include_in_schema=False)
     def ui_plugin() -> FileResponse:
         """The demo's UI plugin (static/plugin-ui.js), which the page loads unless its address says ?ui-plugins=off."""

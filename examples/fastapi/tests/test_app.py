@@ -81,9 +81,9 @@ def test_the_form_page_shows_the_form_on_its_own(client: TestClient) -> None:
 
 @pytest.mark.parametrize(
     ("path", "element"),
-    [("/demo/list", "os-list"), ("/demo/approvals", "os-list")],
+    [("/demo/list", "os-list"), ("/demo/approvals", "os-list"), ("/demo/calendar", "os-calendar")],
 )
-def test_the_list_pages_show_the_list(client: TestClient, path: str, element: str) -> None:
+def test_the_view_pages_show_their_element(client: TestClient, path: str, element: str) -> None:
     response = client.get(path)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
@@ -101,8 +101,20 @@ def test_the_approvals_page_is_the_vacation_inbox(client: TestClient) -> None:
     assert "Vacation" in page
 
 
-def test_the_timeline_page_links_to_the_form_page(client: TestClient) -> None:
-    assert 'href="/demo/form"' in client.get("/").text
+def test_the_calendar_page_starts_on_lab_equipment_with_microscope_1(client: TestClient) -> None:
+    page = client.get("/demo/calendar").text
+    assert "Lab equipment" in page
+    assert "Microscope 1" in page
+    assert "os-resources-change" in page
+
+
+@pytest.mark.parametrize("path", ["/", "/demo/form", "/demo/list", "/demo/approvals", "/demo/calendar"])
+def test_every_page_links_to_the_others(client: TestClient, path: str) -> None:
+    page = client.get(path).text
+    links = {'href="/"', 'href="/demo/form"', 'href="/demo/list"', 'href="/demo/approvals"', 'href="/demo/calendar"'}
+    own = 'href="/"' if path == "/" else f'href="{path}"'
+    for link in links - {own}:
+        assert link in page, link
 
 
 def test_the_page_says_the_login_is_not_secure(client: TestClient) -> None:

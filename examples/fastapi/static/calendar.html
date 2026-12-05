@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler demo: calendar</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body {
+      display: flex;
+      flex-direction: column;
+      font: 14px/1.45 system-ui, sans-serif;
+      color: #1f2328;
+      background: #f6f8fa;
+    }
+    .banner {
+      margin: 0;
+      padding: 0.5rem 1rem;
+      background: #fff8c5;
+      border-bottom: 1px solid #d4a72c;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    h2 { margin: 0 0 1rem; font-size: 1rem; }
+    nav { display: flex; gap: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+    label { display: inline-flex; align-items: center; gap: 0.4rem; }
+    input, select, button { font: inherit; padding: 0.3rem 0.6rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    input[type="checkbox"] { padding: 0; }
+    button { cursor: pointer; }
+    button:hover { background: #f3f4f6; }
+    main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 1rem; }
+    os-calendar { flex: 1; min-height: 520px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; }
+    #sign-in { margin: 2rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    #users { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    #users button { min-width: 6rem; }
+    footer { padding: 0 1rem 0.75rem; color: #57606a; font-size: 12px; }
+    #events { margin: 0; padding: 0; list-style: none; font-family: ui-monospace, monospace; }
+    [hidden] { display: none !important; }
+  </style>
+  <script type="module" src="/elements/os-elements.js"></script>
+</head>
+<body>
+  <p class="banner"><strong data-text="bannerTitle">Demo login: not secure.</strong>
+    <span data-text="banner">Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.</span></p>
+  <header>
+    <h1 data-text="title">Calendar</h1>
+    <nav>
+      <a href="/" data-text="timelinePage">Timeline</a>
+      <a href="/demo/list" data-text="listPage">Bookings list</a>
+      <a href="/demo/approvals" data-text="approvalsPage">Approvals</a>
+      <a href="/demo/form" data-text="formPage">Booking form</a>
+    </nav>
+    <div class="controls" id="controls" hidden>
+      <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
+      <label><span data-text="language">Language</span>
+        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+      <label><span data-text="timeZone">Time zone</span>
+        <select id="zone"><option value="" data-text="workspaceZone">The workspace’s</option><option value="local" data-text="browserZone">This browser’s</option><option value="America/New_York">America/New_York</option><option value="Asia/Kolkata">Asia/Kolkata</option></select></label>
+      <span id="who"></span>
+      <button type="button" id="sign-out" data-text="signOut">Sign out</button>
+    </div>
+  </header>
+  <main id="main">
+    <section id="sign-in" hidden>
+      <h2 data-text="signInAs">Sign in as</h2>
+      <div id="users"></div>
+    </section>
+    <p id="message" hidden></p>
+  </main>
+  <footer><ol id="events" aria-live="polite"></ol></footer>
+  <script type="module">
+    // <os-calendar> (M5 spec §11): one workspace's bookings by day, week, month, year or as an agenda; its toolbar picks
+    // the resources whose bookings show. Lab equipment opens with Microscope 1 picked, so a borrower sees when it's
+    // free. Every text from the server goes into the page through textContent, never as HTML.
+    const TEXTS = {
+      en: {
+        title: 'Calendar',
+        timelinePage: 'Timeline',
+        listPage: 'Bookings list',
+        approvalsPage: 'Approvals',
+        formPage: 'Booking form',
+        bannerTitle: 'Demo login: not secure.',
+        banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
+        signInAs: 'Sign in as',
+        signedInAs: 'Signed in as {name}',
+        signOut: 'Sign out',
+        workspace: 'Workspace',
+        language: 'Language',
+        timeZone: 'Time zone',
+        workspaceZone: 'The workspace’s',
+        browserZone: 'This browser’s',
+        noWorkspaces: 'No workspaces yet. Load the sample data with: just demo',
+        unreachable: 'The demo server can’t be reached.',
+      },
+      de: {
+        title: 'Kalender',
+        timelinePage: 'Zeitleiste',
+        listPage: 'Buchungsliste',
+        approvalsPage: 'Genehmigungen',
+        formPage: 'Buchungsformular',
+        bannerTitle: 'Demo-Anmeldung: nicht sicher.',
+        banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
+        signInAs: 'Anmelden als',
+        signedInAs: 'Angemeldet als {name}',
+        signOut: 'Abmelden',
+        workspace: 'Arbeitsbereich',
+        language: 'Sprache',
+        timeZone: 'Zeitzone',
+        workspaceZone: 'Die des Arbeitsbereichs',
+        browserZone: 'Die dieses Browsers',
+        noWorkspaces: 'Noch keine Arbeitsbereiche. Beispieldaten laden mit: just demo',
+        unreachable: 'Der Demo-Server ist nicht erreichbar.',
+      },
+    };
+    const EVENTS = [
+      'os-booking-saved',
+      'os-booking-deleted',
+      'os-series-saved',
+      'os-series-deleted',
+      'os-booking-rejected',
+      'os-error',
+      'os-view-change',
+      'os-filter-change',
+      'os-resources-change',
+    ];
+    const VIEWS = ['day', 'week', 'month', 'year', 'agenda'];
+    // The `time-zone` attribute's choices: none (the workspace's zone), the browser's, and two far-away zones.
+    const ZONES = ['local', 'America/New_York', 'Asia/Kolkata'];
+    // Where the demo starts: Lab equipment, with Microscope 1 picked.
+    const FIRST_WORKSPACE = 'Lab equipment';
+    const FIRST_RESOURCE = 'Microscope 1';
+    const $ = (id) => document.getElementById(id);
+
+    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&resources=…&ui-plugins=off),
+    // so a calendar can be bookmarked. `view`, `date` and `resources` are where the calendar starts; its own controls
+    // change them from there, and the address follows (os-view-change, os-resources-change).
+    const params = new URLSearchParams(location.search);
+    const state = {
+      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      workspace: params.get('workspace'),
+      view: VIEWS.includes(params.get('view')) ? params.get('view') : '',
+      date: /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : '',
+      zone: ZONES.includes(params.get('zone')) ? params.get('zone') : '',
+      // null: not chosen yet (Microscope 1 in Lab equipment); '': all resources.
+      resources: params.get('resources'),
+      uiPlugins: params.get('ui-plugins') !== 'off',
+    };
+    let user = null;
+    let workspaces = [];
+    let calendar = null;
+
+    const t = (key, values = {}) =>
+      (TEXTS[state.locale][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+
+    function applyTexts() {
+      document.documentElement.lang = state.locale;
+      for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
+      $('locale').value = state.locale;
+      $('zone').value = state.zone;
+      if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
+    }
+
+    function remember() {
+      const query = new URLSearchParams();
+      if (state.workspace) query.set('workspace', state.workspace);
+      query.set('locale', state.locale);
+      if (state.view) query.set('view', state.view);
+      if (state.date) query.set('date', state.date);
+      if (state.zone) query.set('zone', state.zone);
+      if (state.resources !== null) query.set('resources', state.resources);
+      if (!state.uiPlugins) query.set('ui-plugins', 'off');
+      history.replaceState(null, '', `${location.pathname}?${query}`);
+    }
+
+    function say(key) {
+      $('message').textContent = t(key);
+      $('message').hidden = false;
+    }
+
+    async function start() {
+      applyTexts();
+      let session;
+      let page;
+      try {
+        session = await (await fetch('/demo/session')).json();
+        if (session.user) {
+          const response = await fetch('/scheduler/v1/workspaces?limit=100');
+          if (response.ok) page = await response.json();
+        }
+      } catch {
+        return say('unreachable');
+      }
+      if (!session.user || !page) return showSignIn(session.users);
+      user = session.user;
+      workspaces = page.items;
+      await showApp();
+    }
+
+    function showSignIn(users) {
+      user = null;
+      calendar?.remove();
+      calendar = null;
+      $('controls').hidden = true;
+      $('message').hidden = true;
+      $('sign-in').hidden = false;
+      $('users').replaceChildren(
+        ...users.map((candidate) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = candidate.display_name;
+          button.addEventListener('click', () => signIn(candidate.id));
+          return button;
+        }),
+      );
+    }
+
+    async function signIn(id) {
+      const response = await fetch('/demo/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: id }),
+      });
+      if (response.ok) await start();
+    }
+
+    async function showApp() {
+      $('sign-in').hidden = true;
+      $('controls').hidden = false;
+      $('who').textContent = t('signedInAs', { name: user.display_name });
+      if (!workspaces.some((workspace) => workspace.id === state.workspace)) {
+        state.workspace = (workspaces.find((w) => w.name === FIRST_WORKSPACE) ?? workspaces[0])?.id ?? null;
+      }
+      $('workspace').replaceChildren(...workspaces.map((w) => new Option(w.name, w.id)));
+      if (state.workspace) $('workspace').value = state.workspace;
+      if (!state.workspace) {
+        remember();
+        calendar?.remove();
+        calendar = null;
+        return say('noWorkspaces');
+      }
+      if (state.resources === null) state.resources = await firstResources();
+      remember();
+      $('message').hidden = true;
+      showCalendar();
+    }
+
+    // Microscope 1 when the workspace has it, else all: the resources come from the workspace's timeline (a day of it).
+    async function firstResources() {
+      const workspace = workspaces.find((w) => w.id === state.workspace);
+      if (workspace?.name !== FIRST_WORKSPACE) return '';
+      const from = new Date();
+      const to = new Date(from.getTime() + 86_400_000);
+      const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+      try {
+        const response = await fetch(`/scheduler/v1/workspaces/${encodeURIComponent(state.workspace)}/timeline?${query}`);
+        if (!response.ok) return '';
+        const timeline = await response.json();
+        return timeline.resources.find((resource) => resource.name === FIRST_RESOURCE)?.id ?? '';
+      } catch {
+        return '';
+      }
+    }
+
+    // Created here, not in the markup, so it starts with every attribute it needs.
+    function showCalendar() {
+      if (!calendar) {
+        calendar = document.createElement('os-calendar');
+        calendar.setAttribute('api-base', '/scheduler');
+        for (const type of EVENTS) calendar.addEventListener(type, onEvent);
+        $('main').append(calendar);
+      }
+      calendar.setAttribute('workspace', state.workspace);
+      calendar.setAttribute('locale', state.locale);
+      setOrRemove('view', state.view);
+      setOrRemove('date', state.date);
+      setOrRemove('time-zone', state.zone);
+      setOrRemove('resources', state.resources);
+    }
+
+    function setOrRemove(name, value) {
+      if (value) calendar.setAttribute(name, value);
+      else calendar.removeAttribute(name);
+    }
+
+    function onEvent(event) {
+      const { detail } = event;
+      if (detail?.problem?.status === 401) return start(); // signed out, e.g. by a server restart
+      log(event);
+      if (event.type === 'os-view-change') {
+        state.view = detail.view;
+        state.date = detail.date;
+        remember();
+        showCalendar();
+      } else if (event.type === 'os-resources-change') {
+        state.resources = detail.resources.join(',');
+        remember();
+        showCalendar();
+      }
+    }
+
+    function log(event) {
+      const { detail } = event;
+      const view = detail?.view ? `${detail.view} ${detail.date}` : '';
+      const what = detail?.message ?? detail?.booking?.id ?? detail?.series?.id ?? detail?.id ?? view;
+      const resources = detail?.resources ? detail.resources.join(', ') || '*' : '';
+      const status = detail?.booking?.status ? ` ${detail.booking.status}` : '';
+      const item = document.createElement('li');
+      item.textContent = `${new Date().toLocaleTimeString(state.locale)}  ${event.type}  ${what}${resources}${status}`;
+      $('events').prepend(item);
+      while ($('events').children.length > 5) $('events').lastElementChild.remove();
+    }
+
+    $('workspace').addEventListener('change', async () => {
+      state.workspace = $('workspace').value;
+      state.resources = await firstResources();
+      remember();
+      showCalendar();
+    });
+    $('locale').addEventListener('change', () => {
+      state.locale = $('locale').value;
+      remember();
+      applyTexts();
+      calendar?.setAttribute('locale', state.locale);
+    });
+    $('zone').addEventListener('change', () => {
+      state.zone = $('zone').value;
+      remember();
+      showCalendar();
+    });
+    $('sign-out').addEventListener('click', async () => {
+      await fetch('/demo/logout', { method: 'POST' });
+      await start();
+    });
+
+    // The demo's UI plugin (plugin-ui.js); ?ui-plugins=off leaves it out.
+    if (state.uiPlugins) {
+      try {
+        await import('/demo/plugin-ui.js');
+      } catch (error) {
+        console.error('The demo’s UI plugin did not load:', error);
+      }
+    }
+    start();
+  </script>
+</body>
+</html>
