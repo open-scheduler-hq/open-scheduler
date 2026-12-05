@@ -4,6 +4,7 @@ come back at once."""
 
 import copy
 import json
+import tracemalloc
 from typing import Any
 
 from hypothesis import given, settings
@@ -104,6 +105,29 @@ def test_the_limits() -> None:
     nodes = example(tree=[{"label": "Site", "children": [{"label": f"Room {n}"} for n in range(1_000)]}])
     assert found(nodes) == [("template.tree", "too_long")]
     assert found(example(tree=[{"label": "Site", "children": [{"label": f"Room {n}"} for n in range(999)]}])) == []
+
+
+def test_a_document_past_the_limit_is_refused_as_it_is_counted() -> None:
+    """Far past 1 MiB, a document is refused while its values and texts are counted, before it's written out as JSON
+    and without a path per value (review I1): checking it takes little memory however big it is."""
+    many_values = example(workspace={"name": "Rooms", "metadata": {"x": [0] * 1_200_000}})
+    long_texts = example(workspace={"name": "Rooms", "metadata": {"x": ["y" * 1_000] * 2_000}})
+    for document in (many_values, long_texts):
+        tracemalloc.start()
+        try:
+            assert found(document) == [("template", "too_large")]
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 1_000_000, peak
+
+
+def test_a_document_just_under_the_limit_passes() -> None:
+    values = example(workspace={"name": "Rooms", "metadata": {"x": [0] * 500_000}})
+    text = example(workspace={"name": "Rooms", "metadata": {"x": "ü" * (MAX_BYTES // 2 - 2_000)}})  # 2 bytes each
+    for document in (values, text):
+        assert len(json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode()) < MAX_BYTES
+        assert found(document) == []
 
 
 def test_values_nested_too_deep_are_refused_without_recursion() -> None:

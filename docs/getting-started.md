@@ -1169,11 +1169,12 @@ problems for errors; a route made some other way stops startup. A route takes `S
 `SchedulerSession`. Its services check permissions as always, `session.authorize(action, target)` raises 403 as they
 do, and `session.read()` and `session.write()` give a SQLAlchemy session on the plugin's tables, with the tenant
 filter, in a transaction. The services' calls inside your `session.write()` join it: they commit with your rows or
-roll back with them, and their reads see your changes. An error a service raises there leaves what it did so far in
-your write; run a part that may fail alone in `session.savepoint()`, which rolls that part back, with its events, when
-it raises, so you can catch the error and carry on. Another session's calls inside yours raise `RuntimeError` at once,
-and so does a write inside `session.read()`. Raise the errors in `open_scheduler.errors`
-(`NotFound`, `Forbidden`, `ValidationFailed`, `Conflict`, …) with codes in your namespace. `public_router()` makes
+roll back with them, and their reads and checks see your changes. A service call that raises there leaves nothing
+of what it did, so you can catch the error and carry on; to undo several calls and your own rows together when one
+fails, run them in `session.savepoint()`, which rolls them back with their events.
+Another session's calls inside yours raise `RuntimeError` at once, and so does a write inside `session.read()`.
+Raise the errors in `open_scheduler.errors` (`NotFound`, `Forbidden`, `ValidationFailed`, `Conflict`, …) with codes
+in your namespace. `public_router()` makes
 routes without a user, a tenant or any of your hooks, for what a request proves by itself, such as a secret in its
 URL. They take `Public`, and read with `scheduler.system_read()`, which has no tenant.
 

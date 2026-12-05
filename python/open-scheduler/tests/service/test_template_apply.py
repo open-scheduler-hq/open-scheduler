@@ -3,7 +3,7 @@ so every check applies; everything or nothing, the dry run included; errors at t
 
 import copy
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -14,6 +14,7 @@ from sqlalchemy import func, select, text
 from open_scheduler.errors import Forbidden, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS
+from open_scheduler.plugins import Permission, hookimpl
 from open_scheduler.schemas import (
     Principal,
     RoleAssignmentIn,
@@ -337,3 +338,68 @@ def test_a_document_nested_deeper_than_python_recurses_is_too_deep(s: SchedulerS
     with pytest.raises(ValidationFailed) as caught:
         apply(s, template(workspace={"name": "Deep", "metadata": {"deep": deep}}))
     assert [reason for _, _, reason in issues(caught)] == ["too_deep"]
+
+
+class Notes:
+    """A plugin installed after the tenant's presets were made: its permission is in the member preset."""
+
+    OPEN_SCHEDULER_NAME = "notes"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def permissions(self) -> list[Permission]:
+        return [Permission("notes.add", presets=("member",))]
+
+
+def test_applying_makes_the_missing_presets_and_leaves_the_others_as_they_are(db: Database) -> None:
+    """Review I3: an assignment needs its preset, so applying makes the presets the tenant lacks (spec §13.1); the
+    presets it has keep their permissions, which only an admin's `POST /v1/roles/presets` catches up (§5.2)."""
+    with Scheduler(db, load_entry_points=False).session("acme", ALICE) as before:
+        before.roles.presets()
+        before.roles.delete(before.roles.list(preset="viewer").items[0].id)
+    document = {
+        "format": 1,
+        "name": "Shared",
+        "workspace": {"name": "Shared"},
+        "assignments": [{"preset": "viewer", "principal": {"kind": "everyone"}}],
+    }
+    with Scheduler(db, load_entry_points=False, plugins=[Notes()]).session("acme", ALICE) as s:
+        s.templates.apply(TemplateApplyIn(template=document))
+        roles = {str(role.preset): role.permissions for role in s.roles.list().items if role.preset}
+    assert sorted(roles) == ["admin", "approver", "member", "owner", "planner", "viewer"]
+    assert "notes.add" not in roles["member"]  # not caught up
+    assert "notes.add" not in roles["viewer"]  # made with the model's viewer preset, which doesn't have it
+
+
+def _meeting_rules_after_a_left_out_one(document: dict[str, Any]) -> None:
+    document["booking_types"][0]["rules"].insert(0, {"$param": "site"})
+    document["booking_types"][0]["rules"][1]["min"] = "half an hour"
+
+
+def _nodes_after_a_left_out_one(document: dict[str, Any]) -> None:
+    document["blocked_periods"][0]["nodes"] = [{"$param": "site"}, "not-a-node"]
+
+
+def _field_defs_after_a_left_out_one(document: dict[str, Any]) -> None:
+    document["resource_types"][0]["field_defs"].insert(0, {"$param": "site"})
+    document["resource_types"][0]["field_defs"][1]["key"] = "Not a key"
+
+
+@pytest.mark.parametrize(
+    ("change", "where"),
+    [
+        (_meeting_rules_after_a_left_out_one, "template.booking_types.0.rules.1.min"),
+        (_nodes_after_a_left_out_one, "template.blocked_periods.0.nodes.1"),
+        (_field_defs_after_a_left_out_one, "template.resource_types.0.field_defs.1.key"),
+    ],
+)
+def test_an_error_after_an_element_a_parameter_left_out_is_at_its_own_place(
+    clock_s: SchedulerSession, change: Callable[[dict[str, Any]], None], where: str
+) -> None:
+    """Review I6: an optional `$param` that isn't given leaves its list element out, and the elements after it move
+    up; an error about one of them is still at its own index in the template."""
+    document = template()
+    change(document)
+    with pytest.raises(ValidationFailed) as caught:
+        apply(clock_s, document)  # without `site`
+    assert [path for path, _, _ in issues(caught)] == [where]

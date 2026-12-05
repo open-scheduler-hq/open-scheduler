@@ -24,7 +24,7 @@ from ..schemas import BookingOut, PrivateBookingOut, QuotaOut, QuotaSubject, Res
 from ..storage import OSSession
 from ..storage.models import Booking, BookingSeries, BookingType
 from . import access
-from .context import BookingTarget, Context, field_defs
+from .context import ANSWERS_KEY, BookingTarget, Context, field_defs
 from .convert import booking_out
 
 __all__ = ["PRIVATE_BLOCK_NAMESPACE", "SplitIds", "Visibility", "private_block", "private_block_id", "redact_fields"]
@@ -32,7 +32,7 @@ __all__ = ["PRIVATE_BLOCK_NAMESPACE", "SplitIds", "Visibility", "private_block",
 # Private blocks' ids are name-based UUIDs of the bookings' ids in this namespace (M3 spec §4.7). Never change it:
 # clients keep blocks by id across loads.
 PRIVATE_BLOCK_NAMESPACE = uuid.UUID("0e7b3c52-5d1f-4c4a-9f68-2b6f3e0d8a17")
-_ANSWERS = "open_scheduler.visibility"
+_ANSWERS = ANSWERS_KEY
 
 Shown = TypeVar("Shown", bound=BookingOut | SeriesOut)
 

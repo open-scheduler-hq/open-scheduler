@@ -77,6 +77,7 @@ const CODES = [
   'series.start_in_past',
   // warnings
   'booking.over_capacity',
+  'template.time_skipped', // a template's item left out: the clocks skip its time
   // the client's own
   'network.error',
   'http.error',

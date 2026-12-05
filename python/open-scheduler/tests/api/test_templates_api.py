@@ -213,3 +213,13 @@ def test_an_export_needs_workspace_admin_and_a_known_workspace(alice: TestClient
     problem(alice.get("/v1/workspaces/00000000-0000-4000-8000-000000000000/template"), 404, "not_found")
     hooks.deny.add("workspace.admin")
     problem(alice.get(path), 403, "forbidden")
+
+
+def test_a_user_without_tenant_admin_is_refused_before_the_document_is_read(
+    alice: TestClient, hooks: HeaderHooks
+) -> None:
+    """Review I1: checking a document costs time and memory, so a user who may not apply one is told 403 first."""
+    hooks.deny.add("tenant.admin")
+    big = {"format": 1, "name": "Big", "workspace": {"name": "W", "metadata": {"x": "y" * 1_100_000}}}
+    for template in (big, {"format": 2}, "acme.unknown"):
+        problem(alice.post("/v1/templates/apply", json={"template": template}), 403, "forbidden")

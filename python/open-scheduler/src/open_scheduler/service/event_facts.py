@@ -10,11 +10,11 @@ from ..schemas import BookingOut, SeriesOut
 from ..storage.models import Booking, BookingSeries, BookingType, Workspace
 from ..storage.tenant import OSSession
 from . import access
-from .context import field_defs
+from .context import EVENT_FACTS_KEY, field_defs
 
 __all__ = ["asked", "facts", "of_booking", "of_series", "pair"]
 
-_CACHE = "open_scheduler.event_facts"
+_CACHE = EVENT_FACTS_KEY  # dropped by the context after a joined call that changed something
 Facts = dict[str, Any]
 
 

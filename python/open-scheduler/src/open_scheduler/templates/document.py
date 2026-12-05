@@ -212,16 +212,37 @@ def parameter_defs(document: Mapping[str, Any], locale: str) -> list[FieldDef]:
     return [FieldDef.model_validate(_localize_all(p, locale)) for p in document.get("parameters", [])]
 
 
-def _too_deep(document: object) -> Path | None:
-    stack: list[tuple[object, Path]] = [(document, ("template",))]
+def _entries(value: object) -> Iterator[tuple[str | int, object]]:
+    if isinstance(value, dict):
+        return iter(cast(dict[str | int, object], value).items())
+    return enumerate(cast(list[object], value))
+
+
+def _too_big(document: dict[str, object]) -> Issue | None:
+    """`too_deep` at the first value below `MAX_DEPTH` levels, or `too_large` once the document can't fit in
+    `MAX_BYTES`: each value takes at least a byte and each text its length, so their sum never passes a document that
+    fits. One iterator per open container and the keys that lead to it: memory grows with the depth, not the size, and
+    a huge document stops being read at the limit."""
+    root: Path = ("template",)
+    least = 0  # bytes the compact JSON takes at the least
+    keys: list[str | int] = []
+    stack = [_entries(document)]
     while stack:
-        value, path = stack.pop()
-        if len(path) - 1 > MAX_DEPTH:
-            return path
-        if isinstance(value, dict):
-            stack.extend((v, (*path, k)) for k, v in reversed(list(cast(dict[str, object], value).items())))
-        elif isinstance(value, list):
-            stack.extend((v, (*path, i)) for i, v in reversed(list(enumerate(cast(list[object], value)))))
+        entry = next(stack[-1], None)
+        if entry is None:
+            stack.pop()
+            if keys:
+                keys.pop()
+            continue
+        key, value = entry
+        least += 1 + (len(key) if isinstance(key, str) else 0) + (len(value) if isinstance(value, str) else 0)
+        if least > MAX_BYTES:
+            return _issue(root, "too_large", max_bytes=MAX_BYTES)
+        if len(stack) > MAX_DEPTH:
+            return _issue((*root, *keys, key), "too_deep", max_depth=MAX_DEPTH)
+        if isinstance(value, dict | list):
+            keys.append(key)
+            stack.append(_entries(cast(object, value)))
     return None
 
 
@@ -435,9 +456,9 @@ def check_document(document: object, *, field_types: Mapping[str, CustomFieldTyp
     if not isinstance(document, dict):
         return [_issue(root, "dict_type")]
     document = cast(dict[str, object], document)
-    deep = _too_deep(document)
-    if deep is not None:
-        return [_issue(deep, "too_deep", max_depth=MAX_DEPTH)]
+    too_big = _too_big(document)
+    if too_big is not None:
+        return [too_big]
     try:
         size = len(json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
     except (TypeError, ValueError):

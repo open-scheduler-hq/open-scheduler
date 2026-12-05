@@ -116,15 +116,17 @@ class SchedulerSession:
         """A write, as the core's: the same transaction and locks (BEGIN IMMEDIATE on SQLite, READ COMMITTED on
         PostgreSQL), committed when the block ends, rolled back if it raises. The jobs it queues go with the commit.
         `dry_run`: everything runs, the database's checks included, then it rolls back. The services' calls inside it
-        join it, so they commit or roll back with it, and their reads see its changes; an error one of them raises
-        leaves what it did so far in the write unless it ran in `savepoint()`."""
+        join it, so they commit or roll back with it, and their reads and checks see its changes; one that raises
+        leaves nothing of what it did, so the caller may catch the error and carry on. `savepoint()` undoes several
+        calls, and the block's own rows, together."""
         with self._ctx.write(dry_run=dry_run) as s:
             yield s
 
     @contextmanager
     def savepoint(self) -> Generator[OSSession]:
-        """Inside `write()`: a part that may fail alone. If the block raises, what it did is rolled back (a SAVEPOINT)
-        with the events it recorded, and the error goes on, for the caller to catch and carry on with the write.
+        """Inside `write()`: a part that may fail alone, such as several service calls and rows of your own. If the
+        block raises, what it did is rolled back (a SAVEPOINT) with the events it recorded, and the error goes on, for
+        the caller to catch and carry on with the write.
         `RuntimeError` outside a write of this session."""
         with self._ctx.savepoint() as s:
             yield s

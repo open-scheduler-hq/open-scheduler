@@ -173,3 +173,39 @@ def test_a_sample_in_the_spring_gap_starts_when_the_clocks_jump(at: Callable[[da
         datetime(2027, 3, 28, 1, 0, tzinfo=UTC),
         datetime(2027, 3, 28, 2, 0, tzinfo=UTC),
     )
+
+
+def test_a_sample_or_period_wholly_in_the_spring_gap_is_left_out_with_a_warning(
+    at: Callable[[datetime], SchedulerSession], db: Database
+) -> None:
+    """Review I4: between 02:00 and 03:00 on the spring day in Berlin there's no time, so both ends land on 03:00. A
+    sample or blocked period given there is left out with a warning, never failing the apply (spec §19: a template
+    applies on any day); one whose own ends are out of order is still the template's mistake."""
+    saturday = datetime(2027, 3, 27, 11, 0, tzinfo=UTC)
+    closed = {
+        "ref": "closed",
+        "name": "Closed",
+        "start": {"$relative": {"days": 1, "time": "02:00"}},
+        "end": {"$relative": {"days": 1, "time": "03:00"}},
+        "booking_types": [{"$ref": "workday"}],  # so it doesn't block the meetings on an ordinary night
+    }
+    document = rooms(
+        sample("gap", "meeting", 1, "02:00", "02:30"),
+        sample("edge", "meeting", 1, "02:30", "03:00"),  # ends as the clocks jump
+        sample("after", "meeting", 1, "04:00", "05:00"),
+    )
+    document["blocked_periods"] = [closed]
+    applied = apply(at(saturday), document)
+    assert warnings(applied) == [
+        (["template", "blocked_periods", 0], "template.time_skipped", True),
+        (["template", "bookings", 0], "template.time_skipped", True),
+        (["template", "bookings", 1], "template.time_skipped", True),
+    ]
+    assert {"gap", "edge", "closed"}.isdisjoint(applied.refs) and "after" in applied.refs
+    assert bookings_in(db) == 1
+    two_days_before = apply(at(datetime(2027, 3, 25, 11, 0, tzinfo=UTC)), document)  # an ordinary night
+    assert two_days_before.warnings == [] and {"gap", "edge", "closed"} <= two_days_before.refs.keys()
+    backwards = rooms(sample("backwards", "meeting", 1, "03:00", "02:00"))
+    with pytest.raises(ValidationFailed) as caught:
+        apply(at(saturday), backwards)
+    assert [i.code for i in caught.value.issues] == ["booking.end_before_start"]

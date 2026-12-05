@@ -49,7 +49,7 @@ from .context import (
 )
 from .convert import role_assignment_out, role_out, workspace_out
 
-__all__ = ["OwnerBootstrap", "RoleAssignments", "Roles", "bootstrap_owner"]
+__all__ = ["OwnerBootstrap", "RoleAssignments", "Roles", "bootstrap_owner", "ensure_presets"]
 
 TENANT_ADMIN = "tenant.admin"
 _ATTRIBUTES = {"metadata": "meta"}  # patch property → model attribute, where they differ
@@ -162,6 +162,16 @@ def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[
             events.created(s, "role", role_out(role), workspace_id=None)
     found.update(made)
     return found, list(made)
+
+
+def ensure_presets(ctx: Context) -> dict[str, uuid.UUID]:
+    """The ids of the tenant's preset roles by preset, after creating the missing ones (M4 spec §13.1: a template's
+    assignments need their presets). Unlike `Roles.presets`, the presets the tenant has are left as they are: they
+    catch up only when an admin asks (§5.2). Asks `tenant.admin`."""
+    with ctx.write() as s:
+        ctx.authorize(TENANT_ADMIN, None)
+        found, _ = _ensure_presets(ctx, s, _lock_roles(s))
+        return {preset: role.id for preset, role in found.items()}
 
 
 def _catch_up(role: Role, preset: str, model: RoleModel) -> list[str]:

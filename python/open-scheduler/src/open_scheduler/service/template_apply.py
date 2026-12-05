@@ -43,9 +43,10 @@ from ..schemas import (
     WorkspaceIn,
     WorkspaceOut,
 )
-from ..templates import Substitution, parameter_defs, refs_of, tree_nodes
+from ..templates import Substitution, kept_back, parameter_defs, refs_of, relative_time, tree_nodes
 from ..validation import body_issues
 from .context import Context
+from .roles import ensure_presets
 
 if TYPE_CHECKING:
     from . import SchedulerSession
@@ -160,6 +161,23 @@ def _allocations_back(path: Path_, bare: frozenset[int]) -> Path_:
     if len(path) < 3 or path[0] != "resources" or not isinstance(path[1], int) or path[2] != "resource_id":
         return path
     return ("resources", path[1]) if path[1] in bare else ("resources", path[1], "resource", *path[3:])
+
+
+TIME_SKIPPED = "template.time_skipped"  # a warning: an item wholly in an hour the clocks skip, left out
+
+
+def _relative_spec(value: object) -> Mapping[str, object] | None:
+    """A checked `{"$relative": {"days": n, "time": "HH:MM"}}`'s spec, or None for anything else."""
+    if not isinstance(value, dict) or set(cast(dict[str, object], value)) != {"$relative"}:
+        return None
+    spec = cast(dict[str, object], value)["$relative"]
+    return cast(Mapping[str, object], spec) if isinstance(spec, dict) else None
+
+
+def _nominal(spec: Mapping[str, object]) -> int:
+    """A relative time as the template gives it, in minutes from the day it's applied, before the clocks are read."""
+    hours, minutes = (int(part) for part in cast(str, spec.get("time", "00:00")).split(":"))
+    return cast(int, spec["days"]) * 1440 + hours * 60 + minutes
 
 
 class Loader:
@@ -349,17 +367,21 @@ class Loader:
 
     def _blocked_periods(self) -> None:
         for path, raw in self._items("blocked_periods"):
+            if self._skipped(raw):
+                self._left_out(path, [Issue(TIME_SKIPPED, ())])
+                continue
             data, back = self._made(BlockedPeriodIn, "blocked_periods", raw, path)
             with self._at(path, back):
                 out = self._session.blocked_periods.create(data)
             self._remember(raw, out.id)
 
     def _assignments(self) -> None:
-        """Preset roles in the new workspace; the missing presets are made first (spec §13.1)."""
+        """Preset roles in the new workspace; the missing presets are made first (spec §13.1), and the others left as
+        they are (review I3)."""
         items = list(self._items("assignments"))
         if not items:
             return
-        presets = {str(role.preset): role.id for role in self._session.roles.presets()}
+        presets = ensure_presets(self._ctx)
         for path, raw in items:
             item, _ = self._made(_Assignment, "assignments", raw, path)
             data = RoleAssignmentIn(role_id=presets[item.preset], principal=item.principal, workspace_id=self._ws())
@@ -372,6 +394,9 @@ class Loader:
         rejects is rolled back alone and left out with a warning; the write carries on. A mistake of the template's
         (a field value its type refuses, an unknown resource) fails the apply as any other item's would."""
         for path, raw in self._items("bookings"):
+            if self._skipped(raw):
+                self._left_out(path, [Issue(TIME_SKIPPED, ())])
+                continue
             data, back = self._made(BookingIn, "bookings", raw, path)
             with self._at(path, back):
                 try:
@@ -388,6 +413,17 @@ class Loader:
                 for w in written.warnings
             ]
             self._remember(raw, written.id)
+
+    def _skipped(self, raw: Mapping[str, object]) -> bool:
+        """Whether an item's start and end are both `$relative` and in order as the template gives them, yet leave no
+        time between them in the workspace's zone: both lie in, or at the edge of, an hour the clocks skip, so both
+        are the moment they jump (review I4). Such an item is left out with a warning; ends out of order are the
+        template's own mistake, which the service refuses."""
+        specs = [_relative_spec(raw.get(end)) for end in ("start", "end")]
+        if specs[0] is None or specs[1] is None:
+            return False
+        start, end = (relative_time(spec, self._sub.today, self._sub.zone) for spec in (specs[0], specs[1]))
+        return _nominal(specs[1]) > _nominal(specs[0]) and end <= start
 
     def _left_out(self, path: Path_, issues: Sequence[Issue]) -> None:
         self._warnings += [
@@ -427,7 +463,7 @@ class Loader:
         """The item at `path` as `model`: substituted, renamed and validated, its errors at its place. `kept`: for a
         booking type made first, which of its template rules it has. `workspace`: whether to add the workspace's id,
         in a section whose model takes one. `extra`: what the loader adds itself, such as a node's parent."""
-        made = self._sub.item(raw, path)
+        made, shrunk = self._sub.item_kept(raw, path)
         renames = RENAMES.get(section, {})
         api: dict[str, object] = {}
         for key, value in made.items():
@@ -450,7 +486,8 @@ class Loader:
             if where and where[0] in reverse:
                 where = (reverse[where[0]], *where[1:])
             if section == "bookings":
-                return _allocations_back(where, bare)
+                return kept_back(_allocations_back(where, bare), shrunk)
+            where = kept_back(where, shrunk)  # an index into the copy, to the template's, before `kept` (review I6)
             return _rules_back(where, kept) if section == "booking_types" else where
 
         try:

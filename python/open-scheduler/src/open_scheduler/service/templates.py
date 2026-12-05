@@ -51,7 +51,10 @@ class Templates:
         """Make a workspace from a template (M4 spec §13.3), a pack's by id or a whole document, in one write: all of
         it or, on any error, nothing; with `dry_run`, nothing either way. Needs `tenant.admin`, and every check the
         services make along the way. Errors are at their place in the document (`template.booking_types.0.name`), the
-        parameters' at `parameters.<key>`; an unknown pack template is `reference.not_found` at `template`."""
+        parameters' at `parameters.<key>`; an unknown pack template is `reference.not_found` at `template`. A user
+        without `tenant.admin` is refused before the document is read, which takes time and memory."""
+        with self._ctx.read():
+            self._ctx.authorize("tenant.admin", None)
         if isinstance(data.template, str):
             found = self._ctx.plugins.templates.get(data.template)
             if found is None:

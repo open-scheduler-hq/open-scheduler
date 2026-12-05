@@ -8,7 +8,7 @@ The walk is iterative, as `check_document`'s: depth is bounded there, but nothin
 
 import copy
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final, cast
@@ -19,7 +19,7 @@ from ..engine.fields import Issue
 from ..errors import ValidationFailed
 from .document import TEXT_KEYS, Path, is_localized, is_substitution, localized
 
-__all__ = ["Substitution", "relative_time"]
+__all__ = ["Substitution", "kept_back", "relative_time"]
 
 _VALUE_KEYS: Final = frozenset({"fields", "params", "settings"})
 _LEFT_OUT: Final = object()
@@ -30,6 +30,20 @@ def relative_time(spec: Mapping[str, object], today: date, zone: ZoneInfo) -> da
     skip is the moment they jump; a time they show twice, the first; `24:00` the next day's midnight."""
     hours, minutes = (int(part) for part in cast(str, spec.get("time", "00:00")).split(":"))
     return localtime.at(today + timedelta(days=cast(int, spec["days"])), hours * 60 + minutes, zone)
+
+
+def kept_back(path: Path, kept: Mapping[Path, Sequence[int]]) -> Path:
+    """A path into an item's copy (`Substitution.item_kept`) as a path into the template: each index into a list
+    that lost elements becomes the index the element has in the template."""
+    if not kept:
+        return path
+    place: Path = ()
+    back: list[str | int] = []
+    for part in path:
+        indices = kept.get(place)
+        back.append(indices[part] if isinstance(part, int) and indices is not None and part < len(indices) else part)
+        place = (*place, part)
+    return tuple(back)
 
 
 @dataclass(frozen=True)
@@ -46,19 +60,30 @@ class Substitution:
 
     def item(self, value: Mapping[str, object], path: Path) -> dict[str, object]:
         """A copy of the item at `path` with every substitution made."""
+        return self.item_kept(value, path)[0]
+
+    def item_kept(self, value: Mapping[str, object], path: Path) -> tuple[dict[str, object], dict[Path, list[int]]]:
+        """`item`, and for each list of the copy that lost an element (a `$param` that wasn't given), at its place in
+        the copy, the index in the template of each element it kept: an error about the copy names its element by
+        the index it moved to, and `kept_back` gives the template's (review I6)."""
         made: dict[str, object] = {}
-        stack: list[tuple[object, Path, bool, dict[str, object] | list[object]]] = [
-            (v, (k,), k in _VALUE_KEYS, made) for k, v in reversed(list(value.items()))
+        kept: dict[Path, list[int]] = {}
+        shrunk: set[Path] = set()
+        # Each entry: the value, its path in the item, whether it's inside a value key, the container of the copy it
+        # goes in, and that container's place in the copy.
+        stack: list[tuple[object, Path, bool, dict[str, object] | list[object], Path]] = [
+            (v, (k,), k in _VALUE_KEYS, made, ()) for k, v in reversed(list(value.items()))
         ]
         while stack:
-            current, inner, in_values, parent = stack.pop()
+            current, inner, in_values, parent, at = stack.pop()
             key = inner[-1]
+            here: Path = (*at, len(parent)) if isinstance(parent, list) else (*at, key)
             if key == "metadata":
                 result: object = copy.deepcopy(current)
             elif isinstance(current, list):
                 result = []
                 stack.extend(
-                    (v, (*inner, i), in_values, cast(list[object], result))
+                    (v, (*inner, i), in_values, cast(list[object], result), here)
                     for i, v in reversed(list(enumerate(cast(list[object], current))))
                 )
             elif isinstance(current, dict):
@@ -70,18 +95,20 @@ class Substitution:
                 else:
                     result = {}
                     stack.extend(
-                        (v, (*inner, k), in_values or k in _VALUE_KEYS, cast(dict[str, object], result))
+                        (v, (*inner, k), in_values or k in _VALUE_KEYS, cast(dict[str, object], result), here)
                         for k, v in reversed(list(mapping.items()))
                     )
             else:
                 result = current
-            if result is _LEFT_OUT:
-                continue
             if isinstance(parent, list):
+                if result is _LEFT_OUT:
+                    shrunk.add(at)
+                    continue
+                kept.setdefault(at, []).append(cast(int, key))
                 parent.append(result)
-            else:
+            elif result is not _LEFT_OUT:
                 parent[cast(str, key)] = result
-        return made
+        return made, {place: kept.get(place, []) for place in shrunk}
 
     def _substitute(self, value: Mapping[str, object], at: Path) -> object:
         ((name, argument),) = value.items()

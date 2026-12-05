@@ -24,8 +24,10 @@ from ..storage.models import QuotaGrant
 from . import access, events, jobs
 
 __all__ = [
+    "ANSWERS_KEY",
     "CONTEXT_KEY",
     "EARLIEST_CALENDAR_TIME",
+    "EVENT_FACTS_KEY",
     "LATEST_CALENDAR_TIME",
     "MAX_LIMIT",
     "MAX_WINDOW",
@@ -53,6 +55,11 @@ WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
+EVENT_FACTS_KEY: Final = "open_scheduler.event_facts"  # event_facts' cache
+ANSWERS_KEY: Final = "open_scheduler.visibility"  # visibility's answers
+# What an operation keeps about records while it runs, in its session's `info`: dropped after a joined call that changed
+# something, or rolled back (`_forget`).
+_KEPT: Final = (_ASSIGNMENTS, _RESOURCE_USERS, _PRIVATE_TYPES, EVENT_FACTS_KEY, ANSWERS_KEY)
 _WRITE_IN_READ: Final = (
     "a write can't start inside a read in this thread: call it after your session.read(), or make that read a "
     "session.write(), which the services' calls join"
@@ -92,6 +99,12 @@ def _workspace_of(target: object | None) -> uuid.UUID | None:
         return target.id
     found = getattr(target, "workspace_id", None)
     return found if isinstance(found, uuid.UUID) else None
+
+
+def _forget(s: OSSession) -> None:
+    """Drop what the operation keeps about records (`_KEPT`): a part of it changed them, or was rolled back."""
+    for key in _KEPT:
+        s.info.pop(key, None)
 
 
 @dataclass(frozen=True)
@@ -150,22 +163,18 @@ class Context:
         queued jobs, this process's worker (§7.2).
 
         Inside a write of this context in this thread, it joins it (M4 spec §13.3): the block runs in that transaction,
-        with no begin, commit, event numbering or listeners of its own, so it commits or rolls back with it; it flushes
-        at the end, as its commit would have, so what it deleted is gone for the calls after it; a joined
-        `dry_run` runs in a savepoint that is always rolled back. Joined calls share the operation's caches (the
-        user's role assignments, the users of resources, the types' privacy, event facts, authorization answers): they
-        hold facts about records by id, and nothing deletes in a joined write; a role assignment made in it isn't seen
-        by the checks after it, which can only refuse more. `RuntimeError` inside a read, or inside another session's
-        operation (`_refuse_nesting`).
+        with no begin, commit, event numbering or listeners of its own, so it commits or rolls back with it. It runs in
+        a savepoint, flushed at the end as its commit would have been: a block that raises leaves none of its rows or
+        events, so a caller that catches the error carries on as if it hadn't run; a joined `dry_run`'s savepoint is
+        always rolled back. What the operation keeps about records (the user's role assignments, the users of
+        resources, the types' privacy, event facts, authorization answers) is dropped after a joined block that
+        changed something or was rolled back, so the calls after it see what it did (review I2 of M4 part E).
+        `RuntimeError` inside a read, or inside another session's operation (`_refuse_nesting`).
         """
         joined = self._own(write=True)
         if joined is not None:
-            if dry_run:
-                with self._savepoint(joined, keep=False):
-                    yield joined
-            else:
+            with self._savepoint(joined, keep=not dry_run):
                 yield joined
-                joined.flush()  # as its own commit would: a later read in the write sees a deletion, too
             return
         _refuse_nesting(self, write=True)
         s = self.db.session(self.tenant_id)
@@ -223,12 +232,16 @@ class Context:
         except BaseException:
             nested.rollback()
             events.rewind(s, mark)
+            _forget(s)
             raise
         if keep:
             nested.commit()
+            if events.mark(s) != mark:
+                _forget(s)
         else:
             nested.rollback()
             events.rewind(s, mark)
+            _forget(s)
 
     @contextmanager
     def operation(self) -> Generator[OSSession]:

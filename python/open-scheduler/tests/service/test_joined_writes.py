@@ -9,15 +9,16 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
-from open_scheduler.errors import Conflict, NotFound
+from open_scheduler.engine.fields import FieldDef
+from open_scheduler.errors import Conflict, NotFound, SeriesRejected
 from open_scheduler.hooks import User
-from open_scheduler.schemas import BookingIn
+from open_scheduler.schemas import BookingIn, BookingTypePatch, ResourcePatch
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage.models import Event
 
 from .build import alloc, at, book, booking_type, workspace
 from .conftest import ALICE
-from .series_build import make_lab
+from .series_build import make_lab, series_in
 
 BOB = User(id="bob", display_name="Bob")
 
@@ -141,3 +142,48 @@ def test_a_joined_dry_run_keeps_nothing_of_itself_and_everything_else(scheduler:
         assert s.workspaces.get(ws.id).name == "Real"
         assert [type_ for type_, _ in logged_since(s, before)] == ["workspace.created", "booking.created"]
         assert isinstance(dry.id, uuid.UUID)
+
+
+def created_facts(s: SchedulerSession, seq: int) -> list[tuple[str, list[str], dict[str, str]]]:
+    with s.read() as session:
+        rows = session.scalars(
+            select(Event.facts).where(Event.seq > seq, Event.type == "booking.created").order_by(Event.seq)
+        )
+        return [(f["after"]["privacy"], f["after"]["private_keys"], f["after"]["users"]) for f in rows]
+
+
+def test_the_calls_after_a_change_in_a_write_see_it(scheduler: Scheduler) -> None:
+    """Review I2: what the operation keeps about records (event facts, the types' privacy, the resources' users) is
+    dropped after each joined call that changed something, so a later booking's event isn't stored with its type's
+    old privacy and its resource's old user, which a webhook without private data would then be sent."""
+    with scheduler.session("acme", ALICE) as s:
+        lab = make_lab(s)
+        before = last_seq(s)
+        with s.write():
+            book(s, lab.session, at(9), at(10), lab.microscope)
+            why = FieldDef(key="why", label="Why", type="text", private=True)
+            s.booking_types.update(lab.session.id, BookingTypePatch(privacy="private", field_defs=[why]))
+            s.resources.update(lab.microscope.id, ResourcePatch(user_id="bob"))
+            book(s, lab.session, at(11), at(12), lab.microscope, fields={"why": "A secret reason"})
+        assert created_facts(s, before) == [
+            ("public", [], {}),
+            ("private", ["why"], {str(lab.microscope.id): "bob"}),
+        ]
+
+
+def test_a_call_that_fails_inside_a_write_and_is_caught_leaves_nothing(scheduler: Scheduler) -> None:
+    """Review I5: a joined call runs in a savepoint, so one that raises leaves none of its rows or events, and the
+    write carries on."""
+    with scheduler.session("acme", ALICE) as s:
+        lab = make_lab(s)
+        blocking = book(s, lab.session, at(9, 2), at(10, 2), lab.microscope)  # the series' third day
+        before = last_seq(s)
+        with s.write():
+            daily = series_in(lab.session, at(9), at(10), lab.microscope, rule="FREQ=DAILY;COUNT=3")
+            with pytest.raises(SeriesRejected):
+                s.series.create(daily)
+            last = book(s, lab.session, at(13), at(14), lab.microscope)
+        found = s.bookings.list(workspace_id=lab.ws.id, start=at(0), end=at(0, 4)).items
+        assert sorted(b.id for b in found) == sorted([blocking.id, last.id])
+        assert s.series.list(workspace_id=lab.ws.id).items == []
+        assert [type_ for type_, _ in logged_since(s, before)] == ["booking.created"]
