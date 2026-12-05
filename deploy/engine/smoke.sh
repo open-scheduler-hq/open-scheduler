@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Smoke test of the engine's image (M6 spec §4.3): start it with a key pair made here, and check what a deployment
+# relies on. Usage: deploy/engine/smoke.sh IMAGE (e.g. open-scheduler-engine:dev, from `just engine-image`).
+# Needs Docker, curl and uv (dev.py runs in the Python workspace's environment). Prints the containers' logs when a
+# check fails, and always removes them.
+set -Eeuo pipefail
+
+image=${1:?usage: smoke.sh IMAGE}
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=$(mktemp -d)
+containers=()
+
+cleanup() {
+    for container in "${containers[@]+"${containers[@]}"}"; do docker rm -f "$container" >/dev/null 2>&1 || true; done
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+    ((BASH_SUBSHELL == 0)) || exit 1 # in a subshell or a command substitution: the main shell reports it
+    echo "smoke: FAIL: $*" >&2
+    for container in "${containers[@]+"${containers[@]}"}"; do
+        echo "--- the log of $container ---" >&2
+        docker logs "$container" >&2 2>&1 || true
+    done
+    exit 1
+}
+
+pass() { echo "smoke: ok: $*"; }
+
+trap 'fail "a command failed at line $LINENO"' ERR
+
+dev() { (cd "$repo/python" && uv run --frozen python "$here/dev.py" "$@"); }
+
+free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+
+# start PORT [docker run options...]: the image with the key pair, the issuer and the audience; prints the container.
+start() {
+    local port=$1
+    shift
+    docker run -d --rm -p "127.0.0.1:$port:8080" \
+        -e OPEN_SCHEDULER_JWT_ISSUER=open-scheduler-dev \
+        -e OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler \
+        -e "OPEN_SCHEDULER_JWT_PUBLIC_KEYS=$(cat "$work/keys/public.pem")" \
+        "$@" "$image"
+}
+
+ready() {
+    local port=$1
+    for _ in $(seq 120); do
+        if curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; then return 0; fi
+        sleep 0.5
+    done
+    return 1
+}
+
+status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+docker image inspect "$image" >/dev/null 2>&1 || fail "there is no image $image: build it with just engine-image"
+
+dev key --dir "$work/keys" >/dev/null
+token=$(dev token alice --dir "$work/keys")
+
+# --- one engine on the image's default database ---
+port=$(free_port)
+container=$(start "$port") || fail "the image didn't start"
+containers+=("$container")
+ready "$port" || fail "/readyz didn't answer 200 within 60 seconds"
+pass "/readyz"
+
+[[ $(status "http://127.0.0.1:$port/healthz") == 200 ]] || fail "/healthz isn't 200"
+pass "/healthz"
+
+[[ $(status -H "Authorization: Bearer $token" "http://127.0.0.1:$port/v1/me") == 200 ]] ||
+    fail "GET /v1/me with a token isn't 200"
+pass "GET /v1/me with a token"
+
+headers=$(curl -s -D - -o /dev/null "http://127.0.0.1:$port/v1/me")
+grep -q '^HTTP/1.1 401' <<<"$headers" || fail "GET /v1/me without a token isn't 401"
+grep -qi '^www-authenticate: Bearer' <<<"$headers" || fail "the 401 has no WWW-Authenticate"
+pass "GET /v1/me without a token: 401 with WWW-Authenticate"
+
+document=$(curl -fsS "http://127.0.0.1:$port/openapi.json") || fail "/openapi.json didn't answer"
+grep -q '"openapi"' <<<"$document" || fail "/openapi.json isn't the document"
+pass "/openapi.json"
+
+if docker exec "$container" python -c 'import psycopg' >/dev/null 2>&1; then
+    fail "psycopg is in the image (LGPL-3.0: only with --build-arg EXTRAS=jwt,server,postgres)"
+fi
+pass "no psycopg"
+
+[[ $(docker exec "$container" id -u) == 10001 ]] || fail "the engine doesn't run as uid 10001"
+pass "uid 10001"
+
+# Unpacked, as the container sees it: what `docker image inspect` reports differs between image stores.
+kib=$(docker exec --user 0 "$container" du -sxk / | cut -f1)
+[[ $kib =~ ^[0-9]+$ ]] || fail "du gave no size: $kib"
+size=$((kib * 1024))
+((size < 250000000)) || fail "the image is $((size / 1000000)) MB unpacked, more than 250 MB"
+pass "$((size / 1000000)) MB unpacked"
+
+docker exec "$container" test -f /data/open-scheduler.db || fail "the default database isn't /data/open-scheduler.db"
+pass "the default database in /data"
+
+# --- the database URL from a file (a Docker or Kubernetes secret) ---
+mkdir -p "$work/secrets"
+echo "sqlite:////data/other.db" >"$work/secrets/database-url"
+chmod 755 "$work/secrets" && chmod 644 "$work/secrets/database-url"
+port=$(free_port)
+container=$(start "$port" -v "$work/secrets:/run/secrets:ro" \
+    -e OPEN_SCHEDULER_DATABASE_URL_FILE=/run/secrets/database-url) || fail "the image didn't start with _FILE"
+containers+=("$container")
+ready "$port" || fail "/readyz didn't answer 200 within 60 seconds with OPEN_SCHEDULER_DATABASE_URL_FILE"
+docker exec "$container" test -f /data/other.db || fail "OPEN_SCHEDULER_DATABASE_URL_FILE wasn't used"
+pass "OPEN_SCHEDULER_DATABASE_URL_FILE"
+
+echo "smoke: all passed"

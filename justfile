@@ -13,13 +13,13 @@ setup:
 
 # Lint, format check and type check everything.
 lint:
-    cd python && uv run ruff check . && uv run ruff format --check . && uv run pyright
+    cd python && uv run ruff check . ../deploy && uv run ruff format --check . ../deploy && uv run pyright
     cd examples/fastapi && uv run ruff check . && uv run ruff format --check . && uv run pyright
     cd js && pnpm lint && pnpm typecheck
 
 # Apply formatting and safe lint fixes.
 fmt:
-    cd python && uv run ruff format . && uv run ruff check --fix .
+    cd python && uv run ruff format . ../deploy && uv run ruff check --fix . ../deploy
     cd examples/fastapi && uv run ruff format . && uv run ruff check --fix .
     cd js && pnpm format
 
@@ -78,3 +78,28 @@ demo port="8000": build
     cd examples/fastapi && uv run demo-seed --fresh --db demo.db --inbox-url http://127.0.0.1:{{port}}/demo/inbox
     cd examples/fastapi && uv run demo-host --db demo.db --port {{port}}
 
+# Build the engine's image (deploy/engine/Dockerfile) as open-scheduler-engine:dev. Without PostgreSQL's driver unless
+# asked: `just engine-image jwt,server,postgres`.
+engine-image extras="jwt,server":
+    docker build -f deploy/engine/Dockerfile --build-arg EXTRAS={{extras}} \
+        --build-arg REVISION="$(git rev-parse HEAD 2>/dev/null || echo unknown)" -t open-scheduler-engine:dev .
+
+# Run the engine's image on http://127.0.0.1:8080 with a development key pair (deploy/engine/dev/, made on first use,
+# git-ignored; never for production), its data in the Docker volume open-scheduler-engine-dev, scheduler-admins as
+# owners and everyone else as members. `just engine-token alice scheduler-admins` prints a token for it.
+engine port="8080": engine-image
+    #!/usr/bin/env bash
+    set -euo pipefail
+    public=$(cd python && uv run --frozen python ../deploy/engine/dev.py key)
+    exec docker run --rm --name open-scheduler-engine-dev -p 127.0.0.1:{{port}}:8080 \
+        -e OPEN_SCHEDULER_JWT_ISSUER=open-scheduler-dev \
+        -e OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler \
+        -e OPEN_SCHEDULER_JWT_PUBLIC_KEYS="$(cat "$public")" \
+        -e 'OPEN_SCHEDULER_ROLE_MAP={"scheduler-admins":"owner","*":"member"}' \
+        -e OPEN_SCHEDULER_CORS_ORIGINS=http://localhost:8081 \
+        -v open-scheduler-engine-dev:/data \
+        open-scheduler-engine:dev
+
+# Print a token, valid for an hour, for the engine `just engine` runs: `just engine-token alice scheduler-admins`.
+engine-token user *groups:
+    cd python && uv run --frozen python ../deploy/engine/dev.py token {{user}} {{groups}}

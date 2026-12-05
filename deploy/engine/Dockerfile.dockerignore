@@ -1,0 +1,11 @@
+# An allowlist (plan decision 24): the engine's build sees the Python workspace and nothing else, so private files,
+# the development key pair (deploy/engine/dev/) and local databases never reach the builder.
+*
+!python/pyproject.toml
+!python/uv.lock
+!python/open-scheduler/pyproject.toml
+!python/open-scheduler/src/
+**/__pycache__
+**/*.py[co]
+**/*.db
+**/.DS_Store
