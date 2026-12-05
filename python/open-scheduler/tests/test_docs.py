@@ -17,10 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 22, (
+    assert len(blocks) == 25, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "webhooks, the three on plugins, the two on exporting, and templates"
+        "webhooks, the three on plugins, the two on exporting, templates, and the three on service mode"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -264,3 +264,20 @@ def test_the_guide_tells_hosts_about_language_themes_phones_and_react() -> None:
         "`Object.is`",  # the M5 part F review: a property is set when its prop changes
     ):
         assert words in react  # §17
+
+
+def test_the_guide_tells_service_hosts_what_the_m6_spec_asks_it_to() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "## 18. Service mode" in guide
+    assert "pip install 'open-scheduler[jwt]'" in guide  # M6 spec §3.8: the extra
+    assert "The issuer and the audience are both" in guide  # M6 spec §2.1: both required
+    assert "a stolen token works until then" in guide  # M6 spec §2.1: no revocation list
+    assert "not the tenant's role of that name" in guide  # M6 spec §2.4: presets as the library defines them
+    assert "but they aren't assignments" in guide  # M6 spec §2.4: the last admin counts assignments alone
+    assert "Their groups count for 24" in guide  # M6 spec §2.5
+    assert "`DELETE /v1/users?id=<user id>`" in guide and "stop the identity provider" in guide  # M6 spec §2.5
+    assert "for up to 5 minutes" in guide  # M6 spec §2.5: another engine's memory
+    assert "`Retry-After: 30`" in guide  # M6 spec §2.2: no keys, no new sign-in
+    assert 'error="invalid_token"' in guide and "a client refreshes its token" in guide  # M6 spec §2.6
+    assert 'groups_claim="realm_access.roles"' in guide and "past 200 groups" in guide  # plan Task 9: providers
+    assert "`bind_scheduler(scheduler) -> None`" in guide and "`forget_user(tenant_id, user_id) -> bool`" in guide

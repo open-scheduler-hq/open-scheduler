@@ -2317,6 +2317,165 @@ export function Plan({ workspace }: { workspace: string }) {
 [`examples/react`](../examples/react) is a small Vite app with the timeline and a "New booking" dialog. Run
 `just demo`, then `just react-demo` in a second terminal, and open <http://127.0.0.1:5173>.
 
+## 18. Service mode: tokens from your identity provider
+
+A backend in another language (Java, .NET, Node, PHP, Go) runs Open Scheduler as a service of its own and calls its
+REST API (part B of M6 brings the `open-scheduler serve` command and its image). Its users sign in with your identity
+provider, such as Keycloak, Auth0 or Microsoft Entra ID, and the API checks the provider's access token on each request.
+`open_scheduler.identity.JwtHooks` are the hooks that do this, and a Python app can mount them like any others. They
+need the `jwt` extra: `pip install 'open-scheduler[jwt]'`.
+
+Here a backend signs its own tokens with a secret. Groups in the token map to roles, and the users the engine has seen
+are remembered so that reads and calendar feeds can name them:
+
+```python
+import time
+
+import jwt
+from fastapi.testclient import TestClient
+
+from open_scheduler.api import create_app
+from open_scheduler.identity import JwtHooks, JwtSettings, KnownUsers, RoleMap
+
+SIGNING_SECRET = "change-me-to-32-or-more-random-bytes!"  # in production: from your secret store
+
+service_hooks = JwtHooks(
+    JwtSettings(issuer="https://app.example.com", audience=("open-scheduler",), secret=SIGNING_SECRET),
+    roles=RoleMap({"scheduler-admins": "owner", "*": "member"}),
+    users=KnownUsers("sqlite:///scheduler.db"),
+)
+service = create_app("sqlite:///scheduler.db", service_hooks)
+
+
+def token_for(user_id: str, *groups: str) -> str:
+    now = int(time.time())
+    claims = {"iss": "https://app.example.com", "aud": "open-scheduler", "sub": user_id, "name": user_id.title()}
+    claims |= {"groups": list(groups), "iat": now, "exp": now + 300}
+    return jwt.encode(claims, SIGNING_SECRET, algorithm="HS256")
+
+
+client = TestClient(service)
+me = client.get("/v1/me", headers={"Authorization": f"Bearer {token_for('dana', 'scheduler-admins')}"}).json()
+print(me["user"]["display_name"], me["tenant_admin"])  # Dana True
+refused = client.get("/v1/me", headers={"Authorization": "Bearer not-a-token"})
+print(refused.status_code, refused.headers["WWW-Authenticate"].split(", ")[1])  # 401 error="invalid_token"
+```
+
+**Tokens.** The token comes in `Authorization: Bearer <token>`. It must be signed with an allowed algorithm (never
+`none`), its `iss` must equal `issuer` character for character, its `aud` must hold one of `audience`, and `exp`, `nbf`
+and `iat` are checked with a leeway of 30 seconds (`leeway`, at most 5 minutes). The issuer and the audience are both
+required: a provider whose access tokens carry no usable `aud` is set up with `any_audience=True` and `required_claims`,
+such as `{"azp": "scheduler-web"}` or `{"scope": "scheduler"}`. A token stays valid until its `exp`: the engine keeps no
+list of revoked tokens, so a stolen token works until then. Keep access tokens short-lived (5 to 60 minutes, as
+providers do by default).
+
+**Keys** come from one place: the issuer's discovery document (the default), `jwks_url`, `public_keys` (PEM) or
+`secret` (HS256 to HS512, at least 32 bytes; `base64:` before the text if it's base64). Fetched keys are kept and
+fetched again when a token names an unknown `kid`, at most every 30 seconds. While no keys can be had, the API answers
+503 with `Retry-After: 30`, so clients wait instead of asking the user to sign in again. `http` URLs are refused unless
+`jwks_allow_http=True`, which allows them only to hosts on your own network, such as `http://keycloak:8080` in a
+compose file. Proxies come from `HTTPS_PROXY` and `NO_PROXY`.
+
+**Refusals.** A request without a token, or with one that is refused, gets 401 with `WWW-Authenticate:
+Bearer realm="open-scheduler"`. For a refused token it adds `error="invalid_token"` and why, such as `the token has
+expired` or `the token is for another audience`: a client refreshes its token on `invalid_token`, and asks the user to
+sign in on a plain 401. Each refusal is logged at `info` with the token's `kid`, `iss` and `sub`, never the token.
+
+**Claims.** `user_claim` (default `sub`) is the user's id, the first of `name_claims` (default `name`, then
+`preferred_username`) their name, and `groups_claim` (default `groups`) their groups: a list, or one string. A claim
+name with dots that no claim has is read as a path, as `realm_access.roles`. The tenant is `tenant` (default
+`"default"`), or each token's `tenant_claim` for an engine shared by several organizations. Settings for some
+providers (the keys come from each one's discovery document):
+
+```python
+from open_scheduler.identity import JwtSettings
+
+keycloak = JwtSettings(
+    issuer="https://login.example.com/realms/acme",
+    audience=("open-scheduler",),  # an "audience" mapper on the client puts it into access tokens
+    groups_claim="realm_access.roles",  # the realm's roles; a "groups" mapper gives the groups instead
+)
+auth0 = JwtSettings(
+    issuer="https://acme.eu.auth0.com/",  # with the trailing slash, as Auth0 writes it
+    audience=("https://scheduler.example.com/api",),  # the API's identifier
+    groups_claim="https://scheduler.example.com/roles",  # an Action adds the roles under a namespaced claim
+)
+entra = JwtSettings(
+    issuer="https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0",
+    audience=("11111111-1111-1111-1111-111111111111",),  # the API's application (client) id
+    user_claim="oid",  # the same user in every application; sub differs per application
+    groups_claim="roles",  # app roles: past 200 groups, a token lists no groups at all
+)
+print(keycloak.key_source, auth0.key_source, entra.key_source)  # discovery discovery discovery
+```
+
+**Roles.** `RoleMap` maps a group to a preset's name (`viewer`, `member`, `planner`, `approver`, `admin`, `owner`,
+section 9) or to a list of permissions; the group `*` is every signed-in user. A user holds the permissions of each of
+their groups in the map, tenant-wide, without any role assignment, so the identity provider's admin group can set up an
+empty tenant at once, and nobody needs `roles bootstrap`. A preset here means its permissions as the library defines
+them, with the plugins' permissions that name it, not the tenant's role of that name, which the tenant may have
+changed. Mapped permissions add to those of role assignments, but they aren't assignments: the last tenant admin
+(section 9) is counted among the assignments alone, and `GET /v1/role-assignments` shows only those. `create_app`
+binds the map to its plugins, and a name in it that doesn't exist stops it from starting.
+
+**Users seen.** The engine has no user directory of its own. `KnownUsers` remembers each user's name and groups from
+their newest token, so reads name people and calendar feeds (section 14) read as their owner. Their groups count for 24
+hours after they were last seen, as long as a token of the day could still be in use, and the user for 90 days
+(`groups_max_age`, `max_age`). Without `users`, the hooks have no `get_user`: reads show ids and the `ics` plugin leaves
+itself out.
+
+**When someone leaves**, `DELETE /v1/users?id=<user id>` (`tenant.admin`) forgets them, and their calendar feeds stop at
+once. Their next request records them again with what the token says, so stop the identity provider from issuing them
+tokens too. Another engine of the same database may record them again for up to 5 minutes.
+
+**Live updates.** A live stream ends when its token stops passing (its `exp` plus the leeway), with `restart`, and the
+elements reconnect with a fresh token from `getHeaders`.
+
+**Your own hooks.** `RoleMap` and `KnownUsers` don't need tokens: a host can use them in its own hooks. These optional
+hook methods are found by their names, so any host may add them:
+
+| Method | Used for | Without it |
+|---|---|---|
+| `challenge(request) -> str \| None` | the `WWW-Authenticate` of a 401 | no header |
+| `credentials_expire_at(request) -> datetime \| None` | when a live stream ends | streams end at their maximum age |
+| `get_users(tenant_id, user_ids) -> Mapping[str, User]` | naming many people in one call | one `get_user` per person |
+| `forget_user(tenant_id, user_id) -> bool` | `DELETE /v1/users` | it answers 404 `user.not_found` |
+| `bind_scheduler(scheduler) -> None` | binding a `RoleMap`, or anything that needs the plugins | nothing |
+
+```python
+from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.identity import KnownUsers, RoleMap
+
+company_roles = RoleMap({"hr": "approver", "*": "member"})
+seen_users = KnownUsers("sqlite:///scheduler.db")
+
+
+class DirectoryHooks:
+    def get_tenant_id(self, request) -> str:
+        return "default"
+
+    def get_current_user(self, request) -> User | None:
+        user_id = request.session.get("user_id")
+        if not user_id:
+            return None
+        user = User(id=user_id, groups=tuple(request.session.get("groups", ())))
+        seen_users.record("default", user, issued_at=None)  # cheap: written again only after 5 minutes or a change
+        return user
+
+    def authorize(self, check: AuthCheck) -> bool:
+        return company_roles.decide(check)
+
+    def bind_scheduler(self, scheduler) -> None:
+        company_roles.bind_scheduler(scheduler)
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        return seen_users.get(tenant_id, user_id)
+
+
+directory_app = create_app("sqlite:///scheduler.db", DirectoryHooks())
+print("booking.approve" in company_roles.permissions_for(User(id="erin", groups=("hr",))))  # True
+```
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
@@ -2356,7 +2515,8 @@ export function Plan({ workspace }: { workspace: string }) {
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
 [its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md),
 M3's in [its spec](specs/2026-12-03-m3-permissions-events.md), M4's in
-[its spec](specs/2026-12-03-m4-plugins-data-out.md), and M5's in [its spec](specs/2026-12-05-m5-ui-depth.md).
+[its spec](specs/2026-12-03-m4-plugins-data-out.md), M5's in [its spec](specs/2026-12-05-m5-ui-depth.md), and M6's
+in [its spec](specs/2026-12-05-m6-service-mode.md).
 
 ## Working on Open Scheduler
 
