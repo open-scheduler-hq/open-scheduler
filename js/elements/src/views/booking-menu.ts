@@ -99,3 +99,31 @@ export function putMenuEntries(items: Record<string, MenuItemEntry>, entries: re
     items[id] = (separator ? { ...item, separator } : item) as MenuItemEntry;
   }
 }
+
+/**
+ * Makes a booking menu that Bryntum opens from a `contextmenu` of its own stay open, at its point, in the shadow root
+ * `root` (review of the CI run after M5 part F; docs/bryntum.md).
+ *
+ * Bryntum dispatches such an event from script for a finger held 700 ms on a touch screen, and for Space or Shift+F10
+ * on a focused booking. Its menu feature awaits the view's `processItems`, then aligns the menu to the event's
+ * `offsetX` and `offsetY`. Browsers work those out when first read, against the event's target, and once a
+ * script-dispatched event that isn't composed has left a shadow root, its target is cleared; the await resumes only
+ * then. Read that late, the offsets fall back to the client's coordinates (Firefox: the page's), which lie outside the
+ * booking: Bryntum hides the menu as out of view as soon as it opens, or shows it far from the booking. So the
+ * offsets are worked out here, while the event is on its way, and pinned to the event. A browser's own `contextmenu`
+ * (a right click, the menu key) is left alone: its await resumes during the dispatch.
+ */
+export function keepMenuPoint(root: ShadowRoot): void {
+  root.addEventListener(
+    'contextmenu',
+    (event) => {
+      if (event.isTrusted) return;
+      const { offsetX, offsetY } = event as MouseEvent;
+      Object.defineProperties(event, {
+        offsetX: { value: offsetX, configurable: true },
+        offsetY: { value: offsetY, configurable: true },
+      });
+    },
+    { capture: true },
+  );
+}

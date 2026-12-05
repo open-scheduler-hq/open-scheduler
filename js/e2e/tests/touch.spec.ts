@@ -61,6 +61,26 @@ class Finger {
   }
 }
 
+/**
+ * Holds a finger at (x, y) until the element's booking menu shows, as a person waits for it, then lets go: the menu
+ * stays open half a second later, over the element (not in the page's corner), with its entries.
+ */
+async function holdForMenu(page: Page, tag: string, x: number, y: number): Promise<void> {
+  const menu = page.locator(`${tag} .b-menu`);
+  const finger = await Finger.on(page);
+  await finger.down(x, y);
+  await expect(menu).toBeVisible(); // Bryntum's long press is 700 ms
+  await finger.up();
+  await page.waitForTimeout(500); // a menu that closes on its own has gone by then (it fades out in about 150 ms)
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem').first()).toBeVisible();
+  const [shown, element] = await Promise.all([menu.boundingBox(), page.locator(tag).boundingBox()]);
+  if (!shown || !element) throw new Error('no box');
+  expect(shown.y + shown.height).toBeGreaterThan(element.y); // over the element, not at the page's top
+  expect(shown.y).toBeLessThan(element.y + element.height);
+  await expect(sheet(page, tag)).toHaveCount(0);
+}
+
 /** Where a finger goes on a bar: a little into it, so a short bar is hit too. */
 async function spot(bar: Locator): Promise<{ x: number; y: number }> {
   const box = await bar.boundingBox();
@@ -103,17 +123,13 @@ test('done-when 18: a tap on an empty spot opens nothing and draws nothing', asy
   expect(await bars.count()).toBe(before);
 });
 
-test('done-when 18: holding a bar opens the booking menu', async ({ page }) => {
+test('done-when 18: holding a bar opens the booking menu, which stays open after the finger lifts', async ({
+  page,
+}) => {
   await open(page, THIS_WEEK);
   const imaging = await booking(page, 'Lab equipment', 'Cell imaging');
   const { x, y } = await spot(await shown(page, imaging, 'Microscope 1'));
-  const finger = await Finger.on(page);
-  await finger.down(x, y);
-  await page.waitForTimeout(800); // Bryntum's long press is 700 ms
-  await finger.up();
-  await expect(page.locator('os-timeline .b-menu')).toBeVisible();
-  await expect(page.locator('os-timeline .b-menu').getByRole('menuitem').first()).toBeVisible();
-  await expect(sheet(page)).toHaveCount(0);
+  await holdForMenu(page, 'os-timeline', x, y);
 });
 
 test('done-when 18: a short hold, then a move of a day, drags the bar and saves the move', async ({ page }) => {
@@ -153,6 +169,17 @@ test('done-when 18: in the calendar, a tap on an entry opens its booking in the 
   await expect(formField(form, 'description')).toHaveValue('Cell imaging');
 });
 
+test('done-when 18: in the calendar, holding an entry opens the booking menu, which stays open', async ({ page }) => {
+  await openPage(page, '/demo/calendar', 'locale=en&view=day&date=2026-12-15', 'Alice', 'os-calendar');
+  const imaging = await booking(page, 'Lab equipment', 'Cell imaging');
+  const entry = page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${imaging.id}"]`).first();
+  await expect(entry).toBeVisible();
+  await entry.scrollIntoViewIfNeeded();
+  const box = await entry.boundingBox();
+  if (!box) throw new Error('no entry');
+  await holdForMenu(page, 'os-calendar', box.x + box.width / 2, box.y + Math.min(10, box.height / 2));
+});
+
 test('done-when 18: in the list, a tap on a row opens its booking in the sheet', async ({ page }) => {
   await openPage(page, '/demo/list', 'locale=en', 'Alice', 'os-list');
   const lab = await workspaceId(page, 'Lab equipment');
@@ -164,4 +191,16 @@ test('done-when 18: in the list, a tap on a row opens its booking in the sheet',
   const form = sheetForm(page, 'os-list');
   await expect(form.locator('h2')).toBeVisible();
   await expect(formField(form, 'description')).toHaveValue('Cell imaging');
+});
+
+test('done-when 18: in the list, holding a row opens the booking menu, which stays open', async ({ page }) => {
+  await openPage(page, '/demo/list', 'locale=en', 'Alice', 'os-list');
+  const lab = await workspaceId(page, 'Lab equipment');
+  await page.goto(`/demo/list?workspace=${lab}&locale=en&from=2026-12-14&to=2026-12-27`);
+  const imaging = await booking(page, 'Lab equipment', 'Cell imaging');
+  const cell = page.locator(`os-list .b-grid-row[data-id="${imaging.id}"] .b-grid-cell`).first();
+  await expect(cell).toBeVisible();
+  const box = await cell.boundingBox();
+  if (!box) throw new Error('no row');
+  await holdForMenu(page, 'os-list', box.x + box.width / 2, box.y + box.height / 2);
 });

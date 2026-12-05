@@ -114,7 +114,7 @@ import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { isTap } from './touch';
 import { MIN_TEXT_WIDTH, utilizationHtml, utilizationPeriod } from './utilization';
-import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
+import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from './views/booking-menu';
 import { bookingTooltip, tipRecord } from './views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
@@ -293,6 +293,7 @@ export class OsTimeline extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
+    keepMenuPoint(this.#root); // menus from a held finger or the keyboard stay open (views/booking-menu.ts)
     this.#root.adoptedStyleSheets = viewSheets(parseTheme(this.getAttribute('theme')));
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';

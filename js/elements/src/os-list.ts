@@ -79,7 +79,7 @@ import { dialogTexts } from './status';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { isTap } from './touch';
-import { bookingMenuEntries, putMenuEntries } from './views/booking-menu';
+import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from './views/booking-menu';
 import { FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
@@ -181,6 +181,7 @@ export class OsList extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
+    keepMenuPoint(this.#root); // menus from a held finger or the keyboard stay open (views/booking-menu.ts)
     this.#root.adoptedStyleSheets = viewSheets(parseTheme(this.getAttribute('theme')));
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';

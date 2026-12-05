@@ -85,7 +85,7 @@ import { type StoredEvent, storeEvent } from '../store';
 import { parseTheme, showTheme } from '../theme';
 import { Toolbar } from '../toolbar';
 import { isTap } from '../touch'; // under it, without a `view`, the calendar starts as the agenda (§11.1)
-import { bookingMenuEntries, putMenuEntries } from '../views/booking-menu';
+import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from '../views/booking-menu';
 import { bookingTooltip, tipRecord } from '../views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
 import { FormSheet, type SheetHost } from '../views/form-sheet';
@@ -172,6 +172,7 @@ export class OsCalendar extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
+    keepMenuPoint(this.#root); // menus from a held finger or the keyboard stay open (views/booking-menu.ts)
     this.#root.adoptedStyleSheets = calendarSheets(parseTheme(this.getAttribute('theme')));
     this.#container = this.ownerDocument.createElement('div');
     this.#container.className = 'os-root';

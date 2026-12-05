@@ -606,6 +606,22 @@ tree row would change the tree that drops and filters work on). It uses only wha
   root. Bryntum sets its touch listeners on every document root (the shadow root and the page). A probe right after
   other touches once saw neither the menu nor the drag, and a fresh page saw both: tests start each gesture on a quiet
   page.
+- **A menu from a held finger or the keyboard closed as it opened, in a shadow root** (found by a CI flake after M5
+  part F; the keyboard by its review). Bryntum dispatches a `contextmenu` of its own from script: for a finger held
+  700 ms, from a timer, and for Space or Shift+F10 on a focused booking. `ContextMenuBase.showContextMenu` awaits
+  `processItems`, which resumes only after the dispatch has ended, and then `menu.showBy({ target: domEvent })` aligns
+  to the event: `Widget.alignTo` → `getEventTarget` reads `offsetX`/`offsetY`. The browser works those out when first
+  read, against the event's target, and the event isn't composed, so its target in a shadow tree is cleared at the end
+  of the dispatch (DOM standard). They then come out as `clientX`/`clientY` (Firefox: `pageX`/`pageY`). The point lies
+  outside the booking: if it's outside the view, `DomHelper.isInView` answers false and `alignTo` hides the menu at
+  once (it shows at (0, 0) and fades out); if not, the menu shows far from the booking. Chromium and WebKit keep values
+  read during the dispatch and Firefox doesn't, so a capture listener on the shadow root works both out while the event
+  is on its way and pins them to the event with `Object.defineProperties`, for events that aren't `isTrusted`
+  (`keepMenuPoint`, `views/booking-menu.ts`, used by the timeline, the calendar and the list). A right click and the
+  menu key aren't affected: the browser dispatches those, so the await resumes during the dispatch. A test that checks
+  the menu right after the finger lifts or the key is pressed passes anyway (it fades for about 150 ms): check it half
+  a second later (`touch.spec.ts`, `menu-keys.spec.ts`). Only Chromium was run (CI runs Chromium); Firefox's behavior
+  is from the review's probe.
 - **Themes.** `svalbard-light.css` and `svalbard-dark.css` set fixed colors and `--b-widget-color-scheme` (`light`,
   `dark`). `svalbard.css` uses `light-dark()` pairs and doesn't set it, and `.b-widget` takes `color-scheme:
   var(--b-widget-color-scheme)`. So with `svalbard.css` alone a widget inherits the page's `color-scheme` (`normal`
