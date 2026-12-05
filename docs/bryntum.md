@@ -384,6 +384,34 @@ to drive:
 - **Not under happy-dom:** constructing a widget there throws (`Right-hand side of 'instanceof' is not an object`).
   The form's logic is therefore a headless model tested in Node, and its widgets are tested in Chromium.
 
+**Filtering a tree store** (M5 part C, the filter). `store.filter({ id, filterBy })` on the resource store, a tree:
+
+- `filterBy` is asked for every node, group rows too. A node shows when it matches or when any node below it does,
+  so a match keeps its path and a group whose rows all fail goes. Our group rows answer false and live by their rows.
+- `reapplyFilterOnAdd` and `reapplyFilterOnUpdate` (off by default) make an added record, an updated one and a new
+  `data` load refilter; without them only `store.filter()` (no arguments) reapplies. A row filter that reads the
+  row's bookings needs that call after the bookings change, since those changes are the event store's.
+- **During a drag** the event store doesn't change: nothing until the drop's finalize, and nothing for an aborted
+  drag. A filter therefore applies after the drop, once the server answered.
+
+**The day and year views.** `hourAndDay` gives 24 hour ticks for a day's span. For a year we build our own preset:
+
+```ts
+{ id: 'os-year', tickWidth: 3, mainHeaderLevel: 0, shiftUnit: 'year', shiftIncrement: 1,
+  timeResolution: { unit: 'day', increment: 1 },
+  headers: [{ unit: 'month', dateFormat: 'MMM YYYY' }, { unit: 'week', dateFormat: 'WW' }, { unit: 'day', dateFormat: '' }] }
+```
+
+- **The lowest header row sets the tick**: with weeks at the bottom the ticks are weeks, whatever `timeResolution`
+  says. Day ticks need a day row (`b-lowest`), which we keep empty.
+- **The span is rounded to the main header row's unit** (`mainHeaderLevel`, by default the middle row): with weeks
+  main, a year from January 1 starts on the Sunday before. With the month row main it's January 1 to January 1,
+  365 ticks.
+- **Ticks narrower than the view stretch** to fill it (3 px asked, 3.09 px drawn on a 1,145 px axis); wider ones
+  scroll (`tickSize = 10` gave a 3,710 px scroll width).
+- **`infiniteScroll` can change on a live scheduler.** With it on, `setTimeSpan` widens the span to a buffer of
+  years (4,207 days asked for one year); off, the span is the one set. Switching back on and to `dayAndWeek` works.
+
 **Not used:** `CrudManager` and `ProjectModel`'s load/sync protocol. Our REST API is the only contract
 (`CLAUDE.md` §4.7).
 
@@ -419,3 +447,4 @@ to drive:
 | 2026-12-04 | 8.0.2 | M4 part C: plugin items added in the event menu's `processItems` (a string `text` encoded by `MenuItem`; no separator line above the first visible item); a second line on bars; plugin lines in the tooltip; `refreshRows()` after the registry changes; the toolbar above the scheduler | Read in the 8.0.2 sources and CSS (`MenuItem`, `.b-sch-event-content`, `.b-separator`); Playwright against the demo host, headless Chromium, with screenshots | **All pass.** Found: the bar's content is a flex row, so a second line needs a column of its own; the toolbar's column goes inside the shadow root, since a page's `display` on the element wins over `:host`; the column needs `min-width: 0`, or under `grid` and `flex` it grows to the rows' inline width (12,800 px, infinite scroll), found by CI |
 | 2026-12-05 | 8.0.2 | M5 spike: Core widgets (`DateField`, `TimeField`, a multi-select `Combo`, `NumberField`, `Checkbox`, `TextAreaField`) in a custom element's shadow root inside a modal `<dialog>` in another shadow root; 50 fields added and destroyed; the same widgets under happy-dom | Throwaway page, headless Chromium (Playwright 1.65); a throwaway Vitest file | **All pass in Chromium**: the picker and the list open in a `.b-float-root` inside the form's shadow root, above the dialog, and take clicks; Escape closes the picker, not the dialog; the widget count is unchanged after the 50 fields. **Under happy-dom widgets can't be built** |
 | 2026-12-05 | 8.0.2 | M5 part A: `eventEdit: false` with drawing and double clicks opening our form from `eventAutoCreated`, our Edit menu item, the provisional event removed on close; `DateField` and `TimeField` in the form (labels, steps, read-only) | Playwright against the demo host and the end-to-end suite, headless Chromium | **All pass.** Found: a `DateField` drops attributes set on its input when its value changes (we use `ariaLabel`); a removed bar fades for ~200 ms and takes no drag meanwhile; a double click's start is floored to the resolution |
+| 2026-12-05 | 8.0.2 | M5 part C spike: a tree store's `filterBy` with matches deep in it; `reapplyFilterOnAdd`/`reapplyFilterOnUpdate` on add, update and a data load; the event store during a drag and an aborted drag; a year preset with week and day bottom rows, `mainHeaderLevel`, tick widths of 3 and 10 px; `hourAndDay` for a day; `infiniteScroll` switched off and on at runtime | A throwaway Vitest file under happy-dom (stores only, with a `matchMedia` stub); Playwright against the demo host through `globalThis.bryntum.query`, headless Chromium | **All as above.** Ancestors of a match stay; the flags reapply on add, update and load; no store change mid-drag; the year needs a day row and `mainHeaderLevel: 0` for 365 day ticks from January 1 |
