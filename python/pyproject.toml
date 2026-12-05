@@ -9,7 +9,7 @@ open-scheduler = { workspace = true }
 name = "open-scheduler-workspace"
 version = "0"
 requires-python = ">=3.11"
-dependencies = ["open-scheduler[postgres]"]
+dependencies = ["open-scheduler[postgres,jwt]"]
 
 [tool.uv]
 package = false

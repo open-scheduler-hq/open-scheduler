@@ -11,10 +11,11 @@ from packaging.version import Version
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
-def floor(name: str) -> Version:
-    """The lowest version of `name` that the library's dependencies allow."""
-    declared = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["dependencies"]
-    [requirement] = [Requirement(text) for text in declared if Requirement(text).name == name]
+def floor(name: str, *, extra: str | None = None) -> Version:
+    """The lowest version of `name` that the library's dependencies (or those of its `extra`) allow."""
+    project = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]
+    declared = project["dependencies"] if extra is None else project["optional-dependencies"][extra]
+    [requirement] = [Requirement(text) for text in declared if Requirement(text).name.lower() == name]
     [lowest] = [Version(spec.version) for spec in requirement.specifier if spec.operator == ">="]
     return lowest
 
@@ -22,3 +23,9 @@ def floor(name: str) -> Version:
 def test_fastapi_floor_has_what_plugin_routes_use() -> None:
     """`fastapi.routing.iter_route_contexts`, which walks routers included into a plugin's, came with FastAPI 0.138."""
     assert floor("fastapi") >= Version("0.138")
+
+
+def test_pyjwt_floor_checks_the_issuer_exactly() -> None:
+    """PyJWT 2.10.0 compares `iss` with the expected issuer as a substring (`"acm"` passes for `"acme"`); 2.10.1 fixed
+    it (review of the M6 part A plan, C1). The library also compares the issuer itself."""
+    assert floor("pyjwt", extra="jwt") >= Version("2.10.1")

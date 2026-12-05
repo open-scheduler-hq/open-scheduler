@@ -28,6 +28,9 @@ dependencies = [
 [project.optional-dependencies]
 # psycopg is LGPL-3.0: an optional extra that users install themselves, never vendored.
 postgres = ["psycopg[binary]>=3.2"]
+# Bearer JWTs for open_scheduler.identity (M6). PyJWT is MIT; cryptography is Apache-2.0 or BSD. 2.10.0 compares the
+# issuer as a substring, so the floor is 2.10.1.
+jwt = ["PyJWT[crypto]>=2.10.1"]
 
 [project.scripts]
 open-scheduler = "open_scheduler.cli:main"
