@@ -1,8 +1,8 @@
 # A release (M6 spec §4.2; part B plan, decisions 22–23). On a tag v<version>: checks that every Python and TypeScript
 # package has that version and that CI passed for the tagged commit, builds the engine's image for linux/amd64 and
 # linux/arm64, pushes it to GHCR as <version> (and as latest unless it's a pre-release), attests its build
-# provenance, and makes the GitHub release with openapi.json attached. Run by hand, it's a dry run: it checks that
-# every package has one version and builds both architectures, pushing and releasing nothing. Nothing publishes to
+# provenance, and makes the GitHub release with openapi.json attached. Run by hand, it's a dry run, even on a tag: it
+# checks that every package has one version and builds both architectures, pushing and releasing nothing. Nothing publishes to
 # PyPI or npm (spec decision 10). Actions are pinned to commit SHAs, with the release they belong to in a comment.
 name: Release
 
@@ -46,7 +46,7 @@ jobs:
         id: check
         working-directory: python
         env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           if [ -n "$TAG" ]; then
             uv run python ../scripts/check-release-tag.py "$TAG" >> "$GITHUB_OUTPUT"
@@ -54,7 +54,7 @@ jobs:
             uv run python ../scripts/check-release-tag.py --same-version >> "$GITHUB_OUTPUT"
           fi
       - name: CI passed for the tagged commit
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
@@ -83,7 +83,7 @@ jobs:
 
   publish:
     name: Publish
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60

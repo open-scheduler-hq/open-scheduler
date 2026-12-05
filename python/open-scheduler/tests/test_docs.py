@@ -318,5 +318,6 @@ def test_the_guide_tells_engine_operators_what_the_m6_spec_asks_it_to() -> None:
         "since only `serve` ends them at once",  # decision 7
         "`read_settings(environ, own_keys=True)`",  # a host's own key ring
         "a function given the engine's\n`Database`",  # the hooks' factory
+        "`read_settings(environ, own_hooks=True)`",  # the M6 part B review: own hooks need no JWT variables
     ):
         assert words in engine, words

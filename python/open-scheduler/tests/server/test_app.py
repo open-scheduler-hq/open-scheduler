@@ -18,6 +18,8 @@ import open_scheduler.storage.db as storage_db
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.identity import JwtHooks, KeyCandidate, KnownUsers
 from open_scheduler.server.app import check_server, create_server, server_state
+from open_scheduler.server.database import prepare_database
+from open_scheduler.server.settings import SettingsError, describe, read_settings
 from open_scheduler.storage import Database
 
 from .conftest import Keys, P, bearer, engine, pem, settings_of, token
@@ -218,13 +220,39 @@ def test_the_hosts_hooks_replace_the_token_hooks_and_no_key_ring_is_built(
         assert client.get("/v1/me", headers={"X-User": "bob"}).json()["user"]["id"] == "bob"
 
 
+def test_with_hooks_of_its_own_a_host_needs_no_identity_settings(tmp_path: Path) -> None:
+    """`read_settings(environ, own_hooks=True)`: the host's hooks check the users, so no JWT variable is needed, and
+    one given (or another of the token hooks', as ROLE_MAP) is refused rather than ignored; settings read so need the
+    hooks (the M6 part B review: the guide's own-hooks path asked for a JWT issuer and audience it never used)."""
+    environ = {P + "DATABASE_URL": f"sqlite:///{tmp_path / 'host.db'}", P + "RUN_JOBS": "false"}
+    read = read_settings(environ, own_hooks=True)
+    assert read.settings.jwt is None
+    assert "issuer=None" in repr(read.settings)
+    assert not [name for name, _ in describe(read.settings) if name.startswith(P + "JWT_")]
+    app = create_server(read.settings, hooks=HeaderHooks())
+    state = server_state(app)
+    prepare_database(state.database, state.migrations, migrate=True)
+    with TestClient(app) as client:
+        assert client.get("/v1/me", headers={"X-User": "bob"}).json()["user"]["id"] == "bob"
+    with pytest.raises(ValueError, match=r"own_hooks=True"):
+        create_server(read.settings)
+    given = {P + "JWT_ISSUER": "https://idp.example.com", P + "ROLE_MAP": '{"*": "member"}', P + "TENANT": "acme"}
+    with pytest.raises(SettingsError) as refused:
+        read_settings(environ | given, own_hooks=True)
+    assert {problem.split(":")[0] for problem in refused.value.problems} == set(given)
+    assert all("the host's own hooks" in problem for problem in refused.value.problems)
+    with pytest.raises(ValueError, match=r"own_keys"):
+        read_settings(environ, own_hooks=True, own_keys=True)
+
+
 def test_a_hooks_factory_gets_the_engines_database(minimal: dict[str, str], keys: Keys) -> None:
     given: list[Database] = []
-    settings = settings_of(minimal)
+    token_settings = settings_of(minimal).jwt
+    assert token_settings is not None
 
     def factory(database: Database) -> JwtHooks:
         given.append(database)
-        return JwtHooks(settings.jwt, users=KnownUsers(database))
+        return JwtHooks(token_settings, users=KnownUsers(database))
 
     app = engine(minimal, hooks=factory)
     state = server_state(app)

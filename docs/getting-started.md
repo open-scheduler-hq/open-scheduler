@@ -2675,8 +2675,10 @@ with TestClient(engine_app) as engine_client:
 ```
 
 `create_server(settings, hooks=...)` takes hooks of your own instead of `JwtHooks`, or a function given the engine's
-`Database` that makes them, for hooks that read it; `keys=` takes a key ring of your own, with settings read by
-`read_settings(environ, own_keys=True)`, which then need no key variable; `plugins=` adds plugin objects.
+`Database` that makes them, for hooks that read it. Read their settings with `read_settings(environ, own_hooks=True)`:
+then no `JWT_*`, `TENANT`, `ROLE_MAP` or `KNOWN_USERS*` variable is needed, and one that's set is refused rather than
+ignored. `keys=` takes a key ring of your own, with settings read by `read_settings(environ, own_keys=True)`, which
+then need no key variable; `plugins=` adds plugin objects.
 
 ## The REST API
 

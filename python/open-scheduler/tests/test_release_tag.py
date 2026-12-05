@@ -120,3 +120,17 @@ def set_version(path: Path, version: str) -> None:
     index = next(i for i, line in enumerate(lines) if line.startswith("version = "))
     lines[index] = f'version = "{version}"'
     path.write_text("\n".join(lines) + "\n")
+
+
+def test_a_run_by_hand_publishes_nothing_even_on_a_tag() -> None:
+    """Spec §4.2: a run by hand is a dry run. Started on a tag (`gh workflow run release.yml --ref v0.1.0`, or a tag
+    picked in GitHub's form), `github.ref_type` is `tag` too, so every step that treats the run as a release must ask
+    how it started (the M6 part B review)."""
+    workflow = (REPO / ".github" / "workflows" / "release.yml").read_text()
+    publish = workflow[workflow.index("\n  publish:\n") :]
+    assert "\n    if: github.event_name == 'push' && github.ref_type == 'tag'\n" in publish
+    build = workflow[workflow.index("\n  build:\n") : workflow.index("\n  publish:\n")]
+    assert "TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}" in build
+    assert "\n        if: github.event_name == 'push' && github.ref_type == 'tag'\n" in build  # CI passed for it
+    conditions = [line.strip() for line in workflow.splitlines() if "github.ref_type == 'tag'" in line]
+    assert conditions and all("github.event_name == 'push'" in line for line in conditions), conditions

@@ -76,6 +76,14 @@ _NAMES: Final = (
     "KNOWN_USERS",
     "KNOWN_USER_MAX_AGE",
 )
+# The token hooks' settings: hooks of the host's own (`own_hooks`) leave them out.
+_IDENTITY: Final = (
+    *(name for name in _NAMES if name.startswith("JWT_")),
+    "TENANT",
+    "ROLE_MAP",
+    "KNOWN_USERS",
+    "KNOWN_USER_MAX_AGE",
+)
 KNOWN: Final = frozenset({PREFIX + name for name in _NAMES} | {f"{PREFIX}{name}_FILE" for name in _SECRETS})
 
 # Kubernetes' service links (decision 11): for a Service named open-scheduler, every pod gets these.
@@ -121,7 +129,7 @@ class EngineSettings:
     """What the engine runs with (spec §3.2). Read it with `read_settings`; its `repr` masks the secrets."""
 
     database_url: str
-    jwt: JwtSettings
+    jwt: JwtSettings | None  # None: read for hooks of the host's own (`read_settings(..., own_hooks=True)`)
     host: str = "127.0.0.1"
     port: int = 8080
     public_url: str | None = None
@@ -148,7 +156,8 @@ class EngineSettings:
     def __repr__(self) -> str:
         return (
             f"EngineSettings(database_url={masked_url(self.database_url)!r}, host={self.host!r}, port={self.port}, "
-            f"public_url={self.public_url!r}, issuer={self.jwt.issuer!r}, keys={self.jwt.key_source!r})"
+            f"public_url={self.public_url!r}, issuer={self.jwt.issuer if self.jwt else None!r}, "
+            f"keys={self.jwt.key_source if self.jwt else None!r})"
         )
 
 
@@ -369,10 +378,14 @@ def _names(environ: Mapping[str, str]) -> tuple[list[str], list[str]]:
     return problems, warnings
 
 
-def read_settings(environ: Mapping[str, str], *, own_keys: bool = False) -> SettingsRead:
+def read_settings(environ: Mapping[str, str], *, own_keys: bool = False, own_hooks: bool = False) -> SettingsRead:
     """The engine's settings from `environ`, and warnings about names it doesn't know; `SettingsError` with every
     problem when one is wrong. `own_keys`: the host checks tokens with a key ring of its own (`create_server(...,
-    keys=...)`), so no key variable is read and `OPEN_SCHEDULER_JWT_ALGORITHMS` is required."""
+    keys=...)`), so no key variable is read and `OPEN_SCHEDULER_JWT_ALGORITHMS` is required. `own_hooks`: the host's
+    own hooks check the users (`create_server(..., hooks=...)`), so the token hooks' settings (`JWT_*`, `TENANT`,
+    `ROLE_MAP`, `KNOWN_USERS`, `KNOWN_USER_MAX_AGE`) are neither needed nor allowed, and `jwt` is None."""
+    if own_keys and own_hooks:
+        raise ValueError("own_keys is for the token hooks' key ring, which hooks of the host's own (own_hooks) replace")
     problems, warnings = _names(environ)
     read = _Reader(environ)
     url = None
@@ -404,7 +417,11 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False) -> Sett
     elif root is not None and public is not None and root.rstrip("/") != path:
         read.fail("ROOT_PATH", f"with {PREFIX}PUBLIC_URL, leave it out or give the URL's path, {path or '/'}")
     root_path = path if public is not None else (root or "").rstrip("/")
-    jwt = _jwt(read, own_keys)
+    jwt = None if own_hooks else _jwt(read, own_keys)
+    if own_hooks:
+        for name in _IDENTITY:
+            if environ.get(PREFIX + name) or (name in _SECRETS and environ.get(f"{PREFIX}{name}_FILE")):
+                read.fail(name, "the host's own hooks check the users: leave it out")
     options: dict[str, Any] = dict(
         host=read.text("HOST") or "127.0.0.1",
         port=read.parsed("PORT", _port, 8080),
@@ -425,14 +442,17 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False) -> Sett
         webhook_timeout=read.parsed("WEBHOOK_TIMEOUT", parse_webhook_timeout, _TIMEOUT),
         webhooks_allow_private_networks=read.flag("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", False),
         stream_max_age=read.parsed("STREAM_MAX_AGE", lambda t: duration(t, units="smh"), timedelta(minutes=15)),
-        role_map=read.parsed("ROLE_MAP", _role_map, None),
-        known_users=read.flag("KNOWN_USERS", True),
-        known_user_max_age=read.parsed(
-            "KNOWN_USER_MAX_AGE", lambda t: duration(t, units="d", zero=True) or None, timedelta(days=90)
-        ),
     )
+    if not own_hooks:
+        options |= dict(
+            role_map=read.parsed("ROLE_MAP", _role_map, None),
+            known_users=read.flag("KNOWN_USERS", True),
+            known_user_max_age=read.parsed(
+                "KNOWN_USER_MAX_AGE", lambda t: duration(t, units="d", zero=True) or None, timedelta(days=90)
+            ),
+        )
     problems.extend(read.problems)
-    if problems or url is None or jwt is None:  # jwt and url are None only with a problem listed
+    if problems or url is None or (jwt is None and not own_hooks):  # None only with a problem listed
         raise SettingsError(problems)
     return SettingsRead(EngineSettings(database_url=url, jwt=jwt, **options), warnings)
 
@@ -488,17 +508,22 @@ def _jwt(read: _Reader, own_keys: bool) -> JwtSettings | None:
 # --- what --check prints ----------------------------------------------------------------------------------------------
 
 
+_USER_AND_PASSWORD: Final = re.compile(r"([^:/]*):(.*)@", re.DOTALL)  # greedy: up to the last @, as SQLAlchemy's
+
+
 def masked_url(url: str) -> str:
     """`url` with its password, in the user info or as a query parameter, as `***`. Works on the text, so that a URL
-    with an unencoded `@` in its password still shows none of it."""
+    with an unencoded `@` in its password still shows none of it. The password ends where SQLAlchemy ends it: after a
+    user without `:` or `/`, everything up to the last `@`, so a `/`, `?` or `#` in it (base64 passwords hold `/`) is
+    masked too."""
     scheme, separator, rest = url.partition("://")
     if not separator:
         return "***"
+    user_info = ""
+    if found := _USER_AND_PASSWORD.match(rest):
+        user_info, rest = f"{found.group(1)}:***@", rest[found.end() :]
     end = next((i for i, character in enumerate(rest) if character in "/?"), len(rest))
-    authority, tail = rest[:end], rest[end:]
-    user, at, host = authority.rpartition("@")
-    if at and ":" in user:
-        authority = f"{user.split(':', 1)[0]}:***@{host}"
+    authority, tail = user_info + rest[:end], rest[end:]
     path, question, query = tail.partition("?")
     if question:
         pairs = parse_qsl(query, keep_blank_values=True)
@@ -543,7 +568,11 @@ def _flagged(on: bool) -> str:
 
 def describe(settings: EngineSettings) -> list[tuple[str, str]]:
     """Each setting's variable and its value as `open-scheduler serve --check` prints it, secrets as `***`."""
-    jwt = settings.jwt
+    shown = _engine_lines(settings) + (_identity_lines(settings, settings.jwt) if settings.jwt else [])
+    return [(PREFIX + name, text) for name, text in shown]
+
+
+def _identity_lines(settings: EngineSettings, jwt: JwtSettings) -> list[tuple[str, str]]:
     keys = {
         "jwks": ("JWT_JWKS_URL", jwt.jwks_url or ""),
         "pem": ("JWT_PUBLIC_KEYS", _fingerprints("\n".join(jwt.public_keys))),
@@ -552,7 +581,27 @@ def describe(settings: EngineSettings) -> list[tuple[str, str]]:
         "discovery": ("JWT_JWKS_URL", f"(none: the keys come from {jwt.issuer}'s discovery document)"),
     }[jwt.key_source]
     tenant = ("JWT_TENANT_CLAIM", jwt.tenant_claim) if jwt.tenant_claim else ("TENANT", jwt.fixed_tenant or "")
-    shown: list[tuple[str, str]] = [
+    return [
+        ("JWT_ISSUER", jwt.issuer),
+        ("JWT_AUDIENCE", _listed(jwt.audience, "(any)")),
+        ("JWT_ANY_AUDIENCE", _flagged(jwt.any_audience)),
+        ("JWT_REQUIRED_CLAIMS", json.dumps(dict(jwt.required_claims)) if jwt.required_claims else "(none)"),
+        keys,
+        ("JWT_JWKS_ALLOW_HTTP", _flagged(jwt.jwks_allow_http)),
+        ("JWT_ALGORITHMS", ", ".join(sorted(jwt.allowed_algorithms))),
+        ("JWT_LEEWAY", _span(jwt.leeway)),
+        ("JWT_USER_CLAIM", jwt.user_claim),
+        ("JWT_NAME_CLAIMS", ", ".join(jwt.name_claims)),
+        ("JWT_GROUPS_CLAIM", jwt.groups_claim),
+        tenant,
+        ("ROLE_MAP", json.dumps(dict(settings.role_map)) if settings.role_map else "(none)"),
+        ("KNOWN_USERS", _flagged(settings.known_users)),
+        ("KNOWN_USER_MAX_AGE", _span(settings.known_user_max_age)),
+    ]
+
+
+def _engine_lines(settings: EngineSettings) -> list[tuple[str, str]]:
+    return [
         ("DATABASE_URL", masked_url(settings.database_url)),
         ("HOST", settings.host),
         ("PORT", str(settings.port)),
@@ -573,20 +622,4 @@ def describe(settings: EngineSettings) -> list[tuple[str, str]]:
         ("WEBHOOK_TIMEOUT", settings.webhook_timeout.text),
         ("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", _flagged(settings.webhooks_allow_private_networks)),
         ("STREAM_MAX_AGE", _span(settings.stream_max_age)),
-        ("JWT_ISSUER", jwt.issuer),
-        ("JWT_AUDIENCE", _listed(jwt.audience, "(any)")),
-        ("JWT_ANY_AUDIENCE", _flagged(jwt.any_audience)),
-        ("JWT_REQUIRED_CLAIMS", json.dumps(dict(jwt.required_claims)) if jwt.required_claims else "(none)"),
-        keys,
-        ("JWT_JWKS_ALLOW_HTTP", _flagged(jwt.jwks_allow_http)),
-        ("JWT_ALGORITHMS", ", ".join(sorted(jwt.allowed_algorithms))),
-        ("JWT_LEEWAY", _span(jwt.leeway)),
-        ("JWT_USER_CLAIM", jwt.user_claim),
-        ("JWT_NAME_CLAIMS", ", ".join(jwt.name_claims)),
-        ("JWT_GROUPS_CLAIM", jwt.groups_claim),
-        tenant,
-        ("ROLE_MAP", json.dumps(dict(settings.role_map)) if settings.role_map else "(none)"),
-        ("KNOWN_USERS", _flagged(settings.known_users)),
-        ("KNOWN_USER_MAX_AGE", _span(settings.known_user_max_age)),
     ]
-    return [(PREFIX + name, text) for name, text in shown]

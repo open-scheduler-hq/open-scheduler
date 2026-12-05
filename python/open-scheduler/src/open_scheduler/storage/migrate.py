@@ -123,6 +123,9 @@ def migration_connection(engine: Engine) -> Generator[Connection]:
     SQLite rebuilds a table to change its constraints, and dropping the old table fails while foreign keys are on and
     other rows point at it. So on SQLite they're off while the migration runs (the setting can only change outside a
     transaction); if they were on, every foreign key is checked before the commit, and they're on again afterwards.
+    Python's sqlite3 opens transactions only for DML, so each CREATE TABLE would commit at once and a failure or a stop
+    halfway would leave tables without their version row; an explicit BEGIN IMMEDIATE holds the DDL too, and takes
+    the write lock, so the whole history commits or none of it.
     """
     with engine.connect() as connection:
         if engine.dialect.name != "sqlite":
@@ -137,11 +140,14 @@ def migration_connection(engine: Engine) -> Generator[Connection]:
                 raise RuntimeError("can't turn off SQLite foreign keys to migrate: the connection is in a transaction")
         try:
             with connection.begin():
+                if not dbapi.in_transaction:
+                    dbapi.execute("BEGIN IMMEDIATE")
                 yield connection
                 if was_on and (broken := connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()):
                     raise RuntimeError(f"the migration left foreign keys that point nowhere: {broken[:5]}")
         finally:
-            if was_on:
+            # A KeyboardInterrupt makes SQLAlchemy invalidate the connection, closing it (and so rolling back).
+            if was_on and not connection.invalidated:
                 dbapi.execute("PRAGMA foreign_keys = ON")
 
 

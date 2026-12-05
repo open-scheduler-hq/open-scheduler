@@ -8,11 +8,18 @@ from pathlib import Path
 import pytest
 
 from open_scheduler.env import Retention, Timeout
+from open_scheduler.identity import JwtSettings
 from open_scheduler.server.settings import EngineSettings, SettingsError, describe, read_settings
 
 from .conftest import AUDIENCE, ISSUER, Keys, pem
 
 P = "OPEN_SCHEDULER_"
+
+
+def token_settings(found: EngineSettings) -> JwtSettings:
+    """The token hooks' settings, which every read here has (`own_hooks` leaves them out)."""
+    assert found.jwt is not None
+    return found.jwt
 
 
 def settings(environ: dict[str, str], **given: str) -> EngineSettings:
@@ -44,7 +51,7 @@ def test_the_least_environment_gives_the_specs_defaults(minimal: dict[str, str],
     assert found.webhooks_allow_private_networks is False
     assert found.stream_max_age == timedelta(minutes=15)
     assert (found.role_map, found.known_users, found.known_user_max_age) == (None, True, timedelta(days=90))
-    jwt = found.jwt
+    jwt = token_settings(found)
     assert (jwt.issuer, jwt.audience, jwt.key_source, jwt.leeway) == (ISSUER, (AUDIENCE,), "pem", timedelta(seconds=30))
     assert (jwt.user_claim, jwt.name_claims, jwt.groups_claim) == ("sub", ("name", "preferred_username"), "groups")
     assert (jwt.fixed_tenant, jwt.custom_keys) == ("default", False)
@@ -92,7 +99,7 @@ def test_every_setting_is_read(minimal: dict[str, str], tmp_path: Path) -> None:
     assert found.event_retention.delta == timedelta(days=7)
     assert found.webhook_timeout.delta == timedelta(seconds=2.5)
     assert (found.webhooks_allow_private_networks, found.stream_max_age) == (True, timedelta(minutes=5))
-    jwt = found.jwt
+    jwt = token_settings(found)
     assert (jwt.leeway, jwt.user_claim, jwt.name_claims) == (timedelta(0), "oid", ("name",))
     assert (jwt.groups_claim, jwt.tenant_claim, dict(jwt.required_claims)) == (
         "realm_access.roles",
@@ -227,10 +234,10 @@ def test_secrets_and_keys_may_come_from_files(minimal: dict[str, str], keys: Key
     both.write_text(pem(keys.rsa) + pem(keys.p256), encoding="utf-8")
     environ = {k: v for k, v in minimal.items() if k != P + "JWT_PUBLIC_KEYS"}
     found = settings(environ, JWT_PUBLIC_KEYS_FILE=str(both))
-    assert found.jwt.public_keys == ((pem(keys.rsa) + pem(keys.p256)).rstrip("\n"),)
+    assert token_settings(found).public_keys == ((pem(keys.rsa) + pem(keys.p256)).rstrip("\n"),)
     secret = tmp_path / "secret"
     secret.write_text("s" * 32 + "\n", encoding="utf-8")
-    assert settings(environ, JWT_SECRET_FILE=str(secret)).jwt.secret == "s" * 32
+    assert token_settings(settings(environ, JWT_SECRET_FILE=str(secret))).secret == "s" * 32
     [problem] = problems(environ, JWT_SECRET_FILE=str(tmp_path / "missing"))
     assert problem.startswith("OPEN_SCHEDULER_JWT_SECRET_FILE: there is no file")
 
@@ -241,7 +248,7 @@ def test_secrets_and_keys_may_come_from_files(minimal: dict[str, str], keys: Key
 def test_own_keys_need_algorithms_and_no_key_variable(minimal: dict[str, str]) -> None:
     environ = {k: v for k, v in minimal.items() if k != P + "JWT_PUBLIC_KEYS"}
     found = read_settings({**environ, P + "JWT_ALGORITHMS": "HS256", P + "JWT_ISSUER": "acme"}, own_keys=True)
-    assert (found.settings.jwt.custom_keys, found.settings.jwt.key_source) == (True, "custom")
+    assert (token_settings(found.settings).custom_keys, token_settings(found.settings).key_source) == (True, "custom")
     with pytest.raises(SettingsError) as raised:
         read_settings(environ, own_keys=True)
     assert raised.value.problems == [
@@ -260,7 +267,7 @@ def test_own_keys_need_algorithms_and_no_key_variable(minimal: dict[str, str]) -
 
 def test_a_secrets_algorithms_follow_its_length(minimal: dict[str, str]) -> None:
     environ = {k: v for k, v in minimal.items() if k != P + "JWT_PUBLIC_KEYS"}
-    assert settings(environ, JWT_SECRET="s" * 32).jwt.allowed_algorithms == {"HS256"}
+    assert token_settings(settings(environ, JWT_SECRET="s" * 32)).allowed_algorithms == {"HS256"}
     assert problems(environ, JWT_SECRET="s" * 32, JWT_ALGORITHMS="HS512") == [
         "OPEN_SCHEDULER_JWT_ALGORITHMS: HS512 needs a secret of at least 64 bytes"
     ]
@@ -268,7 +275,7 @@ def test_a_secrets_algorithms_follow_its_length(minimal: dict[str, str]) -> None
 
 def test_one_audience_or_algorithm_is_one_item(minimal: dict[str, str]) -> None:
     found = settings(minimal, JWT_AUDIENCE="api", JWT_ALGORITHMS="RS256")
-    assert (found.jwt.audience, found.jwt.algorithms) == (("api",), ("RS256",))
+    assert (token_settings(found).audience, token_settings(found).algorithms) == (("api",), ("RS256",))
 
 
 # --- the public URL (decision 6) --------------------------------------------------------------------------------------
@@ -316,7 +323,9 @@ def test_a_cors_origin_with_a_path_or_without_a_scheme_is_a_problem(minimal: dic
 # --- --check's view ---------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("password", ["hunter2", "p%40ss:w0rd", "p%40ss"])
+# A base64 password (`openssl rand -base64`) may hold `/`, `+` and `=`; SQLAlchemy reads `/`, `?` and `#` in it as
+# the password's too (the M6 part B review).
+@pytest.mark.parametrize("password", ["hunter2", "p%40ss:w0rd", "p%40ss", "Zm9v/YmFy+x==", "a?b#c/d"])
 def test_describe_masks_every_secret_and_repr_holds_none(minimal: dict[str, str], keys: Keys, password: str) -> None:
     url = f"postgresql+psycopg://scheduler:{password}@db.example.com/scheduler?sslpassword=hunter3&password=hunter4"
     environ = {k: v for k, v in minimal.items() if k != P + "JWT_PUBLIC_KEYS"}

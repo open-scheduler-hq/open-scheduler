@@ -1,7 +1,8 @@
 """Migrations: our own history and table prefix, living next to a host's tables (spec §4.2)."""
 
+import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import Column, Integer, MetaData, String, Table, UniqueConstraint, inspect, text
+from sqlalchemy import Column, Integer, MetaData, String, Table, UniqueConstraint, event, inspect, text
 from sqlalchemy.engine import Engine
 
 from open_scheduler.plugins import Plugins
@@ -28,6 +29,32 @@ def test_migrate_creates_exactly_the_models(empty_engine: Engine) -> None:
 
 def test_migrate_is_idempotent(empty_engine: Engine) -> None:
     migrate(empty_engine)
+    migrate(empty_engine)
+    assert schema_diff(empty_engine) == []
+
+
+@pytest.mark.parametrize("stop", [RuntimeError("a revision failed"), KeyboardInterrupt()], ids=["error", "interrupt"])
+def test_a_migration_stopped_halfway_leaves_the_database_as_it_was(empty_engine: Engine, stop: BaseException) -> None:
+    """A revision that fails, or a stop (`serve` turns SIGTERM into KeyboardInterrupt), part way through the core's
+    history rolls all of it back, on SQLite too, whose driver would otherwise commit each CREATE TABLE at once: the
+    next start migrates from scratch instead of failing on a table that exists (the M6 part B review)."""
+    created = 0
+
+    def fail_at_the_fifth_table(*args: object) -> None:
+        nonlocal created
+        if str(args[2]).lstrip().upper().startswith("CREATE TABLE"):  # (connection, cursor, statement, ...)
+            created += 1
+            if created == 5:
+                raise stop
+
+    event.listen(empty_engine, "before_cursor_execute", fail_at_the_fifth_table)
+    try:
+        with pytest.raises(type(stop)):
+            migrate(empty_engine)
+    finally:
+        event.remove(empty_engine, "before_cursor_execute", fail_at_the_fifth_table)
+    assert created == 5
+    assert inspect(empty_engine).get_table_names() == []
     migrate(empty_engine)
     assert schema_diff(empty_engine) == []
 

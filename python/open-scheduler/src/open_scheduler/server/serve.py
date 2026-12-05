@@ -72,7 +72,7 @@ def _announce(settings: EngineSettings, state: ServerState, own_hooks: bool) -> 
     public = f", public URL {settings.public_url}" if settings.public_url else ""
     _log.info("open-scheduler %s serving on %s%s", __version__, where, public)
     _log.info("database: %s (%s)", state.database.dialect_name, "migrated" if settings.migrate else "checked")
-    _log.info("tokens: %s", "the host's hooks" if own_hooks else _tokens(settings.jwt))
+    _log.info("tokens: %s", "the host's hooks" if own_hooks or settings.jwt is None else _tokens(settings.jwt))
     names = state.scheduler.plugins.names
     _log.info("plugins: %s", ", ".join(names) if names else "none")
     _log.info("jobs: %s", "in this process" if settings.run_jobs else "left to a worker (RUN_JOBS=false)")

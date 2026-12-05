@@ -116,6 +116,11 @@ def _hooks(
         return hooks, None
     if hooks is not None:
         return hooks(database), None
+    if settings.jwt is None:
+        raise ValueError(
+            "the settings were read for hooks of the host's own (read_settings(..., own_hooks=True)): pass them to "
+            "create_server as hooks=..."
+        )
     if settings.jwt.custom_keys and keys is None:
         raise ValueError(
             "the settings were read for a key ring of the host's own (read_settings(..., own_keys=True)): pass it to "

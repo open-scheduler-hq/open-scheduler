@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
 
 from open_scheduler.plugins import Plugins
@@ -71,6 +71,33 @@ def test_migrate_brings_every_history_to_its_head(empty: Database) -> None:
     assert {VERSION_TABLE, "osp_ics_alembic_version"} <= tables(empty)  # the core's and ics', with no hooks to leave it
     prepare_database(empty, built_in(), migrate=True)  # nothing left to do
     assert at_head(empty)
+
+
+def test_a_stop_halfway_through_the_migration_leaves_a_database_the_next_start_migrates(empty: Database) -> None:
+    """`serve` turns SIGTERM and Ctrl+C into KeyboardInterrupt while it migrates. Halfway through the core's history
+    (the engine's database has SQLite's foreign keys on), the interrupt comes through as itself, nothing of the history
+    stays, and the next start migrates (the M6 part B review: SQLite committed each CREATE TABLE at once)."""
+    created = 0
+
+    def interrupt_at_the_fifth_table(*args: object) -> None:
+        nonlocal created
+        if str(args[2]).lstrip().upper().startswith("CREATE TABLE"):  # (connection, cursor, statement, ...)
+            created += 1
+            if created == 5:
+                raise KeyboardInterrupt
+
+    event.listen(empty.engine, "before_cursor_execute", interrupt_at_the_fifth_table)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            prepare_database(empty, built_in(), migrate=True)
+    finally:
+        event.remove(empty.engine, "before_cursor_execute", interrupt_at_the_fifth_table)
+    assert created == 5
+    assert readiness(empty, built_in()) is not None
+    with empty.engine.connect() as connection:
+        assert not [name for name in inspect(connection).get_table_names() if name.startswith(("os_", "osp_"))]
+    prepare_database(empty, built_in(), migrate=True)
+    assert readiness(empty, built_in()) is None
 
 
 def test_without_migrate_an_empty_database_is_refused_naming_whats_behind(empty: Database) -> None:
