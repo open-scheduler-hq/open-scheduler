@@ -274,6 +274,13 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 - **Approvals:** "Approvals" opens Vacation's requests, at any date, as Alice sees them: Bob's skiing among them.
   Approve one from its menu, with a comment, and the row goes; a list of Vacation open in another window shows it
   confirmed at once. Signed in as Bob, ask for days off on the timeline, and they show in Alice's approvals at once.
+- **Utilization:** Projects shows a strip at the bottom of each person's row, one cell a day, with the share of their
+  capacity that's booked: Alice's reads 60 % on Monday and Tuesday, then 120 % in red from Wednesday to Friday. Bob is
+  off sick on Thursday, a hatched cell, and next week he takes Thursday and Friday off, so that week reads 50 % over the
+  days he's there. Hover over a cell's day for its numbers, such as "Alice, Wed, Dec 16: 120 of 100 % booked (120%)".
+  Engineering's row adds up its people: 85 % on Wednesday, when Alice is at 120 % and Bob at 50 %. In the year view each
+  cell is a week. "Utilization" in the toolbar turns the strip off or on, in any workspace, and the address keeps the
+  choice; filter to Alice alone and Engineering's row reads hers.
 - Switch to German: the messages, the holiday names and Bryntum's own texts change language.
 - Pick another time zone: the bars move to that zone's times. A line marks the current time.
 

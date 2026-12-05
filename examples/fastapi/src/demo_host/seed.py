@@ -16,7 +16,8 @@ booking rules (M2 spec §4):
   tree groups people by department, as Vacation's does, with an open role, "Designer (open)": no department, no user.
   Allocations are whole days, each with its project's ticket, a field of the demo plugin's type `demo.ticket`.
 - Vacation: Alice's week of vacation over her project allocation (a warning; the Projects timeline shows it to those who
-  may view Vacation, and her load to others); Chris's, which ends at noon. Vacations are half days, one person's never
+  may view Vacation, and her load to others); Bob's Thursday and Friday off in the same week, also over his
+  allocation; Chris's, which ends at noon. Vacations are half days, one person's never
   overlap, and the year-end closing warns about them. They need approval, which only Alice may give; the sample's own
   are confirmed. Bob asks for a week off three weeks on, a request that waits for her. "Annual leave" allows 25 days a
   year per person: Chris, part-time, gets 15, and Alice carries 3 days over into the next year, to take by the end of
@@ -553,6 +554,9 @@ class _Seed:
         # Vacation: Chris's fits, and ends at noon; Alice's lies over her Project Apollo allocation.
         book("chris_vacation", "Vacation", ["Chris"], at(7), at(9, 12), "Moving house")
         book("alice_vacation", "Vacation", ["Alice"], at(7), at(14), "Family visit")  # Monday to Sunday
+        # Bob's Thursday and Friday off lie inside his Project Apollo allocation: Projects' utilization counts his
+        # week 2 over the days he's there (M5 spec §13).
+        book("bob_days_off", "Vacation", ["Bob"], at(10), at(12), "Two days off")
         book("bob_sick", "Sick leave", ["Bob"], at(3), at(4), "Flu", {"note": "Doctor's note on file"})  # private
         # On-call counts only in its own workspace, but vacations count everywhere. Shifts lie on weekends (the
         # type's rule), from Saturday to Monday midnight.

@@ -136,9 +136,9 @@
     const ZONES = ['local', 'America/New_York', 'Asia/Kolkata'];
     const $ = (id) => document.getElementById(id);
 
-    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&ui-plugins=off), so
-    // a view can be bookmarked. `view` and `date` are where the timeline starts; its own controls move it from there, and
-    // the address follows (os-view-change).
+    // The state lives in the address (?workspace=…&locale=de&view=month&date=2026-12-14&zone=local&utilization=on
+    // &ui-plugins=off), so a view can be bookmarked. `view` and `date` are where the timeline starts; its own controls move
+    // it from there, and the address follows (os-view-change), as it does the Utilization toggle.
     const params = new URLSearchParams(location.search);
     const state = {
       locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
@@ -146,6 +146,8 @@
       workspace: params.get('workspace'),
       date: params.get('date'),
       zone: ZONES.includes(params.get('zone')) ? params.get('zone') : '',
+      // `on` or `off`; none: the workspace's default, on in Projects (showUtilization).
+      utilization: ['on', 'off'].includes(params.get('utilization')) ? params.get('utilization') : null,
       uiPlugins: params.get('ui-plugins') !== 'off',
     };
     let user = null;
@@ -173,6 +175,7 @@
       next.set('view', state.view);
       if (state.date) next.set('date', state.date);
       if (state.zone) next.set('zone', state.zone);
+      if (state.utilization) next.set('utilization', state.utilization);
       if (!state.uiPlugins) next.set('ui-plugins', 'off');
       history.replaceState(null, '', `?${next}`);
       linkForm();
@@ -267,7 +270,18 @@
       timeline.setAttribute('view', state.view);
       if (state.date) timeline.setAttribute('date', state.date);
       showZone();
+      showUtilization();
       if (!timeline.isConnected) $('main').append(timeline);
+    }
+
+    // Projects shows each person's utilization (M5 spec §14); the other workspaces don't, until the toolbar's toggle
+    // turns it on. The address keeps the choice until another workspace is picked. The attribute says it; on a
+    // timeline already shown, the property too, since a toggled strip stays until the attribute changes.
+    function showUtilization() {
+      const projects = $('workspace').selectedOptions[0]?.text === 'Projects';
+      const on = state.utilization ? state.utilization === 'on' : projects;
+      timeline.setAttribute('utilization', on ? 'on' : 'off');
+      if (timeline.isConnected) timeline.utilization = on;
     }
 
     function showZone() {
@@ -279,6 +293,7 @@
     function followView({ detail }) {
       state.view = detail.view;
       state.date = detail.date;
+      state.utilization = detail.utilization ? 'on' : 'off';
       remember();
     }
 
@@ -300,6 +315,7 @@
 
     $('workspace').addEventListener('change', () => {
       state.workspace = $('workspace').value;
+      state.utilization = null; // the new workspace's default
       remember();
       showTimeline();
     });

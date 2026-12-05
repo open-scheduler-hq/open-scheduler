@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TypeAlias
 
 import pytest
+from open_scheduler.engine.utilization import Step
 from open_scheduler.errors import Conflict, Forbidden, ValidationFailed
 from open_scheduler.permissions import PRESETS
 from open_scheduler.schemas import (
@@ -16,6 +17,7 @@ from open_scheduler.schemas import (
     NodeOut,
     QuotaOut,
     TemplateApplyIn,
+    UtilizationOut,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage.models import Event, Job
@@ -276,10 +278,36 @@ def test_each_warning_case_shows_once(report: SeedReport) -> None:
     assert warned == {
         "alice_zephyr": ["booking.over_capacity"],  # staffing: Alice at 120 %
         "alice_vacation": ["booking.over_capacity"],  # a vacation over her project allocation
+        "bob_days_off": ["booking.over_capacity"],  # his two days off, over his allocation
         "alice_on_call": ["booking.over_capacity"],  # on call in the middle of her vacation
         "bob_sick": ["booking.over_capacity"],  # a private sick day over his allocation
     }
     assert report.bookings["alice_zephyr"].warnings[0].params["load"] == 120
+
+
+def test_bob_takes_two_days_off_inside_his_apollo_allocation(scheduler: Scheduler, report: SeedReport) -> None:
+    """Thursday and Friday of week 2, confirmed, over his allocation. Projects' utilization (M5 spec §13) shows Alice
+    at 120 % from Wednesday to Friday of week 1, and Bob at 50 % in week 2, counted over the days he's there."""
+    days_off = report.bookings["bob_days_off"]
+    assert (days_off.start, days_off.end, days_off.status) == (berlin(day(10)), berlin(day(12)), "confirmed")
+    projects = report.workspaces["Projects"].id
+    with open_session(scheduler) as s:
+        ids = resource_ids(s)
+        by_day = s.utilization(projects, start=berlin(day(0)), end=berlin(day(7)))
+        by_week = s.utilization(projects, start=berlin(day(7)), end=berlin(day(14)), step=Step.WEEK)
+
+    def ratios(answer: UtilizationOut, name: str) -> list[Decimal | None]:
+        [entry] = [entry for entry in answer.resources if entry.resource_id == ids[name]]
+        return [None if value.ratio is None else Decimal(value.ratio) for value in entry.values]
+
+    assert ratios(by_day, "Alice")[:5] == [
+        Decimal("0.6"),
+        Decimal("0.6"),
+        Decimal("1.2"),
+        Decimal("1.2"),
+        Decimal("1.2"),
+    ]
+    assert ratios(by_week, "Bob") == [Decimal("0.5")]
 
 
 def test_projects_shows_alices_vacation_in_detail_or_as_busy(scheduler: Scheduler, report: SeedReport) -> None:
