@@ -108,6 +108,7 @@
   "ui.comment": "Comment",
   "ui.back": "Back",
   "ui.edit": "Edit",
+  "ui.delete": "Delete",
   "ui.approve_title": "Approve this booking?",
   "ui.decline_title": "Decline this booking?",
   "ui.cancel_title": "Cancel this booking?",

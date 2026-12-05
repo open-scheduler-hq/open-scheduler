@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { bookingTooltip, type TipDeps, type TipRecord } from '../src/views/booking-tooltip';
+
+const encode = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const t = (code: string, params?: Record<string, unknown>) =>
+  params ? `[${code} ${JSON.stringify(params)}]` : `[${code}]`;
+
+function tip(overrides: Partial<TipRecord> = {}): TipRecord {
+  return {
+    name: 'Calibration',
+    busy: false,
+    load: undefined,
+    kind: 'booking',
+    workspaceName: undefined,
+    status: 'confirmed',
+    seriesId: null,
+    bookingTypeId: 'type',
+    startDate: new Date(2026, 11, 14, 9, 0),
+    endDate: new Date(2026, 11, 14, 11, 0),
+    description: '',
+    ...overrides,
+  };
+}
+
+function deps(overrides: Partial<TipDeps> = {}): TipDeps {
+  return { t, locale: 'en', encode, dayBased: () => false, pluginLines: () => [], ...overrides };
+}
+
+describe('bookingTooltip', () => {
+  it('says the load of a busy block', () => {
+    expect(bookingTooltip(tip({ busy: true, load: 50 }), deps())).toBe('[ui.busy_load {"load":50}]');
+  });
+
+  it('names a booking, then its times, then its description, encoded', () => {
+    const html = bookingTooltip(tip({ name: '<b>Cal</b>', description: 'Check & clean' }), deps());
+    const lines = html.split('<br>');
+    expect(lines[0]).toBe('<strong>&lt;b&gt;Cal&lt;/b&gt;</strong>');
+    expect(lines[1]).toMatch(/9:00.*11:00/);
+    expect(lines[2]).toBe('Check &amp; clean');
+  });
+
+  it('marks a request and an occurrence', () => {
+    const lines = bookingTooltip(tip({ status: 'requested', seriesId: 'series' }), deps()).split('<br>');
+    expect(lines[1]).toBe('<em>[ui.pending]</em>');
+    expect(lines[2]).toContain('[ui.occurrence]');
+  });
+
+  it("names another workspace's booking's workspace; a private block says its label and times only", () => {
+    const other = bookingTooltip(tip({ kind: 'other', workspaceName: 'Office' }), deps()).split('<br>');
+    expect(other[1]).toBe('[ui.other_workspace {"name":"Office"}]');
+    const blocked = bookingTooltip(tip({ kind: 'private', name: 'Away', description: undefined }), deps()).split(
+      '<br>',
+    );
+    expect(blocked).toHaveLength(2);
+  });
+
+  it('reads a day-based booking as the days it includes', () => {
+    const days = tip({ startDate: new Date(2026, 11, 14), endDate: new Date(2026, 11, 16) });
+    const lines = bookingTooltip(days, deps({ dayBased: (id) => id === 'type' })).split('<br>');
+    expect(lines[1]).toMatch(/^Dec 14\s–\s15, 2026$/);
+  });
+
+  it('adds the plugins’ lines last', () => {
+    const lines = bookingTooltip(tip(), deps({ pluginLines: () => ['<i>one</i>', 'two'] })).split('<br>');
+    expect(lines.slice(-2)).toEqual(['<i>one</i>', 'two']);
+  });
+});

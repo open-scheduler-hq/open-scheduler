@@ -1,0 +1,101 @@
+/**
+ * A booking's menu, shared by the views (M5 spec §2.2, §12.2): Edit, which opens the form (spec §6), then approve,
+ * decline and cancel (M2 spec §5.2), then the view's own Delete if it has one (the timeline and the calendar use
+ * Bryntum's), then the plugins' items (M4 spec §10.2). The entries are neutral; each view puts them into its Bryntum
+ * menu (`EventMenu`, `CellMenu`).
+ */
+import type { MenuItemEntry } from '@bryntum/core-community';
+import type { StatusAction } from '@open-scheduler/core';
+import { allowedOf, EDIT_ITEM, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../status';
+
+/** What a menu needs to know about the booking it opens on. */
+export interface MenuRecord {
+  status: unknown;
+  /** What the user may do with it, as the read says (anything but a list of actions is nothing). */
+  allowed: unknown;
+  /** A busy block, a private block or another workspace's booking: no menu. */
+  inert: boolean;
+  /** Still being drawn: not on the server yet. */
+  creating: boolean;
+}
+
+export interface MenuEntry {
+  /** The item's key in Bryntum's menu. */
+  id: string;
+  text: string;
+  icon?: string;
+  weight: number;
+  hidden: boolean;
+  separator?: boolean;
+  onItem: () => void;
+}
+
+/** A plugin's item, its text in the view's language. */
+export interface PluginMenuItem {
+  text: string;
+  run: () => void;
+}
+
+export interface MenuHandlers {
+  edit(): void;
+  status(action: StatusAction): void;
+  /** The view's own Delete; left out where Bryntum's Delete is used. */
+  remove?: () => void;
+  plugins: readonly PluginMenuItem[];
+}
+
+/** The view's own Delete: where Bryntum's sits (weight 500). */
+export const DELETE_ITEM = { id: 'deleteBooking', text: 'ui.delete', icon: 'b-icon b-icon-trash', weight: 500 };
+
+/** Plugins' items come after the core's. */
+const PLUGIN_MENU_WEIGHT = 600;
+
+/**
+ * The menu's entries for a booking: what its status allows and the user may do (M3 spec §3.8), in `words`; null for a
+ * record that gets no menu. Hidden entries stay in the list, so a view can hide an item it configured.
+ */
+export function bookingMenuEntries(
+  record: MenuRecord,
+  words: (code: string) => string,
+  handlers: MenuHandlers,
+): MenuEntry[] | null {
+  if (record.inert) return null;
+  const allowed = allowedOf(record.allowed);
+  const offered = statusItems(record.status, allowed);
+  const entries: MenuEntry[] = [
+    { ...EDIT_ITEM, text: words(EDIT_ITEM.text), hidden: !allowed.includes('update'), onItem: () => handlers.edit() },
+    ...STATUS_ACTIONS.map((action) => {
+      const item = MENU_ITEMS[action];
+      return {
+        ...item,
+        text: words(item.text),
+        hidden: !offered[action] || record.creating,
+        onItem: () => handlers.status(action),
+      };
+    }),
+  ];
+  const remove = handlers.remove;
+  if (remove) {
+    const hidden = !allowed.includes('delete') || record.creating;
+    entries.push({ ...DELETE_ITEM, text: words(DELETE_ITEM.text), hidden, onItem: () => remove() });
+  }
+  handlers.plugins.forEach((plugin, index) => {
+    entries.push({
+      id: `osPlugin${index}`,
+      // A string `text` is encoded by Bryntum (docs/bryntum.md).
+      text: plugin.text,
+      weight: PLUGIN_MENU_WEIGHT + index,
+      separator: index === 0,
+      hidden: false,
+      onItem: () => plugin.run(),
+    });
+  });
+  return entries;
+}
+
+/** Puts the entries into a Bryntum menu's `items` (in its `processItems`): each takes its key's place. */
+export function putMenuEntries(items: Record<string, MenuItemEntry>, entries: readonly MenuEntry[]): void {
+  for (const { id, separator, ...item } of entries) {
+    items[id] = (separator ? { ...item, separator } : item) as MenuItemEntry;
+  }
+}

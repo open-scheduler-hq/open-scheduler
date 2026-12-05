@@ -131,6 +131,7 @@ const UI = [
   'ui.comment',
   'ui.back',
   'ui.edit',
+  'ui.delete',
   'ui.approve_title',
   'ui.decline_title',
   'ui.cancel_title',

@@ -40,8 +40,8 @@ export type { OsBookingFormEventMap, OsBookingFormEventName, OsTimelineEventMap,
 export { type FormInit, FormModel, type FormModelOptions, type FormState, type SaveResult } from './form/model';
 export type { FormDraft } from './form/options';
 export { type FormContext, OsBookingForm } from './form/os-booking-form';
-export type { TimelineOptions, View } from './options';
-export { type HeaderSource, OsTimeline } from './os-timeline';
+export type { HeaderSource, TimelineOptions, View } from './options';
+export { OsTimeline } from './os-timeline';
 /** The built-in UI plugins, for a page with a registry of its own. */
 export { csvUi, icsUi };
 

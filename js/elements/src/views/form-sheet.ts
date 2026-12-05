@@ -1,0 +1,122 @@
+/**
+ * The booking form in a sheet over a view (M5 spec §6), shared by the views (spec §2.2): one at a time, with the view's
+ * read as its context. While it's open, the booking's live changes and the view's loads wait (a load would replace the
+ * stores, and with them a drawn bar). However it closes, a drawn booking the form didn't save goes, and the waits end.
+ */
+import {
+  type Booking,
+  isShown,
+  type Locale,
+  type Registry,
+  type TimelineController,
+  type ViewSession,
+  type Warning,
+} from '@open-scheduler/core';
+import { emit, type OsTimelineEventMap } from '../events';
+import { type FormRequest, type OpenForm, openBookingForm } from '../form/open';
+import { OsBookingForm } from '../form/os-booking-form';
+
+/** A booking the user drew, which the form is for: it shows until the form saves it or closes. */
+export interface Drawn {
+  readonly id: string;
+  /** Takes the drawn booking off the view. */
+  discard(): void;
+}
+
+/** What the sheet needs of its view. */
+export interface SheetHost {
+  /** Sends the events. */
+  readonly element: HTMLElement;
+  /** Where the sheet goes. */
+  readonly root: ShadowRoot;
+  readonly controller: TimelineController | undefined;
+  readonly locale: Locale;
+  readonly registry: Registry;
+  readonly session: ViewSession;
+  /** The server's version of a booking that still shows takes the view's. */
+  put(booking: Booking): Promise<void>;
+  /** A booking leaves the view. */
+  remove(id: string): void;
+  warned(warnings: readonly Warning[]): void;
+  /** Reads the view's window again (after a series write). */
+  reload(): Promise<void>;
+}
+
+export class FormSheet {
+  readonly #host: SheetHost;
+  #sheet: OpenForm | undefined;
+
+  constructor(host: SheetHost) {
+    this.#host = host;
+  }
+
+  /** Whether a form is open. */
+  get isOpen(): boolean {
+    return this.#sheet !== undefined;
+  }
+
+  /** Opens the form for `request`; with one open already (or no controller), only a drawn booking goes. */
+  open(request: FormRequest, drawn?: Drawn): void {
+    const host = this.#host;
+    const controller = host.controller;
+    if (!controller || this.#sheet) {
+      drawn?.discard();
+      return;
+    }
+    const registry = host.element.ownerDocument.defaultView?.customElements ?? customElements;
+    if (!registry.get('os-booking-form')) registry.define('os-booking-form', OsBookingForm);
+    const release = 'bookingId' in request ? host.session.hold(request.bookingId) : () => undefined;
+    const busy = host.session.busyUntil();
+    let saved = false;
+    const sheet = openBookingForm({
+      host: host.root,
+      locale: host.locale,
+      registry: host.registry,
+      context: { controller, timeline: controller.timeline },
+      request,
+      saved: (detail) => {
+        saved = true;
+        void this.#saved(detail, drawn).catch((error: unknown) => console.error(error));
+      },
+      deleted: (detail) => {
+        host.remove(detail.id);
+        emit(host.element, 'os-booking-deleted', detail);
+      },
+      // A series write adds and removes occurrences its answer doesn't list: the view reads its window again. A booking
+      // drawn for a new series goes when the sheet closes; the reload brings the occurrences.
+      seriesSaved: (detail) => {
+        void host.reload().catch((error: unknown) => console.error(error));
+        emit(host.element, 'os-series-saved', detail);
+      },
+      seriesDeleted: (detail) => {
+        void host.reload().catch((error: unknown) => console.error(error));
+        emit(host.element, 'os-series-deleted', detail);
+      },
+      failed: (detail) => emit(host.element, 'os-error', detail),
+    });
+    this.#sheet = sheet;
+    void sheet.closed.then(() => {
+      if (this.#sheet === sheet) this.#sheet = undefined;
+      if (drawn && !saved) drawn.discard();
+      release();
+      busy();
+    });
+  }
+
+  close(): void {
+    this.#sheet?.close();
+  }
+
+  /**
+   * The form saved a booking, an edit or a status change: the server's version takes the view's (a drawn booking's
+   * too), or the booking goes when it no longer shows (declined, cancelled); then the page hears of it.
+   */
+  async #saved(detail: OsTimelineEventMap['os-booking-saved'], drawn?: Drawn): Promise<void> {
+    const { warnings: _warnings, usage: _usage, ...booking } = detail.booking;
+    if (drawn && drawn.id !== booking.id) drawn.discard();
+    if (isShown(booking.status)) await this.#host.put(booking);
+    else this.#host.remove(booking.id);
+    this.#host.warned(detail.warnings);
+    emit(this.#host.element, 'os-booking-saved', detail);
+  }
+}

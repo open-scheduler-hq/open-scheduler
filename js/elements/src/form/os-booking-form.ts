@@ -35,7 +35,7 @@ import { ensureIconFont, styleSheet } from '../assets';
 import { askComment } from '../comment';
 import { openDialog } from '../dialog';
 import { emit } from '../events';
-import type { HeaderSource } from '../os-timeline';
+import type { HeaderSource } from '../options';
 import { dialogTexts, MENU_ITEMS } from '../status';
 import { feedbackLines, seriesLines } from './feedback';
 import { buildField, type FieldSlot } from './fields';

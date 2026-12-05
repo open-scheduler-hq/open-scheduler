@@ -1,6 +1,9 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
 import type { Locale } from '@open-scheduler/core';
 
+/** Extra request headers for a view's or a form's requests, e.g. `() => ({ Authorization: 'Bearer …' })`. */
+export type HeaderSource = () => Record<string, string> | Promise<Record<string, string>>;
+
 export type View = 'day' | 'week' | 'month' | 'year';
 export const VIEWS: readonly View[] = ['day', 'week', 'month', 'year'];
 

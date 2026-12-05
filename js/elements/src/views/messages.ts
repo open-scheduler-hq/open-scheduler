@@ -1,0 +1,80 @@
+/**
+ * What a view tells the user and the page (M5 spec §2.2): toasts, the "offline" mark, a refused edit or a failure with
+ * its translated message and its event, and the server's warnings. Shared by the views.
+ */
+import type { Failure, Problem, Translator, Warning } from '@open-scheduler/core';
+import { emit } from '../events';
+import { type ToastKind, Toasts } from '../toast';
+
+export class ViewMessages {
+  readonly #element: HTMLElement;
+  readonly #toasts: Toasts;
+  readonly #offline: HTMLDivElement;
+  readonly #translator: () => Translator;
+
+  /** Puts the offline mark and the toasts into `root`, after what it holds; `element` sends the events. */
+  constructor(element: HTMLElement, root: ShadowRoot, translator: () => Translator) {
+    this.#element = element;
+    this.#translator = translator;
+    this.#offline = element.ownerDocument.createElement('div');
+    this.#offline.className = 'os-offline';
+    this.#offline.setAttribute('role', 'status');
+    this.#offline.hidden = true;
+    root.append(this.#offline);
+    this.#toasts = new Toasts(root);
+  }
+
+  #t(code: string, params?: Record<string, unknown>): string {
+    return this.#translator().t(code, params);
+  }
+
+  /** A plugin's toast; a kind it doesn't know is `info`. */
+  toast(message: unknown, kind: unknown): void {
+    const shown: ToastKind = kind === 'warning' || kind === 'error' ? kind : 'info';
+    this.#toasts.show(String(message), { kind: shown, closeLabel: this.#t('ui.close') });
+  }
+
+  /** A plugin's action failed (it's logged): the user is told something went wrong. */
+  actionFailed = (): void => {
+    this.toast(this.#t('unknown'), 'error');
+  };
+
+  /** The server accepted, with warnings: one toast for them all. */
+  warned(warnings: readonly Warning[]): void {
+    if (warnings.length === 0) return;
+    const text = warnings.map((warning) => this.#t(warning.code, warning.params)).join('\n');
+    this.#toasts.show(text, { kind: 'warning', closeLabel: this.#t('ui.close') });
+  }
+
+  /** The server refused an edit, or it failed: the message and `os-booking-rejected` (the view reloads if it says). */
+  refused(failure: Failure): void {
+    this.#fail('os-booking-rejected', failure.problem);
+  }
+
+  /** Something else failed, e.g. a load or the stream: the message and `os-error`. */
+  failed(problem: Problem): void {
+    this.#fail('os-error', problem);
+  }
+
+  /** The "offline" mark, in the view's language; its title says what it means. */
+  offline(on: boolean): void {
+    this.#offline.textContent = this.#t('ui.offline');
+    this.#offline.title = this.#t('ui.offline_detail');
+    this.#offline.hidden = !on;
+  }
+
+  /** The language changed: the mark, if it shows, in the new one. */
+  retext(): void {
+    if (!this.#offline.hidden) this.offline(true);
+  }
+
+  clear(): void {
+    this.#toasts.clear();
+  }
+
+  #fail(type: 'os-booking-rejected' | 'os-error', problem: Problem): void {
+    const message = this.#translator().formatProblem(problem);
+    this.#toasts.show(message, { kind: 'error', closeLabel: this.#t('ui.close') });
+    emit(this.#element, type, { problem, message });
+  }
+}
