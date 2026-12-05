@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  canonicalLocale,
-  formatLocale,
-  messageLanguage,
-  PSEUDO_LOCALE,
-  weekStartDay,
-} from '../src/i18n/locale';
+import { canonicalLocale, formatLocale, messageLanguage, PSEUDO_LOCALE, weekStartDay } from '../src/i18n/locale';
 import { FIRST_DAYS } from '../src/i18n/week-start';
 
 describe('canonicalLocale', () => {

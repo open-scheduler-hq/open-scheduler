@@ -1,0 +1,58 @@
+{
+  "name": "@open-scheduler/react",
+  "version": "0.1.0-dev.0",
+  "description": "React components for Open Scheduler: <Timeline>, <BookingList>, <BookingForm> and <Calendar>, thin wrappers around @open-scheduler/elements.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-scheduler-hq/open-scheduler.git",
+    "directory": "js/react"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./calendar": {
+      "types": "./dist/calendar.d.ts",
+      "import": "./dist/calendar.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@open-scheduler/elements": "workspace:*"
+  },
+  "peerDependencies": {
+    "@bryntum/calendar-community": "8.0.2",
+    "@bryntum/core-community": "8.0.2",
+    "@bryntum/grid-community": "8.0.2",
+    "@bryntum/scheduler-community": "8.0.2",
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@bryntum/calendar-community": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,104 @@
+/**
+ * The components' props (M5 spec §17): attributes in camelCase (text, numbers or booleans, written as text),
+ * properties (objects), and `on<Name>` for each event the element sends, typed from the elements' event maps.
+ */
+import type {
+  Filter,
+  FormContext,
+  FormDraft,
+  GroupBy,
+  HeaderSource,
+  ListStatus,
+  OsBookingFormEventMap,
+  OsListEventMap,
+  OsTimelineEventMap,
+  Registry,
+  View,
+} from '@open-scheduler/elements';
+import type { CSSProperties } from 'react';
+
+/** `booking-saved` → `BookingSaved`. */
+type Pascal<S extends string> = S extends `${infer Head}-${infer Tail}`
+  ? `${Capitalize<Head>}${Pascal<Tail>}`
+  : Capitalize<S>;
+
+/** `on<Name>` for each `os-<name>` event of the map: the `CustomEvent`, its `detail` typed. */
+export type EventProps<M> = {
+  [K in keyof M & string as K extends `os-${infer Name}` ? `on${Pascal<Name>}` : never]?: (
+    event: CustomEvent<M[K]>,
+  ) => void;
+};
+
+/** What goes on the element as React has it. */
+export interface CommonProps {
+  id?: string;
+  className?: string;
+  style?: CSSProperties;
+}
+
+/** An on/off attribute: `false`, `"false"` and `"off"` are off. */
+export type Flag = boolean | 'true' | 'false' | 'on' | 'off';
+
+export type Theme = 'light' | 'dark' | 'auto';
+
+/** The attributes every view has. */
+export interface ViewAttributes {
+  apiBase?: string;
+  workspace?: string;
+  /** A BCP 47 tag: `de`, `en-GB`, `en-US`; `en-XA` wraps our texts to check a page's. */
+  locale?: string;
+  theme?: Theme;
+  credentials?: RequestCredentials;
+  timeZone?: string;
+  live?: Flag;
+  controls?: Flag;
+}
+
+/** The properties every view has. */
+export interface ViewProperties {
+  registry?: Registry | null;
+  getHeaders?: HeaderSource;
+  filter?: Filter | null;
+}
+
+export type TimelineProps = CommonProps &
+  ViewAttributes &
+  ViewProperties &
+  EventProps<OsTimelineEventMap> & {
+    view?: View;
+    date?: string;
+    utilization?: Flag;
+    groupBy?: GroupBy;
+  };
+
+export type BookingListProps = CommonProps &
+  ViewAttributes &
+  ViewProperties &
+  EventProps<OsListEventMap> & {
+    from?: string;
+    to?: string;
+    status?: ListStatus;
+    mine?: Flag;
+  };
+
+export type BookingFormProps = CommonProps &
+  EventProps<OsBookingFormEventMap> & {
+    apiBase?: string;
+    workspace?: string;
+    locale?: string;
+    theme?: Theme;
+    credentials?: RequestCredentials;
+    timeZone?: string;
+    booking?: string;
+    series?: string;
+    bookingType?: string;
+    /** Resource ids: an array, or comma-separated. */
+    resources?: string | readonly string[];
+    start?: string;
+    end?: string;
+    registry?: Registry | null;
+    getHeaders?: HeaderSource;
+    draft?: FormDraft | null;
+    context?: FormContext | null;
+    readOnly?: boolean;
+  };
