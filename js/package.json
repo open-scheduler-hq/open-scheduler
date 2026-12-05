@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "lint": "biome check . ../examples/fastapi/static/plugin-ui.js ../examples/react",
+    "lint": "biome check . ../examples/fastapi/static/plugin-ui.js ../examples/react ../examples/plain-html",
     "format": "biome check --write . ../examples/react",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",

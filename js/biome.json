@@ -7,6 +7,7 @@
       "!**/node_modules",
       "!**/src/api/schema.ts",
       "!**/playwright-report",
+      "!**/playwright-report-ui-only",
       "!**/test-results"
     ]
   },

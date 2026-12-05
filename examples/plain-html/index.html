@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler: plain HTML</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      flex-direction: column;
+      font: 14px/1.45 system-ui, sans-serif;
+      color: #1f2328;
+      background: #f6f8fa;
+    }
+    .banner { margin: 0; padding: 0.5rem 1rem; background: #fff8c5; border-bottom: 1px solid #d4a72c; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    label { display: inline-flex; align-items: center; gap: 0.4rem; }
+    select { font: inherit; padding: 0.3rem 0.6rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0.75rem 1rem; }
+    os-timeline { flex: 1; min-height: 360px; border: 1px solid var(--os-toolbar-line); background: var(--os-surface); }
+    #problem { color: #b42318; }
+  </style>
+  <!-- Every element, with Bryntum, in one file: the elements' standalone bundle. -->
+  <script type="module" src="/os-elements.js"></script>
+</head>
+<body>
+  <p class="banner"><strong>Demo login: not secure.</strong>
+    Anyone who can open this page gets a token for either user, so its server listens on 127.0.0.1 only.</p>
+  <header>
+    <h1>Lab</h1>
+    <label>Signed in as
+      <select id="user">
+        <option value="alice">Alice (scheduler-admins: owner)</option>
+        <option value="bob">Bob (member)</option>
+      </select>
+    </label>
+  </header>
+  <main id="main"><p id="problem" hidden></p></main>
+  <script type="module">
+    // The page's whole integration: a token from its own server, and <os-timeline> pointed at the engine.
+    const query = new URLSearchParams(location.search);
+    const user = query.get('user') === 'bob' ? 'bob' : 'alice';
+    const picker = document.getElementById('user');
+    picker.value = user;
+    picker.addEventListener('change', () => {
+      query.set('user', picker.value);
+      location.search = query.toString();
+    });
+
+    // The token, kept in memory (never in localStorage or a URL) and fetched again when it has less than 5 seconds
+    // left; one fetch at a time.
+    let cached;
+    let pending;
+    function currentToken() {
+      if (cached && cached.expiresAt - Date.now() > 5_000) return Promise.resolve(cached.token);
+      pending ??= fetch(`/token?user=${user}`, { cache: 'no-store' })
+        .then(async (answer) => {
+          if (!answer.ok) throw new Error(`the example's /token answered ${answer.status}`);
+          const { token, expires_in: seconds } = await answer.json();
+          cached = { token, expiresAt: Date.now() + seconds * 1000 };
+          return token;
+        })
+        .finally(() => {
+          pending = undefined;
+        });
+      return pending;
+    }
+    const getHeaders = async () => ({ Authorization: `Bearer ${await currentToken()}` });
+
+    try {
+      const { engine } = await (await fetch('/config.json')).json();
+      const answer = await fetch(`${engine}/v1/workspaces`, { headers: await getHeaders() });
+      if (!answer.ok) throw new Error(`the engine answered ${answer.status} for its workspaces`);
+      const { items } = await answer.json();
+      const workspace = items.find((found) => found.name === 'Lab') ?? items[0];
+      if (!workspace) throw new Error('the engine has no workspace yet');
+
+      const timeline = document.createElement('os-timeline');
+      timeline.getHeaders = getHeaders;
+      timeline.setAttribute('api-base', engine);
+      timeline.setAttribute('workspace', workspace.id);
+      timeline.setAttribute('view', query.get('view') ?? 'week');
+      for (const name of ['date', 'locale']) if (query.has(name)) timeline.setAttribute(name, query.get(name));
+      document.getElementById('main').append(timeline);
+    } catch (error) {
+      const problem = document.getElementById('problem');
+      problem.textContent = `${error.message}. Is the engine running (just engine)?`;
+      problem.hidden = false;
+    }
+  </script>
+</body>
+</html>

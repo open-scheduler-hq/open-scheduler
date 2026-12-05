@@ -31,7 +31,7 @@ pass() { echo "smoke: ok: $*"; }
 
 trap 'fail "a command failed at line $LINENO"' ERR
 
-dev() { (cd "$repo/python" && uv run --frozen python "$here/dev.py" "$@"); }
+dev() { (cd "$repo/python" && uv run python "$here/dev.py" "$@"); }
 
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 

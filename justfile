@@ -67,6 +67,16 @@ dev port="8000": build
     uv run demo-seed --fresh --db demo.db --inbox-url http://127.0.0.1:{{port}}/demo/inbox
     uv run demo-host --db demo.db --port {{port}}
 
+# Run the end-to-end test of UI-only mode: examples/plain-html against the engine, in Chromium, each on a free port
+# with a key pair of their own (js/e2e/playwright.ui-only.config.ts). `just e2e` leaves it out.
+e2e-ui-only *ARGS: build
+    cd js/e2e && pnpm exec playwright test -c playwright.ui-only.config.ts {{ARGS}}
+
+# Run the plain-HTML example (examples/plain-html) on http://localhost:8081 against `just engine`; start that first.
+# Its tokens come from deploy/engine/dev/'s key pair (not secure: a demo).
+plain-html port="8081": build
+    PORT={{port}} node examples/plain-html/server.mjs
+
 # Run the React example (examples/react) on http://127.0.0.1:5173 against the demo; start `just demo` first. Vite's dev
 # server reloads on every change to the example.
 react-demo: build
@@ -90,7 +100,7 @@ engine-image extras="jwt,server":
 engine port="8080": engine-image
     #!/usr/bin/env bash
     set -euo pipefail
-    public=$(cd python && uv run --frozen python ../deploy/engine/dev.py key)
+    public=$(cd python && uv run python ../deploy/engine/dev.py key)
     exec docker run --rm --name open-scheduler-engine-dev -p 127.0.0.1:{{port}}:8080 \
         -e OPEN_SCHEDULER_JWT_ISSUER=open-scheduler-dev \
         -e OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler \
@@ -102,4 +112,4 @@ engine port="8080": engine-image
 
 # Print a token, valid for an hour, for the engine `just engine` runs: `just engine-token alice scheduler-admins`.
 engine-token user *groups:
-    cd python && uv run --frozen python ../deploy/engine/dev.py token {{user}} {{groups}}
+    cd python && uv run python ../deploy/engine/dev.py token {{user}} {{groups}}

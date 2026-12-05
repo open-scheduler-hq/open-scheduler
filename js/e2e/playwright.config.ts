@@ -9,29 +9,16 @@
  * `just e2e` too), which asks the first through its proxy (tests/react.spec.ts).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
+import { freePort } from './free-port';
 
 /** The sample data's "today": its bookings lie in that week and the next. */
 const TODAY = '2026-12-16';
 const HOST_DIR = fileURLToPath(new URL('../../examples/fastapi/', import.meta.url));
 const REACT_DIR = fileURLToPath(new URL('../../examples/react/', import.meta.url));
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        typeof address === 'object' && address ? resolve(address.port) : reject(new Error('no port')),
-      );
-    });
-  });
-}
 
 // Playwright loads this file again in each worker process; the environment carries the ports and database over.
 process.env.OS_E2E_PORT ??= String(await freePort());

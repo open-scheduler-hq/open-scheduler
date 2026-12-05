@@ -4,5 +4,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["tests", "playwright.config.ts"]
+  "include": ["tests", "tests-ui-only", "playwright.config.ts", "playwright.ui-only.config.ts", "free-port.ts"]
 }

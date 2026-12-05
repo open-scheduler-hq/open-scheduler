@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": { "en": "Lab", "de": "Labor" },
+  "description": { "en": "Three devices, booked without approval.", "de": "Drei Geräte, ohne Genehmigung gebucht." },
+  "workspace": { "name": { "en": "Lab", "de": "Labor" }, "time_zone": "Europe/Berlin" },
+  "resource_types": [{ "ref": "device", "name": { "en": "Device", "de": "Gerät" } }],
+  "resources": [
+    { "ref": "microscope_1", "type": { "$ref": "device" }, "name": "Microscope 1" },
+    { "ref": "microscope_2", "type": { "$ref": "device" }, "name": "Microscope 2" },
+    { "ref": "centrifuge", "type": { "$ref": "device" }, "name": "Centrifuge" }
+  ],
+  "tree": [
+    {
+      "label": { "en": "Imaging", "de": "Bildgebung" },
+      "children": [{ "resource": { "$ref": "microscope_1" } }, { "resource": { "$ref": "microscope_2" } }]
+    },
+    { "resource": { "$ref": "centrifuge" } }
+  ],
+  "booking_types": [{ "ref": "device_time", "name": { "en": "Device time", "de": "Gerätezeit" }, "color": "#0f766e" }]
+}
