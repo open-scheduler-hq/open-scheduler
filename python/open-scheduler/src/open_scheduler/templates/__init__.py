@@ -1,0 +1,53 @@
+"""Workspace templates (M4 spec §13): the format, checked without a database, and its substitutions. Applying and
+exporting are the services' (`SchedulerSession.templates`)."""
+
+from .document import (
+    FORMAT,
+    KINDS,
+    MAX_BOOKINGS,
+    MAX_BYTES,
+    MAX_DEPTH,
+    MAX_ITEMS,
+    MAX_PARAMETERS,
+    MAX_RELATIVE_DAYS,
+    SECTIONS,
+    SHARED,
+    TEXT_KEYS,
+    Path,
+    Refs,
+    check_document,
+    expected_kind,
+    is_localized,
+    is_substitution,
+    localized,
+    parameter_defs,
+    refs_of,
+    tree_nodes,
+)
+from .substitute import Substitution, relative_time
+
+__all__ = [
+    "FORMAT",
+    "KINDS",
+    "MAX_BOOKINGS",
+    "MAX_BYTES",
+    "MAX_DEPTH",
+    "MAX_ITEMS",
+    "MAX_PARAMETERS",
+    "MAX_RELATIVE_DAYS",
+    "SECTIONS",
+    "SHARED",
+    "TEXT_KEYS",
+    "Path",
+    "Refs",
+    "Substitution",
+    "check_document",
+    "expected_kind",
+    "is_localized",
+    "is_substitution",
+    "localized",
+    "parameter_defs",
+    "refs_of",
+    "relative_time",
+    "tree_nodes",
+]

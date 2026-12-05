@@ -53,25 +53,29 @@ WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
-_NESTED_WRITE: Final = (
-    "a write can't start inside another operation in this thread: call the services before or after your "
-    "session.write() or session.read(). Each service call is a transaction of its own; session.authorize and queue() "
-    "join yours"
+_WRITE_IN_READ: Final = (
+    "a write can't start inside a read in this thread: call it after your session.read(), or make that read a "
+    "session.write(), which the services' calls join"
 )
-_NESTED_READ: Final = (
-    "a read can't start inside a write in this thread: call the services before or after your session.write(). Each "
-    "service call is a transaction of its own, which wouldn't see your write's changes; session.authorize and queue() "
-    "join yours"
+_OTHER_SESSION: Final = (
+    "a call can't start inside another session's write, nor a write inside another session's read, in this thread: "
+    "a session's calls join only its own operations, since another user's checks differ; call it before or after"
 )
 
 
-def _refuse_nesting(write: bool) -> None:
+def _refuse_nesting(ctx: "Context", write: bool) -> None:
     """One transaction at a time in a thread (review of M4 part A, I3): a second one, on another connection, waits out
-    SQLite's lock on the first, or on PostgreSQL commits apart from it and can wait forever on a row it locked. A write
-    can't start inside any operation, nor a read inside a write; a read inside a read is harmless."""
+    SQLite's lock on the first, or on PostgreSQL commits apart from it and can wait forever on a row it locked. A call
+    of the session whose operation is running joins it before this is asked (M4 spec §13.3); what's left is refused:
+    a write inside a read, and anything inside another session's write. A read inside another session's read is
+    harmless."""
     outer = _operation.get()
-    if outer is not None and (write or outer.info.get(WRITE_KEY)):
-        raise RuntimeError(_NESTED_WRITE if write else _NESTED_READ)
+    if outer is None:
+        return
+    if outer.info.get(WRITE_KEY) or (write and outer.info.get(CONTEXT_KEY) is not ctx):
+        raise RuntimeError(_OTHER_SESSION)
+    if write:
+        raise RuntimeError(_WRITE_IN_READ)
 
 
 # What booking checks are asked about: a stored booking, a booking as it would be saved, or a series' template.
@@ -108,11 +112,24 @@ class Context:
 
     # --- transactions -------------------------------------------------------------------------------------------
 
+    def _own(self, *, write: bool) -> OSSession | None:
+        """This session's operation running in this thread, if a call may join it: any of them for a read, only a
+        write for a write (M4 spec §13.3)."""
+        outer = _operation.get()
+        if outer is None or outer.info.get(CONTEXT_KEY) is not self:
+            return None
+        return outer if not write or outer.info.get(WRITE_KEY) else None
+
     @contextmanager
     def read(self) -> Generator[OSSession]:
-        """One read, with the tenant filter, closed without a commit. `RuntimeError` inside a write in this thread
-        (`_refuse_nesting`)."""
-        _refuse_nesting(write=False)
+        """One read, with the tenant filter, closed without a commit. Inside an operation of this context in this
+        thread, it joins it, so a read inside a write sees the write's changes. `RuntimeError` inside another
+        session's write (`_refuse_nesting`)."""
+        joined = self._own(write=False)
+        if joined is not None:
+            yield joined
+            return
+        _refuse_nesting(self, write=False)
         s = self.db.session(self.tenant_id)
         s.info[CONTEXT_KEY] = self
         token = _operation.set(s)
@@ -132,9 +149,25 @@ class Context:
         step; after a commit with events, the database tells its listeners (M3 spec §5.1, §6.4), and after one that
         queued jobs, this process's worker (§7.2).
 
-        `RuntimeError` inside another operation in this thread (`_refuse_nesting`).
+        Inside a write of this context in this thread, it joins it (M4 spec §13.3): the block runs in that transaction,
+        with no begin, commit, event numbering or listeners of its own, so it commits or rolls back with it; it flushes
+        at the end, as its commit would have, so what it deleted is gone for the calls after it; a joined
+        `dry_run` runs in a savepoint that is always rolled back. Joined calls share the operation's caches (the
+        user's role assignments, the users of resources, the types' privacy, event facts, authorization answers): they
+        hold facts about records by id, and nothing deletes in a joined write; a role assignment made in it isn't seen
+        by the checks after it, which can only refuse more. `RuntimeError` inside a read, or inside another session's
+        operation (`_refuse_nesting`).
         """
-        _refuse_nesting(write=True)
+        joined = self._own(write=True)
+        if joined is not None:
+            if dry_run:
+                with self._savepoint(joined, keep=False):
+                    yield joined
+            else:
+                yield joined
+                joined.flush()  # as its own commit would: a later read in the write sees a deletion, too
+            return
+        _refuse_nesting(self, write=True)
         s = self.db.session(self.tenant_id)
         s.info[CONTEXT_KEY] = self
         s.info[WRITE_KEY] = True
@@ -167,6 +200,35 @@ class Context:
             self.db.events_committed(self.tenant_id, last_seq)
         if queued:
             self.db.jobs_queued()
+
+    @contextmanager
+    def savepoint(self) -> Generator[OSSession]:
+        """A part of this context's write that may fail alone: a SAVEPOINT, flushed at the end; on an exception it
+        rolls back to it, drops the events recorded since, and re-raises, and the write carries on if the caller
+        catches it (M4 spec §13.3: sample bookings). A job queued in a part rolled back still wakes the worker after the
+        commit, for nothing. `RuntimeError` outside a write of this context."""
+        s = self._own(write=True)
+        if s is None:
+            raise RuntimeError("savepoint() runs inside this session's write(), in the same thread")
+        with self._savepoint(s, keep=True):
+            yield s
+
+    @contextmanager
+    def _savepoint(self, s: OSSession, *, keep: bool) -> Generator[None]:
+        mark = events.mark(s)
+        nested = s.begin_nested()
+        try:
+            yield
+            s.flush()
+        except BaseException:
+            nested.rollback()
+            events.rewind(s, mark)
+            raise
+        if keep:
+            nested.commit()
+        else:
+            nested.rollback()
+            events.rewind(s, mark)
 
     @contextmanager
     def operation(self) -> Generator[OSSession]:

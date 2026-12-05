@@ -1168,10 +1168,11 @@ and what they add, so a UI can tell which features the server has.
 problems for errors; a route made some other way stops startup. A route takes `Session`, the request's
 `SchedulerSession`. Its services check permissions as always, `session.authorize(action, target)` raises 403 as they
 do, and `session.read()` and `session.write()` give a SQLAlchemy session on the plugin's tables, with the tenant
-filter, in a transaction. Each service call is a transaction of its own, so call the services before or after your
-`session.write()`, not inside it, where only `session.authorize` and `queue()` join yours: a service call there raises
-`RuntimeError` at once, as on a connection of its own it would wait out SQLite's lock or commit apart from your write
-on PostgreSQL. Inside `session.read()`, the services' reads work. Raise the errors in `open_scheduler.errors`
+filter, in a transaction. The services' calls inside your `session.write()` join it: they commit with your rows or
+roll back with them, and their reads see your changes. An error a service raises there leaves what it did so far in
+your write; run a part that may fail alone in `session.savepoint()`, which rolls that part back, with its events, when
+it raises, so you can catch the error and carry on. Another session's calls inside yours raise `RuntimeError` at once,
+and so does a write inside `session.read()`. Raise the errors in `open_scheduler.errors`
 (`NotFound`, `Forbidden`, `ValidationFailed`, `Conflict`, …) with codes in your namespace. `public_router()` makes
 routes without a user, a tenant or any of your hooks, for what a request proves by itself, such as a secret in its
 URL. They take `Public`, and read with `scheduler.system_read()`, which has no tenant.

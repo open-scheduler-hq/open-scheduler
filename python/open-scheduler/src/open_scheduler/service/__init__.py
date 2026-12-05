@@ -54,7 +54,8 @@ _log = logging.getLogger(__name__)
 
 
 class SchedulerSession:
-    """The operations for one tenant and one user. Each call runs in its own transaction."""
+    """The operations for one tenant and one user. Each call runs in its own transaction, or joins this session's
+    `write()` or `read()` when one is running in the thread (M4 spec §13.3)."""
 
     def __init__(self, ctx: Context, hub: Hub) -> None:
         self._ctx = ctx
@@ -104,7 +105,7 @@ class SchedulerSession:
     @contextmanager
     def read(self) -> Generator[OSSession]:
         """A read of the tenant's rows, in a transaction of its own: a SQLAlchemy session with the tenant filter,
-        closed without a commit when the block ends. `authorize` asks inside it."""
+        closed without a commit when the block ends. `authorize` asks inside it, and the services' calls join it."""
         with self._ctx.read() as s:
             yield s
 
@@ -112,8 +113,18 @@ class SchedulerSession:
     def write(self, *, dry_run: bool = False) -> Generator[OSSession]:
         """A write, as the core's: the same transaction and locks (BEGIN IMMEDIATE on SQLite, READ COMMITTED on
         PostgreSQL), committed when the block ends, rolled back if it raises. The jobs it queues go with the commit.
-        `dry_run`: everything runs, the database's checks included, then it rolls back."""
+        `dry_run`: everything runs, the database's checks included, then it rolls back. The services' calls inside it
+        join it, so they commit or roll back with it, and their reads see its changes; an error one of them raises
+        leaves what it did so far in the write unless it ran in `savepoint()`."""
         with self._ctx.write(dry_run=dry_run) as s:
+            yield s
+
+    @contextmanager
+    def savepoint(self) -> Generator[OSSession]:
+        """Inside `write()`: a part that may fail alone. If the block raises, what it did is rolled back (a SAVEPOINT)
+        with the events it recorded, and the error goes on, for the caller to catch and carry on with the write.
+        `RuntimeError` outside a write of this session."""
+        with self._ctx.savepoint() as s:
             yield s
 
     def authorize(self, action: str, target: object | None = None, *, workspace_id: uuid.UUID | None = None) -> None:

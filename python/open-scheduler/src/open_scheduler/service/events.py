@@ -73,6 +73,16 @@ def pending(s: OSSession) -> list[PendingEvent]:
     return found
 
 
+def mark(s: OSSession) -> int:
+    """How many events the write in `s` has recorded so far: where `rewind` goes back to."""
+    return len(pending(s))
+
+
+def rewind(s: OSSession, mark: int) -> None:
+    """Drop the events recorded after `mark`: a savepoint rolled back made none of them."""
+    del pending(s)[mark:]
+
+
 def changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
     """Each property whose value differs, with its value before, leaving out `updated_at` and `version`."""
     return {key: before.get(key) for key, value in after.items() if key not in _UNCOUNTED and before.get(key) != value}

@@ -48,7 +48,8 @@ def test_the_guide_tells_plugin_authors_what_the_m4_spec_asks_it_to() -> None:
     guide = GUIDE.read_text(encoding="utf-8")
     assert "## 13. Plugins" in guide
     assert "run the same plugins in every process" in guide  # M4 spec §2.3
-    assert "call the services before or after your" in guide  # review I3: one transaction at a time in a thread
+    assert "inside your `session.write()` join it" in guide  # M4 spec §13.3: the services join an open write
+    assert "`session.savepoint()`" in guide and "Another session's calls inside yours raise" in guide  # review I3
     assert "queues no jobs for its handlers" in guide  # M4 spec §19: what a process without the plugin does
     assert "--plugin MODULE:ATTRIBUTE" in guide and "OPEN_SCHEDULER_PLUGINS" in guide  # M4 spec §2.3: the commands
     assert "disabled_plugins=" in guide and "unavailable(hooks)" in guide  # M4 spec §2.3

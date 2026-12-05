@@ -1,14 +1,13 @@
 """What a plugin's handlers get from the session (M4 spec §3): its own reads and writes with the tenant filter,
 `authorize` as the services ask it, a session without a tenant for system tables, and user ids the host can't use."""
 
-import time
 import uuid
 
 import pytest
 from sqlalchemy import select
 from starlette.requests import Request
 
-from open_scheduler.errors import Forbidden
+from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database, TenantNotSetError
@@ -74,36 +73,44 @@ def test_a_write_that_raises_rolls_back(scheduler: Scheduler) -> None:
             assert list(s.scalars(select(Note.text))) == []
 
 
-def test_a_service_call_inside_a_write_is_refused_at_once(scheduler: Scheduler) -> None:
-    """Review I3: a service call is a transaction of its own. Inside the plugin's write it waited out SQLite's lock, or
-    on PostgreSQL committed apart from it, and hung on a row the write had locked (the note's key to the booking). It's
-    refused at once, and the plugin's write rolls back."""
+def test_a_service_call_inside_a_write_joins_it(scheduler: Scheduler) -> None:
+    """Review I3 of M4 part A refused a service call inside the plugin's write, which on a connection of its own waited
+    out SQLite's lock or committed apart from it on PostgreSQL. Since part E it joins the write (M4 spec §13.3): the
+    note and the booking's deletion commit together, and with a raise neither does."""
     booking = a_booking(scheduler)
-    started = time.monotonic()
     with scheduler.session("acme", ALICE) as session:
-        refused = r"can't start inside another.*before or after your session\.write\(\)"
-        with pytest.raises(RuntimeError, match=refused), session.write() as s:
+        with pytest.raises(LookupError), session.write() as s:
             s.add(Note(booking_id=booking, author="alice", text="goes with the booking"))
             s.flush()
             session.bookings.delete(booking)
-        assert time.monotonic() - started < 2
+            raise LookupError("changed my mind")
         with session.read() as s:
             assert list(s.scalars(select(Note.text))) == []
         assert session.bookings.get(booking).id == booking
+        other = a_booking(scheduler)
+        with session.write() as s:
+            s.add(Note(booking_id=other, author="alice", text="kept"))
+            s.flush()
+            session.bookings.delete(booking)
+        with session.read() as s:
+            assert list(s.scalars(select(Note.text))) == ["kept"]
+        with pytest.raises(NotFound):
+            session.bookings.get(booking)
 
 
-def test_a_service_read_inside_a_write_is_refused_but_reads_nest(scheduler: Scheduler) -> None:
-    """A service's read inside the plugin's write would not see the write's changes (and on SQLite can wait on its
-    lock), so it's refused too; inside a read, the services' reads work."""
+def test_a_service_read_inside_a_write_sees_its_changes_and_reads_nest(scheduler: Scheduler) -> None:
+    """A service's read inside the plugin's write joins it, so it sees the write's changes; inside a read, the
+    services' reads work."""
     booking = a_booking(scheduler)
     with scheduler.session("acme", ALICE) as session:
-        refused = r"can't start inside a write.*before or after your session\.write\(\)"
-        with pytest.raises(RuntimeError, match=refused), session.write() as s:
-            s.add(Note(booking_id=booking, author="alice", text="not kept"))
-            session.bookings.get(booking)
+        with session.write():
+            session.bookings.delete(booking)
+            with pytest.raises(NotFound):
+                session.bookings.get(booking)
         with session.read() as s:
-            assert session.bookings.get(booking).id == booking
             assert list(s.scalars(select(Note.text))) == []
+            with pytest.raises(NotFound):
+                session.bookings.get(booking)
 
 
 def test_authorize_asks_the_host_with_the_workspace_given(db: Database) -> None:
