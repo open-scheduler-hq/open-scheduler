@@ -124,6 +124,11 @@ def create_host(
     def page() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
+    @host.get("/demo/form", include_in_schema=False)
+    def form_page() -> FileResponse:
+        """<os-booking-form> on its own page (static/form.html)."""
+        return FileResponse(STATIC_DIR / "form.html", headers={"Cache-Control": "no-store"})
+
     @host.get("/demo/plugin-ui.js", include_in_schema=False)
     def ui_plugin() -> FileResponse:
         """The demo's UI plugin (static/plugin-ui.js), which the page loads unless its address says ?ui-plugins=off."""

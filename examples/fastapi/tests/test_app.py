@@ -60,6 +60,29 @@ def test_the_ui_plugin_is_served_as_a_module_that_registers(client: TestClient) 
     assert "defaultRegistry.use(" in response.text
 
 
+def test_the_ui_plugin_edits_tickets(client: TestClient) -> None:
+    script = client.get("/demo/plugin-ui.js").text
+    assert "registry.add('fieldEditors'" in script
+    assert "type: TICKET" in script
+
+
+def test_the_form_page_shows_the_form_on_its_own(client: TestClient) -> None:
+    response = client.get("/demo/form")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-store"
+    page = response.text
+    assert 'src="/elements/os-elements.js"' in page
+    assert "document.createElement('os-booking-form')" in page
+    assert "/scheduler/v1/workspaces?include=actions" in page
+    assert "import('/demo/plugin-ui.js')" in page
+    assert "not secure" in page
+
+
+def test_the_timeline_page_links_to_the_form_page(client: TestClient) -> None:
+    assert 'href="/demo/form"' in client.get("/").text
+
+
 def test_the_page_says_the_login_is_not_secure(client: TestClient) -> None:
     assert "not secure" in client.get("/").text
 

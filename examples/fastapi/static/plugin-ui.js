@@ -4,8 +4,10 @@
  * - A booking's ticket, a field of the plugin's type `demo.ticket`, shows under the booking's name on its bar, and in
  *   its tooltip with the field's label.
  * - "Comments…" in the booking menu lists the booking's comments and adds one, through the plugin's routes.
+ * - In <os-booking-form>, a ticket field is a one-line field that upper-cases what's typed, and whose pattern is the
+ *   field's own (M5 spec §5.1).
  *
- * Both need the server plugin `demo` (`requires`), so a host without it shows neither. Plugins give text, never markup:
+ * All three need the server plugin `demo` (`requires`), so a host without it shows neither. Plugins give text, never markup:
  * the element encodes what they return, and the dialog's nodes are built here with `textContent`. The page
  * (index.html) loads this file unless its address says `?ui-plugins=off`.
  */
@@ -16,6 +18,11 @@ const NAME = 'demo-ui';
 const SERVER = 'demo';
 const TICKET = 'demo.ticket';
 const COMMENTS = '/v1/plugins/demo/bookings/{booking_id}/comments';
+/** As long as a ticket may be, and the pattern of a ticket field without one (src/demo_host/plugin.py). */
+const MAX_TICKET = 100;
+const DEFAULT_PATTERN = 'A+-9+';
+/** What `A` and `9` stand for in a ticket's pattern; a `+` after either means one or more. */
+const CLASSES = { A: '[A-Z]', 9: '[0-9]' };
 /** As long as the server takes (`CommentIn`). */
 const MAX_COMMENT = 2000;
 
@@ -65,8 +72,71 @@ defaultRegistry.use({
       label: 'demo-ui.comments',
       run: showComments,
     });
+    registry.add('fieldEditors', {
+      id: `${NAME}.ticket-editor`,
+      plugin: NAME,
+      requires: SERVER,
+      type: TICKET,
+      create: ticketEditor,
+    });
   },
 });
+
+/**
+ * A ticket field's editor: a one-line field that upper-cases what's typed. Its pattern is the field's own setting, so
+ * the browser marks a ticket the server would refuse, and its placeholder is an example: `A+-9+` shows "ABC-123".
+ */
+function ticketEditor(field, context) {
+  const pattern = typeof field.settings?.pattern === 'string' ? field.settings.pattern : DEFAULT_PATTERN;
+  const input = element('input');
+  input.type = 'text';
+  input.maxLength = MAX_TICKET;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.pattern = patternSource(pattern);
+  input.placeholder = example(pattern);
+  input.disabled = context.readOnly;
+  // Added before the form's listener, so the form reads the upper-cased value.
+  input.addEventListener('input', () => {
+    const upper = input.value.toUpperCase();
+    if (upper === input.value) return;
+    const { selectionStart, selectionEnd } = input;
+    input.value = upper;
+    input.setSelectionRange(selectionStart, selectionEnd);
+  });
+  return {
+    element: input,
+    get value() {
+      return input.value === '' ? null : input.value;
+    },
+    set value(value) {
+      input.value = typeof value === 'string' ? value : '';
+    },
+    focus: () => input.focus(),
+    onChange: (listener) => input.addEventListener('input', listener),
+  };
+}
+
+/** A ticket pattern as the input's `pattern`: `A+-9+` is `[A-Z]+-[0-9]+`; any other character stands for itself. */
+function patternSource(pattern) {
+  return [...pattern]
+    .map((char) => (char === '+' ? '+' : (CLASSES[char] ?? char.replace(/[\^$\\.*+?()[\]{}|/]/g, '\\$&'))))
+    .join('');
+}
+
+/** A ticket the pattern describes, for the placeholder: `A+-9+` gives "ABC-123". */
+function example(pattern) {
+  let text = '';
+  for (let at = 0; at < pattern.length; at += 1) {
+    const char = pattern[at];
+    const run = pattern[at + 1] === '+';
+    if (char === 'A') text += run ? 'ABC' : 'A';
+    else if (char === '9') text += run ? '123' : '1';
+    else text += char;
+    if (run) at += 1;
+  }
+  return text;
+}
 
 /** [the field's label, the ticket] for each field of the booking's type that is a ticket and has one. */
 function tickets(ctx) {
