@@ -99,6 +99,14 @@ export async function dayStart(page: Page, label: string): Promise<number> {
   throw new Error(`no day "${label}" on screen`);
 }
 
+/**
+ * The utilization strip's cell on a row (M5 spec §14) that starts on `day` (`YYYY-MM-DD` in the zone shown): a day, or
+ * a week's first day in the year view. A day that's off has none.
+ */
+export async function stripCell(page: Page, name: string, day: string): Promise<Locator> {
+  return (await row(page, name)).locator(`.os-utilization .os-u[data-start="${day}"]`);
+}
+
 /** A booking's bar on one resource's row. */
 export async function bar(page: Page, booking: Booking, resource: string): Promise<Locator> {
   const resourceId = await rowId(page, resource);

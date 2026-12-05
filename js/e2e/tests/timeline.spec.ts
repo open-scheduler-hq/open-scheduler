@@ -194,4 +194,11 @@ test('a booking over capacity of a warn type is saved, with a warning', async ({
   );
   await expect.poll(async () => Math.round((await center(target)).x - before.x)).toBe(DAY);
   await expect(page.locator('#events li').first()).toContainText('os-booking-saved');
+  // Back where the sample has it: later tests read Alice's week (her utilization among them).
+  const moved = (await (await saved).json()) as { version: number };
+  const back = await page.request.patch(`/scheduler/v1/bookings/${zephyr.id}`, {
+    data: { start: zephyr.start, end: zephyr.end },
+    headers: { 'If-Match': `"${moved.version}"` },
+  });
+  expect(back.status(), await back.text()).toBe(200);
 });

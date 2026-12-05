@@ -1,0 +1,170 @@
+/**
+ * The utilization strip in `<os-timeline>` (M5 spec §13, §14; done-when 14). The demo turns it on in Projects. The
+ * sample's week 1 holds Alice on two projects at 60 % each from Wednesday to Friday (120 %), and Bob at 50 % with a
+ * sick day on Thursday. In week 2 Alice is on vacation, and Bob takes Christmas Eve off (Christmas Day is a holiday).
+ * The people work Monday to Friday, 9:00 to 17:00, in Berlin.
+ */
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  bar,
+  booking,
+  box,
+  center,
+  closeWindows,
+  create,
+  NEXT_WEEK,
+  newWindow,
+  open,
+  PROJECTS_ROWS,
+  requestsTo,
+  row,
+  showWorkspace,
+  stripCell,
+  THIS_WEEK,
+  treeRows,
+} from './helpers';
+
+/** A quiet week far from the sample's, for the bookings the tests make. */
+const QUIET_WEEK = 'locale=en&view=week&date=2027-02-22';
+
+test.afterEach(closeWindows);
+
+/** Bryntum's schedule tooltip, where the strip's hover text shows (docs/bryntum.md). */
+function hoverText(page: Page): Locator {
+  return page.locator('os-timeline .b-sch-schedule-tip');
+}
+
+async function hover(page: Page, target: Locator): Promise<void> {
+  const { x, y } = await center(target);
+  await page.mouse.move(x - 4, y);
+  await page.mouse.move(x, y);
+}
+
+async function showProjects(page: Page, query: string): Promise<void> {
+  await open(page, query);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  await expect((await row(page, 'Alice')).locator('.os-utilization .os-u').first()).toBeVisible();
+}
+
+/** Bob's whole-day allocation, at the type's default of 50 %, on a day of February 2027 (Berlin is UTC+1). */
+function bobsAllocation(day: number) {
+  return {
+    workspace: 'Projects',
+    type: 'Allocation',
+    resource: 'Bob',
+    start: `2027-02-${String(day - 1).padStart(2, '0')}T23:00:00Z`,
+    end: `2027-02-${String(day).padStart(2, '0')}T23:00:00Z`,
+    description: `Utilization ${day}`,
+  };
+}
+
+test('done-when 14: Alice reads 60 % on Monday and Tuesday, then 120 % in red, with the numbers on hover', async ({
+  page,
+}) => {
+  await showProjects(page, THIS_WEEK);
+  for (const day of ['2026-12-14', '2026-12-15']) {
+    await expect(await stripCell(page, 'Alice', day)).toHaveClass(/os-u-calm/);
+    await expect(await stripCell(page, 'Alice', day)).toHaveText('60%');
+  }
+  for (const day of ['2026-12-16', '2026-12-17', '2026-12-18']) {
+    await expect(await stripCell(page, 'Alice', day)).toHaveClass(/os-u-over/);
+    await expect(await stripCell(page, 'Alice', day)).toHaveText('120%');
+  }
+  await expect(await stripCell(page, 'Alice', '2026-12-19')).toHaveCount(0); // a Saturday: off, nothing drawn
+  await hover(page, await stripCell(page, 'Alice', '2026-12-16'));
+  await expect(hoverText(page)).toContainText('Alice, Wed, Dec 16: 120 of 100 % booked (120%)');
+});
+
+test('Bob is away on Christmas Eve, and the year counts his weeks at 50 % over the days he is there', async ({
+  page,
+}) => {
+  await showProjects(page, NEXT_WEEK);
+  await expect(await stripCell(page, 'Bob', '2026-12-21')).toHaveText('50%');
+  const eve = await stripCell(page, 'Bob', '2026-12-24');
+  await expect(eve).toHaveClass(/os-u-away/);
+  await expect(eve).toHaveText('');
+  await expect(await stripCell(page, 'Bob', '2026-12-25')).toHaveCount(0); // Christmas Day: a holiday, off
+  await hover(page, eve);
+  await expect(hoverText(page)).toContainText('Bob, Thu, Dec 24: Away');
+
+  // Weeks from Sunday in English. His sick day and his day off leave him at 50 % in both weeks of his allocation.
+  await page.locator('os-timeline [name="view"]').selectOption('year');
+  for (const sunday of ['2026-12-13', '2026-12-20']) {
+    await expect(await stripCell(page, 'Bob', sunday)).toHaveAttribute('data-ratio', '0.5');
+  }
+  const christmas = await stripCell(page, 'Bob', '2026-12-20');
+  await christmas.scrollIntoViewIfNeeded(); // December lies past a narrow element's edge
+  await hover(page, christmas);
+  await expect(hoverText(page)).toContainText('Bob, week 51: 50 of 100 % booked (50%)');
+});
+
+test('Engineering adds up the people it shows: 85 % on Wednesday, and Alice’s 120 % when the filter keeps only her', async ({
+  page,
+}) => {
+  await showProjects(page, THIS_WEEK);
+  const engineering = await row(page, 'Engineering');
+  const strip = engineering.locator('.os-utilization-group');
+  expect((await box(strip)).height).toBeGreaterThan((await box(engineering)).height - 10); // it covers the row
+  const wednesday = await stripCell(page, 'Engineering', '2026-12-16');
+  await expect(wednesday).toHaveText('85%'); // (9.6 + 4) ÷ 16 hours
+  await expect(wednesday).toHaveClass(/os-u-full/);
+  await hover(page, wednesday);
+  await expect(hoverText(page)).toContainText('Engineering, Wed, Dec 16: 85% booked');
+
+  await page.locator('os-timeline').evaluate((element) => {
+    (element as HTMLElement & { filter: unknown }).filter = { text: 'Alice' };
+  });
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
+  await expect(await stripCell(page, 'Engineering', '2026-12-16')).toHaveText('120%');
+});
+
+test('with the strip, bars give it 8 px of their height and end above it; the toggle and the address follow', async ({
+  page,
+}) => {
+  await showProjects(page, THIS_WEEK);
+  // A bar's height is the row's less its margins (10 px above, and 18 px below with the strip or 10 without), however
+  // many bars the row stacks; Bryntum keeps 1 px more below.
+  const redesign = await bar(page, await booking(page, 'Projects', 'Website redesign'), 'Chris');
+  const height = async () => Math.round((await box(redesign)).height);
+  const withStrip = await height();
+  const strip = (await row(page, 'Chris')).locator('.os-utilization');
+  const [stripBox, barBox] = [await box(strip), await box(redesign)];
+  expect(stripBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height); // the strip lies under the bar
+  expect(stripBox.height).toBe(14);
+
+  const toggle = page.locator('os-timeline [name="utilization"]');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(height).toBe(withStrip + 8);
+  await expect(strip).toHaveCount(0);
+  await expect(page).toHaveURL(/[?&]utilization=off/);
+  await toggle.click();
+  await expect.poll(height).toBe(withStrip);
+  await expect(page).toHaveURL(/[?&]utilization=on/);
+});
+
+test('a change made elsewhere shows within 2 s, and a burst of three is read once', async ({ page, browser }) => {
+  await showProjects(page, QUIET_WEEK);
+  await expect(await stripCell(page, 'Bob', '2027-02-22')).toHaveText('0%');
+  const reads = requestsTo(page.context(), '/utilization');
+  const other = await newWindow(browser, 'Alice', QUIET_WEEK);
+  await Promise.all([22, 23, 24].map((day) => create(other, bobsAllocation(day))));
+  for (const day of ['2027-02-22', '2027-02-23', '2027-02-24']) {
+    await expect(await stripCell(page, 'Bob', day)).toHaveText('50%', { timeout: 2000 });
+  }
+  await page.waitForTimeout(1000); // a second read would have gone by now
+  expect(reads.sent).toBe(1);
+});
+
+test('the year’s read answers within 2 s with the demo’s data', async ({ page }) => {
+  await showProjects(page, THIS_WEEK);
+  const answered = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/utilization') && url.searchParams.get('step') === 'week';
+  });
+  await page.locator('os-timeline [name="view"]').selectOption('year');
+  const response = await answered;
+  expect(response.status()).toBe(200);
+  expect(response.request().timing().responseEnd).toBeLessThan(2000);
+});

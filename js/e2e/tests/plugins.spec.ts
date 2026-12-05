@@ -71,6 +71,9 @@ test('the rule’s text comes from the server, so it shows without the UI plugin
 test('Allocation bars show their tickets under the name, and in their tooltips', async ({ page }) => {
   await open(page, THIS_WEEK);
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  // The bars at their full height: the demo shows Projects' utilization strip, which takes 8 px of them (§14).
+  await page.locator('os-timeline [name="utilization"]').click();
+  await expect(page.locator('os-timeline .os-utilization')).toHaveCount(0);
   const tickets = [
     ['Project Apollo', 'Alice', 'APO-7'],
     ['Project Zephyr', 'Alice', 'ZEP-3'],
