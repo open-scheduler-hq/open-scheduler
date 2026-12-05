@@ -56,6 +56,11 @@ def _hooks(scheduler: Scheduler) -> Hooks:
     return scheduler.hooks
 
 
+def hooks_of(request: Request) -> Hooks:
+    """The hooks of the app that serves the request."""
+    return _hooks(scheduler_of(request))
+
+
 async def _require_json(request: Request) -> None:
     content_type = request.headers.get("content-type")
     body = await request.body()

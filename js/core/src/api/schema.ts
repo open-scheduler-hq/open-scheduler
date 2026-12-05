@@ -1041,9 +1041,10 @@ export interface paths {
          * Stream Workspace
          * @description What changes in the workspace's timeline for the user, as it happens (`workspace.view`): the ops that turn the
          *     timeline the client holds into the one it would load now, for each event after `after`, and `reload` where the
-         *     ops don't carry the change. The stream ends after 15 minutes (`restart`), so that the client loads the timeline
-         *     again; a reconnect with `Last-Event-ID` goes on where the stream stopped. 404 and 403 come before the stream
-         *     starts.
+         *     ops don't carry the change. The stream ends after 15 minutes, or when the caller's credentials expire if that
+         *     comes first (`restart`), so that the client loads the timeline again; a reconnect with `Last-Event-ID` goes on
+         *     where the stream stopped. 503, 404 and 403 come before the stream starts; 503 `service_unavailable` while the
+         *     server shuts down.
          */
         get: operations["stream_workspace"];
         put?: never;
@@ -10565,7 +10566,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last message ends the stream: `restart` (`data` `{"reason": "max_age"}`, `{"reason": "expired"}` or `{"reason": "error"}`, for an event it couldn't look at: load the timeline again and reconnect after its `last_seq`), `forbidden` or `gone` (`data` `{}`). */
+            /** @description Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last message ends the stream: `restart` (`data` `{"reason": "max_age"}`, after 15 minutes or when the credentials the stream was opened with expire; `{"reason": "expired"}`; `{"reason": "error"}`, for an event it couldn't look at; or `{"reason": "closing"}`, when the server shuts down: load the timeline again and reconnect after its `last_seq`), `forbidden` or `gone` (`data` `{}`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10603,6 +10604,15 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

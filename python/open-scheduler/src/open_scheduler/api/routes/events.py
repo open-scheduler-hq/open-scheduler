@@ -4,17 +4,19 @@ import json
 import uuid
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, cast
 
-from fastapi import Header, Query
+from fastapi import Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 from starlette.types import Send
 
+from ...hooks import CredentialsExpiry, Hooks
 from ...schemas import EventPage, LiveOps
 from ...service import LiveStream
 from ...service.stream import StreamMessage
-from ..routing import Limit, Session, make_router, problems
+from ..routing import Limit, Session, hooks_of, make_router, problems
 
 __all__ = ["events"]
 
@@ -65,8 +67,9 @@ class EventStream(StreamingResponse):
 STREAM_OPS = (
     "Server-Sent Events. Each message's `data` is the `LiveOps` an event of the log brings for the user, and its `id` "
     "the event's seq. A `ping` message (`data` `{}`) comes every 15 seconds, its `id` the last seq looked at. The last "
-    'message ends the stream: `restart` (`data` `{"reason": "max_age"}`, `{"reason": "expired"}` or '
-    '`{"reason": "error"}`, for an event it couldn\'t look at: load the timeline again and reconnect after its '
+    'message ends the stream: `restart` (`data` `{"reason": "max_age"}`, after 15 minutes or when the credentials the '
+    'stream was opened with expire; `{"reason": "expired"}`; `{"reason": "error"}`, for an event it couldn\'t look '
+    'at; or `{"reason": "closing"}`, when the server shuts down: load the timeline again and reconnect after its '
     "`last_seq`), `forbidden` or `gone` (`data` `{}`)."
 )
 
@@ -74,18 +77,44 @@ STREAM_OPS = (
 @events.get(
     "/workspaces/{workspace_id}/stream",
     response_class=EventStream,
-    responses={200: {"model": LiveOps, "description": STREAM_OPS}, **problems()},
+    responses={200: {"model": LiveOps, "description": STREAM_OPS}, **problems(503)},
 )
 async def stream_workspace(
-    s: Session, workspace_id: uuid.UUID, after: StreamAfter = None, last_event_id: LastEventId = None
+    request: Request,
+    s: Session,
+    workspace_id: uuid.UUID,
+    after: StreamAfter = None,
+    last_event_id: LastEventId = None,
 ) -> EventStream:
     """What changes in the workspace's timeline for the user, as it happens (`workspace.view`): the ops that turn the
     timeline the client holds into the one it would load now, for each event after `after`, and `reload` where the
-    ops don't carry the change. The stream ends after 15 minutes (`restart`), so that the client loads the timeline
-    again; a reconnect with `Last-Event-ID` goes on where the stream stopped. 404 and 403 come before the stream
-    starts."""
-    stream = await run_in_threadpool(s.stream, workspace_id, after if last_event_id is None else last_event_id)
+    ops don't carry the change. The stream ends after 15 minutes, or when the caller's credentials expire if that
+    comes first (`restart`), so that the client loads the timeline again; a reconnect with `Last-Event-ID` goes on
+    where the stream stopped. 503, 404 and 403 come before the stream starts; 503 `service_unavailable` while the
+    server shuts down."""
+    hooks = hooks_of(request)
+
+    def start() -> LiveStream:
+        until = credentials_expire_at(hooks, request)
+        return s.stream(workspace_id, after if last_event_id is None else last_event_id, until=until)
+
+    stream = await run_in_threadpool(start)
     return EventStream(_frames(stream), headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def credentials_expire_at(hooks: Hooks, request: Request) -> datetime | None:
+    """When the caller's credentials expire (M6 spec §2.8), from the hooks' optional `credentials_expire_at`; None
+    without it. A failing hook, or an answer that isn't an aware datetime or None, is the host's bug: the request fails
+    (500) before the stream starts, rather than open a stream that could outlive its credentials."""
+    if not isinstance(hooks, CredentialsExpiry):
+        return None
+    try:
+        answer = cast(object, hooks.credentials_expire_at(request))  # what a host gives, which may be wrong
+    except Exception as error:
+        raise RuntimeError("the host's credentials_expire_at() failed") from error
+    if answer is None or (isinstance(answer, datetime) and answer.utcoffset() is not None):
+        return answer
+    raise RuntimeError(f"the host's credentials_expire_at() answered {answer!r:.100}, not an aware datetime or None")
 
 
 async def _frames(stream: LiveStream) -> AsyncGenerator[str]:

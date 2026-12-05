@@ -4,17 +4,21 @@ OpenAPI document, and the errors that come before a stream starts. Each stream h
 so that the test client, which reads an answer whole, can read it."""
 
 import json
+import time
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx2 as httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.service import Scheduler
 from open_scheduler.service.stream import Hub
+from open_scheduler.storage import Database
 
 from .build import at, book, call, lab, problem
 from .conftest import HeaderHooks
@@ -97,6 +101,78 @@ def test_errors_come_before_the_stream_starts(client: TestClient, hooks: HeaderH
     assert hub.tenants == frozenset()
 
 
+# --- the caller's credentials and the hub's close (M6 spec §2.8) ------------------------------------------------------
+
+
+class Expiring(HeaderHooks):
+    """A host whose credentials expire at `answer` (`CredentialsExpiry`); an exception is raised instead."""
+
+    def __init__(self, answer: object) -> None:
+        super().__init__()
+        self.answer = answer
+        self.asked: list[str] = []
+
+    def credentials_expire_at(self, request: Request) -> datetime | None:
+        self.asked.append(request.url.path)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer  # type: ignore[return-value]
+
+
+def expiring(db: Database, answer: object, *, raise_server_exceptions: bool = True) -> tuple[TestClient, Expiring]:
+    hooks = Expiring(answer)
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False)
+    hub = scheduler_of(app).hub
+    hub.ping_every = hub.check_every = 60.0
+    hub.max_age = timedelta(seconds=10)  # far past what the tests' credentials give, and a failing test ends
+    client = TestClient(app, headers={"X-User": "alice"}, raise_server_exceptions=raise_server_exceptions)
+    return client, hooks
+
+
+def test_a_stream_ends_when_the_callers_credentials_expire(db: Database) -> None:
+    client, hooks = expiring(db, None)
+    room = lab(client)
+    hooks.answer = datetime.now(UTC) + timedelta(seconds=1)
+    began = time.monotonic()
+    response = client.get(f"/v1/workspaces/{room.workspace}/stream")
+    assert frames(response) == [{"event": "restart", "data": '{"reason":"max_age"}'}]
+    assert 0.8 < time.monotonic() - began < 3.0
+    assert hooks.asked[-1] == f"/v1/workspaces/{room.workspace}/stream"
+
+
+def test_credentials_that_dont_expire_leave_the_hubs_age(db: Database) -> None:
+    client, _ = expiring(db, None)
+    room = lab(client)
+    scheduler_of(client.app).hub.max_age = timedelta(milliseconds=200)  # type: ignore[arg-type]
+    response = client.get(f"/v1/workspaces/{room.workspace}/stream")
+    assert frames(response) == [{"event": "restart", "data": '{"reason":"max_age"}'}]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [RuntimeError("the token store is down"), datetime(2030, 1, 1, 12), "tomorrow"],  # naive on purpose
+    ids=["raises", "naive", "not-a-datetime"],
+)
+def test_a_broken_expiry_answers_500_before_the_stream_starts(db: Database, answer: object) -> None:
+    client, hooks = expiring(db, None)
+    room = lab(client)
+    path = f"/v1/workspaces/{room.workspace}/stream"
+    hooks.answer = answer
+    with pytest.raises(RuntimeError, match=r"credentials_expire_at\(\)"):  # what the host's server logs
+        client.get(path)
+    quiet, quiet_hooks = expiring(db, answer, raise_server_exceptions=False)
+    assert quiet.get(path).status_code == 500
+    assert quiet_hooks.asked == [path]
+    assert scheduler_of(quiet.app).hub.tenants == frozenset()  # type: ignore[arg-type]
+
+
+def test_a_closed_hub_answers_503(client: TestClient, hub: Hub) -> None:
+    room = lab(client)
+    hub.close()
+    problem(client.get(f"/v1/workspaces/{room.workspace}/stream"), 503, "service_unavailable")
+    assert hub.tenants == frozenset()
+
+
 def test_the_openapi_document_names_the_stream_and_its_ops(client: TestClient) -> None:
     assert isinstance(client.app, FastAPI)
     operation = client.app.openapi()["paths"]["/v1/workspaces/{workspace_id}/stream"]["get"]
@@ -108,3 +184,5 @@ def test_the_openapi_document_names_the_stream_and_its_ops(client: TestClient) -
         ("after", "query"),
         ("Last-Event-ID", "header"),
     }
+    assert "503" in operation["responses"]
+    assert '{"reason": "closing"}' in operation["responses"]["200"]["description"]

@@ -132,12 +132,14 @@ class SchedulerSession:
         `workspace.view`; at most 400 days."""
         return build_utilization(self._ctx, workspace_id, start=start, end=end, step=step, week_start=week_start)
 
-    def stream(self, workspace_id: uuid.UUID, after: int | None = None) -> LiveStream:
+    def stream(self, workspace_id: uuid.UUID, after: int | None = None, *, until: datetime | None = None) -> LiveStream:
         """The user's stream of the workspace's timeline (M3 spec §6.2), going on after the seq `after`: a timeline's
-        `last_seq`, or the last message's (None: from now). 404 for a workspace that doesn't exist; `workspace.view`.
-        Iterate its `messages()` on an asyncio event loop; `live` gives the same changes to a transport of a host's
-        own."""
-        return self._hub.open(self._ctx, workspace_id, after)
+        `last_seq`, or the last message's (None: from now). It ends with `restart` (`max_age`) at the hub's
+        `max_age`, or at `until` if that comes first: when the caller's credentials expire (an aware datetime; M6 spec
+        §2.8). 503 `service_unavailable` once the hub is closed (`Hub.close()`); 404 for a workspace that doesn't
+        exist; `workspace.view`. Iterate its `messages()` on an asyncio event loop; `live` gives the same changes to a
+        transport of a host's own."""
+        return self._hub.open(self._ctx, workspace_id, after, until)
 
     # --- for plugins (M4 spec §3) -----------------------------------------------------------------------------------
 

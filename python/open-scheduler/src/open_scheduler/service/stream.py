@@ -23,13 +23,13 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar, cast
 
 from sqlalchemy import Engine, select
 
-from ..errors import EventsExpired
+from ..errors import EventsExpired, ServiceUnavailable
 from ..schemas import LiveOp
 from ..storage import Database
 from ..storage.db import EVENTS_CHANNEL, read_notice
@@ -59,8 +59,9 @@ _log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class StreamMessage:
     """One message of a stream (M3 spec §6.2): `ops` with its event's seq; `ping` with the last seq the stream looked
-    at; or how the stream ends, its last message: `restart` (`reason`: `max_age`, `expired`, or `error` for an event it
-    couldn't look at), `forbidden` or `gone`."""
+    at; or how the stream ends, its last message: `restart` (`reason`: `max_age`, also when the caller's credentials
+    expire; `expired`; `error` for an event it couldn't look at; `closing` when the hub closes, M6 spec §2.8),
+    `forbidden` or `gone`."""
 
     kind: Literal["ops", "ping", "restart", "forbidden", "gone"]
     seq: int | None = None
@@ -85,6 +86,7 @@ class Hub:
         self._unsubscribe: Callable[[], None] | None = None  # from the database's commits
         self._listener: _Listener | None = None
         self._warned = False
+        self._closed = False
 
     @property
     def tenants(self) -> frozenset[str]:
@@ -100,18 +102,40 @@ class Hub:
             listener = self._listener
         return listener is not None and listener.listening
 
+    @property
+    def closed(self) -> bool:
+        """Whether `close()` was called: the hub opens no more streams."""
+        with self._lock:
+            return self._closed
+
+    def close(self) -> None:
+        """Ends every open stream with `restart` (`reason`: `closing`), so that their clients reconnect to another
+        instance at once, and opens no more (`ServiceUnavailable`, 503): for a process that shuts down (M6 spec §2.8).
+        Calling it again does nothing more."""
+        with self._lock:
+            self._closed = True
+            feeds = list(self._feeds.values())
+        self._wake(feeds)
+
     def waiting(self, tenant_id: str) -> int:
         """How many of the tenant's streams wait for news."""
         with self._lock:
             feed = self._feeds.get(tenant_id)
         return 0 if feed is None else feed.waiting
 
-    def open(self, ctx: Context, workspace_id: uuid.UUID, after: int | None) -> "LiveStream":
-        """The user's stream of the workspace, going on after `after` (None: the log's last seq). 404 for a workspace
-        that doesn't exist; `workspace.view`."""
+    def open(
+        self, ctx: Context, workspace_id: uuid.UUID, after: int | None, until: datetime | None = None
+    ) -> "LiveStream":
+        """The user's stream of the workspace, going on after `after` (None: the log's last seq), and ending by
+        `until` (aware; None: at `max_age`). 503 on a closed hub; 404 for a workspace that doesn't exist;
+        `workspace.view`."""
+        if until is not None and until.utcoffset() is None:
+            raise ValueError(f"until must be an aware datetime, not {until!r}")
+        if self.closed:
+            raise ServiceUnavailable("the hub is closed: this process opens no more streams")
         live = Live(ctx)
         viewer = live.open(workspace_id)
-        return LiveStream(self, ctx.tenant_id, live, viewer, live.last_seq() if after is None else after)
+        return LiveStream(self, ctx.tenant_id, live, viewer, live.last_seq() if after is None else after, until)
 
     def join(self, tenant_id: str, wake: Callable[[], None]) -> "_Feed":
         """A stream joins its tenant's feed; `wake` wakes it from any thread."""
@@ -333,10 +357,14 @@ class _Feed:
 
 class LiveStream:
     """One user's stream of one workspace (M3 spec §6.2), from `SchedulerSession.stream`: iterate `messages()` on an
-    asyncio event loop. `after`: the seq it goes on after."""
+    asyncio event loop. `after`: the seq it goes on after; `until`: when it ends at the latest, besides the hub's
+    `max_age` (M6 spec §2.8)."""
 
-    def __init__(self, hub: Hub, tenant_id: str, live: Live, viewer: ViewerState, after: int) -> None:
+    def __init__(
+        self, hub: Hub, tenant_id: str, live: Live, viewer: ViewerState, after: int, until: datetime | None = None
+    ) -> None:
         self.after = after
+        self.until = until
         self._hub = hub
         self._tenant_id = tenant_id
         self._live = live
@@ -353,9 +381,14 @@ class LiveStream:
         try:
             started = loop.time()
             deadline = started + hub.max_age.total_seconds()
+            if self.until is not None:  # the caller's credentials expire first: end then (`max_age`: reload, reconnect)
+                deadline = min(deadline, started + (self.until - datetime.now(UTC)).total_seconds())
             next_ping = started + hub.ping_every
             seq, epoch = self.after, None  # epoch: None while the stream catches up from the log
             while True:
+                if hub.closed:  # checked after each wait too: the close wakes every stream
+                    yield StreamMessage("restart", reason="closing")
+                    return
                 woken.clear()  # before reading: news while it reads cuts the wait short
                 if epoch is None:
                     try:
