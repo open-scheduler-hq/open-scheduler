@@ -87,14 +87,15 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
  */
 export function drawnDraft(bar: {
   readonly typeId?: string | undefined;
-  readonly resourceId: string;
+  /** The resource drawn on; none in a calendar that shows several. */
+  readonly resourceId?: string | undefined;
   readonly start: Date;
   readonly end: Date;
   readonly toUtc: (shown: Date) => Date;
 }): FormDraft {
   return {
     ...(bar.typeId === undefined ? {} : { booking_type_id: bar.typeId }),
-    resources: [bar.resourceId],
+    resources: bar.resourceId === undefined ? [] : [bar.resourceId],
     start: bar.toUtc(bar.start),
     end: bar.toUtc(bar.end),
   };

@@ -3,6 +3,7 @@ export { INBOX_LIMIT, INBOX_PAGE, type Inbox, type InboxOptions, readInbox } fro
 export {
   bookingRow,
   DEFAULT_LIST_DAYS,
+  type FilterEntry,
   type ListColumn,
   type ListOptions,
   type ListRow,

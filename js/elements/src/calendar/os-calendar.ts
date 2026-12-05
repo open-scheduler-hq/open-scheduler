@@ -1,0 +1,1134 @@
+/**
+ * `<os-calendar>`: one workspace's bookings on Bryntum Calendar Community, in a shadow DOM (M5 spec §11).
+ *
+ * Its views are Calendar's day, week, month, year and agenda (`view`; without it a week, or the agenda when the element
+ * is under 600 px wide at its first render). The agenda shows a month (Decision 3). Weeks start as the locale says.
+ *
+ * `resources` (ids, comma-separated) and the toolbar's picker choose whose bookings show; without them all of the
+ * workspace's do. A booking shows once, however many of them it has. With exactly one resource picked, its busy blocks
+ * and other workspaces' bookings on it show too, read-only (Decision 4), so a borrower sees whether it's free. A day
+ * type's booking is an all-day entry while the calendar shows the workspace's zone (Decision 5).
+ *
+ * Every change goes through the API, as on the timeline (spec §2.2): a drag or a resize waits for the server and keeps
+ * the change only when it agrees, else the entry goes back with the message; drawing, or a double click on an empty spot,
+ * opens the booking form, and so does a double click on a booking or Enter on it (Decision 6). The booking menu and
+ * tooltip are the timeline's, with the plugins' items and lines. Bookings others make, change or remove show as they
+ * happen (attribute `live`), and the entry the user drags or resizes keeps what they see until they're done.
+ *
+ * Our toolbar replaces Calendar's (Decision 2): Today, Back and Forward, the period's title, the view, the resource
+ * picker and the Filter, then the plugins' buttons; `controls="off"` leaves them to the page. `os-view-change`,
+ * `os-filter-change` and `os-resources-change` tell the page what the user changed.
+ *
+ * Bryntum's texts follow one locale per page (its `LocaleManager` is global, Decision 14); our own follow `locale`.
+ */
+
+import type { AssignmentModel, Calendar, EventModel } from '@bryntum/calendar-community';
+import CalendarWidget from '@bryntum/calendar-community/lib/Calendar/view/Calendar.js';
+import { LocaleManager, type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
+// Bryntum's German texts (Calendar's, with the Scheduler's and Grid's they build on); English is built in.
+import '@bryntum/calendar-community/lib/Calendar/localization/De.js';
+import type { AssignmentStore, EventStore, ProjectModelCommunity } from '@bryntum/scheduler-community';
+import {
+  type Booking,
+  type BookingContext,
+  type BookingRows,
+  type BookingType,
+  type CompiledFilter,
+  cleanFilter,
+  compileFilter,
+  createApiClient,
+  type DialogOptions,
+  defaultRegistry,
+  type Failure,
+  type Filter,
+  filterFields,
+  filterParts,
+  isZone,
+  type LoadKind,
+  type Locale,
+  listMatches,
+  localProblem,
+  ProblemError,
+  type Registry,
+  type SchedulerData,
+  type SessionHost,
+  type StatusAction,
+  type Timeline,
+  TimelineController,
+  textFieldKeys,
+  ViewSession,
+} from '@open-scheduler/core';
+import { ensureIconFont } from '../assets';
+import { barHtml, isInert, privateName } from '../bar';
+import {
+  CALENDAR_ATTRIBUTES,
+  CALENDAR_VIEWS,
+  type CalendarOptions,
+  type CalendarView,
+  readCalendarOptions,
+} from '../calendar-options';
+import { askComment } from '../comment';
+import { Controls } from '../controls';
+import { openDialog } from '../dialog';
+import { emit, type OsCalendarEventMap } from '../events';
+import { type FilterChoices, FilterPanel } from '../filter-panel';
+import { drawnDraft } from '../form/open';
+import type { HeaderSource } from '../options';
+import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
+import { ResourcePicker } from '../resource-picker';
+import { dialogTexts } from '../status';
+import { type StoredEvent, storeEvent } from '../store';
+import { Toolbar } from '../toolbar';
+import { bookingMenuEntries, putMenuEntries } from '../views/booking-menu';
+import { bookingTooltip, tipRecord } from '../views/booking-tooltip';
+import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
+import { FormSheet, type SheetHost } from '../views/form-sheet';
+import { ViewMessages } from '../views/messages';
+import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
+import { isAllDay } from './all-day';
+import { calendarSheet } from './assets';
+
+const BRYNTUM_LOCALES: Record<Locale, string> = { en: 'En', de: 'De' };
+/** Bryntum's `En` starts weeks on Sunday and `De` on Monday; the calendar follows (spec §11.1). */
+const WEEK_STARTS: Record<Locale, number> = { en: 0, de: 1 };
+const RANGE_DEBOUNCE_MS = 200;
+/** Live changes that ask for it load the calendar again, at most once a second (M3 spec §6.6). */
+const RELOAD_EVERY_MS = 1000;
+/** The id of our filter on the event store (spec §8.1, §11.1). */
+const FILTER_ID = 'os-filter';
+/** Under this width, without a `view`, the calendar starts as the agenda (spec §11.1). */
+const NARROW_PX = 600;
+
+/** What Calendar's drag events hand us (the typings name more). */
+interface DragInfo {
+  eventRecord: EventModel;
+  newStartDate: Date;
+  newEndDate: Date;
+}
+
+/** Busy blocks, private blocks and other workspaces' bookings: never dragged, edited or offered a menu. */
+function isInertRecord(record: Model | undefined): boolean {
+  return isInert(record?.get('busy'), record?.get('kind'));
+}
+
+/** Busy blocks and other workspaces' bookings: they show only with one resource picked (Decision 4). */
+function isBusyEntry(record: Model): boolean {
+  return record.get('busy') === true || record.get('kind') === 'other';
+}
+
+export class OsCalendar extends HTMLElement {
+  static readonly observedAttributes: readonly string[] = CALENDAR_ATTRIBUTES;
+
+  readonly #root: ShadowRoot;
+  readonly #container: HTMLDivElement;
+  readonly #toolbar: Toolbar;
+  readonly #controls: Controls;
+  readonly #panel: FilterPanel;
+  readonly #picker: ResourcePicker;
+  readonly #plugins: ViewPlugins = new ViewPlugins(this.#pluginsHost());
+  readonly #session: ViewSession = new ViewSession(this.#sessionHost(), { reloadEveryMs: RELOAD_EVERY_MS });
+  readonly #sheet: FormSheet = new FormSheet(this.#sheetHost());
+  readonly #messages: ViewMessages;
+  #options: CalendarOptions | undefined;
+  #getHeaders: HeaderSource | undefined;
+  #controller: TimelineController | undefined;
+  #calendar: Calendar | undefined;
+  /** The view shown: the `view` attribute's until the user picks another. */
+  #view: CalendarView = 'week';
+  /** The window the stores hold, and the range Calendar shows (a month's six weeks). */
+  #loaded: Range | undefined;
+  #visible: Range | undefined;
+  #loadToken = 0;
+  #rangeTimer: ReturnType<typeof setTimeout> | undefined;
+  #scheduled = false;
+  #rebuildClient = true;
+  #warnedMissing = false;
+  #warnedZone: string | undefined;
+  /** Whether the user may book here, from the last load (M3 spec §3.8); until it says so, nothing is drawn. */
+  #canBook = false;
+  #filter: Filter = {};
+  /** The workspace whose read the filter and the picked resources were last checked against. */
+  #filterWorkspace: string | undefined;
+  /** The resources whose bookings show (Decision 4); none: all of them. */
+  #picked: string[] = [];
+  /** The hold on the entry the user drags or resizes, and its end. */
+  #dragHold: (() => void) | undefined;
+  #refilterPending = false;
+  #repaintPending = false;
+  #refilterQueued = false;
+  /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
+  #viewTimer: ReturnType<typeof setTimeout> | undefined;
+  #reportedView: string | undefined;
+  #viewMoved = false;
+
+  constructor() {
+    super();
+    this.#root = this.attachShadow({ mode: 'open' });
+    this.#root.adoptedStyleSheets = [calendarSheet()];
+    this.#container = this.ownerDocument.createElement('div');
+    this.#container.className = 'os-root';
+    const frame = this.ownerDocument.createElement('div');
+    frame.className = 'os-frame';
+    frame.append(this.#container);
+    this.#root.append(frame);
+    this.#toolbar = new Toolbar(frame, this.#container);
+    this.#controls = new Controls(
+      this.#toolbar.controls,
+      {
+        today: () => this.#today(),
+        back: () => this.#stepBy(-1),
+        forward: () => this.#stepBy(1),
+        view: (view) => {
+          const known = CALENDAR_VIEWS.find((one) => one === view);
+          if (known) this.#pickView(known);
+        },
+        toggleFilter: (anchor) => this.#panel.toggle(anchor, this.#filter, this.#filterChoices()),
+        toggleResources: (anchor) =>
+          this.#picker.toggle(anchor, this.#picked, this.#controller?.timeline ?? { nodes: [], resources: [] }),
+      },
+      this.#words,
+      { navigation: true, views: CALENDAR_VIEWS, grouping: false, resources: true },
+    );
+    this.#panel = new FilterPanel((filter) => this.#userFilter(filter), this.#words);
+    this.#picker = new ResourcePicker((resources) => this.#userResources(resources), this.#words);
+    this.#messages = new ViewMessages(this, this.#root, () => this.#plugins.translator);
+  }
+
+  /** What the session needs of the calendar (M5 spec §2.2). */
+  #sessionHost(): SessionHost {
+    const view = this;
+    return {
+      get controller() {
+        return view.#controller;
+      },
+      load: (kind) => this.#loadFor(kind),
+      put: (rows) => this.#putRows(rows),
+      remove: (id) => this.#removeBooking(id),
+      offline: (on) => this.#messages.offline(on),
+      refused: (failure) => this.#reject(failure),
+      saved: (detail) => emit(this, 'os-booking-saved', detail),
+      deleted: (id) => emit(this, 'os-booking-deleted', { id }),
+      warned: (warnings) => this.#messages.warned(warnings),
+      failed: (problem) => this.#messages.failed(problem),
+      settled: () => this.#refilterIfPending(),
+    };
+  }
+
+  /** What the plugins need of the calendar. */
+  #pluginsHost(): PluginsHost {
+    const view = this;
+    return {
+      get controller() {
+        return view.#controller;
+      },
+      get options() {
+        return view.#options;
+      },
+      get visible() {
+        return view.#visible;
+      },
+      toast: (message, kind) => this.#messages.toast(message, kind),
+      dialog: (options) => this.dialog(options),
+      reload: () => this.reload(),
+      actionFailed: () => this.#messages.actionFailed(),
+      textsChanged: () => {
+        this.#retext();
+        this.#repaintEntries();
+      },
+    };
+  }
+
+  /** What the form's sheet needs of the calendar. */
+  #sheetHost(): SheetHost {
+    const view = this;
+    return {
+      element: this,
+      get root() {
+        return view.#root;
+      },
+      get controller() {
+        return view.#controller;
+      },
+      get locale() {
+        return view.#plugins.translator.locale;
+      },
+      get registry() {
+        return view.#plugins.registry;
+      },
+      get session() {
+        return view.#session;
+      },
+      put: (booking) => this.#applyBooking(booking),
+      remove: (id) => this.#removeBooking(id),
+      warned: (warnings) => this.#messages.warned(warnings),
+      reload: () => this.reload(),
+    };
+  }
+
+  /** Extra request headers, e.g. `() => ({ Authorization: 'Bearer …' })`. Never put tokens in attributes. */
+  get getHeaders(): HeaderSource | undefined {
+    return this.#getHeaders;
+  }
+
+  set getHeaders(value: HeaderSource | undefined) {
+    this.#getHeaders = value;
+    this.#rebuildClient = true;
+    this.#schedule();
+  }
+
+  /** The UI registry whose contributions the calendar shows (M4 spec §10.3); `defaultRegistry` unless set. */
+  get registry(): Registry {
+    return this.#plugins.registry;
+  }
+
+  set registry(value: Registry | null | undefined) {
+    this.#plugins.setRegistry(value ?? defaultRegistry, this.isConnected);
+  }
+
+  /**
+   * The filter (M5 spec §8.1): what a page sets applies at once, cleaned of what isn't a filter; the user's changes come
+   * as `os-filter-change`. Reading gives a copy.
+   */
+  get filter(): Filter {
+    return structuredClone(this.#filter) as Filter;
+  }
+
+  set filter(value: unknown) {
+    this.#filter = cleanFilter(value);
+    this.#panel.sync(this.#filter);
+    this.#applyFilter();
+    this.#renderControls();
+  }
+
+  /** Opens a modal dialog in the element (M4 spec §10.3): answers the id of the action that closed it, or null. */
+  dialog(options: DialogOptions): Promise<string | null> {
+    return openDialog(this.#root, options);
+  }
+
+  connectedCallback(): void {
+    ensureIconFont(this.ownerDocument);
+    this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
+    this.#plugins.connect();
+    this.#upgrade('registry');
+    this.#upgrade('getHeaders');
+    this.#upgrade('filter');
+    this.#schedule();
+  }
+
+  disconnectedCallback(): void {
+    this.ownerDocument.removeEventListener('visibilitychange', this.#onVisibility);
+    this.#plugins.disconnect();
+    // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
+    for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
+    this.#toolbar.render([], this.#t('ui.toolbar'));
+    this.#loadToken++;
+    this.#session.stopLive();
+    clearTimeout(this.#rangeTimer);
+    clearTimeout(this.#viewTimer);
+    this.#reportedView = undefined;
+    this.#viewMoved = false;
+    this.#panel.close();
+    this.#picker.close();
+    this.#messages.clear();
+    this.#releaseDrag();
+    this.#sheet.close();
+    this.#calendar?.destroy();
+    this.#calendar = undefined;
+    this.#loaded = undefined;
+    this.#visible = undefined;
+    this.#options = undefined;
+    this.#session.reset();
+    this.#rebuildClient = true;
+  }
+
+  attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
+    if (oldValue === newValue) return;
+    if (['api-base', 'workspace', 'credentials', 'time-zone'].includes(name)) this.#rebuildClient = true;
+    this.#schedule();
+  }
+
+  /** Loads the calendar again, e.g. after the host changed bookings through the API. */
+  async reload(): Promise<void> {
+    await this.#session.requestLoad('reload');
+  }
+
+  /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */
+  #upgrade(name: 'registry' | 'getHeaders' | 'filter'): void {
+    if (!Object.hasOwn(this, name)) return;
+    const own = this as unknown as Record<string, unknown>;
+    const value = own[name];
+    delete own[name];
+    own[name] = value;
+  }
+
+  /** Several attribute changes in one task apply together. */
+  #schedule(): void {
+    if (this.#scheduled) return;
+    this.#scheduled = true;
+    queueMicrotask(() => {
+      this.#scheduled = false;
+      if (this.isConnected) void this.#apply();
+    });
+  }
+
+  async #apply(): Promise<void> {
+    const read = readCalendarOptions((name) => this.getAttribute(name));
+    if ('missing' in read) {
+      if (!this.#warnedMissing) console.warn(`<os-calendar> needs the ${read.missing.join(' and ')} attribute.`);
+      this.#warnedMissing = true;
+      return;
+    }
+    const options = read.options;
+    const before = this.#options;
+    this.#options = options;
+    this.#checkZone(options.timeZone);
+    if (before?.locale !== options.locale) {
+      this.#applyLocale(options.locale);
+      if (before) this.#loaded = undefined; // holiday names come in the page's language: load them again
+    }
+    if (this.#rebuildClient || !this.#controller) {
+      this.#rebuildClient = false;
+      this.#session.stopLive();
+      const client = createApiClient({
+        baseUrl: options.apiBase,
+        credentials: options.credentials,
+        ...(this.#getHeaders ? { getHeaders: this.#getHeaders } : {}),
+      });
+      this.#controller = new TimelineController({
+        client,
+        workspaceId: options.workspaceId,
+        timeZone: options.timeZone,
+      });
+      this.#loaded = undefined;
+      void this.#plugins.load(options.locale);
+    } else if (before?.locale !== options.locale) {
+      void this.#plugins.load(options.locale);
+    }
+    if (options.live) this.#startLive();
+    else this.#session.stopLive();
+    // `resources` picks when it changes (or at first); the user's picks stay otherwise.
+    if (before === undefined || before.resources.join(',') !== options.resources.join(',')) {
+      this.#picked = [...options.resources];
+      this.#picker.sync(this.#picked);
+      this.#applyFilter();
+    }
+    // `view` and `date` move the calendar, unless they name what it shows already: a page that copies os-view-change
+    // into them keeps the user where they are.
+    const calendar = this.#calendar;
+    const wanted = options.view ?? (calendar ? this.#view : this.#firstView());
+    const shown =
+      calendar !== undefined &&
+      wanted === this.#view &&
+      isoDate(this.#shownDate() ?? options.date) === isoDate(options.date);
+    const moved =
+      (before === undefined || before.view !== options.view || before.date.getTime() !== options.date.getTime()) &&
+      !shown;
+    if (!calendar) {
+      this.#view = wanted;
+      this.#calendar = this.#createCalendar(wanted, options.date);
+    } else if (moved) {
+      this.#go(wanted, options.date);
+    } else if (before && before.locale !== options.locale) {
+      (calendar as unknown as { weekStartDay: number }).weekStartDay = this.#weekStart();
+    }
+    this.#toolbar.showControls(options.controls);
+    if (!options.controls) {
+      this.#panel.close();
+      this.#picker.close();
+    }
+    this.#renderControls();
+    await this.#session.requestLoad(this.#loaded === undefined ? 'reload' : 'range');
+  }
+
+  /** Without a `view`: a week, or the agenda in a narrow element (spec §11.1). */
+  #firstView(): CalendarView {
+    const width = this.getBoundingClientRect().width;
+    return width > 0 && width < NARROW_PX ? 'agenda' : 'week';
+  }
+
+  /** `#t` as a function to hand on. */
+  #words = (code: string, params?: Record<string, unknown>): string => this.#t(code, params);
+
+  #t(code: string, params?: Record<string, unknown>): string {
+    return this.#plugins.t(code, params);
+  }
+
+  /** An unknown zone shows the workspace's (M2 spec §10.2); a host developer gets told once. */
+  #checkZone(zone: string | null): void {
+    if (zone === null || zone.toLowerCase() === 'local' || isZone(zone) || this.#warnedZone === zone) return;
+    this.#warnedZone = zone;
+    console.warn(`<os-calendar> doesn't know the time zone "${zone}"; it shows the workspace's.`);
+  }
+
+  #applyLocale(locale: Locale): void {
+    this.#plugins.syncTranslator(locale);
+    void LocaleManager.applyLocale(BRYNTUM_LOCALES[locale]);
+    this.#retext();
+  }
+
+  /** Our texts on screen, again in the translator's words: the toolbar, the popovers, the blocks' names. */
+  #retext(): void {
+    this.#messages.retext();
+    this.#renderToolbar();
+    this.#panel.close(); // its texts were the old language's
+    this.#picker.close();
+    this.#renderControls();
+    this.#calendar?.eventStore.forEach((record: Model) => {
+      if (record.get('busy') === true) record.set('name', this.#t('ui.busy'));
+      else if (record.get('kind') === 'private') record.set('name', privateName(record.get('label'), this.#words));
+    });
+  }
+
+  /** The day the calendar is on. */
+  #shownDate(): Date | undefined {
+    const date = this.#calendar?.date;
+    return date instanceof Date ? date : undefined;
+  }
+
+  #weekStart(): number {
+    return WEEK_STARTS[this.#options?.locale ?? 'en'];
+  }
+
+  // --- The calendar ------------------------------------------------------------------------------------------
+
+  #createCalendar(view: CalendarView, date: Date): Calendar {
+    const calendar = new CalendarWidget({
+      appendTo: this.#container,
+      rootElement: this.#root,
+      height: '100%',
+      // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
+      detectCSSCompatibilityIssues: false,
+      date,
+      mode: view,
+      // Our toolbar takes the place of Calendar's (Decision 2); the sidebar's resource filter is paid.
+      tbar: null,
+      sidebar: false,
+      weekStartDay: this.#weekStart(),
+      // The agenda shows a month (Decision 3; Bryntum's default is a year), without its own menu of ranges, which would
+      // leave our toolbar stepping by months through a year.
+      modes: { agenda: { range: 'month', listRangeMenu: null } },
+      // An entry says what the timeline's bar says: the name, a repeat marker, and the plugins' line (M4 spec §10.2).
+      // A DomConfig, since Calendar would encode a string whose record's name holds no HTML.
+      modeDefaults: {
+        eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) => ({
+          class: 'os-entry',
+          html: barHtml(
+            eventRecord.name ?? '',
+            eventRecord.get('seriesId'),
+            StringHelper.encodeHtml,
+            this.#plugins.barLine(() => this.#bookingContext(eventRecord)),
+          ),
+        }),
+      },
+      // A filter applies to entries that arrive later too (off by default in Bryntum).
+      eventStore: { reapplyFilterOnAdd: true, reapplyFilterOnUpdate: true },
+      features: {
+        // Bookings open in <os-booking-form> instead (M5 spec §6).
+        eventEdit: false,
+        eventMenu: {
+          items: { editEvent: false, deleteEvent: false, duplicate: false },
+          processItems: this.#processMenu,
+        },
+        // On hover, as on the timeline (Calendar's default is a click), and saying what the timeline's says: our lines
+        // are the content, under no title of Calendar's. The tip's Edit and Delete tools go: Delete would take the entry
+        // out of the store without asking the server (docs/bryntum.md).
+        eventTooltip: {
+          showOn: 'hover',
+          renderer: ({ eventRecord }: { eventRecord: EventModel }) => this.#tooltip(eventRecord),
+          titleRenderer: () => '',
+          tooltip: { tools: { edit: false, delete: false } },
+        },
+        scheduleMenu: false,
+        drag: { creatable: false }, // until a load says the user may book here
+      },
+    } as unknown as ConstructorParameters<typeof CalendarWidget>[0]);
+    // Attached here rather than in the config: the typings describe some payloads more loosely than Calendar sends them.
+    calendar.on({
+      beforeDragMove: this.#onDragStart,
+      beforeDragResize: this.#onDragStart,
+      beforeDragMoveEnd: this.#onDragEnd,
+      beforeDragResizeEnd: this.#onDragEnd,
+      beforeDragCreateEnd: this.#onDrawn,
+      beforeAutoCreate: this.#onAutoCreate,
+      eventDblClick: ({ eventRecord }: { eventRecord: EventModel }) => this.#openBooking(eventRecord),
+      eventKeyDown: this.#onEntryKey,
+      dateRangeChange: this.#onRange,
+      activeItemChange: this.#onMode,
+    });
+    // What shows depends on the entries' resources: a change to them applies the filter again.
+    calendar.eventStore.on('change', this.#refilterSoon);
+    calendar.assignmentStore.on('change', this.#refilterSoon);
+    return calendar;
+  }
+
+  #stores(): RowStores | undefined {
+    const calendar = this.#calendar;
+    if (!calendar) return undefined;
+    // Calendar's stores are subclasses of Scheduler's (docs/bryntum.md).
+    return {
+      eventStore: calendar.eventStore as unknown as EventStore,
+      assignmentStore: calendar.assignmentStore as unknown as AssignmentStore,
+      project: calendar.project as unknown as ProjectModelCommunity,
+      decorate: this.#decorate,
+    };
+  }
+
+  /** Whole days are all-day entries while the calendar shows the workspace's zone (Decision 5, `isAllDay`). */
+  #decorate = (event: StoredEvent): StoredEvent => {
+    const type = event.busy || event.kind ? undefined : this.#typeOf(event.bookingTypeId);
+    const { startDate, endDate } = event;
+    const allDay =
+      startDate instanceof Date &&
+      endDate instanceof Date &&
+      isAllDay(type?.granularity, startDate, endDate, this.#showsWorkspaceZone());
+    return { ...event, allDay } as StoredEvent;
+  };
+
+  #typeOf(typeId: unknown): BookingType | undefined {
+    return this.#controller?.bookingTypes.find((type) => type.id === typeId);
+  }
+
+  /** Whether the calendar shows the workspace's zone, whose days day-based types are made of. */
+  #showsWorkspaceZone(): boolean {
+    const controller = this.#controller;
+    return controller?.workspaceZone !== undefined && controller.zone === controller.workspaceZone;
+  }
+
+  /**
+   * Busy blocks, private blocks and other workspaces' bookings get no menu. A booking's menu (the views' shared one,
+   * M5 spec §2.2) offers what its status allows and the user may do, Delete among them, then the plugins' items.
+   */
+  #processMenu = ({ eventRecord, items }: { eventRecord: EventModel; items: Record<string, MenuItemEntry> }) => {
+    const id = String(eventRecord.id);
+    const entries = bookingMenuEntries(
+      {
+        status: eventRecord.get('status'),
+        allowed: eventRecord.get('allowed'),
+        inert: isInertRecord(eventRecord),
+        creating: Boolean(eventRecord.isCreating),
+      },
+      (code) => this.#t(code),
+      {
+        edit: () => this.#openBooking(eventRecord),
+        status: (action) => void this.#changeStatus(action, id),
+        remove: () => void this.#session.remove(id),
+        plugins: this.#plugins.menuItems(() => this.#bookingContext(eventRecord)),
+      },
+    );
+    if (!entries) return false;
+    putMenuEntries(items, entries);
+    return true;
+  };
+
+  /** An entry's tooltip (the views' shared one, M5 spec §2.2). */
+  /** The entries again, e.g. with a plugin's lines; after an edit on its way, which a repaint would disturb. */
+  #repaintEntries(): void {
+    if (!this.#calendar || this.#repaintPending) return;
+    const repaint = () =>
+      (this.#calendar as unknown as { activeView?: { refresh?: () => void } } | undefined)?.activeView?.refresh?.();
+    if (!this.#session.busy) {
+      repaint();
+      return;
+    }
+    this.#repaintPending = true;
+    void this.#session.whenIdle().then(() => {
+      this.#repaintPending = false;
+      repaint();
+    });
+  }
+
+  #tooltip(record: EventModel): string {
+    return bookingTooltip(tipRecord(record), {
+      t: this.#words,
+      locale: this.#plugins.translator.locale,
+      encode: StringHelper.encodeHtml,
+      dayBased: (typeId) => {
+        const granularity = this.#typeOf(typeId)?.granularity;
+        return (granularity === 'day' || granularity === 'half_day') && this.#showsWorkspaceZone();
+      },
+      pluginLines: () => this.#plugins.tooltipLines(() => this.#bookingContext(record)),
+    });
+  }
+
+  /** What a contribution about a booking gets; none for an entry that isn't one of the workspace's bookings. */
+  #bookingContext(record: EventModel): BookingContext | undefined {
+    if (isInertRecord(record) || record.isCreating) return undefined;
+    return this.#plugins.bookingContext(String(record.id), record.get('allowed'));
+  }
+
+  #renderToolbar(): void {
+    this.#toolbar.render(this.#plugins.toolbarItems(), this.#t('ui.toolbar'));
+  }
+
+  // --- Loading -------------------------------------------------------------------------------------------------
+
+  #onRange = ({ new: range }: { new: { startDate: Date; endDate: Date } }): void => {
+    this.#visible = { start: range.startDate, end: range.endDate };
+    this.#renderControls();
+    this.#viewSoon();
+    clearTimeout(this.#rangeTimer);
+    this.#rangeTimer = setTimeout(() => {
+      this.#renderToolbar(); // `visible` may depend on the range
+      void this.#session.requestLoad('range');
+    }, RANGE_DEBOUNCE_MS);
+  };
+
+  /** Calendar changed its mode by itself (e.g. a day's number in the month opens the day). */
+  #onMode = (): void => {
+    const mode = CALENDAR_VIEWS.find((one) => one === this.#calendar?.mode);
+    if (!mode || mode === this.#view) return;
+    this.#view = mode;
+    this.#viewMoved = true;
+    this.#renderControls();
+    this.#viewSoon();
+  };
+
+  /** The session's load: `range` only when Calendar's range left the loaded window; `reload` always. */
+  async #loadFor(kind: LoadKind): Promise<boolean> {
+    if (kind === 'reload') this.#plugins.retry();
+    const visible = this.#visible ?? this.#calendarRange();
+    if (!this.#options || !visible) return false;
+    this.#visible = visible;
+    if (kind === 'range' && covers(this.#loaded, visible)) return true;
+    return this.#load(loadWindow(this.#view, visible));
+  }
+
+  /** The range Calendar shows now, before it told us. */
+  #calendarRange(): Range | undefined {
+    const view = (this.#calendar as unknown as { activeView?: { startDate?: Date; endDate?: Date } })?.activeView;
+    return view?.startDate && view.endDate ? { start: view.startDate, end: view.endDate } : undefined;
+  }
+
+  /** Whether the stores hold the window now: false when the load failed, or a newer load or a teardown won. */
+  async #load(window: Range): Promise<boolean> {
+    const controller = this.#controller;
+    const calendar = this.#calendar;
+    if (!controller || !calendar) return false;
+    const token = ++this.#loadToken;
+    try {
+      const data = await controller.load(window.start, window.end, {
+        locale: this.#options?.locale ?? 'en',
+        groupBy: 'none',
+      });
+      if (token !== this.#loadToken || this.#calendar !== calendar) return false;
+      this.#plugins.workspaceActions = data.actions;
+      this.#canBook = data.actions.includes('book');
+      const drag = calendar.features.drag as unknown as { creatable: boolean } | undefined;
+      if (drag) drag.creatable = this.#canBook;
+      const project = calendar.project as unknown as ProjectModelCommunity;
+      await project.loadInlineData(this.#storeData(data));
+      this.#loaded = window;
+      this.#plugins.syncTranslator(this.#plugins.translator.locale);
+      this.#startLive();
+      this.#renderToolbar();
+      const read = controller.timeline;
+      if (read) this.#keepKnown(read);
+      this.#applyFilter();
+      this.#renderControls();
+      this.#viewSoon();
+      return true;
+    } catch (error) {
+      if (token !== this.#loadToken) return false;
+      if (!(error instanceof ProblemError)) console.error(error);
+      const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
+      this.#messages.failed(problem);
+      return false;
+    }
+  }
+
+  /** What the stores load: the resources, flat, and every entry with its own resources. */
+  #storeData(data: SchedulerData) {
+    const perEvent = new Map<string, SchedulerData['assignments']>();
+    for (const assignment of data.assignments) {
+      const own = perEvent.get(assignment.eventId);
+      if (own) own.push(assignment);
+      else perEvent.set(assignment.eventId, [assignment]);
+    }
+    const events = data.events.map((event) =>
+      this.#decorate(storeEvent(event, perEvent.get(event.id) ?? [], this.#words)),
+    );
+    const read = this.#controller?.timeline;
+    const resources = (read?.resources ?? []).map((resource) => ({ id: resource.id, name: resource.name }));
+    return { resources, events, assignments: data.assignments };
+  }
+
+  // --- Views and navigation (Decision 2) -----------------------------------------------------------------------
+
+  /** Shows `view` at `date`. */
+  #go(view: CalendarView, date: Date): void {
+    const calendar = this.#calendar;
+    if (!calendar) return;
+    this.#view = view;
+    if (calendar.mode !== view) calendar.mode = view;
+    calendar.date = date;
+    this.#viewMoved = true;
+    this.#renderControls();
+    this.#viewSoon();
+  }
+
+  #today(): void {
+    const now = this.#controller?.toDisplay(new Date()) ?? new Date();
+    this.#go(this.#view, new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+  }
+
+  /** Back (-1) and Forward (1): the period before or after the one shown. */
+  #stepBy(count: number): void {
+    const date = this.#shownDate();
+    if (!date) return;
+    this.#go(this.#view, step(this.#view, date, count, this.#weekStart()).start);
+  }
+
+  /** Another view, of the day the calendar is on. */
+  #pickView(view: CalendarView): void {
+    const date = this.#shownDate();
+    if (!date || view === this.#view) return;
+    this.#go(view, date);
+  }
+
+  #renderControls(): void {
+    const date = this.#shownDate();
+    this.#controls.render({
+      view: this.#view,
+      title: date
+        ? periodTitle(this.#view, visibleRange(this.#view, date, this.#weekStart()), this.#plugins.translator)
+        : '',
+      filterCount: filterParts(this.#filter),
+      resourceCount: this.#picked.length,
+    });
+  }
+
+  #viewSoon(): void {
+    clearTimeout(this.#viewTimer);
+    this.#viewTimer = setTimeout(() => this.#reportView(), RANGE_DEBOUNCE_MS);
+  }
+
+  /** Tells the page the view or its range changed (Decision 12), not at the first render. */
+  #reportView(): void {
+    const controller = this.#controller;
+    const visible = this.#visible;
+    const date = this.#shownDate();
+    if (!controller || !visible || !date || this.#loaded === undefined) return;
+    const detail: OsCalendarEventMap['os-view-change'] = {
+      view: this.#view,
+      date: isoDate(date),
+      start: controller.fromDisplay(visible.start),
+      end: controller.fromDisplay(visible.end),
+    };
+    const key = JSON.stringify(detail);
+    const first = this.#reportedView === undefined && !this.#viewMoved;
+    this.#viewMoved = false;
+    if (key === this.#reportedView) return;
+    this.#reportedView = key;
+    if (!first) emit(this, 'os-view-change', detail);
+  }
+
+  // --- The filter and the resources (spec §8, §11.1) ------------------------------------------------------------
+
+  #filterChoices(): FilterChoices {
+    const read = this.#controller?.timeline;
+    return read ? { fields: filterFields(read), types: read.booking_types } : { fields: [], types: [] };
+  }
+
+  /**
+   * A read of another workspace keeps the parts of the filter it knows, and the picked resources it has; the page hears
+   * what's left (as on the timeline).
+   */
+  #keepKnown(read: Timeline): void {
+    const before = this.#filterWorkspace;
+    this.#filterWorkspace = read.workspace.id;
+    if (before === undefined || before === read.workspace.id) return;
+    const filter = this.#filter;
+    const keys = new Set([...filterFields(read).map((field) => field.key), ...textFieldKeys(read)]);
+    const types = new Set(read.booking_types.map((type) => type.id));
+    const fields = Object.entries(filter.fields ?? {}).filter(([key]) => keys.has(key));
+    const bookingTypes = (filter.bookingTypes ?? []).filter((id) => types.has(id));
+    const kept = cleanFilter({
+      text: filter.text,
+      mine: filter.mine,
+      ...(fields.length > 0 ? { fields: Object.fromEntries(fields) } : {}),
+      ...(bookingTypes.length > 0 ? { bookingTypes } : {}),
+    });
+    if (JSON.stringify(kept) !== JSON.stringify(cleanFilter(filter))) {
+      this.#filter = kept;
+      this.#panel.sync(kept);
+      emit(this, 'os-filter-change', { filter: structuredClone(kept) as Filter });
+    }
+    const known = new Set(read.resources.map((resource) => resource.id));
+    const picked = this.#picked.filter((id) => known.has(id));
+    if (picked.length !== this.#picked.length) {
+      this.#picked = picked;
+      this.#picker.sync(picked);
+      emit(this, 'os-resources-change', { resources: [...picked] });
+    }
+  }
+
+  #userFilter(filter: Filter): void {
+    this.#filter = filter;
+    this.#applyFilter();
+    this.#renderControls();
+    emit(this, 'os-filter-change', { filter: structuredClone(filter) as Filter });
+  }
+
+  #userResources(resources: string[]): void {
+    this.#picked = resources;
+    this.#applyFilter();
+    this.#renderControls();
+    emit(this, 'os-resources-change', { resources: [...resources] });
+  }
+
+  /** The filter waits while the user drags or resizes an entry, or an edit is on its way to the server. */
+  #filterWaits(): boolean {
+    return this.#dragHold !== undefined || this.#session.editing;
+  }
+
+  #refilterIfPending(): void {
+    if (!this.#refilterPending || this.#filterWaits()) return;
+    this.#refilterPending = false;
+    this.#applyFilter();
+  }
+
+  /** A change to the entries or their resources applies the filter again, once the change is done. */
+  #refilterSoon = ({ action }: { action?: string } = {}): void => {
+    if (action === 'filter' || action === 'sort' || action === 'group') return;
+    if (this.#refilterQueued) return;
+    this.#refilterQueued = true;
+    queueMicrotask(() => {
+      this.#refilterQueued = false;
+      this.#applyFilter();
+    });
+  };
+
+  /**
+   * Which entries show (spec §8.1, §11.1), through the store's filter: the picked resources' bookings (all of them
+   * when none is picked), busy entries only for exactly one picked resource, and the filter as the list applies it
+   * (`listMatches`) on the resources the calendar shows them for.
+   */
+  #applyFilter(): void {
+    const calendar = this.#calendar;
+    const read = this.#controller?.timeline;
+    if (!calendar || !read) return;
+    if (this.#filterWaits()) {
+      this.#refilterPending = true;
+      return;
+    }
+    const compiled = compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) });
+    const resourcesOf = new Map<string, string[]>();
+    for (const assignment of calendar.assignmentStore.allRecords as AssignmentModel[]) {
+      const eventId = String(assignment.eventId);
+      const list = resourcesOf.get(eventId) ?? [];
+      list.push(String(assignment.resourceId));
+      resourcesOf.set(eventId, list);
+    }
+    const picked = new Set(this.#picked);
+    // Always on: busy entries show only for exactly one picked resource.
+    calendar.eventStore.filter({
+      id: FILTER_ID,
+      filterBy: (record: Model) =>
+        this.#shows(record, resourcesOf.get(String(record.id)) ?? [], picked, compiled, read),
+    });
+  }
+
+  #shows(
+    record: Model,
+    resources: readonly string[],
+    picked: ReadonlySet<string>,
+    filter: CompiledFilter,
+    read: Timeline,
+  ): boolean {
+    const on = picked.size === 0 ? resources : resources.filter((id) => picked.has(id));
+    if (isBusyEntry(record)) {
+      if (picked.size !== 1 || on.length === 0) return false;
+    } else if (on.length === 0) {
+      return false;
+    }
+    const block = isInertRecord(record);
+    return listMatches(
+      filter,
+      {
+        kind: block ? 'private' : 'booking',
+        typeId: String(record.get('bookingTypeId') ?? ''),
+        fullDescription: String(record.get('description') ?? ''),
+        bookedForId: (record.get('bookedFor') as string | null | undefined) ?? null,
+        createdById: (record.get('createdBy') as string | null | undefined) ?? null,
+        resourceIds: [...on],
+      },
+      read,
+    );
+  }
+
+  // --- Edits (spec §11.2) -----------------------------------------------------------------------------------
+
+  /**
+   * A drag or a resize starts: busy, private and other workspaces' entries never move; a booking's live changes wait
+   * till the user lets go (M3 spec §6.6).
+   */
+  #onDragStart = ({ eventRecord }: { eventRecord?: EventModel }): boolean => {
+    if (!eventRecord || isInertRecord(eventRecord)) return false;
+    this.#holdDrag(String(eventRecord.id));
+    return true;
+  };
+
+  /**
+   * Holds an entry while it's dragged. Calendar says nothing when a drag is given up, so the hold ends when the pointer
+   * comes up or Escape is pressed, after a drop's own hold (the edit's) took over.
+   */
+  #holdDrag(id: string): void {
+    this.#releaseDrag();
+    const document = this.ownerDocument;
+    const release = this.#session.hold(id);
+    const end = () =>
+      setTimeout(() => {
+        if (this.#dragHold === done) this.#releaseDrag();
+      });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') end();
+    };
+    const done = () => {
+      document.removeEventListener('pointerup', end, true);
+      document.removeEventListener('pointercancel', end, true);
+      document.removeEventListener('keydown', onKey, true);
+      release();
+    };
+    document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true);
+    document.addEventListener('keydown', onKey, true);
+    this.#dragHold = done;
+  }
+
+  #releaseDrag(): void {
+    const done = this.#dragHold;
+    this.#dragHold = undefined;
+    done?.();
+    this.#refilterIfPending();
+  }
+
+  /**
+   * A drop or a resize: the entry stays where the user left it until the server answers (Calendar awaits the promise);
+   * it keeps the change when the server agrees, and the server's version (its times on the type's grid) then shows.
+   */
+  #onDragEnd = ({ eventRecord, newStartDate, newEndDate }: DragInfo): Promise<boolean> => {
+    const id = String(eventRecord.id);
+    if (isInertRecord(eventRecord)) {
+      this.#releaseDrag();
+      return Promise.resolve(false);
+    }
+    const answer = new Promise<boolean>((resolve) => {
+      void this.#session.edit(
+        (controller) => controller.move(id, { start: newStartDate, end: newEndDate }),
+        (ok) => resolve(ok),
+        { held: id },
+      );
+    });
+    this.#releaseDrag(); // the edit holds the booking now
+    return answer;
+  };
+
+  /**
+   * Drawing opens the form with the drawn times, and the picked resource when exactly one is picked (Decision 6). The
+   * drawn entry stays while the form is open; it always goes, since the booking that stays is the server's.
+   */
+  #onDrawn = ({ eventRecord, newStartDate, newEndDate }: DragInfo): Promise<boolean> => {
+    const controller = this.#controller;
+    if (!controller || !this.#canBook) return Promise.resolve(false);
+    const [type] = controller.bookingTypes;
+    if (type) eventRecord.set({ name: type.name, eventColor: type.color });
+    return new Promise<boolean>((resolve) => {
+      this.#sheet.open(
+        { draft: this.#draft(newStartDate, newEndDate) },
+        { id: String(eventRecord.id), discard: () => resolve(false) },
+      );
+    });
+  };
+
+  /**
+   * A double click on an empty spot opens the form there, with one step of the first type's grid (Decision 6); Calendar
+   * makes nothing. A drag that starts drawing comes here too: it goes on when the user may book.
+   */
+  #onAutoCreate = ({ domEvent, startDate }: { domEvent?: Event; startDate?: Date }): boolean => {
+    if (domEvent?.type !== 'dblclick') return this.#canBook;
+    if (this.#canBook && this.#controller && startDate instanceof Date) {
+      this.#sheet.open({ draft: this.#draft(startDate, startDate) });
+    }
+    return false;
+  };
+
+  #draft(start: Date, end: Date) {
+    const controller = this.#controller;
+    const [only] = this.#picked.length === 1 ? this.#picked : [];
+    return drawnDraft({
+      typeId: controller?.bookingTypes[0]?.id,
+      resourceId: only,
+      start,
+      end,
+      toUtc: (shown) => controller?.fromDisplay(shown) ?? shown,
+    });
+  }
+
+  #onEntryKey = ({ eventRecord, domEvent }: { eventRecord?: EventModel; domEvent?: KeyboardEvent }): void => {
+    if (domEvent?.key !== 'Enter' || domEvent.defaultPrevented || !eventRecord) return;
+    domEvent.preventDefault();
+    this.#openBooking(eventRecord);
+  };
+
+  /** A booking's form: read-only when the user may not update it (the form decides); nothing for other entries. */
+  #openBooking(record: EventModel): void {
+    if (isInertRecord(record) || !this.#controller?.known(String(record.id))) return;
+    this.#sheet.open({ bookingId: String(record.id) });
+  }
+
+  /** Approve, decline or cancel (M2 spec §5.2): a comment first, then the session sends it. */
+  async #changeStatus(action: StatusAction, id: string): Promise<void> {
+    await this.#session.changeStatus(action, id, () =>
+      askComment(
+        this.#root,
+        dialogTexts(action, (code) => this.#t(code)),
+      ),
+    );
+  }
+
+  /** A booking that no longer shows leaves the stores. */
+  #removeBooking(id: string): void {
+    const stores = this.#stores();
+    if (stores) removeRows(stores, id);
+  }
+
+  /** The server's version of a booking replaces whatever the calendar shows for it. */
+  async #applyBooking(booking: Booking): Promise<void> {
+    const controller = this.#controller;
+    if (controller) await this.#putRows(controller.rowsFor(booking));
+  }
+
+  async #putRows(rows: BookingRows): Promise<void> {
+    const stores = this.#stores();
+    if (stores) await putRows(stores, rows, this.#words);
+  }
+
+  /** A refusal or failure: its message and event, and a reload when the server's state is unknown or moved. */
+  #reject(failure: Failure): void {
+    this.#messages.refused(failure);
+    if (failure.reload) void this.#session.requestLoad('reload');
+  }
+
+  // --- Live updates (M3 spec §6.6) -----------------------------------------------------------------------------
+
+  #startLive(): void {
+    this.#session.startLive(
+      Boolean(this.#options?.live) && this.isConnected,
+      this.ownerDocument.visibilityState !== 'hidden',
+    );
+  }
+
+  #onVisibility = (): void => {
+    if (this.ownerDocument.visibilityState === 'hidden') this.#session.stopLive();
+    else this.#startLive();
+  };
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'os-calendar': OsCalendar;
+  }
+  interface HTMLElementEventMap {
+    'os-resources-change': CustomEvent<OsCalendarEventMap['os-resources-change']>;
+  }
+}

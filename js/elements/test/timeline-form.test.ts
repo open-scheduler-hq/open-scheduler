@@ -152,6 +152,11 @@ describe('drawnDraft', () => {
     });
   });
 
+  it('leaves the resources to the form when the view names none (a calendar showing several)', () => {
+    const draft = drawnDraft({ typeId: 'lab', start: new Date(0), end: new Date(0), toUtc: (d) => d });
+    expect(draft.resources).toEqual([]);
+  });
+
   it('leaves the type to the form when the workspace has none', () => {
     const draft = drawnDraft({ resourceId: SCOPE, start: new Date(0), end: new Date(0), toUtc: (d) => d });
     expect(draft).not.toHaveProperty('booking_type_id');

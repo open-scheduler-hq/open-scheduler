@@ -12,7 +12,7 @@ import type {
   ProjectModelCommunity,
 } from '@bryntum/scheduler-community';
 import type { BookingRows } from '@open-scheduler/core';
-import { storeEvent } from '../store';
+import { type StoredEvent, storeEvent } from '../store';
 import { putTimes } from '../times';
 
 /** What the rows go into: a view's event and assignment stores and its project. */
@@ -20,6 +20,8 @@ export interface RowStores {
   eventStore: EventStore;
   assignmentStore: AssignmentStore;
   project: ProjectModelCommunity;
+  /** What the view adds to an event it stores (the calendar: `allDay`). */
+  decorate?: (event: StoredEvent) => StoredEvent;
 }
 
 /** A booking that no longer shows leaves the event and assignment stores. */
@@ -47,7 +49,8 @@ export async function putRows(
   const { eventStore, assignmentStore } = stores;
   const id = rows.event.id;
   if (provisional && provisional.id !== id) eventStore.remove(provisional);
-  const { startDate, endDate, ...event } = storeEvent(rows.event, rows.assignments, words);
+  const stored = storeEvent(rows.event, rows.assignments, words);
+  const { startDate, endDate, ...event } = stores.decorate ? stores.decorate(stored) : stored;
   let existing = eventStore.getById(id) as EventModel | undefined;
   if (existing && existing.get('kind') !== event.kind) {
     removeRows(stores, id);

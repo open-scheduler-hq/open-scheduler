@@ -34,6 +34,7 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
       expandAll: vi.fn(),
       collapseAll: vi.fn(),
       toggleFilter: vi.fn(),
+      toggleResources: vi.fn(),
     };
     translator = createTranslator('en');
     controls = new Controls(parent, handlers as unknown as ControlsHandlers, (code, params) =>
@@ -159,5 +160,66 @@ describe('Controls of the list and the inbox (M5 spec §12.2)', () => {
     expect([named('today')?.hidden, named('back')?.hidden, named('forward')?.hidden]).toEqual([true, true, true]);
     expect(parent.querySelector('.os-period')?.textContent).toBe('Dec 5, 2026 – Mar 4, 2027');
     expect(named('filter')?.hidden).toBe(false);
+  });
+});
+
+describe('Controls of the calendar (M5 spec §11, Decision 2)', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  function make(resources: boolean) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const handlers = {
+      today: vi.fn(),
+      back: vi.fn(),
+      forward: vi.fn(),
+      view: vi.fn(),
+      toggleFilter: vi.fn(),
+      toggleResources: vi.fn(),
+    };
+    const translator = createTranslator('en');
+    const controls = new Controls(parent, handlers, (code, params) => translator.t(code, params), {
+      navigation: true,
+      views: ['day', 'week', 'month', 'year', 'agenda'],
+      grouping: false,
+      resources,
+    });
+    const named = (name: string) => parent.querySelector<HTMLElement>(`[name="${name}"]`);
+    return { parent, handlers, controls, named };
+  }
+
+  it('offers the five views, the agenda among them, and no grouping', () => {
+    const { parent, controls, named } = make(true);
+    controls.render({ view: 'agenda', title: 'January 2027', filterCount: 0, resourceCount: 0 });
+    const view = named('view') as HTMLSelectElement;
+    expect([...view.options].map((option) => option.textContent)).toEqual(['Day', 'Week', 'Month', 'Year', 'Agenda']);
+    expect(view.value).toBe('agenda');
+    expect(parent.querySelector<HTMLElement>('.os-grouping')?.hidden).toBe(true);
+  });
+
+  it('has the resource picker’s button between the view and the Filter, counting the picked resources', () => {
+    const { parent, handlers, controls, named } = make(true);
+    controls.render({ view: 'week', title: 'Week 2, 2027', filterCount: 0, resourceCount: 0 });
+    const button = named('resources') as HTMLButtonElement;
+    expect(button.hidden).toBe(false);
+    expect(button.textContent).toBe('Resources');
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    const names = [...parent.querySelectorAll<HTMLElement>('[name]')].map((element) => element.getAttribute('name'));
+    expect(names.indexOf('view')).toBeLessThan(names.indexOf('resources'));
+    expect(names.indexOf('resources')).toBeLessThan(names.indexOf('filter'));
+    controls.render({ view: 'week', title: 'Week 2, 2027', filterCount: 0, resourceCount: 2 });
+    expect(button.textContent).toBe('Resources (2)');
+    expect(controls.resourcesButton).toBe(button);
+    button.click();
+    expect(handlers.toggleResources).toHaveBeenCalledWith(button);
+  });
+
+  it('hides the picker’s button in a view without one', () => {
+    const { controls, named } = make(false);
+    controls.render({ view: 'week', title: 'Week 2, 2027', filterCount: 0 });
+    expect(named('resources')?.hidden).toBe(true);
   });
 });

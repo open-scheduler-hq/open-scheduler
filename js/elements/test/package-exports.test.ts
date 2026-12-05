@@ -1,0 +1,75 @@
+/**
+ * The package's entries (M5 part D, Global Constraints): `@open-scheduler/elements` never loads Bryntum Calendar, an
+ * optional peer dependency; `@open-scheduler/elements/calendar` is its own entry, built and typed. Read from the
+ * sources and the build's configuration, so it holds before a build.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import config from '../vite.config';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '..');
+const IMPORT = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*\(?\s*['"]([^'"]+)['"]/g;
+
+/** Every module `entry` loads, by its relative imports, and the packages they name. */
+function graph(entry: string): { modules: Set<string>; packages: Set<string> } {
+  const modules = new Set<string>();
+  const packages = new Set<string>();
+  const visit = (file: string) => {
+    if (modules.has(file)) return;
+    modules.add(file);
+    const source = readFileSync(file, 'utf8');
+    for (const match of source.matchAll(IMPORT)) {
+      const specifier = match[1] ?? match[2] ?? '';
+      if (!specifier.startsWith('.')) {
+        packages.add(specifier);
+        continue;
+      }
+      const base = resolve(dirname(file), specifier.replace(/\?.*$/, ''));
+      const found = [base, `${base}.ts`, resolve(base, 'index.ts')].find(
+        (candidate) => candidate.endsWith('.ts') && existsSync(candidate),
+      );
+      if (found) visit(found);
+    }
+  };
+  visit(resolve(root, entry));
+  return { modules, packages };
+}
+
+describe('the package’s entries', () => {
+  it('index loads no part of the calendar, nor Bryntum Calendar', () => {
+    const { modules, packages } = graph('src/index.ts');
+    expect([...modules].filter((file) => file.includes('/src/calendar/'))).toEqual([]);
+    expect([...packages].filter((name) => name.startsWith('@bryntum/calendar-community'))).toEqual([]);
+  });
+
+  it('the calendar entry loads Bryntum Calendar and everything index has', () => {
+    const { packages } = graph('src/calendar/index.ts');
+    expect([...packages].some((name) => name.startsWith('@bryntum/calendar-community'))).toBe(true);
+    expect(graph('src/calendar/index.ts').modules.has(resolve(root, 'src/index.ts'))).toBe(true);
+  });
+
+  it('exports ./calendar from the build, which has it as an entry', () => {
+    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+    expect(manifest.exports['./calendar']).toEqual({
+      types: './dist/calendar/index.d.ts',
+      import: './dist/calendar/index.js',
+    });
+    const build = (typeof config === 'function' ? config({ mode: 'production', command: 'build' }) : config) as {
+      build: { lib: { entry: Record<string, string> } };
+    };
+    expect(build.build.lib.entry).toEqual({ index: 'src/index.ts', 'calendar/index': 'src/calendar/index.ts' });
+    expect(manifest.peerDependenciesMeta['@bryntum/calendar-community']).toEqual({ optional: true });
+  });
+
+  it('builds the standalone file from both entries', () => {
+    const build = (typeof config === 'function' ? config({ mode: 'standalone', command: 'build' }) : config) as {
+      build: { lib: { entry: string | Record<string, string> } };
+    };
+    expect(build.build.lib.entry).toEqual({ 'standalone/os-elements': 'src/standalone.ts' });
+    const source = readFileSync(resolve(root, 'src/standalone.ts'), 'utf8');
+    expect(source).toMatch(/from '\.\/calendar\/index'/);
+  });
+});

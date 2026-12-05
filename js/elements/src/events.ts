@@ -1,5 +1,6 @@
 /** The DOM events the elements dispatch (M1 spec §6.3, M5 spec §2.1). They bubble and leave the shadow root. */
 import type { BookingWrite, Filter, GroupBy, Problem, SeriesWrite, Warning } from '@open-scheduler/core';
+import type { CalendarView } from './calendar-options';
 import type { View } from './options';
 
 export interface OsTimelineEventMap {
@@ -74,9 +75,36 @@ export interface OsListEventMap {
 
 export type OsListEventName = keyof OsListEventMap;
 
+/** The DOM events `<os-calendar>` dispatches (M5 spec §11): the timeline's, and the resources the user picked. */
+export interface OsCalendarEventMap {
+  'os-booking-saved': OsTimelineEventMap['os-booking-saved'];
+  'os-booking-deleted': OsTimelineEventMap['os-booking-deleted'];
+  'os-series-saved': OsTimelineEventMap['os-series-saved'];
+  'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
+  'os-booking-rejected': OsTimelineEventMap['os-booking-rejected'];
+  'os-error': OsTimelineEventMap['os-error'];
+  /**
+   * The view or its range changed (Decision 12), not at the first render: `date` is the calendar's day, as the `date`
+   * attribute takes it; `start` and `end` the instants the range Bryntum shows starts and ends (a month's six weeks).
+   */
+  'os-view-change': { view: CalendarView; date: string; start: Date; end: Date };
+  'os-filter-change': OsTimelineEventMap['os-filter-change'];
+  /**
+   * The user picked other resources (Decision 4): their ids in the tree's order; none means all. A page that keeps it
+   * sets the `resources` attribute to them, comma-separated.
+   */
+  'os-resources-change': { resources: string[] };
+}
+
+export type OsCalendarEventName = keyof OsCalendarEventMap;
+
 /** Every element's events; an event two elements send has either's detail. */
-type EventMaps = OsTimelineEventMap | OsBookingFormEventMap | OsListEventMap;
-type EventName = keyof OsTimelineEventMap | keyof OsBookingFormEventMap | keyof OsListEventMap;
+type EventMaps = OsTimelineEventMap | OsBookingFormEventMap | OsListEventMap | OsCalendarEventMap;
+type EventName =
+  | keyof OsTimelineEventMap
+  | keyof OsBookingFormEventMap
+  | keyof OsListEventMap
+  | keyof OsCalendarEventMap;
 type DetailOf<K extends EventName> = EventMaps extends infer M ? (M extends Record<K, infer D> ? D : never) : never;
 
 export function emit<K extends EventName>(target: EventTarget, type: K, detail: DetailOf<K>): CustomEvent<DetailOf<K>> {

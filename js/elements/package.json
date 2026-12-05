@@ -1,7 +1,7 @@
 {
   "name": "@open-scheduler/elements",
   "version": "0.1.0-dev.0",
-  "description": "Framework-free web components for Open Scheduler: <os-timeline>, built on Bryntum Scheduler Community.",
+  "description": "Framework-free web components for Open Scheduler: <os-timeline>, <os-list>, <os-calendar> and <os-booking-form>, built on Bryntum Community.",
   "license": "MIT",
   "type": "module",
   "sideEffects": true,
@@ -17,6 +17,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./calendar": {
+      "types": "./dist/calendar/index.d.ts",
+      "import": "./dist/calendar/index.js"
     },
     "./standalone": "./dist/standalone/os-elements.js"
   },

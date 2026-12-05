@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { emit, type OsListEventMap } from '../src/events';
+import { emit, type OsCalendarEventMap, type OsListEventMap } from '../src/events';
 
 describe('emit', () => {
   it('dispatches a CustomEvent that leaves the shadow root and bubbles to the document', () => {
@@ -55,5 +55,18 @@ describe('emit', () => {
     const detail: OsListEventMap['os-view-change'] = { view: 'list', date: '2027-01-01', start, end };
     emit(target, 'os-view-change', detail);
     expect(seen).toEqual([{ view: 'list', date: '2027-01-01', start, end }]);
+  });
+
+  it('tells the page the calendar’s view, and the resources the user picked (M5 spec §11, Decision 4)', () => {
+    const target = document.createElement('div');
+    const seen: unknown[] = [];
+    target.addEventListener('os-view-change', (event) => seen.push((event as CustomEvent).detail));
+    target.addEventListener('os-resources-change', (event) => seen.push((event as CustomEvent).detail));
+    const start = new Date(2027, 0, 1);
+    const end = new Date(2027, 1, 1);
+    const view: OsCalendarEventMap['os-view-change'] = { view: 'agenda', date: '2027-01-12', start, end };
+    emit(target, 'os-view-change', view);
+    emit(target, 'os-resources-change', { resources: ['r1', 'r2'] });
+    expect(seen).toEqual([view, { resources: ['r1', 'r2'] }]);
   });
 });

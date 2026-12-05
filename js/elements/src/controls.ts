@@ -1,7 +1,8 @@
 /**
  * The views' own controls in their toolbars (M5 spec §8.2, §9, §10, §12.2): Today, Back and Forward, the period's
- * title, the view, "Group by", Expand all and Collapse all, and the Filter button. A view shows the parts it has (the
- * list: its window's navigation and the Filter; the inbox: the title and the Filter). Plain markup, texts by
+ * title, the view, "Group by", Expand all and Collapse all, the resource picker's button and the Filter button. A view
+ * shows the parts it has (the list: its window's navigation and the Filter; the inbox: the title and the Filter; the
+ * calendar: its five views and the resource picker, without grouping). Plain markup, texts by
  * `textContent`; every render takes the texts again, so a change of language shows at the next render.
  */
 import type { GroupBy } from '@open-scheduler/core';
@@ -18,6 +19,8 @@ export interface ControlsState {
   readonly filterCount: number;
   /** Whether any row has rows below it: Expand all and Collapse all show only then. */
   readonly expandable?: boolean;
+  /** How many resources the picker narrows to; 0: all of them. */
+  readonly resourceCount?: number;
 }
 
 export interface ControlsHandlers {
@@ -29,6 +32,7 @@ export interface ControlsHandlers {
   expandAll?(): void;
   collapseAll?(): void;
   toggleFilter(anchor: HTMLButtonElement): void;
+  toggleResources?(anchor: HTMLButtonElement): void;
 }
 
 /** Which controls a view has; the timeline's by default. */
@@ -39,6 +43,8 @@ export interface ControlsParts {
   readonly views: readonly string[];
   /** "Group by", Expand all and Collapse all. */
   readonly grouping: boolean;
+  /** The resource picker's button (the calendar's). */
+  readonly resources?: boolean;
 }
 
 const TIMELINE_PARTS: ControlsParts = { navigation: true, views: VIEWS, grouping: true };
@@ -56,6 +62,7 @@ export class Controls {
   readonly #expand: HTMLButtonElement;
   readonly #collapse: HTMLButtonElement;
   readonly #filter: HTMLButtonElement;
+  readonly #resources: HTMLButtonElement;
   readonly #grouping: HTMLElement;
   #parts: ControlsParts;
   #groupings = '';
@@ -98,16 +105,24 @@ export class Controls {
     this.#expand = button('expand-all', () => handlers.expandAll?.());
     this.#collapse = button('collapse-all', () => handlers.collapseAll?.());
     grouping.append(this.#groupLabel, this.#expand, this.#collapse);
+    this.#resources = button('resources', () => handlers.toggleResources?.(this.#resources));
     this.#filter = button('filter', () => handlers.toggleFilter(this.#filter));
-    this.#filter.setAttribute('aria-haspopup', 'dialog');
-    this.#filter.setAttribute('aria-expanded', 'false');
-    this.element.append(nav, grouping, this.#filter);
+    for (const popover of [this.#resources, this.#filter]) {
+      popover.setAttribute('aria-haspopup', 'dialog');
+      popover.setAttribute('aria-expanded', 'false');
+    }
+    this.element.append(nav, grouping, this.#resources, this.#filter);
     parent.append(this.element);
   }
 
   /** Which controls show, from the next render (the list's navigation goes in the inbox). */
   set parts(value: ControlsParts) {
     this.#parts = value;
+  }
+
+  /** The resource picker's button, which the picker opens under. */
+  get resourcesButton(): HTMLButtonElement {
+    return this.#resources;
   }
 
   /** The Filter button, which the panel opens under. */
@@ -145,6 +160,8 @@ export class Controls {
     this.#collapse.textContent = t('ui.group.collapse_all');
     this.#expand.hidden = !state.expandable;
     this.#collapse.hidden = !state.expandable;
+    this.#resources.hidden = !parts.resources;
+    this.#resources.textContent = t('ui.resources.button', { count: state.resourceCount ?? 0 });
     this.#filter.textContent = t('ui.filter.button', { count: state.filterCount });
   }
 

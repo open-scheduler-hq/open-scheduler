@@ -17,10 +17,14 @@ export default defineConfig(({ mode }) => {
       alias: standalone || process.env.VITEST ? [{ find: '@open-scheduler/core', replacement: coreSource }] : [],
     },
     build: {
+      // `index` never loads Bryntum Calendar, an optional peer dependency; `calendar/index` adds `<os-calendar>`. The
+      // standalone file holds both, with one Bryntum.
       lib: {
-        entry: 'src/index.ts',
+        entry: (standalone
+          ? { 'standalone/os-elements': 'src/standalone.ts' }
+          : { index: 'src/index.ts', 'calendar/index': 'src/calendar/index.ts' }) as Record<string, string>,
         formats: ['es'],
-        fileName: () => (standalone ? 'standalone/os-elements.js' : 'index.js'),
+        fileName: (_format, name) => `${name}.js`,
       },
       rollupOptions: standalone ? {} : { external },
       emptyOutDir: !standalone,

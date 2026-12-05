@@ -3,7 +3,10 @@
  * between periods and names them (M5 spec §10).
  */
 import type { Translator } from '@open-scheduler/core';
-import type { View } from './options';
+import type { CalendarView } from './calendar-options';
+
+/** The timeline's views and the calendar's; the agenda is a month (Decision 3). */
+type View = CalendarView;
 
 export interface Range {
   start: Date;
@@ -15,7 +18,7 @@ export const MAX_WINDOW_DAYS = 400;
 
 const DAY_MS = 86_400_000;
 /** Around the visible range; a year's stays small, as Back and Forward move it and the read is limited to 400 days. */
-const MARGIN_DAYS: Record<View, number> = { day: 2, week: 7, month: 31, year: 7 };
+const MARGIN_DAYS: Record<View, number> = { day: 2, week: 7, month: 31, year: 7, agenda: 31 };
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -35,7 +38,7 @@ export function visibleRange(view: View, date: Date, weekStartDay: number): Rang
   if (view === 'year') {
     return { start: new Date(date.getFullYear(), 0, 1), end: new Date(date.getFullYear() + 1, 0, 1) };
   }
-  if (view === 'month') {
+  if (view === 'month' || view === 'agenda') {
     return {
       start: new Date(date.getFullYear(), date.getMonth(), 1),
       end: new Date(date.getFullYear(), date.getMonth() + 1, 1),
@@ -68,7 +71,7 @@ export function step(view: View, date: Date, count: number, weekStartDay: number
       ? addDays(start, count)
       : view === 'week'
         ? addDays(start, 7 * count)
-        : view === 'month'
+        : view === 'month' || view === 'agenda'
           ? new Date(start.getFullYear(), start.getMonth() + count, 1)
           : new Date(start.getFullYear() + count, 0, 1);
   return visibleRange(view, moved, weekStartDay);
@@ -88,14 +91,14 @@ export function weekNumber(date: Date, weekStartDay: number): { week: number; ye
 
 /**
  * The period's title in the translator's language: the day's full date, "Week 2, 2027" (numbered as the time axis's
- * header numbers it, from the day the week starts on), "January 2027" or "2027". A week's range starts on its first
+ * header numbers it, from the day the week starts on), "January 2027" (a month, or the agenda's) or "2027". A week's range starts on its first
  * day.
  */
 export function periodTitle(view: View, range: Range, translator: Translator): string {
   const format = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(translator.locale, options).format(range.start);
   if (view === 'day') return format({ weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  if (view === 'month') return format({ year: 'numeric', month: 'long' });
+  if (view === 'month' || view === 'agenda') return format({ year: 'numeric', month: 'long' });
   if (view === 'year') return format({ year: 'numeric' });
   const { week, year } = weekNumber(range.start, range.start.getDay());
   return translator.t('ui.nav.week_title', { week, year: String(year) });

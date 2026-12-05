@@ -141,9 +141,10 @@ export function listColumns(read: Timeline): ListColumn[] {
 /**
  * Whether a row shows under the filter (M5 spec §8.1, §12.1): when the timeline would show its booking on one of its
  * rows, with this booking on it. A private booking follows its rows: one shows by itself. A booking with no resource
- * in the tree shows only while no filter is in use.
+ * in the tree shows only while no filter is in use. The calendar asks it of its entries too (spec §11.1), with the
+ * resources it shows them on.
  */
-export function listMatches(filter: CompiledFilter, row: ListRow, read: Timeline): boolean {
+export function listMatches(filter: CompiledFilter, row: FilterEntry, read: Timeline): boolean {
   if (!filter.active) return true;
   const resources = new Map(read.resources.map((resource) => [resource.id, resource]));
   const facts: FilterBooking =
@@ -165,6 +166,12 @@ export function listMatches(filter: CompiledFilter, row: ListRow, read: Timeline
     return filter.rowShown({ name: resource.name, fields: resource.fields ?? {}, bookable: true }, [facts]);
   });
 }
+
+/** What `listMatches` reads of a row: a booking, or a private one (a block that follows its resources). */
+export type FilterEntry = Pick<
+  ListRow,
+  'kind' | 'typeId' | 'fullDescription' | 'bookedForId' | 'createdById' | 'resourceIds'
+>;
 
 /** The list's window (Decision 7): dates, `to` included; its start and end as wall-clock midnights. */
 export interface ListWindow {

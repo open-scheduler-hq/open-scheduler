@@ -141,3 +141,19 @@ describe('isoDate', () => {
     expect(isoDate(new Date(987, 0, 5))).toBe('0987-01-05');
   });
 });
+
+describe('the calendar’s agenda (Decision 3)', () => {
+  const en = createTranslator('en');
+
+  it('shows the month of the date, moves by a month, and is titled as the month', () => {
+    expect(visibleRange('agenda', day(2027, 1, 12), 1)).toEqual({ start: day(2027, 1, 1), end: day(2027, 2, 1) });
+    expect(step('agenda', day(2027, 1, 31), 1, 1)).toEqual({ start: day(2027, 2, 1), end: day(2027, 3, 1) });
+    expect(step('agenda', day(2027, 1, 15), -1, 0)).toEqual({ start: day(2026, 12, 1), end: day(2027, 1, 1) });
+    expect(periodTitle('agenda', visibleRange('agenda', day(2027, 1, 12), 1), en)).toBe('January 2027');
+  });
+
+  it('loads its month with a month on each side', () => {
+    const january = visibleRange('agenda', day(2027, 1, 12), 1);
+    expect(loadWindow('agenda', january)).toEqual(loadWindow('month', january));
+  });
+});
