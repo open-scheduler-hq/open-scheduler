@@ -13,13 +13,13 @@ setup:
 
 # Lint, format check and type check everything.
 lint:
-    cd python && uv run ruff check . ../deploy && uv run ruff format --check . ../deploy && uv run pyright
+    cd python && uv run ruff check . ../deploy ../scripts && uv run ruff format --check . ../deploy ../scripts && uv run pyright
     cd examples/fastapi && uv run ruff check . && uv run ruff format --check . && uv run pyright
     cd js && pnpm lint && pnpm typecheck
 
 # Apply formatting and safe lint fixes.
 fmt:
-    cd python && uv run ruff format . ../deploy && uv run ruff check --fix . ../deploy
+    cd python && uv run ruff format . ../deploy ../scripts && uv run ruff check --fix . ../deploy ../scripts
     cd examples/fastapi && uv run ruff format . && uv run ruff check --fix .
     cd js && pnpm format
 

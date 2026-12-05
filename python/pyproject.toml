@@ -42,7 +42,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 known-first-party = ["open_scheduler"]
 
 [tool.pyright]
-include = ["open-scheduler/src", "open-scheduler/tests", "../deploy/engine"]
+include = ["open-scheduler/src", "open-scheduler/tests", "../deploy/engine", "../scripts"]
 typeCheckingMode = "strict"
 pythonVersion = "3.11"
 venvPath = "."

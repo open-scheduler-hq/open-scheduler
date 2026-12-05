@@ -1,0 +1,145 @@
+# A release (M6 spec §4.2; part B plan, decisions 22–23). On a tag v<version>: checks that every Python and TypeScript
+# package has that version and that CI passed for the tagged commit, builds the engine's image for linux/amd64 and
+# linux/arm64, pushes it to GHCR as <version> (and as latest unless it's a pre-release), attests its build
+# provenance, and makes the GitHub release with openapi.json attached. Run by hand, it's a dry run: it checks that
+# every package has one version and builds both architectures, pushing and releasing nothing. Nothing publishes to
+# PyPI or npm (spec decision 10). Actions are pinned to commit SHAs, with the release they belong to in a comment.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORCE_COLOR: "1"
+  UV_LOCKED: "1"
+  UV_VERSION: "0.13.12"
+  IMAGE: ghcr.io/open-scheduler-hq/open-scheduler-engine
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # CI's runs of the tagged commit
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Every package has the tag's version (by hand, one version)
+        id: check
+        working-directory: python
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ]; then
+            uv run python ../scripts/check-release-tag.py "$TAG" >> "$GITHUB_OUTPUT"
+          else
+            uv run python ../scripts/check-release-tag.py --same-version >> "$GITHUB_OUTPUT"
+          fi
+      - name: CI passed for the tagged commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --status success \
+            --json databaseId --jq length)
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::no successful CI run for $SHA: push the commit, let CI pass, then tag it"
+            exit 1
+          fi
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the engine's image for both architectures
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/engine/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            VERSION=${{ steps.check.outputs.version }}
+            REVISION=${{ github.sha }}
+          push: false
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,mode=max,scope=release
+
+  publish:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # the GitHub release
+      packages: write # the image on GHCR
+      id-token: write # the provenance's signature
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: The image's tags
+        id: tags
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          {
+            echo "list<<TAGS"
+            echo "$IMAGE:$VERSION"
+            if [ "$PRERELEASE" = false ]; then echo "$IMAGE:latest"; fi
+            echo "TAGS"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build (from the build job's cache) and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/engine/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            VERSION=${{ needs.build.outputs.version }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.tags.outputs.list }}
+          push: true
+          cache-from: type=gha,scope=release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: The GitHub release, with openapi.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --generate-notes --title "$TAG")
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}" --repo "$GITHUB_REPOSITORY" openapi.json

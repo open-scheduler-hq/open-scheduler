@@ -1,6 +1,6 @@
 # Every push and pull request (spec §9): Python on the oldest and the newest supported versions, on SQLite and on
-# PostgreSQL; TypeScript on Node 24; the end-to-end tests in Chromium; and the drift checks. Actions are pinned to
-# commit SHAs, with the release they belong to in a comment.
+# PostgreSQL; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's image and UI-only mode (M6 spec
+# §4.3); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in a comment.
 name: CI
 
 on:
@@ -33,9 +33,11 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-      - name: Library
+      - name: Library, the engine's dev.py and scripts/
         working-directory: python
-        run: uv run ruff check . && uv run ruff format --check . && uv run pyright
+        run: >-
+          uv run ruff check . ../deploy ../scripts && uv run ruff format --check . ../deploy ../scripts
+          && uv run pyright
       - name: Demo host
         working-directory: examples/fastapi
         run: uv run ruff check . && uv run ruff format --check . && uv run pyright
@@ -172,6 +174,75 @@ jobs:
           name: playwright-report
           path: |
             js/e2e/playwright-report
+            js/e2e/test-results
+          retention-days: 7
+
+  engine-image:
+    name: Engine image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/engine/Dockerfile
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            REVISION=${{ github.sha }}
+          tags: open-scheduler-engine:ci
+          load: true
+          cache-from: type=gha,scope=engine
+          cache-to: type=gha,mode=max,scope=engine
+      - name: Smoke test (a key pair, tokens, the probes, the user, the database from a file)
+        run: bash deploy/engine/smoke.sh open-scheduler-engine:ci
+
+  ui-only:
+    name: UI only · plain HTML against the engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: js/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: js/pnpm-lock.yaml
+      - name: Install
+        run: |
+          (cd js && pnpm install --frozen-lockfile)
+          (cd python && uv sync)
+          (cd js/e2e && pnpm exec playwright install --with-deps chromium)
+      - name: Build the elements' bundle
+        working-directory: js
+        run: pnpm build
+      - name: Playwright against the engine (examples/plain-html)
+        working-directory: js/e2e
+        run: pnpm exec playwright test -c playwright.ui-only.config.ts
+      - name: Keep the report and the traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-ui-only
+          path: |
+            js/e2e/playwright-report-ui-only
             js/e2e/test-results
           retention-days: 7
 
