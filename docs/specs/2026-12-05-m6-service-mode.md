@@ -715,3 +715,12 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
     (`restart`) before they stop. Flask's session holds an HMAC of the user's password hash, so a new password signs
     the other sessions out, as in Django. `DJANGO_DEBUG` and `FLASK_DEBUG` give cookies that work over plain http.
     The examples' tests run on SQLite only; the library's own tests cover PostgreSQL.
+17. **Amended with the part D plan** (`docs/plans/2026-12-06-m6d-spring-boot.md`, after its review): the app finds
+    its webhook by `external_id` (`spring-example:webhook`), as it finds everything else, rather than by URL, and
+    PATCHes its URL, events and `active` when they differ, so a new webhook URL updates it rather than adding a
+    second one. Without Docker, `just spring-boot` runs the engine with uv and the app with `./gradlew bootRun`,
+    since `just engine`'s image holds the plain-HTML example's key and CORS origin. The tests use the JUnit Jupiter
+    API at the version Spring Boot 4.2 manages (6.1). The receiver refuses bodies over 1 MiB (413) before checking
+    them. The compose file runs the engine on SQLite; `compose.postgres.yaml`, an override, builds it with
+    `EXTRAS=jwt,server,postgres` and adds PostgreSQL (§3.8). The app listens on `127.0.0.1` unless told otherwise,
+    since its demo passwords are public.
