@@ -154,9 +154,11 @@ def test_done_when_3_users_seen_name_people_and_keep_feeds_reading_as_them(engin
     assert admin.delete("/v1/users", params={"id": "bob"}).status_code == 204
     problem(TestClient(engine.host).get(feed["url"]), 404, "not_found")
     call(bob, "GET", "/me", status=200)  # Bob's next request records him again
-    assert TestClient(engine.host).get(feed["url"]).status_code == 200
+    problem(TestClient(engine.host).get(feed["url"]), 404, "not_found")  # purged with him (M7 spec §3.6): gone
+    again = create(bob, "/plugins/ics/feeds", {"name": "Lab", "mine": True})
+    assert TestClient(engine.host).get(again["url"]).status_code == 200
     clock.advance(24 * 3600 + 1)  # his groups no longer count, and the map gives a user without them nothing
-    stale = TestClient(engine.host).get(feed["url"])
+    stale = TestClient(engine.host).get(again["url"])
     assert stale.status_code == 200
     assert f"UID:{mine['id']}@open-scheduler" not in stale.text
 

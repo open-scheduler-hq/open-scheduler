@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from .hooks import JwtHooks, key_ring
     from .keys import (
         DiscoveredKeys,
+        FetchError,
         JwksKeys,
         KeyCandidate,
         KeyRing,
@@ -31,6 +32,7 @@ __all__ = [
     "EVERYONE",
     "Checked",
     "DiscoveredKeys",
+    "FetchError",
     "JwksKeys",
     "JwtHooks",
     "JwtSettings",
@@ -53,6 +55,7 @@ _LAZY = (
         name: ".keys"
         for name in (
             "DiscoveredKeys",
+            "FetchError",
             "JwksKeys",
             "KeyCandidate",
             "KeyRing",

@@ -9,12 +9,15 @@ end. On SQLite, one engine per database file migrates (the docs say so)."""
 import hashlib
 import logging
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from alembic import command
+from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
-from sqlalchemy import Connection, String, column, inspect, select, table, text
+from sqlalchemy import Connection, Engine, String, column, inspect, select, table, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..storage import Database
@@ -23,6 +26,7 @@ from ..storage.migrate import (
     VERSION_TABLE,
     alembic_config,
     migrate_histories,
+    migration_connection,
     plugin_config,
     plugin_version_table,
 )
@@ -30,7 +34,7 @@ from ..storage.migrate import (
 if TYPE_CHECKING:
     from ..plugins import Plugins
 
-__all__ = ["MIGRATION_LOCK", "DatabaseNotReady", "Histories", "prepare_database", "readiness"]
+__all__ = ["MIGRATION_LOCK", "DatabaseNotReady", "Histories", "MigrationHistory", "prepare_database", "readiness"]
 
 _log = logging.getLogger(__name__)
 
@@ -45,6 +49,19 @@ class DatabaseNotReady(RuntimeError):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+@dataclass(frozen=True)
+class MigrationHistory:
+    """A migration history of the host's own, besides the library's and its plugins' (M7 spec §4.1): an app's tables.
+    `name` names it in messages; `version_table` is the Alembic version table it keeps, its own; `config(connection)`
+    gives its Alembic config, with `connection` (None to read its scripts) in `config.attributes["connection"]` for
+    its `env.py` to run on. `prepare_database` upgrades it to its head after the library's and the plugins', under the
+    same lock; `readiness` and `ReadinessProbe` check it."""
+
+    name: str
+    version_table: str
+    config: Callable[[Connection | None], Config]
 
 
 @dataclass(frozen=True)
@@ -66,14 +83,27 @@ class _History:
 
 
 class Histories:
-    """The migration histories of the core and of `plugins`' plugins with tables, read from disk once."""
+    """The migration histories of the core, of `plugins`' plugins with tables, and the `extra` ones, read from disk
+    once."""
 
-    def __init__(self, plugins: "Plugins") -> None:
+    def __init__(self, plugins: "Plugins", extra: Sequence[MigrationHistory] = ()) -> None:
         self.plugins = plugins
+        self.extra = tuple(extra)
+        names = [history.name for history in self.extra]
+        tables = [history.version_table for history in self.extra]
+        if len(set(names)) != len(names) or len(set(tables)) != len(tables):
+            raise ValueError("each extra migration history needs a name and a version table of its own")
         found = [_History(CORE_HISTORY, VERSION_TABLE, ScriptDirectory.from_config(alembic_config()))]
         for name, directory in sorted(plugins.migrations.items()):
             config = plugin_config(None, name, directory)
             found.append(_History(name, plugin_version_table(name), ScriptDirectory.from_config(config)))
+        taken = {history.version_table for history in found}
+        for history in self.extra:
+            if history.version_table in taken:
+                raise ValueError(f"the migration history {history.name!r} uses the version table of another one")
+            found.append(
+                _History(history.name, history.version_table, ScriptDirectory.from_config(history.config(None)))
+            )
         self.histories: tuple[_History, ...] = tuple(found)
 
     def state(self, connection: Connection) -> tuple[list[str], list[str]]:
@@ -122,14 +152,25 @@ def _check(database: Database, histories: Histories, *, migrate: bool) -> None:
         )
     if behind:
         migrate_histories(database.engine, histories.plugins)
+        _migrate_extra(database.engine, histories.extra)
 
 
-def prepare_database(database: Database, plugins: "Plugins", *, migrate: bool) -> None:
+def _migrate_extra(engine: Engine, extra: Sequence[MigrationHistory]) -> None:
+    """Each extra history to its head, in the order given, each in a transaction of its own."""
+    for history in extra:
+        with migration_connection(engine) as connection:
+            command.upgrade(history.config(connection), "head")
+
+
+def prepare_database(
+    database: Database, plugins: "Plugins", *, migrate: bool, extra: Sequence[MigrationHistory] = ()
+) -> None:
     """Bring the database to this engine's version (`migrate`), or check that it is; `DatabaseNotReady` when it can't
     be: a database newer than the engine, or one behind it without `migrate`. `plugins` is a registry without hooks
     (`Plugins(given, disabled=...)`, as `db upgrade` builds it), so a plugin the API leaves out for want of a hook
-    still gets its tables, as `worker` expects."""
-    histories = Histories(plugins)
+    still gets its tables, as `worker` expects. `extra`: the host's own histories, upgraded after those, under the
+    same PostgreSQL advisory lock."""
+    histories = Histories(plugins, extra)
     if not migrate or database.dialect_name != "postgresql":
         _check(database, histories, migrate=migrate)
         return
@@ -147,11 +188,17 @@ def prepare_database(database: Database, plugins: "Plugins", *, migrate: bool) -
             lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK})
 
 
-def readiness(database: Database, plugins: "Plugins", histories: Histories | None = None) -> str | None:
+def readiness(
+    database: Database,
+    plugins: "Plugins",
+    histories: Histories | None = None,
+    extra: Sequence[MigrationHistory] = (),
+) -> str | None:
     """Why the database isn't ready for this engine, or None when it is (spec §3.3): it answers, and no history is
     behind. A newer one counts as ready: a newer engine migrated it during a rolling upgrade, and migrations within a
-    minor version only add. `histories`: read once by the caller, so each probe reads only the database."""
-    found = histories or Histories(plugins)
+    minor version only add. `histories`: read once by the caller, so each probe reads only the database; else they
+    are read from `plugins` and `extra`, the host's own."""
+    found = histories or Histories(plugins, extra)
     try:
         with database.engine.connect() as connection:
             _, behind = found.state(connection)

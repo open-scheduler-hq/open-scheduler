@@ -12,36 +12,29 @@ CORS, a body limit and a public URL, and a lifespan that runs the worker and end
 end at that server's own graceful timeout or at their `STREAM_MAX_AGE`, since only `serve` ends them before it waits for
 connections to close."""
 
-import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
-from urllib.parse import unquote, urlsplit
 
-import anyio.to_thread
 from fastapi import FastAPI
 from starlette.applications import Starlette
-from starlette.datastructures import Headers
 from starlette.middleware import Middleware
-from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Mount, Route
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .. import env
 from ..api import create_app, scheduler_of
-from ..api.problems import problem_response
-from ..errors import RequestTooLarge
 from ..hooks import Hooks
 from ..plugins import Plugins
 from ..service import Scheduler
 from ..storage import Database
-from .database import Histories, prepare_database, readiness
+from .blocks import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, worker_lifespan
+from .database import prepare_database
 from .settings import PREFIX, EngineSettings
 
 if TYPE_CHECKING:
@@ -174,7 +167,7 @@ def create_server(
         raise
     scheduler = scheduler_of(api)
     state = ServerState(settings, api, scheduler, database, migrations)
-    probe = _Readiness(database, migrations)
+    probe = ReadinessProbe(database, migrations)
 
     async def healthz(request: Request) -> Response:
         return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
@@ -189,37 +182,25 @@ def create_server(
     async def openapi(request: Request) -> Response:
         return JSONResponse(api.openapi())
 
-    routes: list[BaseRoute] = [Route("/healthz", _OwnRoute(healthz)), Route("/readyz", _OwnRoute(readyz))]
+    routes: list[BaseRoute] = [Route("/healthz", GetOnlyRoute(healthz)), Route("/readyz", GetOnlyRoute(readyz))]
     if settings.serve_openapi:
-        routes.append(Route("/openapi.json", _OwnRoute(openapi)))
+        routes.append(Route("/openapi.json", GetOnlyRoute(openapi)))
     routes.append(Mount("/", app=api))  # every other path is the API's, with its 404 problem
 
     middleware: list[Middleware] = []
     if settings.public_url is not None:  # first, so that everything after sees the public address
-        middleware.append(Middleware(_PublicUrl, url=settings.public_url))
+        middleware.append(Middleware(PublicUrl, url=settings.public_url))
     if settings.cors_origins:  # before the body limit, so that a 413 carries the CORS headers too
-        middleware.append(
-            Middleware(
-                _Cors,
-                allow_origins=settings.cors_origins,
-                allow_methods=_METHODS,
-                allow_headers=(*_HEADERS, *settings.cors_headers),
-                expose_headers=_EXPOSED,
-                max_age=600,
-            )
-        )
-    middleware.append(Middleware(_BodyLimit, limit=settings.max_body_bytes))
+        middleware.append(cors_middleware(settings.cors_origins, settings.cors_headers))
+    middleware.append(Middleware(BodyLimit, limit=settings.max_body_bytes))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncGenerator[None]:
-        if settings.run_jobs:
-            scheduler.start_worker()
         try:
-            yield
+            # The hub closes at the end; `serve` closed it already, before uvicorn waited for connections (decision 7).
+            async with worker_lifespan(scheduler, run_jobs=settings.run_jobs):
+                yield
         finally:
-            scheduler.hub.close()  # `serve` closed it already, before uvicorn waited for connections (decision 7)
-            if settings.run_jobs:
-                await anyio.to_thread.run_sync(scheduler.stop_worker)  # up to 30 seconds for its jobs
             database.engine.dispose()
 
     app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
@@ -314,167 +295,3 @@ def _sqlite_problems(name: str, database: str | None) -> list[str]:
             f"there. The image runs the engine as uid {_IMAGE_UID}: give that user the volume (chown {_IMAGE_UID})"
         ]
     return []
-
-
-# --- the engine's own routes and /readyz (decisions 2, 10) --------------------------------------------------------
-
-
-class _OwnRoute:
-    """One of the engine's routes as an ASGI app, so that every method reaches it (a function route would take GET
-    only, and the API's mount would answer other methods 404): GET and HEAD are answered, others 405 as a problem."""
-
-    def __init__(self, endpoint: Callable[[Request], Awaitable[Response]]) -> None:
-        self.endpoint = endpoint
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        request = Request(scope, receive)
-        if request.method in ("GET", "HEAD"):
-            response = await self.endpoint(request)
-        else:
-            detail = f"{request.method} isn't allowed here: use GET"
-            response = problem_response(405, "method_not_allowed", detail, headers={"Allow": _ALLOW})
-        await response(scope, receive, send)
-
-
-class _Readiness:
-    """`/readyz`'s check, in a thread and one at a time: a probe that arrives while one runs gets its answer, so a
-    database that doesn't answer can't pile up threads. The histories are read from disk at the first probe."""
-
-    def __init__(self, database: Database, migrations: Plugins) -> None:
-        self._database = database
-        self._migrations = migrations
-        self._histories: Histories | None = None
-        self._running: asyncio.Task[str | None] | None = None
-
-    def _check(self) -> str | None:
-        try:
-            if self._histories is None:
-                self._histories = Histories(self._migrations)
-            return readiness(self._database, self._migrations, self._histories)
-        except Exception as error:  # the probe answers 503, and says why without the error's text
-            _log.warning("the readiness check failed", exc_info=True)
-            return f"the readiness check failed ({type(error).__name__})"
-
-    async def __call__(self) -> str | None:
-        loop = asyncio.get_running_loop()
-        running = self._running
-        if running is None or running.done() or running.get_loop() is not loop:
-            running = loop.create_task(anyio.to_thread.run_sync(self._check))
-            self._running = running
-        return await asyncio.shield(running)  # a probe that goes away leaves the check to finish for the next one
-
-
-# --- CORS, the body limit and the public URL (spec §3.4; decisions 5, 6) ------------------------------------------
-
-
-class _Cors(CORSMiddleware):
-    """Starlette's CORS, but an origin that isn't listed gets no CORS header at all (spec §3.4): Starlette's adds
-    `Access-Control-Expose-Headers` to every answer to a request with an `Origin`."""
-
-    async def send(self, message: Message, send: Send, request_headers: Headers) -> None:
-        origin = request_headers.get("Origin")
-        if origin is not None and (self.allow_all_origins or self.is_allowed_origin(origin=origin)):
-            await super().send(message, send, request_headers)
-            return
-        if message["type"] == "http.response.start" and origin is not None:
-            message.setdefault("headers", [])
-            message["headers"] = [*message["headers"], (b"vary", b"Origin")]
-        await send(message)
-
-
-def _declared_length(scope: Scope) -> int | None:
-    """The request's `Content-Length`, or None when it has none or none that is a number (an HTTP server refuses such
-    a request; the body is counted as it arrives anyway)."""
-    for name, value in scope["headers"]:
-        if name == b"content-length":
-            return int(value) if value.isdigit() else None
-    return None
-
-
-class _BodyLimit:
-    """At most `limit` bytes of body (decision 5): a `Content-Length` over it answers 413 before the app runs; a body
-    that streams past it makes `receive` raise `RequestTooLarge`, and whatever answer the app then starts (FastAPI's
-    400 for a body it couldn't read, a problem, an exception) is replaced by the 413. Nothing is buffered."""
-
-    def __init__(self, app: ASGIApp, limit: int) -> None:
-        self.app = app
-        self.limit = limit
-
-    def _too_large(self) -> Response:
-        error = RequestTooLarge(self.limit)
-        # The rest of the body isn't read: the connection can't carry another request.
-        return problem_response(error.status, error.code, error.detail, error.params, headers={"Connection": "close"})
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        declared = _declared_length(scope)
-        if declared is not None and declared > self.limit:
-            await self._too_large()(scope, receive, send)
-            return
-        received = 0
-        tripped = False
-        started = False
-
-        async def limited() -> Message:
-            nonlocal received, tripped
-            message = await receive()
-            if message["type"] == "http.request":
-                received += len(message.get("body", b""))
-                if received > self.limit:
-                    tripped = True
-                    raise RequestTooLarge(self.limit)
-            return message
-
-        async def guarded(message: Message) -> None:
-            nonlocal started
-            if tripped and not started:
-                return  # the app's answer to a body it couldn't read: replaced below
-            if message["type"] == "http.response.start":
-                started = True
-            await send(message)
-
-        try:
-            await self.app(scope, limited, guarded)
-        except Exception:
-            if started or not tripped:
-                raise
-        if tripped and not started:
-            await self._too_large()(scope, receive, send)
-
-
-class _PublicUrl:
-    """Every request as if it came to `url` (decision 6): its scheme, server, `Host` and `root_path`, from which
-    Starlette builds absolute URLs (a feed's `url`). A proxy may keep the URL's path in the request or strip it: a
-    stripped one is put back, so that the path holds the root path, as ASGI has it."""
-
-    def __init__(self, app: ASGIApp, url: str) -> None:
-        self.app = app
-        parts = urlsplit(url)
-        hostname = parts.hostname or ""
-        host = f"[{hostname}]" if ":" in hostname else hostname.encode("idna").decode("ascii")
-        default = 443 if parts.scheme == "https" else 80
-        self.secure = parts.scheme == "https"
-        self.host = (host if parts.port is None else f"{host}:{parts.port}").encode("ascii")
-        self.server = (hostname, parts.port or default)
-        self.raw_root = parts.path.rstrip("/").encode("ascii")
-        self.root = unquote(parts.path.rstrip("/"))
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] in ("http", "websocket"):
-            scope = dict(scope)
-            if scope["type"] == "http":
-                scope["scheme"] = "https" if self.secure else "http"
-            else:
-                scope["scheme"] = "wss" if self.secure else "ws"
-            scope["server"] = self.server
-            scope["headers"] = [*((k, v) for k, v in scope["headers"] if k != b"host"), (b"host", self.host)]
-            path: str = scope["path"]
-            if self.root and not (path == self.root or path.startswith(self.root + "/")):
-                scope["path"] = self.root + path
-                raw: bytes | None = scope.get("raw_path")
-                if raw is not None:
-                    scope["raw_path"] = self.raw_root + raw
-            scope["root_path"] = self.root
-        await self.app(scope, receive, send)

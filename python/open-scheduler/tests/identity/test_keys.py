@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 
 from open_scheduler.identity import (
     DiscoveredKeys,
+    FetchError,
     JwksKeys,
     KeysUnavailable,
     SecretKey,
@@ -536,3 +537,106 @@ def test_a_secret_never_shows_in_a_candidates_repr() -> None:
     secret = b"hunter2-" * 8
     shown = repr(SecretKey(secret).candidates(None, "HS256"))
     assert "hunter2" not in shown
+
+
+# --- for the app's login (M7 part B, decisions 9 and 10) -------------------------------------------------------------
+
+
+def test_metadata_is_the_whole_discovery_document(keys: Keys, server: Server, clock: Clock) -> None:
+    issuer = server.base
+    document = {
+        "issuer": issuer,
+        "jwks_uri": server.base + "/certs",
+        "authorization_endpoint": server.base + "/auth",
+        "token_endpoint": server.base + "/token",
+    }
+    server.json("/.well-known/openid-configuration", document)
+    server.jwks(jwk(keys.rsa, kid="a"))
+    discovered = DiscoveredKeys(issuer, allow_http=True, clock=clock.now, monotonic=clock.monotonic)
+    metadata = discovered.metadata()  # read first, as none was
+    assert dict(metadata) == document
+    with pytest.raises(TypeError):
+        metadata["token_endpoint"] = "https://evil.example.com"  # type: ignore[index]
+    assert len(discovered.candidates("a", "RS256")) == 1
+    assert server.requests.count("/.well-known/openid-configuration") == 1
+
+
+def test_metadata_through_a_fetcher_of_the_hosts_own(clock: Clock) -> None:
+    def fetch(url: str) -> bytes:
+        assert url == "https://login.example.com/.well-known/openid-configuration"
+        return json.dumps(
+            {"issuer": "https://login.example.com", "jwks_uri": "https://login.example.com/certs"}
+        ).encode()
+
+    discovered = DiscoveredKeys("https://login.example.com", clock=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    assert discovered.metadata()["jwks_uri"] == "https://login.example.com/certs"
+
+
+def test_metadata_that_couldnt_be_read_is_keys_unavailable(server: Server, clock: Clock) -> None:
+    discovered = DiscoveredKeys(server.base, allow_http=True, clock=clock.now, monotonic=clock.monotonic)
+    with pytest.raises(KeysUnavailable):
+        discovered.metadata()
+    server.json("/.well-known/openid-configuration", {"issuer": "https://evil.example.com", "jwks_uri": "x"})
+    clock.advance(30)
+    with pytest.raises(KeysUnavailable):
+        discovered.metadata()  # another issuer's document is never handed out
+
+
+def test_a_form_is_posted_with_its_headers(server: Server) -> None:
+    server.json("/token", {"access_token": "t"})
+    body = default_fetch(
+        server.base + "/token",
+        form={"grant_type": "authorization_code", "code": "a b&c"},
+        headers={"Authorization": "Basic Y2xpZW50OnNlY3JldA=="},
+    )
+    assert json.loads(body) == {"access_token": "t"}
+    [(path, headers, sent)] = server.posted
+    assert path == "/token"
+    assert headers["content-type"] == "application/x-www-form-urlencoded"
+    assert headers["authorization"] == "Basic Y2xpZW50OnNlY3JldA=="
+    assert sent == b"grant_type=authorization_code&code=a+b%26c"
+
+
+def test_headers_go_on_a_get_too_but_never_a_content_type(server: Server) -> None:
+    server.json("/userinfo", {"sub": "alice"})
+    assert json.loads(default_fetch(server.base + "/userinfo", headers={"Authorization": "Bearer t"})) == {
+        "sub": "alice"
+    }
+    assert server.posted == []
+    for name in ("Content-Type", "content-type"):
+        with pytest.raises(ValueError, match="Content-Type"):
+            default_fetch(server.base + "/token", form={"a": "b"}, headers={name: "text/plain"})
+
+
+def test_an_error_answer_keeps_its_status_and_the_start_of_its_body(server: Server) -> None:
+    body = json.dumps({"error": "invalid_grant", "pad": "x" * 4096})
+    server.replies["/token"] = Reply(400, body.encode())
+    with pytest.raises(FetchError) as caught:
+        default_fetch(server.base + "/token", form={"grant_type": "authorization_code"})
+    assert caught.value.status == 400
+    assert caught.value.body is not None and caught.value.body.startswith('{"error": "invalid_grant"')
+    assert len(caught.value.body.encode()) <= 2048
+    assert "invalid_grant" not in str(caught.value)
+    assert str(caught.value) == "the answer was 400"
+
+
+def test_a_body_that_isnt_utf8_is_decoded_with_replacement(server: Server) -> None:
+    server.replies["/token"] = Reply(401, b"\xff\xfebad")
+    with pytest.raises(FetchError) as caught:
+        default_fetch(server.base + "/token", form={})
+    assert caught.value.status == 401
+    assert caught.value.body == "\ufffd\ufffdbad"
+
+
+def test_a_failure_without_an_answer_has_no_status(clock: Clock) -> None:
+    with pytest.raises(FetchError) as caught:
+        default_fetch("http://127.0.0.1:9/token", form={"a": "b"}, deadline_s=1)
+    assert (caught.value.status, caught.value.body) == (None, None)
+
+
+def test_a_posted_form_isnt_redirected(server: Server) -> None:
+    server.replies["/token"] = Reply(307, b"", headers={"Location": server.base + "/elsewhere"})
+    with pytest.raises(FetchError, match="redirect") as caught:
+        default_fetch(server.base + "/token", form={"a": "b"})
+    assert caught.value.status == 307
+    assert "/elsewhere" not in server.requests

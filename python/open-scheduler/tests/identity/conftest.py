@@ -124,15 +124,22 @@ class Reply:
 
 
 class Server:
-    """Answers GETs on 127.0.0.1 in threads of its own: `replies[path]`, or 404. `requests` lists the paths asked."""
+    """Answers GETs and POSTs on 127.0.0.1 in threads of its own: `replies[path]`, or 404. `requests` lists the paths
+    asked; `posted` each POST's path, headers and body."""
 
     def __init__(self, tls: ssl.SSLContext | None = None) -> None:
         self.replies: dict[str, Reply] = {}
         self.requests: list[str] = []
+        self.posted: list[tuple[str, dict[str, str], bytes]] = []
         self.arrived = threading.Condition()
         server = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers.get("content-length", "0")))
+                server.posted.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+                self.do_GET()
+
             def do_GET(self) -> None:
                 with server.arrived:
                     server.requests.append(self.path)

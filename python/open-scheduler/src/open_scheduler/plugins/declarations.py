@@ -76,6 +76,7 @@ RESERVED: Final = frozenset(
         "external_id",
         "field",
         "forbidden",
+        "holidays",
         "http",
         "identity",
         "method_not_allowed",

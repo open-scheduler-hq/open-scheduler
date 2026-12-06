@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 import open_scheduler.server.app as server_app
+import open_scheduler.server.blocks as server_blocks
 import open_scheduler.storage.db as storage_db
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.identity import JwtHooks, KeyCandidate, KnownUsers
@@ -70,7 +71,7 @@ def test_two_probes_at_once_run_one_check(minimal: dict[str, str], monkeypatch: 
         calls.append(1)
         time.sleep(0.5)
 
-    monkeypatch.setattr(server_app, "readiness", slow)
+    monkeypatch.setattr(server_blocks, "readiness", slow)
     app = engine(minimal)
     answers: list[int] = []
     with TestClient(app) as client:
@@ -88,7 +89,7 @@ def test_a_readiness_check_that_fails_is_a_reason(minimal: dict[str, str], monke
     def broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("hunter2")
 
-    monkeypatch.setattr(server_app, "readiness", broken)
+    monkeypatch.setattr(server_blocks, "readiness", broken)
     with TestClient(engine(minimal)) as client:
         response = client.get("/readyz")
     assert (response.status_code, response.json()) == (

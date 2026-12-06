@@ -27,8 +27,9 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Any, Final, Protocol, cast
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from ..errors import ServiceUnavailable
 from ..service.delivery import USER_AGENT, is_global
@@ -199,15 +200,42 @@ class SecretKey:
 # --- fetching ---------------------------------------------------------------------------------------------------------
 
 
+ERROR_BODY: Final = 2048  # bytes of an error answer's body kept in `FetchError.body`
+_BAD_HEADER = re.compile(r"[\r\n\x00]")
+
+
 class FetchError(OSError):
-    """A fetch of keys failed; the text says why."""
+    """A fetch failed; the text says why. For an answer that came (an error status, a redirect), `status` is its status
+    and `body` the first 2 KiB of its body, decoded as UTF-8 with replacement: a token endpoint's error code is there.
+    The body is never in the text, which gets logged."""
+
+    def __init__(self, message: str, *, status: int | None = None, body: str | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.body = body
 
 
-def default_fetch(url: str, *, deadline_s: float = FETCH_DEADLINE, limit: int = FETCH_LIMIT) -> bytes:
-    """GET `url` (http or https only) and return the body, all within `deadline_s` seconds and at most `limit` bytes
-    (M6 spec §2.2). Redirects aren't followed. Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`, …), and TLS
+def default_fetch(
+    url: str,
+    *,
+    form: Mapping[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
+    deadline_s: float = FETCH_DEADLINE,
+    limit: int = FETCH_LIMIT,
+) -> bytes:
+    """GET `url` (http or https only), or POST `form` there as `application/x-www-form-urlencoded`, and return the
+    body, all within `deadline_s` seconds and at most `limit` bytes (M6 spec §2.2; M7 part B, decision 9). `headers`
+    add to the request's, such as `Authorization` for a token endpoint (`client_secret_basic`) or userinfo (`Bearer`);
+    `Content-Type` isn't one of them (`ValueError`), nor a name or value with a line break (`ValueError`, without
+    quoting it). Redirects aren't followed. Proxies come from the environment (`HTTPS_PROXY`, `NO_PROXY`, …), and TLS
     trusts what OpenSSL is given (`SSL_CERT_FILE`, `SSL_CERT_DIR`) or the system's CAs. A watchdog shuts the connection
     at the deadline, so a server that answers a byte at a time can't hold it longer. `FetchError` says what failed."""
+    added = dict(headers or {})
+    for name, value in added.items():
+        if name.lower() == "content-type":
+            raise ValueError("headers can't set Content-Type: a form is sent as application/x-www-form-urlencoded")
+        if _BAD_HEADER.search(name) or _BAD_HEADER.search(value):
+            raise ValueError(f"the header {name.strip()[:40]!r} holds a line break or NUL")
     scheme = urlsplit(url).scheme
     if scheme not in ("http", "https"):
         raise FetchError(f"only http and https URLs are fetched, not {scheme!r}")
@@ -221,7 +249,12 @@ def default_fetch(url: str, *, deadline_s: float = FETCH_DEADLINE, limit: int = 
         urllib.request.HTTPErrorProcessor(),
     ):
         opener.add_handler(handler)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    sent = {"User-Agent": USER_AGENT, "Accept": "application/json", **added}
+    if form is None:
+        request = urllib.request.Request(url, headers=sent)
+    else:
+        sent["Content-Type"] = "application/x-www-form-urlencoded"
+        request = urllib.request.Request(url, data=urlencode(form).encode("ascii"), headers=sent, method="POST")
     watch.start()
     try:
         response = opener.open(request, timeout=deadline_s)
@@ -232,16 +265,28 @@ def default_fetch(url: str, *, deadline_s: float = FETCH_DEADLINE, limit: int = 
     except FetchError:
         raise
     except urllib.error.HTTPError as error:
-        error.close()
+        body = _error_body(error)
         if 300 <= error.code < 400:
-            raise FetchError(f"the answer was a redirect ({error.code}), and redirects aren't followed") from None
-        raise FetchError(f"the answer was {error.code}") from None
+            message = f"the answer was a redirect ({error.code}), and redirects aren't followed"
+            raise FetchError(message, status=error.code, body=body) from None
+        raise FetchError(f"the answer was {error.code}", status=error.code, body=body) from None
     except urllib.error.URLError as error:
         raise _failure(error.reason, watch) from None
     except (OSError, http.client.HTTPException, ValueError) as error:
         raise _failure(error, watch) from None
     finally:
         watch.stop()
+
+
+def _error_body(error: urllib.error.HTTPError) -> str | None:
+    """The first `ERROR_BODY` bytes of an error answer's body, decoded; None when it can't be read."""
+    try:
+        raw = error.read(ERROR_BODY)
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+    finally:
+        error.close()
+    return raw.decode("utf-8", errors="replace")
 
 
 def _read(response: Any, watch: "_Watch", limit: int) -> bytes:
@@ -495,7 +540,8 @@ class JwksKeys(_Fetched):
 class DiscoveredKeys(_Fetched):
     """The keys of the JWKS the issuer's OpenID discovery document names (`<issuer>/.well-known/openid-configuration`).
     The document must name the same issuer, and a `jwks_uri` that follows the rule for `jwks_url`; it's read at the
-    first `candidates`, and again whenever a JWKS fetch fails. Otherwise as `JwksKeys`."""
+    first `candidates`, and again whenever a JWKS fetch fails. Otherwise as `JwksKeys`. `metadata()` hands out the
+    document."""
 
     def __init__(
         self,
@@ -510,6 +556,18 @@ class DiscoveredKeys(_Fetched):
         self.issuer = issuer
         self.document_url = issuer.rstrip("/") + "/.well-known/openid-configuration"
         self._jwks_uri: str | None = None
+        self._document: Mapping[str, object] | None = None
+
+    def metadata(self) -> Mapping[str, object]:
+        """The last good discovery document, read-only: read first if none was yet, as `candidates` does, at most once
+        every 30 seconds. Only `issuer` (the same issuer) and `jwks_uri` were checked; the other endpoints' URLs, such
+        as `token_endpoint`, are the caller's to vet. `KeysUnavailable` when none could be read."""
+        self._refresh(None)
+        with self._state:
+            document = self._document
+        if document is None:
+            raise KeysUnavailable("the issuer's discovery document couldn't be read")
+        return document
 
     def _fetch_now(self) -> None:
         known = self._jwks_uri
@@ -552,6 +610,8 @@ class DiscoveredKeys(_Fetched):
                 "the discovery document %s names a jwks_uri that isn't used: %s", self.document_url, problems[0]
             )
             return None
+        with self._state:
+            self._document = MappingProxyType(dict(found))
         return uri
 
 
