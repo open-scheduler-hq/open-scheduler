@@ -1,6 +1,7 @@
 /**
  * UI plugins (M4 spec §10): contributions to named points, which components such as `<os-timeline>` read. A UI plugin
- * is `{name, register(registry)}`; `registry.use(plugin)` lets it add its contributions. A contribution that requires
+ * is `{name, register(registry, context?)}`; `registry.use(plugin)` lets it add its contributions, and `loadPluginUi`
+ * loads those the server's plugins ship (M7 spec §3.1). A contribution that requires
  * a server plugin shows only when `GET /v1/plugins` lists that plugin. New points extend `Points` (declaration
  * merging), with no change here.
  */
@@ -72,7 +73,34 @@ export interface FieldEditorContribution extends Contribution {
   create(field: FieldDef, context: FieldEditorContext): FieldEditor;
 }
 
-/** The points of M4 (spec §10.2) and M5 (`fieldEditors`, M5 spec §5.1), each with its contribution's shape. */
+/** What a UI plugin's `register` gets when `loadPluginUi` loads it (M7 spec §3.1). */
+export interface UiContext {
+  readonly client: ApiClient;
+  readonly translator: Translator;
+  /** The locale the page asked for, such as `de-AT`. */
+  readonly locale: string;
+}
+
+/** What a settings panel gets when it's mounted: a workspace's panel also gets the workspace. */
+export interface SettingsPanelContext extends UiContext {
+  readonly workspaceId?: string;
+}
+
+/**
+ * A panel of a settings screen (M7 spec §3.2): the host picks the panels of a scope and mounts each with
+ * `mountSettingsPanel`. The panel builds its own content in `element`; what `mount` answers is called once, at
+ * unmount.
+ */
+export interface SettingsPanelContribution extends Contribution {
+  /** Which settings it belongs to: the tenant's, a workspace's, or the user's own. */
+  readonly scope: 'tenant' | 'workspace' | 'user';
+  /** A message key, so the title follows the locale; a plain string shows as it is. */
+  readonly title: string;
+  // biome-ignore lint/suspicious/noConfusingVoidType: a panel written as `mount(el) { … }` returns void, which must fit
+  mount(element: HTMLElement, context: SettingsPanelContext): void | (() => void);
+}
+
+/** The points of M4 (spec §10.2), M5 (`fieldEditors`, M5 spec §5.1) and M7 (`settingsPanels`, M7 spec §3.2). */
 export interface Points {
   messages: MessagesContribution;
   barText: BarTextContribution;
@@ -80,6 +108,7 @@ export interface Points {
   bookingActions: ActionContribution<BookingContext>;
   toolbarActions: ActionContribution<ViewContext>;
   fieldEditors: FieldEditorContribution;
+  settingsPanels: SettingsPanelContribution;
 }
 
 export type Point = keyof Points;
@@ -140,7 +169,8 @@ export interface BookingContext extends ViewContext {
 
 export interface UiPlugin {
   readonly name: string;
-  register(registry: Registry): void;
+  /** Adds the plugin's contributions; `context` when `loadPluginUi` loaded it, not through `registry.use`. */
+  register(registry: Registry, context?: UiContext): void;
 }
 
 export interface Registry {

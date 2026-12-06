@@ -22,7 +22,7 @@ from ..engine.utilization import Step
 from ..errors import NotFound
 from ..hooks import ACTIONS, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
-from ..plugins import Plugins
+from ..plugins import Plugins, UiModule
 from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, TimelineOut, UtilizationOut
 from ..storage import Database, OSSession
 from . import events, holders, jobs, notices
@@ -54,6 +54,11 @@ from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
 
 __all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
+
+
+def _ui_address(plugin: str, module: UiModule | None) -> str | None:
+    """Where a plugin's UI module is served, relative to the API's mount, tagged with its digest (M7 spec §3.1)."""
+    return None if module is None else f"/v1/plugins/{plugin}/ui.js?v={module.digest}"
 
 
 class SchedulerSession:
@@ -226,6 +231,7 @@ class SchedulerSession:
                     messages=pick(registry.messages.get(active.name, {}), locale),
                     notice_kinds=notice_kinds.get(active.name, []),
                     channels=channels.get(active.name, []),
+                    ui=_ui_address(active.name, registry.ui_modules.get(active.name)),
                 )
             )
         return listed

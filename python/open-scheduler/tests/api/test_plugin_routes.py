@@ -371,6 +371,7 @@ def test_the_active_plugins_are_listed_for_any_signed_in_user(alice: TestClient,
             "messages": {},
             "notice_kinds": [],  # M7 spec §2.2
             "channels": [],  # M7 spec §2.6
+            "ui": None,  # M7 spec §3.1
         }
     ]
     problem(alice.get("/v1/plugins", headers={"X-User": ""}), 401, "unauthenticated")

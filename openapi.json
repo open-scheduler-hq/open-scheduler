@@ -4501,6 +4501,17 @@
             },
             "type": "array",
             "title": "Channels"
+          },
+          "ui": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui"
           }
         },
         "type": "object",
@@ -4515,10 +4526,11 @@
           "templates",
           "messages",
           "notice_kinds",
-          "channels"
+          "channels",
+          "ui"
         ],
         "title": "PluginOut",
-        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names\nof its workspace templates (`GET /v1/templates`). `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it\ndelivers them (M7 spec §2.2, §2.6)."
+        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names\nof its workspace templates (`GET /v1/templates`). `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it\ndelivers them (M7 spec §2.2, §2.6). `ui`: the address of its UI module relative to where the API is mounted,\n`/v1/plugins/<name>/ui.js?v=<digest>`, or null (M7 spec §3.1); `loadPluginUi` of `@open-scheduler/core` loads\nthem."
       },
       "PluginRuleIn": {
         "properties": {
@@ -18589,6 +18601,136 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}/ui.js": {
+      "head": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Plugin Ui Module Head",
+        "description": "A plugin's UI module, as `GET /v1/plugins` lists it in `ui`; no sign-in. A tag of the module in `If-None-Match`\ngets 304. `Vary: Origin`, since a cross-origin `import()` reads it with CORS.",
+        "operationId": "plugin_ui_module_head",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The module: JavaScript whose default export is `{name, register(registry, context)}`. `HEAD` answers its headers alone.",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: `If-None-Match` names the module's `ETag`."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Plugin Ui Module",
+        "description": "A plugin's UI module, as `GET /v1/plugins` lists it in `ui`; no sign-in. A tag of the module in `If-None-Match`\ngets 304. `Vary: Origin`, since a cross-origin `import()` reads it with CORS.",
+        "operationId": "plugin_ui_module",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The module: JavaScript whose default export is `{name, register(registry, context)}`. `HEAD` answers its headers alone.",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: `If-None-Match` names the module's `ETag`."
           }
         }
       }

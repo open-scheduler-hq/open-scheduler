@@ -29,7 +29,7 @@ from .declarations import (
     RuleKind,
     Template,
 )
-from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins
+from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins, UiModule
 from .spec import BookingCheck, Finding, RuleCheck, RuleViolation, hookimpl
 
 if TYPE_CHECKING:
@@ -71,6 +71,7 @@ __all__ = [
     "Session",
     "SystemTable",
     "Template",
+    "UiModule",
     "hookimpl",
     "private_block_id",
     "public_router",

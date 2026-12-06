@@ -24,6 +24,10 @@ from .routing import SchedulerRoute, Session, problems, scheduler_of
 __all__ = ["Public", "PublicRoute", "Session", "check_routes", "include_plugin", "public_router", "router"]
 
 
+UI_MODULE_PATH = "/ui.js"
+"""A plugin's path at which the core serves its UI module (M7 spec §3.1); no plugin route may take it."""
+
+
 class PublicRoute(APIRoute):
     """A plugin's route without a user, a tenant or a host hook (M4 spec §3). Errors are still problems."""
 
@@ -58,18 +62,18 @@ def _label(route: BaseRoute, path: str | None) -> str:
     return " ".join([*sorted(methods), path or getattr(route, "path", "?")])
 
 
-def _routes(router: APIRouter) -> Iterator[tuple[BaseRoute, str]]:
-    """Each route of the router, nested routers' included, with its path in the router."""
+def _routes(router: APIRouter) -> Iterator[tuple[BaseRoute, str, str | None]]:
+    """Each route of the router, nested routers' included, with its label and its path in the router."""
     for context in iter_route_contexts(router.routes):
         route = context.original_route
-        yield route, _label(route, context.path)
+        yield route, _label(route, context.path), context.path or getattr(route, "path", None)
 
 
 def check_routes(name: str, routes: PluginRoutes) -> None:
     """Raise `PluginError`, naming the plugin and the route, for a route of `routes.router` that isn't signed in
     (`router()`), one of `routes.public` that isn't public (`public_router()`) or that takes `Session` (it has no user
     or tenant), a WebSocket route, a mount or a plain Starlette route, and an operation id outside the plugin's
-    namespace (`<name>_…`)."""
+    namespace (`<name>_…`), and a route at `/ui.js`, where the core serves the plugin's UI module (M7 spec §3.1)."""
     for which, found, kind, maker in (
         ("router", routes.router, SchedulerRoute, "router()"),
         ("public", routes.public, PublicRoute, "public_router()"),
@@ -78,7 +82,12 @@ def check_routes(name: str, routes: PluginRoutes) -> None:
             continue
         if not isinstance(found, APIRouter):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped plugins
             raise PluginError(f"plugin {name!r}: PluginRoutes.{which} must be a router made with {maker}")
-        for route, label in _routes(found):
+        for route, label, path in _routes(found):
+            if path == UI_MODULE_PATH:
+                raise PluginError(
+                    f"plugin {name!r}: {label} is where the core serves the plugin's UI module (ui_module()): choose "
+                    "another path"
+                )
             if isinstance(route, WebSocketRoute):  # FastAPI's too
                 raise PluginError(f"plugin {name!r}: {label} is a WebSocket route, which plugins can't serve")
             if isinstance(route, Mount):

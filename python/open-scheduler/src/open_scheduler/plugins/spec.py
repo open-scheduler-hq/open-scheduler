@@ -180,3 +180,10 @@ class HookSpec:
     def notification_channels(self) -> list[NotificationChannel]:
         """The plugin's ways of delivering notices (M7 spec §2.6), each named `<plugin>.<channel>`."""
         raise NotImplementedError
+
+    @hookspec
+    def ui_module(self) -> Path | None:
+        """The plugin's UI module (M7 spec §3.1): one self-contained `.js` or `.mjs` file of at most 1 MiB inside the
+        plugin's package, whose default export is `{name, register(registry, context)}`. It is read once at startup
+        and served to anyone at `/v1/plugins/<name>/ui.js`, so it holds no secrets."""
+        raise NotImplementedError

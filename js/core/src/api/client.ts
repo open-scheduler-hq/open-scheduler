@@ -20,6 +20,16 @@ export interface ApiClientOptions {
 
 /** The clients made with `getHeaders`: their next request may carry new headers, such as a fresh token. */
 const refreshing = new WeakSet<ApiClient>();
+/** Each client's base URL, as `createApiClient` was given it, without trailing slashes. */
+const bases = new WeakMap<ApiClient, string>();
+
+/**
+ * Where the API of a client made by `createApiClient` is mounted, without trailing slashes (`/scheduler`,
+ * `https://api.example.com/scheduler`); undefined for another client. Plugins' UI modules are served under it.
+ */
+export function apiBaseUrl(client: ApiClient): string | undefined {
+  return bases.get(client);
+}
 
 /** Whether `client` was made with `getHeaders`, so a request it repeats may pass where the last one was refused. */
 export function refreshesHeaders(client: ApiClient): boolean {
@@ -27,8 +37,9 @@ export function refreshesHeaders(client: ApiClient): boolean {
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {
+  const baseUrl = options.baseUrl.replace(/\/+$/, '');
   const client = createClient<paths>({
-    baseUrl: options.baseUrl.replace(/\/+$/, ''),
+    baseUrl,
     credentials: options.credentials ?? 'same-origin',
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
@@ -42,5 +53,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     });
     refreshing.add(client);
   }
+  bases.set(client, baseUrl);
   return client;
 }

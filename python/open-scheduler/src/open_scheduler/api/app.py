@@ -39,6 +39,7 @@ from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
 from .routes.me import me
 from .routes.notices import notices
+from .routes.plugin_ui import plugin_ui
 from .routes.plugins import plugins as plugins_router
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
@@ -146,6 +147,7 @@ def create_app(
         webhooks,
         notices,
         plugins_router,  # `plugins` is the parameter
+        plugin_ui,  # before the plugins' own routes: none can stand in for /plugins/<name>/ui.js
         templates,
     )
     for router in routers:

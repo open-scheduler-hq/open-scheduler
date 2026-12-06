@@ -19,16 +19,25 @@ Every command that opens the database runs the plugins the API runs (M4 spec §2
 those `--plugin MODULE:ATTRIBUTE` loads, less those `--disable NAME` switches off (both repeatable). Without the flag,
 OPEN_SCHEDULER_PLUGINS and OPEN_SCHEDULER_DISABLED_PLUGINS give them, comma-separated. Every process of a deployment
 must run the same plugins.
+
+Installed packages add commands through the entry-point group `open_scheduler.cli` (M7 spec §3.3): each entry point
+is a callable that gets a `CliCommands` and adds its commands, such as `app serve`; each command gets `--url`,
+`--plugin` and `--disable` as the library's do, and runs with a `CommandContext`. An extension that can't be loaded,
+raises, or names a command that is taken is skipped whole, with a warning; the library's commands keep working.
+Extensions are imported at every invocation, so they should import lightly.
 """
 
 import argparse
 import logging
 import os
+import re
 import signal
 import sys
 import threading
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, NamedTuple, TypeVar
+from dataclasses import dataclass
+from importlib.metadata import entry_points
+from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar
 
 from sqlalchemy import Engine, create_engine
 
@@ -40,6 +49,7 @@ if TYPE_CHECKING:
     from .plugins import Plugins
 
 __all__ = [
+    "ENTRY_POINT_GROUP",
     "ENV_ALLOW_PRIVATE",
     "ENV_DISABLED_PLUGINS",
     "ENV_NOTICE_RETENTION",
@@ -47,6 +57,8 @@ __all__ = [
     "ENV_RETENTION",
     "ENV_URL",
     "ENV_WEBHOOK_TIMEOUT",
+    "CliCommands",
+    "CommandContext",
     "main",
 ]
 
@@ -179,6 +191,200 @@ def _plugin_arguments(command: argparse.ArgumentParser, plugin_help: str | None 
     )
 
 
+# --- extensions (M7 spec §3.3) ------------------------------------------------------------------------------------
+
+ENTRY_POINT_GROUP = "open_scheduler.cli"
+_Subcommands: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"  # pyright: ignore[reportPrivateUsage] - argparse names it no other way
+_CORE_COMMANDS = frozenset({"db", "roles", "events", "worker", "serve", "openapi"})
+_WORD = re.compile(r"[a-z][a-z0-9-]*")
+
+
+@dataclass(frozen=True)
+class CommandContext:
+    """What an extension's command runs with: `url`, from `--url` or the environment as the library's commands read it
+    (None for a command added with `database=False`); the plugins `--plugin` loads and the names `--disable` switches
+    off, or those of the environment (none with `plugins=False`); and the command's own parser, for usage errors
+    (`parser.error`)."""
+
+    url: str | None
+    plugins: tuple[object, ...]
+    disabled_plugins: tuple[str, ...]
+    parser: argparse.ArgumentParser
+
+
+Run = Callable[[argparse.Namespace, CommandContext], int]
+
+
+@dataclass(frozen=True)
+class _Command:
+    path: tuple[str, ...]
+    help: str
+    run: Run
+    description: str | None
+    database: bool
+    plugins: bool
+    arguments: Callable[[argparse.ArgumentParser], None] | None
+
+
+class CliCommands:
+    """What an extension adds to the `open-scheduler` command (M7 spec §3.3). Nothing reaches the command line until
+    the extension's callable has returned: an extension is added whole or not at all."""
+
+    def __init__(self) -> None:
+        self.commands: list[_Command] = []
+        self.groups: dict[tuple[str, ...], str] = {}
+
+    def add(
+        self,
+        path: str,
+        *,
+        help: str,
+        run: Run,
+        description: str | None = None,
+        database: bool = True,
+        plugins: bool = True,
+        arguments: Callable[[argparse.ArgumentParser], None] | None = None,
+    ) -> None:
+        """Add the command `path`, words separated by one space (`app serve`), creating the groups before its last word.
+        `run(args, context)` runs it and answers the exit code. `database`: it takes `--url` and its context has the
+        database URL; `plugins`: it takes `--plugin` and `--disable`. `arguments(parser)` adds the command's own
+        options; it is tried on a blank parser here, so options it can't add fail now. `ValueError` for a path of
+        another form."""
+        words = tuple(path.split(" "))
+        if not path or not all(_WORD.fullmatch(word) for word in words):
+            raise ValueError(
+                f"the command {path!r} must be words of lowercase letters, digits and hyphens, each starting with a "
+                "letter, separated by single spaces"
+            )
+        if not callable(run):
+            raise ValueError(f"the command {path!r} needs a function as run, not {run!r}")
+        command = _Command(words, help, run, description, database, plugins, arguments)
+        _command_parser(argparse.ArgumentParser(prog=path, add_help=False), command)  # what can't be added fails now
+        self.commands.append(command)
+
+    def group(self, name: str, *, help: str) -> None:
+        """Give the group `name` (words, as in `add`) its help text, before or after its commands are added."""
+        words = tuple(name.split(" "))
+        if not name or not all(_WORD.fullmatch(word) for word in words):
+            raise ValueError(f"the command group {name!r} must be words as a command's path is")
+        self.groups[words] = help
+
+
+def _command_parser(parser: argparse.ArgumentParser, command: _Command) -> argparse.ArgumentParser:
+    """`parser` with the command's options: the library's, then its own."""
+    if command.database:
+        parser.add_argument("--url", help=f"SQLAlchemy database URL (default: ${ENV_URL})")
+    if command.plugins:
+        _plugin_arguments(parser)
+    if command.arguments is not None:
+        command.arguments(parser)
+    return parser
+
+
+def _warn_skipped(name: str, why: str) -> None:
+    print(f"warning: the command-line extension {name!r} was skipped: {why}", file=sys.stderr)
+
+
+def _extensions() -> list[tuple[str, CliCommands]]:
+    """Each installed extension's commands, in name order; those that can't be loaded or raise are skipped."""
+    found: list[tuple[str, CliCommands]] = []
+    for entry_point in sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda point: point.name):
+        name = entry_point.name
+        try:
+            extend: object = entry_point.load()
+        except Exception as error:  # an extension never stops the command
+            _warn_skipped(name, f"it couldn't be loaded ({type(error).__name__}: {error})")
+            continue
+        if not callable(extend):
+            _warn_skipped(name, f"its entry point must name a function that takes CliCommands, not {extend!r}")
+            continue
+        commands = CliCommands()
+        try:
+            extend(commands)
+        except Exception as error:
+            _warn_skipped(name, f"it raised {type(error).__name__}: {error}")
+            continue
+        found.append((name, commands))
+    return found
+
+
+class _Tree:
+    """The command line's commands by path, to add extensions' to: groups with their subcommands' action, and leaves."""
+
+    def __init__(self, commands: _Subcommands) -> None:
+        self.groups: dict[tuple[str, ...], _Subcommands] = {(): commands}
+        self.leaves: set[tuple[str, ...]] = {(name,) for name in _CORE_COMMANDS}
+
+    def clash(self, commands: CliCommands) -> str | None:
+        """Why the extension's commands can't all be added, or None."""
+        leaves = set(self.leaves)
+        groups = set(self.groups)
+        for command in commands.commands:
+            if command.path[0] in _CORE_COMMANDS:
+                return f"the command {' '.join(command.path)!r} is taken: {command.path[0]!r} is the library's"
+            prefixes = {command.path[:i] for i in range(1, len(command.path))}
+            if command.path in leaves or command.path in groups:
+                return f"the command {' '.join(command.path)!r} is taken"
+            if prefixes & leaves:
+                return f"the command {' '.join(command.path)!r} would go under a command, not a group"
+            leaves.add(command.path)
+            groups |= prefixes
+        return None
+
+    def add(self, commands: CliCommands) -> None:
+        for command in commands.commands:
+            for i in range(1, len(command.path)):
+                self._group(command.path[:i], commands.groups.get(command.path[:i]))
+            leaf = self.groups[command.path[:-1]].add_parser(
+                command.path[-1], help=command.help, description=command.description or command.help
+            )
+            _command_parser(leaf, command)
+            leaf.set_defaults(named=" ".join(command.path), extension=command, extension_parser=leaf)
+            self.leaves.add(command.path)
+        for path, text in commands.groups.items():
+            if path in self.groups and path != ():
+                self.groups[path[:-1]].choices[path[-1]].description = text
+
+    def _group(self, path: tuple[str, ...], text: str | None) -> None:
+        if path in self.groups:
+            return
+        parser = self.groups[path[:-1]].add_parser(path[-1], help=text, description=text)
+        self.groups[path] = parser.add_subparsers(
+            dest=f"extension_group_{'_'.join(path)}", required=True, metavar="COMMAND"
+        )
+
+
+def _add_extensions(commands: _Subcommands) -> None:
+    tree = _Tree(commands)
+    for name, extension in _extensions():
+        why = tree.clash(extension)
+        if why is not None:
+            _warn_skipped(name, why)
+            continue
+        tree.add(extension)
+
+
+def _run_extension(args: argparse.Namespace) -> int:
+    command: _Command = args.extension
+    parser: argparse.ArgumentParser = args.extension_parser
+    url: str | None = None
+    if command.database:
+        try:
+            url = args.url or env.database_url(os.environ)
+        except env.EnvError as error:
+            parser.error(str(error))
+        if not url:
+            parser.error(f"{args.named} needs --url or the {ENV_URL} environment variable")
+    plugins = _plugins(parser, args.plugin, args.disable) if command.plugins else _Plugins((), ())
+    from .plugins import PluginError
+
+    try:
+        return command.run(args, CommandContext(url, plugins.given, plugins.disabled, parser))
+    except PluginError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="open-scheduler", description="Open Scheduler command-line tools.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -289,6 +495,7 @@ def _parser() -> argparse.ArgumentParser:
     serve.set_defaults(named="serve")
 
     commands.add_parser("openapi", help="print the OpenAPI document as JSON")
+    _add_extensions(commands)
     return parser
 
 
@@ -536,6 +743,8 @@ def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if getattr(args, "extension", None) is not None:
+        return _run_extension(args)
     if args.command == "openapi":
         from .api import render_openapi
 

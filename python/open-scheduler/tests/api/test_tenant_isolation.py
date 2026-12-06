@@ -1073,6 +1073,20 @@ def _(b: TestClient, a: Seed) -> None:
     assert own.status_code == 200 and int(own.headers["content-length"]) < 400  # a calendar without events
 
 
+@check("GET", "/plugins/{name}/ui.js")
+def _(b: TestClient, a: Seed) -> None:
+    # The shared app has no plugin with a UI module: both tenants get 404. That every tenant gets the same module is
+    # in test_plugin_ui.py.
+    for name in ("ics", "csv", "nothing"):
+        not_found(b.get(f"/v1/plugins/{name}/ui.js"))
+
+
+@check("HEAD", "/plugins/{name}/ui.js")
+def _(b: TestClient, a: Seed) -> None:
+    for name in ("ics", "csv", "nothing"):
+        assert b.head(f"/v1/plugins/{name}/ui.js").status_code == 404
+
+
 # --- the tests --------------------------------------------------------------------------------------------------------
 
 

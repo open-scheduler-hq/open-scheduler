@@ -1082,6 +1082,18 @@ def _(frank: TestClient, s: Seed) -> None:
         ask(frank, "HEAD", path, status=200)
 
 
+@probe("GET", "/plugins/{name}/ui.js")
+def _(frank: TestClient, s: Seed) -> None:  # installed code, the same for everyone: no data to leak (M7 spec §3.1)
+    for name in ("ics", "csv"):
+        ask(frank, "GET", f"/plugins/{name}/ui.js", status=404)
+
+
+@probe("HEAD", "/plugins/{name}/ui.js")
+def _(frank: TestClient, s: Seed) -> None:
+    for name in ("ics", "csv"):
+        ask(frank, "HEAD", f"/plugins/{name}/ui.js", status=404)
+
+
 @probe("GET", "/webhooks")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/webhooks", status=403)

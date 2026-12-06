@@ -12,15 +12,18 @@ Every hook but `validate_booking` is called once, here, and what it returns is c
 startup with a `PluginError` that names the plugin.
 """
 
+import hashlib
 import json
 import logging
 import math
 import re
+import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from importlib.metadata import entry_points
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, Final, NoReturn, Protocol, TypeVar, cast
 
 import pluggy
@@ -59,7 +62,15 @@ from .spec import PROJECT, BookingCheck, Finding, HookSpec
 if TYPE_CHECKING:
     from ..service.jobs import Kind
 
-__all__ = ["ENTRY_POINT_GROUP", "ActiveHandler", "ActivePlugin", "IncompatiblePluginError", "Plugins"]
+__all__ = [
+    "ENTRY_POINT_GROUP",
+    "MAX_UI_MODULE",
+    "ActiveHandler",
+    "ActivePlugin",
+    "IncompatiblePluginError",
+    "Plugins",
+    "UiModule",
+]
 
 ENTRY_POINT_GROUP = "open_scheduler.plugins"
 NOTICES: Final = "notices"
@@ -82,6 +93,9 @@ LOCALE: Final = re.compile(r"[a-z]{2,3}(-[a-z0-9]{1,8})*")
 
 MAX_MESSAGE: Final = 2000
 """The longest text of a plugin's message."""
+
+MAX_UI_MODULE: Final = 1024 * 1024
+"""The largest UI module a plugin may serve, in bytes (M7 spec §3.1)."""
 
 
 class _Named(Protocol):
@@ -113,6 +127,15 @@ class ActiveHandler:
     plugin: str
     events: tuple[str, ...]
     include_private: bool
+
+
+@dataclass(frozen=True)
+class UiModule:
+    """A plugin's UI module as read at startup (M7 spec §3.1): its bytes, and `digest`, the first 16 hex characters of
+    their SHA-256, which tags it (`ETag`, `?v=`)."""
+
+    content: bytes
+    digest: str
 
 
 @dataclass(frozen=True)
@@ -291,6 +314,49 @@ def _checked_messages(plugin: str, value: object) -> dict[str, dict[str, str]]:
                     "fallback, so every key needs one"
                 )
     return checked
+
+
+def _package_directory(plugin: object) -> Path | None:
+    """The directory of the regular top-level package the plugin comes from (a module plugin's own, else that of the
+    module defining its class), symlinks resolved; None for a namespace package or a plugin in a top-level module."""
+    if isinstance(plugin, ModuleType):
+        module_name = plugin.__name__
+    else:
+        module_name = (plugin if isinstance(plugin, type) else type(plugin)).__module__
+    top = sys.modules.get(module_name.split(".")[0])
+    file = getattr(top, "__file__", None)
+    if top is None or not isinstance(file, str) or not hasattr(top, "__path__"):
+        return None
+    return Path(file).resolve().parent
+
+
+def _checked_ui_module(name: str, plugin: object, value: object) -> UiModule | None:
+    """What a plugin's `ui_module()` returns, read and checked (M7 spec §3.1): None, or the Path of a `.js` or `.mjs`
+    file of at most `MAX_UI_MODULE` bytes inside the plugin's package (`_package_directory`)."""
+    if value is None:
+        return None
+    if not isinstance(value, Path):
+        raise PluginError(
+            f"plugin {name!r}: ui_module() must return the Path of a JavaScript file or None, not {value!r}"
+        )
+    package = _package_directory(plugin)
+    if package is None:
+        raise PluginError(
+            f"plugin {name!r}: ui_module() needs the plugin to come from a regular package (one with an __init__.py), "
+            "so that its module can be checked to be inside it"
+        )
+    if not value.is_file():
+        raise PluginError(f"plugin {name!r}: ui_module() names {value}, which isn't a file")
+    resolved = value.resolve()
+    if not resolved.is_relative_to(package):
+        raise PluginError(f"plugin {name!r}: ui_module() names {value}, which is outside its package {package}")
+    if resolved.suffix not in (".js", ".mjs"):
+        raise PluginError(f"plugin {name!r}: ui_module() names {value}, which must be a .js or .mjs file")
+    with resolved.open("rb") as file:
+        content = file.read(MAX_UI_MODULE + 1)
+    if len(content) > MAX_UI_MODULE:
+        raise PluginError(f"plugin {name!r}: ui_module() names {value}, which is larger than 1 MiB")
+    return UiModule(content, hashlib.sha256(content).hexdigest()[:16])
 
 
 def _check_schedule(plugin: str, declaration: JobKind | EventHandler | NotificationChannel) -> None:
@@ -624,6 +690,14 @@ class Plugins:
             if not value.is_dir():
                 raise PluginError(f"plugin {plugin!r}: migrations() names {value}, which isn't a directory")
             self.migrations[plugin] = value
+
+        objects = {active.name: active.plugin for active in self.active}
+        self.ui_modules: dict[str, UiModule] = {}
+        """Each active plugin's UI module that has one, read once here (M7 spec §3.1)."""
+        for plugin, value in self._results("ui_module"):
+            module = _checked_ui_module(plugin, objects[plugin], value)
+            if module is not None:
+                self.ui_modules[plugin] = module
 
     # --- reading ----------------------------------------------------------------------------------------------------
 

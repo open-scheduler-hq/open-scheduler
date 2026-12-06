@@ -1249,6 +1249,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/plugins/{name}/ui.js": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plugin Ui Module
+         * @description A plugin's UI module, as `GET /v1/plugins` lists it in `ui`; no sign-in. A tag of the module in `If-None-Match`
+         *     gets 304. `Vary: Origin`, since a cross-origin `import()` reads it with CORS.
+         */
+        get: operations["plugin_ui_module"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * Plugin Ui Module Head
+         * @description A plugin's UI module, as `GET /v1/plugins` lists it in `ui`; no sign-in. A tag of the module in `If-None-Match`
+         *     gets 304. `Vary: Origin`, since a cross-origin `import()` reads it with CORS.
+         */
+        head: operations["plugin_ui_module_head"];
+        patch?: never;
+        trace?: never;
+    };
     "/v1/templates": {
         parameters: {
             query?: never;
@@ -3107,7 +3133,9 @@ export interface components {
          *     of its workspace templates (`GET /v1/templates`). `messages`: the
          *     plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
          *     without loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it
-         *     delivers them (M7 spec §2.2, §2.6).
+         *     delivers them (M7 spec §2.2, §2.6). `ui`: the address of its UI module relative to where the API is mounted,
+         *     `/v1/plugins/<name>/ui.js?v=<digest>`, or null (M7 spec §3.1); `loadPluginUi` of `@open-scheduler/core` loads
+         *     them.
          */
         PluginOut: {
             /** Name */
@@ -3134,6 +3162,8 @@ export interface components {
             notice_kinds: components["schemas"]["NoticeKindOut"][];
             /** Channels */
             channels: string[];
+            /** Ui */
+            ui: string | null;
         };
         /**
          * PluginRuleIn
@@ -11505,6 +11535,118 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    plugin_ui_module: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module: JavaScript whose default export is `{name, register(registry, context)}`. `HEAD` answers its headers alone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/javascript": string;
+                };
+            };
+            /** @description Not modified: `If-None-Match` names the module's `ETag`. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    plugin_ui_module_head: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The module: JavaScript whose default export is `{name, register(registry, context)}`. `HEAD` answers its headers alone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/javascript": string;
+                };
+            };
+            /** @description Not modified: `If-None-Match` names the module's `ETag`. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Forbidden */
             403: {

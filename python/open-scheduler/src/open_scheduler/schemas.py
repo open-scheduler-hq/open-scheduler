@@ -1853,7 +1853,9 @@ class PluginOut(_Out):
     of its workspace templates (`GET /v1/templates`). `messages`: the
     plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
     without loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it
-    delivers them (M7 spec §2.2, §2.6)."""
+    delivers them (M7 spec §2.2, §2.6). `ui`: the address of its UI module relative to where the API is mounted,
+    `/v1/plugins/<name>/ui.js?v=<digest>`, or null (M7 spec §3.1); `loadPluginUi` of `@open-scheduler/core` loads
+    them."""
 
     name: str
     version: str | None
@@ -1866,6 +1868,7 @@ class PluginOut(_Out):
     messages: dict[str, str]
     notice_kinds: list["NoticeKindOut"]
     channels: list[str]
+    ui: str | None
 
 
 class NoticeKindOut(_Out):

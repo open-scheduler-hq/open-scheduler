@@ -1,0 +1,250 @@
+"""Extensions of the `open-scheduler` command (M7 spec §3.3): installed packages add commands through the entry-point
+group `open_scheduler.cli`; each gets the library's `--url`, `--plugin` and `--disable` handling. A broken extension
+is skipped whole, with a warning, and the CLI keeps working."""
+
+import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from open_scheduler import cli
+from open_scheduler.cli import ENV_DISABLED_PLUGINS, ENV_PLUGINS, ENV_URL, CliCommands, CommandContext, main
+from open_scheduler.plugins import PluginError
+
+from .plugins.notes import NOTES
+
+NOTES_PLUGIN = "tests.plugins.notes:NOTES"
+
+
+@pytest.fixture(autouse=True)
+def nothing_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (ENV_PLUGINS, ENV_DISABLED_PLUGINS, ENV_URL):
+        monkeypatch.delenv(name, raising=False)
+
+
+@dataclass
+class FakeEntryPoint:
+    name: str
+    loaded: Any
+
+    def load(self) -> Any:
+        if isinstance(self.loaded, BaseException):
+            raise self.loaded
+        return self.loaded
+
+
+def install(monkeypatch: pytest.MonkeyPatch, **extensions: Callable[[CliCommands], None] | BaseException | str) -> None:
+    """Make `extensions` (name → the callable, or an exception its loading raises) the installed ones."""
+    points = [FakeEntryPoint(name, loaded) for name, loaded in extensions.items()]
+
+    def fake(*, group: str) -> list[FakeEntryPoint]:
+        assert group == "open_scheduler.cli"
+        return points
+
+    monkeypatch.setattr(cli, "entry_points", fake)
+
+
+Ran = list[tuple[argparse.Namespace, CommandContext]]
+
+
+def app_commands(ran: Ran) -> Callable[[CliCommands], None]:
+    def run(args: argparse.Namespace, context: CommandContext) -> int:
+        ran.append((args, context))
+        return 0
+
+    def options(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--port", type=int, default=8000)
+
+    def extend(commands: CliCommands) -> None:
+        commands.group("app", help="the app's commands")
+        commands.add("app serve", help="serve the app", run=run, arguments=options)
+        commands.add("admin reset-password", help="reset a password", run=run, database=False, plugins=False)
+
+    return extend
+
+
+def test_an_extension_adds_nested_commands_with_the_library_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: Ran = []
+    install(monkeypatch, app=app_commands(ran))
+    assert main(["app", "serve", "--url", "sqlite://", "--port", "9000", "--disable", "csv"]) == 0
+    args, context = ran[0]
+    assert args.port == 9000
+    assert context.url == "sqlite://"
+    assert context.plugins == ()
+    assert context.disabled_plugins == ("csv",)
+    assert isinstance(context.parser, argparse.ArgumentParser)
+    assert context.parser.prog.endswith("app serve")
+
+
+def test_the_url_and_plugins_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: Ran = []
+    install(monkeypatch, app=app_commands(ran))
+    monkeypatch.setenv(ENV_URL, "sqlite:///from-env.db")
+    monkeypatch.setenv(ENV_PLUGINS, NOTES_PLUGIN)
+    assert main(["app", "serve"]) == 0
+    assert ran[0][1].url == "sqlite:///from-env.db"
+    assert ran[0][1].plugins == (NOTES,)
+
+
+def test_plugin_loads_a_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: Ran = []
+    install(monkeypatch, app=app_commands(ran))
+    assert main(["app", "serve", "--url", "sqlite://", "--plugin", NOTES_PLUGIN]) == 0
+    assert ran[0][1].plugins == (NOTES,)
+
+
+def test_a_missing_url_is_a_usage_error_naming_the_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install(monkeypatch, app=app_commands([]))
+    with pytest.raises(SystemExit) as raised:
+        main(["app", "serve"])
+    assert raised.value.code == 2
+    assert f"app serve needs --url or the {ENV_URL} environment variable" in capsys.readouterr().err
+
+
+def test_a_command_without_the_database_takes_no_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ran: Ran = []
+    install(monkeypatch, app=app_commands(ran))
+    assert main(["admin", "reset-password"]) == 0
+    assert ran[0][1].url is None
+    assert ran[0][1].plugins == () and ran[0][1].disabled_plugins == ()
+    with pytest.raises(SystemExit):
+        main(["admin", "reset-password", "--url", "sqlite://"])
+    assert "unrecognized arguments: --url" in capsys.readouterr().err
+
+
+def test_help_lists_the_extensions_commands(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install(monkeypatch, app=app_commands([]))
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    out = capsys.readouterr().out
+    assert "app" in out and "the app's commands" in out and "admin" in out
+    with pytest.raises(SystemExit):
+        main(["app", "--help"])
+    assert "serve the app" in capsys.readouterr().out
+
+
+def test_a_plugin_error_in_an_extension_command_is_an_error_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(args: argparse.Namespace, context: CommandContext) -> int:
+        raise PluginError("plugin 'x' can't run")
+
+    install(monkeypatch, app=lambda commands: commands.add("app check", help="check", run=failing))
+    assert main(["app", "check", "--url", "sqlite://"]) == 1
+    assert "error: plugin 'x' can't run" in capsys.readouterr().err
+
+
+# --- broken extensions -------------------------------------------------------------------------------------------
+
+
+def skipped(capsys: pytest.CaptureFixture[str], name: str) -> str:
+    err = capsys.readouterr().err
+    assert f"warning: the command-line extension {name!r} was skipped" in err, err
+    return err
+
+
+def test_an_extension_that_wont_import_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ran: Ran = []
+    install(monkeypatch, broken=ImportError("No module named 'gone'"), app=app_commands(ran))
+    assert main(["app", "serve", "--url", "sqlite://"]) == 0
+    assert "No module named 'gone'" in skipped(capsys, "broken")
+    assert main(["openapi"]) == 0  # the library's commands still work
+
+
+def test_an_extension_that_raises_is_skipped_whole(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def half(commands: CliCommands) -> None:
+        commands.add("half done", help="added before the error", run=lambda args, context: 0)
+        raise RuntimeError("boom")
+
+    install(monkeypatch, half=half)
+    with pytest.raises(SystemExit):
+        main(["half", "done", "--url", "sqlite://"])
+    assert "boom" in skipped(capsys, "half")
+
+
+def test_an_extension_whose_options_raise_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def bad_options(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--url")  # the library's own
+
+    install(monkeypatch, bad=lambda c: c.add("app run", help="run", run=lambda a, c: 0, arguments=bad_options))
+    with pytest.raises(SystemExit):
+        main(["app", "run"])
+    skipped(capsys, "bad")
+
+
+def test_an_entry_point_that_isnt_callable_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install(monkeypatch, odd="not a function")
+    assert main(["openapi"]) == 0
+    skipped(capsys, "odd")
+
+
+@pytest.mark.parametrize("path", ["db", "db repair", "serve", "openapi now", "worker", "roles", "events"])
+def test_a_core_command_name_is_taken(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], path: str
+) -> None:
+    install(monkeypatch, clash=lambda commands: commands.add(path, help="mine", run=lambda a, c: 0))
+    assert main(["openapi"]) == 0
+    assert "taken" in skipped(capsys, "clash")
+
+
+def test_two_extensions_naming_the_same_command_keep_the_first(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ran: Ran = []
+    install(
+        monkeypatch,
+        first=app_commands(ran),
+        second=lambda commands: commands.add("app serve", help="again", run=lambda a, c: 1),
+    )
+    assert main(["app", "serve", "--url", "sqlite://"]) == 0
+    assert len(ran) == 1
+    skipped(capsys, "second")
+
+
+def test_a_leaf_and_a_group_cant_share_a_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ran: Ran = []
+    install(  # extensions load in name order: `app` first
+        monkeypatch,
+        app=app_commands(ran),
+        leaf=lambda commands: commands.add("app", help="a leaf where a group is", run=lambda a, c: 1),
+        under=lambda commands: commands.add("app serve now", help="under a leaf", run=lambda a, c: 1),
+    )
+    assert main(["app", "serve", "--url", "sqlite://"]) == 0
+    err = capsys.readouterr().err
+    assert "'leaf' was skipped" in err and "'under' was skipped" in err
+
+
+@pytest.mark.parametrize("path", ["", "App serve", "app  serve", "app/serve", "-app"])
+def test_a_badly_formed_path_is_refused(path: str) -> None:
+    with pytest.raises(ValueError, match="command"):
+        CliCommands().add(path, help="x", run=lambda a, c: 0)
+
+
+def test_help_still_works_with_a_broken_extension(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install(monkeypatch, broken=ImportError("nope"))
+    with pytest.raises(SystemExit) as raised:
+        main(["--help"])
+    assert raised.value.code == 0
+    captured = capsys.readouterr()
+    assert "db" in captured.out
+    assert "'broken' was skipped" in captured.err
