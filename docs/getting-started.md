@@ -1470,6 +1470,7 @@ registry, so a plugin can register before or after the element is on the page. T
 | `tooltipLines` | `render(ctx)`: `[label, value]` pairs | lines in a booking's tooltip, each label in bold |
 | `bookingActions` | `{ label, visible(ctx)?, run(ctx) }` | items in the booking menu, after the core's |
 | `toolbarActions` | `{ label, visible(ctx)?, run(ctx) }` | buttons in the toolbar above the timeline, after its own controls (section 16) |
+| `settingsPanels` | `{ scope, title, mount(element, context) }` | a panel in the host's settings screens, not in the element (below) |
 
 **Text, not HTML.** What a contribution returns shows as text, so `<b>` reads as `<b>`, and a `label` is a message key,
 which the element looks up in its language. A contribution that throws, or returns something its point doesn't take, is
@@ -1544,8 +1545,64 @@ defaultRegistry.use({
 });
 ```
 
-The demo host's UI plugin, [`static/plugin-ui.js`](../examples/fastapi/static/plugin-ui.js), shows each allocation's
-ticket on its bar and in its tooltip, and lists and adds a booking's comments from its menu.
+**A plugin's UI module.** A Python plugin can ship its browser half with it. Its `ui_module()` hook answers the path
+of one ES module file inside its package, and the API serves that file at `GET /v1/plugins/<name>/ui.js`, as
+`text/javascript` with an `ETag` and `Cache-Control: public, max-age=300`, **without asking any hook**: a browser's
+`import()` can't send an `Authorization` header. So the module is world-readable, and holds no data and no secrets. It
+is one self-contained file: a browser has no bare specifiers such as `@open-scheduler/core` without an import map, so
+it imports nothing and gets what it needs. `GET /v1/plugins` gives each plugin's module in `ui`, relative to the API's
+base and tagged with its digest (`plugins/notes/ui.js?v=…`), or null.
+
+A page loads them after sign-in, since listing the plugins needs a user, with
+`loadPluginUi({ client, registry, locale })` from `@open-scheduler/core` or `@open-scheduler/elements`. It imports
+each module once per registry and calls its default export's `register(registry, context)`, where `context` is
+`{ client, translator, locale }`. A module that fails to load or throws is in the answer's `failed` and warned about
+on the console, and the page keeps working; calling it again, after a user switch or a change of language, adds
+nothing twice. The answer's `listed` is false when the plugins couldn't be listed (before sign-in, or offline), so the
+page can try again later.
+
+```js
+import { createApiClient, defaultRegistry, loadPluginUi } from '@open-scheduler/elements';
+
+const client = createApiClient({ baseUrl: '/scheduler' });
+const { failed } = await loadPluginUi({ client, registry: defaultRegistry, locale: 'de' });
+```
+
+A host that wraps the API's mount in its own sign-in lets `/v1/plugins/*/ui.js` through without it, as it does
+calendar feeds (section 14). An embedded host whose pages come from another origin than the API's adds CORS for these
+modules itself, and the API's origin to its content security policy's `script-src`; an app that serves both from one
+origin needs neither.
+
+**Settings panels.** The point `settingsPanels` adds a panel to the host's settings screens instead of to an element:
+the tenant's (`scope: 'tenant'`), a workspace's (`'workspace'`) or the user's own (`'user'`). Panels are an element and
+a function, so any host can show them, with React or without:
+
+```js
+registry.add('settingsPanels', {
+  id: 'notes.settings',
+  plugin: 'notes',
+  requires: 'notes',
+  scope: 'tenant',
+  title: 'notes.settings.title', // a message key, or a plain string
+  mount(element, context) {
+    // context: { client, translator, locale, workspaceId? }; build the panel in element with textContent
+    const note = document.createElement('p');
+    note.textContent = context.translator.t('notes.settings.help');
+    element.append(note);
+    return () => {}; // called once, when the panel is unmounted
+  },
+});
+```
+
+A host lists the panels of a scope with `registry.list('settingsPanels', names)`, where `names` are the server's
+active plugins (for `requires`), keeps those of its `scope`, and mounts each into a box of its own with
+`mountSettingsPanel(registry, panel, element, context)`, which answers the function that unmounts it. A workspace's
+panel gets the workspace in `context.workspaceId`. A panel saves through its plugin's own routes. One whose `mount`
+throws is logged once and leaves its box empty.
+
+The demo host's UI plugin, [`src/demo_host/ui.js`](../examples/fastapi/src/demo_host/ui.js), is the UI module of its
+server plugin. It shows each allocation's ticket on its bar and in its tooltip, lists and adds a booking's comments from
+its menu, and adds a panel to the organization's settings, which the demo's settings page (`/demo/settings`) shows.
 
 ## 14. Exporting
 
@@ -2438,9 +2495,12 @@ hours after they were last seen, as long as a token of the day could still be in
 (`groups_max_age`, `max_age`). Without `users`, the hooks have no `get_user`: reads show ids and the `ics` plugin leaves
 itself out.
 
-**When someone leaves**, `DELETE /v1/users?id=<user id>` (`tenant.admin`) forgets them, and their calendar feeds stop at
-once. Their next request records them again with what the token says, so stop the identity provider from issuing them
-tokens too. If that request goes to another engine of the same database, the engine remembers having recorded them
+**When someone leaves**, `DELETE /v1/users?id=<user id>` (`tenant.admin`) removes them: first what the library keeps of
+them (section 21: their role assignments, their place among notices' recipients, and their calendar feeds, which are
+deleted, not paused), then the engine's memory of them. Their bookings stay. It's 409 `role_assignment.last_admin` when
+they hold the last tenant-wide admin assignment, and 403 when you couldn't unassign one of their roles, with nothing
+removed. Their next request records them again with what the token says, so stop the identity provider from issuing
+them tokens too. If that request goes to another engine of the same database, the engine remembers having recorded them
 and may take up to 5 minutes to record them again.
 
 **Live updates.** A live stream ends when its token stops passing (its `exp` plus the leeway), with `restart`, and the
@@ -2890,13 +2950,149 @@ default; `create_app(notice_retention=...)`); the worker prunes them daily, and 
 **In service mode** the engine's token hooks have `get_user` when they keep the users they've seen (`KNOWN_USERS`, on by
 default), so notices work there; they have no `UserDirectory`, so roles given to groups reach no one by notice.
 
+## 21. Building an app on the library
+
+The Open Scheduler app is built on the library the way your app would be, and the library has three things for apps
+like it: commands of their own on `open-scheduler`, the engine's server in pieces, and purging a user.
+
+**Commands of your own.** An installed package adds commands to `open-scheduler` through the entry-point group
+`open_scheduler.cli`: in its `pyproject.toml`, `[project.entry-points."open_scheduler.cli"]` with
+`myapp = "myapp.cli:extend"`. The entry point names a function that gets a `CliCommands` and adds commands to it, each
+as words separated by a space (`myapp hello`); a group is made for each word before the last. A command takes `--url`,
+`--plugin` and `--disable` as the library's commands do (`database=False` and `plugins=False` leave them out), and its
+`run(args, context)` answers the exit code. Its `context` is a `CommandContext`: the database URL, the plugins and the
+names switched off, and the command's own parser, for usage errors. An extension that can't be loaded, raises, or
+names a command that is taken is skipped whole, with a warning, and the library's commands keep working. Extensions
+are imported at every invocation, even `open-scheduler --help`, so import lightly: the heavy imports go inside `run`.
+
+```python
+import argparse
+
+from open_scheduler.cli import CliCommands, CommandContext
+
+
+def hello(args: argparse.Namespace, context: CommandContext) -> int:
+    from open_scheduler.storage import Database  # a heavy import, made only when the command runs
+
+    Database(context.url or "sqlite:///scheduler.db").engine.dispose()
+    print(f"hello, {args.name}")
+    return 0
+
+
+def extend(commands: CliCommands) -> None:
+    commands.group("myapp", help="My app's commands")
+    commands.add(
+        "myapp hello",
+        help="Greets someone",
+        run=hello,
+        arguments=lambda parser: parser.add_argument("name"),
+    )
+
+
+extend(CliCommands())  # what `open-scheduler` does with each extension
+```
+
+**The server in pieces.** What the engine (section 18) is made of is public in `open_scheduler.server`, for an app
+that builds its own server. None of it needs uvicorn.
+
+| Name | Does |
+|---|---|
+| `BodyLimit(app, limit)` | at most `limit` bytes of body: 413 `request.too_large`, before the app reads a `Content-Length` over it |
+| `PublicUrl(app, url)` | every request as if it came to `url`: its scheme, host and root path, from which absolute URLs are built; put it first |
+| `cors_middleware(origins, extra_headers=())` | `StrictCors` as the engine sets it up: an origin that isn't listed gets no CORS header at all; put it before `BodyLimit`, so that a 413 carries them too |
+| `GetOnlyRoute(endpoint)` | a route that answers GET and HEAD, and 405 with `Allow: GET, HEAD` otherwise |
+| `ReadinessProbe(database, plugins, extra=())` | `/readyz`'s check, awaited: None when the database answers and no migration history is behind, otherwise why; one check at a time, in a thread |
+| `worker_lifespan(scheduler, *, run_jobs=True)` | a lifespan that runs the scheduler's worker while the app does, and ends its streams and stops it at the end |
+| `prepare_database(database, plugins, *, migrate, extra=())` | migrates the database, or checks that it's up to date, under the engine's PostgreSQL advisory lock (`MIGRATION_LOCK`); `DatabaseNotReady` says why it can't start |
+| `readiness(database, plugins, extra=())` | the probe's answer, without the thread |
+| `MigrationHistory(name, version_table, config)` | an Alembic history of the app's own, with a version table of its own: `extra` migrates it after the library's and the plugins', under the same lock, and the probe checks it |
+
+`MigrationHistory`'s `config(connection)` answers the history's Alembic `Config`, with the connection (None to read
+its scripts only) in `config.attributes["connection"]` for its `env.py`. Here is an app's own server around the API,
+with its readiness check and the worker:
+
+```python
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.testclient import TestClient
+
+from open_scheduler.api import scheduler_of
+from open_scheduler.plugins import Plugins
+from open_scheduler.server import (
+    BodyLimit,
+    GetOnlyRoute,
+    PublicUrl,
+    ReadinessProbe,
+    cors_middleware,
+    prepare_database,
+    worker_lifespan,
+)
+from open_scheduler.storage import Database
+
+database = Database("sqlite:///scheduler.db")
+prepare_database(database, Plugins(), migrate=True)  # at start: one engine at a time migrates
+app_api = create_app(database, ModelHooks(), run_jobs=False)  # the lifespan runs the worker
+probe = ReadinessProbe(database, Plugins())
+
+
+async def readyz(request: Request) -> Response:
+    reason = await probe()
+    return JSONResponse({"ready": reason is None, "reason": reason}, status_code=200 if reason is None else 503)
+
+
+app = Starlette(
+    routes=[Route("/readyz", GetOnlyRoute(readyz)), Mount("/scheduler", app=app_api)],
+    middleware=[
+        Middleware(PublicUrl, url="https://scheduler.example.com"),
+        cors_middleware(["https://app.example.com"]),
+        Middleware(BodyLimit, limit=1_000_000),
+    ],
+    lifespan=lambda app: worker_lifespan(scheduler_of(app_api)),
+)
+with TestClient(app) as client:
+    print(client.get("/readyz").json())  # {'ready': True, 'reason': None}
+    print(client.post("/readyz").status_code)  # 405
+```
+
+**Purging a user.** When someone leaves, or an account is deleted, `Scheduler.purge_user(tenant_id, user_id)` removes
+what the library keeps of them, in one write: their role assignments (as a principal; a group's stay), their place
+among notices' recipients, with the notices no one else got, and what each plugin keeps of them: the `ics` plugin
+deletes their calendar feeds. It leaves their bookings, since others' history and quotas depend on them, and the event
+log, quotas and resources; each assignment goes with its ordinary `role_assignment.deleted` event. It refuses with
+`LastAdmin` (409 `role_assignment.last_admin`) when no tenant-wide admin assignment would be left, and removes
+nothing. It answers a `PurgeReport`: how many `role_assignments` and `notices` went, and each plugin's count in
+`plugins`.
+
+```python
+from open_scheduler.errors import LastAdmin
+
+library = Scheduler("sqlite:///scheduler.db")
+report = library.purge_user("default", "dana")
+print(report.role_assignments, report.plugins)  # 1 {'ics': 0}
+try:
+    library.purge_user("default", "alice")
+except LastAdmin as error:
+    print(error.code)  # role_assignment.last_admin
+```
+
+`Scheduler.purge_user` acts as the library and asks no hook, for your own code, such as a command. In a session,
+`s.purge_user(user_id)` acts as the session's user: it needs `tenant.admin`, and `role.assign` on each of the user's
+assignments, so one they couldn't unassign is a 403 with nothing removed. `DELETE /v1/users?id=` (section 18) calls
+it, and then your hooks' `forget_user`, when they have one. A plugin removes what it keeps of a user with the hook
+`purge_user(context, user_id)`: `context` is a `PurgeContext` with the `tenant_id`, the purge's `session` (the tenant
+filter is on; flush, never commit) and `now`. It answers how many rows went, or None for none. Raising rolls the whole
+purge back, and the error reaches the caller.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`
   has a typed client generated from it.
 - Everything is under `/v1`: workspaces, resource types, resources, the tree (`/v1/workspaces/{id}/nodes`), booking
   types, bookings, series, calendars (with `/v1/calendars/{id}/working-time`), blocked periods, quotas, roles, role
-  assignments, the event log, webhooks, forgetting a user seen (`DELETE /v1/users?id=`, section 18), the active
+  assignments, the event log, webhooks, removing a user (`DELETE /v1/users?id=`, section 18 and 21), the active
   plugins (`/v1/plugins`, with their routes under
   `/v1/plugins/<name>/`) and the timeline (`/v1/workspaces/{id}/timeline?from=&to=&locale=`), which also
   holds each row's non-working time and what the user may do.
@@ -2926,12 +3122,25 @@ default), so notices work there; they have no `UserDirectory`, so roles given to
   timeline read), and `users`: `{id, display_name}` for the bookings' creators and the people they're for, from your
   `get_user` hook (section 14). The timeline read carries `users` too. Without the hook `users` is empty, and the
   elements show ids. An unknown `include` value is 422.
+- Without `workspace_id`, `GET /v1/bookings` reads across workspaces, and needs `mine=true` or `approvable=true`
+  (otherwise 422 on `workspace_id`). `mine` gives the bookings the user made, is booked for, or that use the resource
+  that is their row (the booking's people, as notices count them, section 20), in every workspace they may view, and
+  needs a window or a `status`. `approvable` gives the requested bookings they may approve, in every workspace where
+  they hold `workspace.approve`, leaving out those they couldn't see once confirmed; it needs no window. Both are
+  paged as the workspace's list is, and with `workspace_id` they narrow that workspace's list. `GET /v1/series` takes
+  the same flags; an approvable series has a requested occurrence still to come.
+- `GET /v1/holidays/countries` lists the countries whose public holidays the library knows, as `{code}`, and
+  `GET /v1/holidays/countries/{code}` one of them with its `categories`, its `languages` (as BCP 47 tags, `en-US`) and
+  its `regions`, each `{code, name}`, named in the country's own language ("Bayern"), or by its code where the holiday
+  library has no name. Countries carry no name: name them in the user's language with
+  `new Intl.DisplayNames(locale, { type: 'region' }).of(code)`. Both need a signed-in user and read no tenant data;
+  an unknown code is 404 `holidays.unknown_country`. A calendar's `holidays` (section 4) take these codes.
 
 The overall design is in [`CLAUDE.md`](../CLAUDE.md); M1's details are in
 [its spec](specs/2026-12-02-m1-walking-skeleton.md), M2's in [its spec](specs/2026-12-02-m2-rules-engine.md),
 M3's in [its spec](specs/2026-12-03-m3-permissions-events.md), M4's in
-[its spec](specs/2026-12-03-m4-plugins-data-out.md), M5's in [its spec](specs/2026-12-05-m5-ui-depth.md), and M6's
-in [its spec](specs/2026-12-05-m6-service-mode.md).
+[its spec](specs/2026-12-03-m4-plugins-data-out.md), M5's in [its spec](specs/2026-12-05-m5-ui-depth.md), M6's
+in [its spec](specs/2026-12-05-m6-service-mode.md), and M7's in [its spec](specs/2026-12-06-m7-app.md).
 
 ## Working on Open Scheduler
 

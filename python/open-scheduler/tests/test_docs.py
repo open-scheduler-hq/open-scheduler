@@ -17,11 +17,11 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 26, (
+    assert len(blocks) == 29, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
-        "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, and the engine "
-        "under another server"
+        "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
+        "under another server, and the three on building an app (commands, the server in pieces, purging)"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -95,7 +95,7 @@ def test_the_guide_tells_ui_plugin_authors_what_the_m4_spec_asks_it_to() -> None
     assert "a key in the registry wins" in guide  # §9.3: the order of the catalogs
     assert "`<code>.<param>.<item>`" in guide  # §9.3: a list param's items
     assert "one registry per page" in guide  # the bundle and the package share `defaultRegistry`
-    assert "static/plugin-ui.js" in guide  # the demo's UI plugin, linked
+    assert "src/demo_host/ui.js" in guide  # the demo's UI plugin, linked
     assert "asks again when it reloads" in guide  # a failed `GET /v1/plugins` keeps what the element had
     assert "never answer the dialog" in guide  # buttons a plugin puts in a dialog's body
     assert "never in place of a text the core has in that language" in guide  # English rewordings of core texts
@@ -349,6 +349,34 @@ def test_the_guide_tells_hosts_about_notifications_what_the_m7_spec_asks() -> No
     ):
         assert words in section, words
     assert "| `NOTICE_RETENTION` | `90d` |" in guide
+
+
+def test_the_guide_tells_hosts_and_plugin_authors_what_the_m7_spec_asks_of_part_b() -> None:
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`ui_module()` hook",  # §3.1
+        "**without asking any hook**",  # §3.1: world-readable
+        "holds no data and no secrets",  # plan Task 9
+        "one self-contained file",
+        "`loadPluginUi({ client, registry, locale })`",  # §3.1
+        "`register(registry, context)`",
+        "lets `/v1/plugins/*/ui.js` through",  # plan Task 9: hosts with their own sign-in
+        "`script-src`",  # plan Task 9: embedded hosts on another origin
+        "`settingsPanels`",  # §3.2
+        "`mountSettingsPanel(registry, panel, element, context)`",
+        "## 21. Building an app on the library",
+        "`open_scheduler.cli`",  # §3.3
+        "so import lightly",  # plan Task 9
+        "`open_scheduler.server`",  # §3.4
+        "`MigrationHistory(name, version_table, config)`",
+        "`Scheduler.purge_user(tenant_id, user_id)`",  # §3.6
+        "`purge_user(context, user_id)`",
+        "deleted, not paused",  # plan Task 9: the engine's offboarding
+        "`mine=true` or `approvable=true`",  # §3.5
+        "`GET /v1/holidays/countries/{code}`",  # §3.5 as decision 14 has it
+        "`new Intl.DisplayNames(locale, { type: 'region' }).of(code)`",  # decision 14
+    ):
+        assert words in guide, words
 
 
 EXCERPT_BLOCK = re.compile(r"^```py\n(.*?)^```", re.DOTALL | re.MULTILINE)
