@@ -1,4 +1,4 @@
-"""The caller's own bookings across workspaces (M7 spec §3.4): the index `ix_os_booking_created_by` on
+"""The caller's own bookings across workspaces (M7 spec §3.5): the index `ix_os_booking_created_by` on
 `(tenant_id, created_by)`, as `ix_os_booking_booked_for` serves `booked_for`. Downgrading drops it.
 
 Revision ID: 0013

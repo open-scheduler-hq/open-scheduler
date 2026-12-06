@@ -149,3 +149,24 @@ def test_a_library_id_is_refused(client: TestClient, records: Records) -> None:
     for id in ("open-scheduler", "plugin:ics"):
         assert error_items(client.delete("/v1/users", params={"id": id})) == [("value.invalid", ["id"])]
     assert records.forgotten == []
+
+
+def test_an_admin_removing_themselves_is_asked_once(client: TestClient, records: Records) -> None:
+    """The review's I2: purging Alice takes her owner role, so a second `tenant.admin` check after the purge would be
+    refused, with the purge already done and the host never asked. The route asks once, before anything goes."""
+    give(client, "owner", "alice")
+    give(client, "owner", "dana")
+    asked: list[str] = []
+
+    def refuse(check: object) -> bool:
+        if getattr(check, "action", None) != "tenant.admin":
+            return False
+        asked.append("tenant.admin")
+        return len(asked) > 1  # as a host would once Alice holds no admin role
+
+    records.refuse = refuse
+    assert client.delete("/v1/users", params={"id": "alice"}).status_code == 204
+    assert asked == ["tenant.admin"]
+    records.refuse = lambda check: False
+    assert assigned(client) == ["dana"]
+    assert records.forgotten == [("acme", "alice")]

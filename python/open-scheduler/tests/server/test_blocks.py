@@ -1,4 +1,4 @@
-"""The engine's building blocks, public for an app that builds its own server (M7 spec §3.7; part B plan, decision 8):
+"""The engine's building blocks, public for an app that builds its own server (M7 spec §3.4; part B plan, decision 8):
 the body limit, the public URL, strict CORS, `/readyz`'s probe, GET-only routes, the worker's lifespan, and extra
 migration histories that start under the engine's lock and that `/readyz` checks. Built from the public names alone."""
 

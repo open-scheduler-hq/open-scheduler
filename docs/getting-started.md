@@ -1550,8 +1550,8 @@ of one ES module file inside its package, and the API serves that file at `GET /
 `text/javascript` with an `ETag` and `Cache-Control: public, max-age=300`, **without asking any hook**: a browser's
 `import()` can't send an `Authorization` header. So the module is world-readable, and holds no data and no secrets. It
 is one self-contained file: a browser has no bare specifiers such as `@open-scheduler/core` without an import map, so
-it imports nothing and gets what it needs. `GET /v1/plugins` gives each plugin's module in `ui`, relative to the API's
-base and tagged with its digest (`plugins/notes/ui.js?v=…`), or null.
+it imports nothing and gets what it needs. `GET /v1/plugins` gives each plugin's module in `ui`, a path under the API's
+base, tagged with its digest (`/v1/plugins/notes/ui.js?v=…`), or null.
 
 A page loads them after sign-in, since listing the plugins needs a user, with
 `loadPluginUi({ client, registry, locale })` from `@open-scheduler/core` or `@open-scheduler/elements`. It imports
@@ -3131,8 +3131,8 @@ purge back, and the error reaches the caller.
   the same flags; an approvable series has a requested occurrence still to come.
 - `GET /v1/holidays/countries` lists the countries whose public holidays the library knows, as `{code}`, and
   `GET /v1/holidays/countries/{code}` one of them with its `categories`, its `languages` (as BCP 47 tags, `en-US`) and
-  its `regions`, each `{code, name}`, named in the country's own language ("Bayern"), or by its code where the holiday
-  library has no name. Countries carry no name: name them in the user's language with
+  its `regions`, each `{code, name}`, named as the holiday library names it ("Bayern", "British Columbia"), or by its
+  code where the library has no name. Countries carry no name: name them in the user's language with
   `new Intl.DisplayNames(locale, { type: 'region' }).of(code)`. Both need a signed-in user and read no tenant data;
   an unknown code is 404 `holidays.unknown_country`. A calendar's `holidays` (section 4) take these codes.
 

@@ -1,4 +1,4 @@
-"""Reads across workspaces (M7 spec §3.4): `GET /v1/bookings` and `GET /v1/series` without `workspace_id`, with
+"""Reads across workspaces (M7 spec §3.5): `GET /v1/bookings` and `GET /v1/series` without `workspace_id`, with
 `mine` (the caller's bookings: made by them, for them, or on their row) or `approvable` (requested ones they may
 approve), in every workspace the caller may view, or approve in. Each item is as the caller may see it."""
 
@@ -31,6 +31,7 @@ class ApiHost(nb.Host):
     def __init__(self) -> None:
         super().__init__()
         self.checks: list[AuthCheck] = []
+        self.unviewable: set[object] = set()  # workspaces whose `workspace.view` is refused, whatever the roles
 
     def get_tenant_id(self, request: Request) -> str:
         return request.headers.get("X-Tenant", nb.TENANT)
@@ -41,6 +42,8 @@ class ApiHost(nb.Host):
 
     def authorize(self, check: AuthCheck) -> bool:
         self.checks.append(check)
+        if check.action == "workspace.view" and check.workspace_id in self.unviewable:
+            return False
         return super().authorize(check)
 
 
@@ -174,9 +177,14 @@ def test_include_works_across_workspaces(app: Any, world: World) -> None:
 
 
 def test_another_tenants_user_of_the_same_id_sees_nothing(app: Any, world: World) -> None:
+    """Globex's Bob owns globex, so `decide()` would let him see and approve anything: only the tenant filter keeps
+    acme's Bob's bookings from him (the review's I5)."""
     s, o = as_alice(world), world.office
-    book(s, o.meeting, o.bob, day=1, booked_for="bob")
-    book(s, o.leave, o.rooms[0], day=2, booked_for="bob")
+    mine = book(s, o.meeting, o.bob, day=1, booked_for="bob")
+    requested = book(s, o.leave, o.rooms[0], day=2, booked_for="bob")
+    assert str(mine.id) in ids(listed(app, "bob", mine="true", **WINDOW))  # acme's Bob: the checks below can fail
+    assert str(requested.id) in ids(listed(app, "chris", approvable="true"))
+    Scheduler(world.db, load_entry_points=False).bootstrap_owner("globex", "bob")
     other = client(app, "bob", tenant="globex")
     assert other.get("/v1/bookings", params={"mine": "true", **WINDOW}).json()["items"] == []
     assert other.get("/v1/bookings", params={"approvable": "true"}).json()["items"] == []
@@ -204,6 +212,24 @@ def test_approvable_lists_exactly_what_the_approve_endpoint_allows(app: Any, wor
     assert (user, sorted(ids(page))) == (user, sorted(approved))
 
 
+def test_approvable_leaves_out_a_workspace_the_caller_may_approve_in_but_not_view(
+    app: Any, world: World, host: ApiHost
+) -> None:
+    """The review's I1: a host that refuses `workspace.view` in Lab while Chris may approve there. The single read
+    refuses Lab's bookings, so the list leaves them out too, bookings and series."""
+    s, o = as_alice(world), world.office
+    team = book(s, o.leave, o.rooms[0], day=1, booked_for="bob")
+    lab = book(s, world.lab_leave, world.lab_room, day=2, booked_for="bob")
+    team_series = s.series.create(series_in(o.leave, at(9, day=3), at(10, day=3), o.rooms[1], booked_for="bob"))
+    s.series.create(series_in(world.lab_leave, at(9, day=3), at(10, day=3), world.lab_room, booked_for="bob"))
+    host.unviewable.add(world.lab.id)
+    assert client(app, "chris").get(f"/v1/bookings/{lab.id}").status_code == 403
+    page = listed(app, "chris", approvable="true")
+    assert str(team.id) in ids(page)
+    assert {item["workspace_id"] for item in page["items"]} == {str(o.ws.id)}
+    assert ids(listed(app, "chris", "/v1/series", approvable="true")) == [str(team_series.id)]
+
+
 def test_approvable_with_a_status_applies_both(app: Any, world: World) -> None:
     s, o = as_alice(world), world.office
     book(s, o.leave, o.rooms[0], day=1, booked_for="bob")
@@ -228,6 +254,16 @@ def test_someone_who_approves_nothing_reads_no_booking(app: Any, world: World, h
     asked = {check.action for check in host.checks}
     assert "workspace.approve" in asked
     assert not asked & {"booking.view", "booking.approve"}
+
+
+def test_an_empty_scope_answers_a_page_of_the_usual_shape_and_checks_the_cursor(app: Any, world: World) -> None:
+    """The review's minor, promoted: someone who approves nothing gets `users: []` as anyone else, and a bad cursor is
+    422 for them too."""
+    page = listed(app, "eve", approvable="true", include="allowed,users")
+    assert (page["items"], page["allowed"], page["users"]) == ([], {}, [])
+    for path in ("/v1/bookings", "/v1/series"):
+        response = client(app, "eve").get(path, params={"approvable": "true", "cursor": "garbage"})
+        assert response.status_code == 422, (path, response.text)
 
 
 # --- series --------------------------------------------------------------------------------------------------------

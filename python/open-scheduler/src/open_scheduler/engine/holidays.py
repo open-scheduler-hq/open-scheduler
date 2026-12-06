@@ -40,7 +40,8 @@ class HolidayRegion:
 class HolidayCountry:
     """What a calendar screen offers for a country (M7 spec §3.5): its categories, its languages as BCP 47 tags
     (`en-US`), and its regions as (code, name) pairs, named by the library's first alias for the code that is longer
-    than three characters (`Bayern`), in the country's own language, else by the code itself."""
+    than three characters (`Bayern`, `British Columbia`: the library's names, not always in the country's language),
+    else by the code itself."""
 
     code: str
     categories: tuple[str, ...]

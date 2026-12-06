@@ -78,7 +78,7 @@ def list_bookings(
     allows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and
     people booked for, from the host's `get_user`.
 
-    Across workspaces (M7 spec §3.4): `mine` keeps the caller's own bookings, `approvable` the requested ones they
+    Across workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they
     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
     the caller may see it."""

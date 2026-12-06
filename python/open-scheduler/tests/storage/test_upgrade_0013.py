@@ -1,4 +1,4 @@
-"""Migration 0013 (M7 spec §3.4): the index `ix_os_booking_created_by` on `(tenant_id, created_by)`, which lists of
+"""Migration 0013 (M7 spec §3.5): the index `ix_os_booking_created_by` on `(tenant_id, created_by)`, which lists of
 the caller's own bookings across workspaces read by. Downgrading drops it and keeps the rest."""
 
 import pytest

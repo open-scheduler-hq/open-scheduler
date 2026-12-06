@@ -1,4 +1,4 @@
-"""Reads across workspaces (M7 spec §3.4): which workspaces a list without `workspace_id` searches, and the caller's
+"""Reads across workspaces (M7 spec §3.5): which workspaces a list without `workspace_id` searches, and the caller's
 own bookings or series ("mine": made by them, for them, or on their row, as notices count a booking's people, §2.3)."""
 
 import uuid
@@ -28,17 +28,13 @@ __all__ = ["Searched", "mine", "require_scope", "searched"]
 @dataclass(frozen=True)
 class Searched:
     """The workspaces a list searches: `ids` None for every workspace of the tenant (no `IN` list), else these, which
-    may be none (an empty page, read from nothing)."""
+    may be none (an empty `IN`: a page of the usual shape, with no row read)."""
 
     ids: Sequence[uuid.UUID] | None
 
     def where(self, model: type[Booking] | type[BookingSeries] | type[BookingType]) -> ColumnElement[bool] | None:
         """The clause that keeps a list to these workspaces, or None for every workspace."""
         return None if self.ids is None else model.workspace_id.in_(list(self.ids))
-
-    @property
-    def empty(self) -> bool:
-        return self.ids is not None and not self.ids
 
 
 def require_scope(workspace_id: uuid.UUID | None, *, mine: bool, approvable: bool) -> None:
@@ -47,11 +43,13 @@ def require_scope(workspace_id: uuid.UUID | None, *, mine: bool, approvable: boo
         raise ValidationFailed([Issue("value.invalid", ("workspace_id",), {"reason": "missing"})])
 
 
-def searched(ctx: Context, s: OSSession, action: str) -> Searched:
-    """The workspaces where the hook allows `action` (`workspace.view` for `mine`, `workspace.approve` for
-    `approvable`: someone who approves nothing searches nothing), each asked once."""
+def searched(ctx: Context, s: OSSession, *actions: str) -> Searched:
+    """The workspaces where the hook allows every one of `actions` (`workspace.view` for `mine`, and
+    `workspace.approve` too for `approvable`: someone who approves nothing searches nothing, and a workspace the
+    caller may approve in but not view is left out, as the single read refuses its bookings), each asked once."""
+    wanted = tuple(dict.fromkeys(actions))
     workspaces = list(s.scalars(select(Workspace).order_by(Workspace.id)))
-    allowed = [w.id for w in workspaces if ctx.allowed(action, workspace_out(w))]
+    allowed = [w.id for w in workspaces if all(ctx.allowed(action, workspace_out(w)) for action in wanted)]
     return Searched(None if len(allowed) == len(workspaces) else allowed)
 
 

@@ -1,4 +1,4 @@
-"""The engine's building blocks (M7 spec §3.7), public for an app that builds its own server on the library, as the
+"""The engine's building blocks (M7 spec §3.4), public for an app that builds its own server on the library, as the
 engine does in `app.py`: a body limit, a public URL, CORS that answers listed origins only, `/readyz`'s probe, routes
 that answer GET and HEAD, and a lifespan that runs a scheduler's worker. They need Starlette, not uvicorn."""
 

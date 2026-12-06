@@ -629,13 +629,14 @@ def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", "/bookings", status=200, params={"workspace_id": s.lab, **WINDOW})["items"] != []
     in_series = {"workspace_id": s.clinic, "series_id": s.private_series, **WINDOW}
     assert ask(frank, "GET", "/bookings", status=200, params=in_series)["items"] == []
-    # Across workspaces (M7 spec §3.4): each booking as Frank, or Ann, may see it.
+    # Across workspaces (M7 spec §3.5): each booking as Frank, or Ann, may see it.
     mine = ask(frank, "GET", "/bookings", status=200, params={"mine": "true", **WINDOW, "include": "allowed,users"})
     assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(mine))
     assert ask(frank, "GET", "/bookings", status=200, params={"approvable": "true"})["items"] == []
     ann = approver(frank)
     approvable = ask(ann, "GET", "/bookings", status=200, params={"approvable": "true", "include": "allowed,users"})
     assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(approvable))
+    assert set(s.requests) <= set(ids(approvable))  # listed, with their private agenda left out (`ask`'s marker check)
 
 
 @probe("POST", "/bookings")
@@ -728,7 +729,9 @@ def _(frank: TestClient, s: Seed) -> None:
     assert [(item["id"], item["fields"]) for item in page["items"]] == [(s.public_series, {"room": "R1"})]
     assert s.private_series not in ids(ask(frank, "GET", "/series", status=200, params={"mine": "true"}))
     ann = approver(frank)
-    assert s.private_series not in ids(ask(ann, "GET", "/series", status=200, params={"approvable": "true"}))
+    approvable = ids(ask(ann, "GET", "/series", status=200, params={"approvable": "true"}))
+    assert s.private_series not in approvable
+    assert s.public_series in approvable  # listed, with its private agenda left out (`ask`'s marker check)
 
 
 @probe("POST", "/series")

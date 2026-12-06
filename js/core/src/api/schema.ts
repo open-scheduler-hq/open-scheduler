@@ -41,7 +41,8 @@ export interface paths {
          *     assignments, their place among notices' recipients, their calendar feeds, which are deleted, and what other
          *     plugins keep), then, through the host's `forget_user`, what the host remembers, such as the users an engine has
          *     seen in tokens (M6 spec §2.5). Their bookings, the event log, quotas and resources stay. `tenant.admin`, and
-         *     `role.assign` on each of their assignments: one the caller couldn't unassign is a 403, and leaving no tenant-wide
+         *     `role.assign` on each of their assignments, asked before anything goes (so an admin may remove themselves while
+         *     another admin stays): one the caller couldn't unassign is a 403, and leaving no tenant-wide
          *     admin assignment a 409 `role_assignment.last_admin`, both with nothing removed. 404 `user.not_found` when nothing
          *     was purged and the host doesn't know them, or keeps no users.
          */
@@ -446,7 +447,7 @@ export interface paths {
          *     allows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and
          *     people booked for, from the host's `get_user`.
          *
-         *     Across workspaces (M7 spec §3.4): `mine` keeps the caller's own bookings, `approvable` the requested ones they
+         *     Across workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they
          *     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
          *     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
          *     the caller may see it.
@@ -585,7 +586,7 @@ export interface paths {
         /**
          * List Series
          * @description A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by
-         *     `GET /bookings?series_id=`. Across workspaces (M7 spec §3.4): `mine` keeps the caller's own series, `approvable`
+         *     `GET /bookings?series_id=`. Across workspaces (M7 spec §3.5): `mine` keeps the caller's own series, `approvable`
          *     those with a requested occurrence that hasn't started and that the caller may approve; without `workspace_id`,
          *     one of the two is needed.
          */
@@ -2638,8 +2639,8 @@ export interface components {
         };
         /**
          * HolidayRegionOut
-         * @description A country's subdivision: its code (a calendar's `subdivision`) and the library's name for it, in the country's
-         *     own language, or the code when the library has none.
+         * @description A country's subdivision: its code (a calendar's `subdivision`) and the holiday library's name for it, often in
+         *     the country's language ("Bayern") but not always ("British Columbia"), or the code when the library has none.
          */
         HolidayRegionOut: {
             /** Code */
@@ -7541,7 +7542,7 @@ export interface operations {
     list_bookings: {
         parameters: {
             query?: {
-                /** @description Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4). */
+                /** @description Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.5). */
                 workspace_id?: string | null;
                 /** @description Window start, with an offset. */
                 from?: string | null;
@@ -7552,9 +7553,9 @@ export interface operations {
                 status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
                 /** @description Only the occurrences of this series. */
                 series_id?: string | null;
-                /** @description Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4). */
+                /** @description Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.5). */
                 mine?: boolean;
-                /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4). */
+                /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.5). */
                 approvable?: boolean;
                 /** @description Page size (1–1000). */
                 limit?: number;
@@ -8269,12 +8270,12 @@ export interface operations {
     list_series: {
         parameters: {
             query?: {
-                /** @description Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4). */
+                /** @description Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.5). */
                 workspace_id?: string | null;
                 external_id?: string | null;
-                /** @description Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4). */
+                /** @description Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.5). */
                 mine?: boolean;
-                /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4). */
+                /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.5). */
                 approvable?: boolean;
                 /** @description Page size (1–1000). */
                 limit?: number;

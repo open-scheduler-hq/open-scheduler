@@ -117,6 +117,20 @@ class SchedulerSession:
         refuse_user_id(user_id)
         return purge_user(self._ctx, user_id)
 
+    def remove_user(self, user_id: str) -> PurgeReport:
+        """`purge_user`, then the host's `forget_user` (`DELETE /v1/users`, M7 spec §3.6): `tenant.admin` is asked once,
+        by the purge, before anything goes, since the purge may take the caller's own admin role. `NotFound`
+        (`user.not_found`) when nothing was purged and the host doesn't know them, or keeps no users."""
+        report = self.purge_user(user_id)
+        purged = report.role_assignments or report.notices or any(report.plugins.values())
+        if not self._host_forgets(user_id) and not purged:
+            raise NotFound(f"no user {user_id!r} is known", code="user.not_found", params={"id": user_id})
+        return report
+
+    def _host_forgets(self, user_id: str) -> bool:
+        hooks = self._ctx.hooks
+        return isinstance(hooks, UserRecords) and hooks.forget_user(self._ctx.tenant_id, user_id)
+
     def forget_user(self, user_id: str) -> None:
         """Make the host forget the user `user_id` of this tenant, through its optional `forget_user`
         (`hooks.UserRecords`, M6 spec §2.5). `tenant.admin`, asked in a read that has closed before the host is asked,
@@ -125,8 +139,7 @@ class SchedulerSession:
         check_filters(id=user_id)
         with self._ctx.read():
             self._ctx.authorize("tenant.admin", None)
-        hooks = self._ctx.hooks
-        if not (isinstance(hooks, UserRecords) and hooks.forget_user(self._ctx.tenant_id, user_id)):
+        if not self._host_forgets(user_id):
             raise NotFound(f"no user {user_id!r} is known", code="user.not_found", params={"id": user_id})
 
     def timeline(

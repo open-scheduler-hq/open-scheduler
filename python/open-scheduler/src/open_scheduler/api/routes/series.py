@@ -45,7 +45,7 @@ def list_series(
     cursor: Cursor = None,
 ) -> Page[SeriesOut]:
     """A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by
-    `GET /bookings?series_id=`. Across workspaces (M7 spec §3.4): `mine` keeps the caller's own series, `approvable`
+    `GET /bookings?series_id=`. Across workspaces (M7 spec §3.5): `mine` keeps the caller's own series, `approvable`
     those with a requested occurrence that hasn't started and that the caller may approve; without `workspace_id`,
     one of the two is needed."""
     return s.series.list(

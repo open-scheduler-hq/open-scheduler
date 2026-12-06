@@ -438,6 +438,27 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/booking-types/{a.booking_type}"))
 
 
+def another_bobs(b: TestClient) -> tuple[str, str]:
+    """A requested booking and a requested series in a third tenant, initech, for its own `bob`, the same id as
+    globex's caller, so globex's `mine` and `approvable` would list them without the tenant filter. Initech's Bob does
+    see them, so the checks can fail (the review's I5); acme is left as it is, as the suite checks."""
+    with TestClient(b.app, headers={"X-User": "bob", "X-Tenant": "initech"}) as initech:
+        ws = create(initech, "/workspaces", {"name": "Initech"})["id"]
+        people = create(initech, "/resource-types", {"name": "Person"})["id"]
+        row = create(initech, "/resources", {"resource_type_id": people, "name": "Bob", "user_id": "bob"})["id"]
+        create(initech, f"/workspaces/{ws}/nodes", {"resource_id": row})
+        leave = create(initech, "/booking-types", {"workspace_id": ws, "name": "Leave", "approval": "required"})
+        on = {"booking_type_id": leave["id"], "resources": [{"resource_id": row}], "booked_for": "bob"}
+        booking = create(initech, "/bookings", {**on, "start": at(13), "end": at(14)})["id"]
+        series = create(initech, "/series", {**on, **SERIES, "start": at(15), "end": at(16)})["id"]
+        window = {"from": at(0), "to": at(23)}
+        assert booking in ids(initech.get("/v1/bookings", params={"mine": "true", **window}))
+        assert booking in ids(initech.get("/v1/bookings", params={"approvable": "true"}))
+        assert series in ids(initech.get("/v1/series", params={"mine": "true"}))
+        assert series in ids(initech.get("/v1/series", params={"approvable": "true"}))
+    return booking, series
+
+
 @check("GET", "/bookings")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "from": at(0), "to": at(23)}))
@@ -451,10 +472,11 @@ def _(b: TestClient, a: Seed) -> None:
     mine = book(b, own, at(9), at(10))
     page = call(b, "GET", "/bookings", status=200, params={**included, "workspace_id": own.workspace})
     assert (list(page["allowed"]), page["users"]) == ([mine["id"]], [{"id": "bob", "display_name": "Bob"}])
-    # Across workspaces (M7 spec §3.4): only globex's, though acme has a user of the same id.
+    # Across workspaces (M7 spec §3.5): only globex's, though another tenant's Bob, of the same id, has his own.
+    another_bobs(b)
     window = {"from": at(0), "to": at(23)}
     assert ids(b.get("/v1/bookings", params={"mine": "true", **window})) == {mine["id"]}
-    assert ids(b.get("/v1/bookings", params={"mine": "true", "status": "confirmed"})) == {mine["id"]}
+    assert ids(b.get("/v1/bookings", params={"mine": "true", "status": "requested"})) == set()
     assert ids(b.get("/v1/bookings", params={"approvable": "true"})) == set()
     not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "mine": "true", **window}))
 
@@ -653,6 +675,7 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/series", params={"workspace_id": a.workspace, "external_id": "s-1"}))
     own = lab(b, "Globex")
     assert ids(b.get("/v1/series", params={"workspace_id": own.workspace, "external_id": "s-1"})) == set()
+    another_bobs(b)
     assert ids(b.get("/v1/series", params={"mine": "true"})) == set()
     assert ids(b.get("/v1/series", params={"approvable": "true"})) == set()
     not_found(b.get("/v1/series", params={"workspace_id": a.workspace, "approvable": "true"}))

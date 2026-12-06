@@ -197,6 +197,10 @@ ENTRY_POINT_GROUP = "open_scheduler.cli"
 _Subcommands: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"  # pyright: ignore[reportPrivateUsage] - argparse names it no other way
 _CORE_COMMANDS = frozenset({"db", "roles", "events", "worker", "serve", "openapi"})
 _WORD = re.compile(r"[a-z][a-z0-9-]*")
+# The command line's own bookkeeping on an extension command's namespace: names no option of an extension takes.
+_NAMED = "_open_scheduler_extension_named"
+_EXTENSION = "_open_scheduler_extension"
+_EXTENSION_PARSER = "_open_scheduler_extension_parser"
 
 
 @dataclass(frozen=True)
@@ -259,7 +263,7 @@ class CliCommands:
         if not callable(run):
             raise ValueError(f"the command {path!r} needs a function as run, not {run!r}")
         command = _Command(words, help, run, description, database, plugins, arguments)
-        _command_parser(argparse.ArgumentParser(prog=path, add_help=False), command)  # what can't be added fails now
+        _command_parser(argparse.ArgumentParser(prog=path), command)  # what can't be added fails now, -h included
         self.commands.append(command)
 
     def group(self, name: str, *, help: str) -> None:
@@ -292,7 +296,7 @@ def _extensions() -> list[tuple[str, CliCommands]]:
         name = entry_point.name
         try:
             extend: object = entry_point.load()
-        except Exception as error:  # an extension never stops the command
+        except (Exception, SystemExit) as error:  # an extension never stops the command
             _warn_skipped(name, f"it couldn't be loaded ({type(error).__name__}: {error})")
             continue
         if not callable(extend):
@@ -301,7 +305,7 @@ def _extensions() -> list[tuple[str, CliCommands]]:
         commands = CliCommands()
         try:
             extend(commands)
-        except Exception as error:
+        except (Exception, SystemExit) as error:
             _warn_skipped(name, f"it raised {type(error).__name__}: {error}")
             continue
         found.append((name, commands))
@@ -314,6 +318,8 @@ class _Tree:
     def __init__(self, commands: _Subcommands) -> None:
         self.groups: dict[tuple[str, ...], _Subcommands] = {(): commands}
         self.leaves: set[tuple[str, ...]] = {(name,) for name in _CORE_COMMANDS}
+        self.parsers: list[argparse.ArgumentParser] = []  # the groups' parsers this tree made
+        self.leaf_parsers: list[argparse.ArgumentParser] = []  # the commands' parsers it made
 
     def clash(self, commands: CliCommands) -> str | None:
         """Why the extension's commands can't all be added, or None."""
@@ -338,8 +344,9 @@ class _Tree:
             leaf = self.groups[command.path[:-1]].add_parser(
                 command.path[-1], help=command.help, description=command.description or command.help
             )
+            self.leaf_parsers.append(leaf)
             _command_parser(leaf, command)
-            leaf.set_defaults(named=" ".join(command.path), extension=command, extension_parser=leaf)
+            leaf.set_defaults(**{_NAMED: " ".join(command.path), _EXTENSION: command, _EXTENSION_PARSER: leaf})
             self.leaves.add(command.path)
         for path, text in commands.groups.items():
             if path in self.groups and path != ():
@@ -349,9 +356,20 @@ class _Tree:
         if path in self.groups:
             return
         parser = self.groups[path[:-1]].add_parser(path[-1], help=text, description=text)
+        self.parsers.append(parser)
         self.groups[path] = parser.add_subparsers(
-            dest=f"extension_group_{'_'.join(path)}", required=True, metavar="COMMAND"
+            dest=f"_open_scheduler_extension_group_{'_'.join(path)}", required=True, metavar="COMMAND"
         )
+
+
+def _trial(commands: CliCommands) -> None:
+    """Add the extension's commands to a command line of their own, built as the real one is, and format every help
+    text there: an option `-h`, a `%` in a help text, an `arguments` that fails now, all raise here."""
+    root = argparse.ArgumentParser(prog="open-scheduler")
+    tree = _Tree(root.add_subparsers(dest="command", required=True, metavar="COMMAND"))
+    tree.add(commands)
+    for parser in (root, *tree.parsers, *tree.leaf_parsers):
+        parser.format_help()
 
 
 def _add_extensions(commands: _Subcommands) -> None:
@@ -361,12 +379,20 @@ def _add_extensions(commands: _Subcommands) -> None:
         if why is not None:
             _warn_skipped(name, why)
             continue
-        tree.add(extension)
+        try:
+            _trial(extension)
+        except (Exception, SystemExit) as error:
+            _warn_skipped(name, f"its commands can't be added ({type(error).__name__}: {error})")
+            continue
+        try:
+            tree.add(extension)
+        except (Exception, SystemExit) as error:  # added differently the second time: what was added may stay
+            _warn_skipped(name, f"its commands couldn't all be added ({type(error).__name__}: {error})")
 
 
 def _run_extension(args: argparse.Namespace) -> int:
-    command: _Command = args.extension
-    parser: argparse.ArgumentParser = args.extension_parser
+    command: _Command = getattr(args, _EXTENSION)
+    parser: argparse.ArgumentParser = getattr(args, _EXTENSION_PARSER)
     url: str | None = None
     if command.database:
         try:
@@ -374,7 +400,7 @@ def _run_extension(args: argparse.Namespace) -> int:
         except env.EnvError as error:
             parser.error(str(error))
         if not url:
-            parser.error(f"{args.named} needs --url or the {ENV_URL} environment variable")
+            parser.error(f"{getattr(args, _NAMED)} needs --url or the {ENV_URL} environment variable")
     plugins = _plugins(parser, args.plugin, args.disable) if command.plugins else _Plugins((), ())
     from .plugins import PluginError
 
@@ -743,7 +769,7 @@ def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
-    if getattr(args, "extension", None) is not None:
+    if getattr(args, _EXTENSION, None) is not None:
         return _run_extension(args)
     if args.command == "openapi":
         from .api import render_openapi

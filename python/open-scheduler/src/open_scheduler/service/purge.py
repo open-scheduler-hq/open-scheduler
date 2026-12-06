@@ -13,10 +13,13 @@ from ..hooks import reserved_user_id
 from ..plugins import PurgeContext
 from ..schemas import PurgeReport
 from ..storage.models import Notice, NoticeRecipient
+from ..storage.tenant import OSSession
 from .context import Context
 from .roles import remove_user_assignments
 
 __all__ = ["check_user_id", "purge_user", "refuse_user_id"]
+
+_CHUNK = 500  # notice ids per statement: far below SQLite's 32,766 variables and PostgreSQL's 65,535 parameters
 
 
 def check_user_id(user_id: str) -> str | None:
@@ -37,6 +40,24 @@ def refuse_user_id(user_id: str) -> None:
         raise ValidationFailed([Issue("value.invalid", ("id",), {"reason": reason})])
 
 
+def _remove_from_notices(tenant_id: str, s: OSSession, user_id: str) -> int:
+    """Delete the user's rows among notices' recipients, then those of their notices left with no recipient (others
+    stored without one aren't theirs), a chunk of notices at a time; how many rows of theirs went."""
+    tenant = NoticeRecipient.tenant_id == tenant_id
+    theirs = list(s.scalars(select(NoticeRecipient.notice_id).where(tenant, NoticeRecipient.user_id == user_id)))
+    removed = 0
+    others = exists().where(NoticeRecipient.tenant_id == tenant_id, NoticeRecipient.notice_id == Notice.id)
+    for start in range(0, len(theirs), _CHUNK):
+        chunk = theirs[start : start + _CHUNK]
+        rows = delete(NoticeRecipient).where(
+            tenant, NoticeRecipient.user_id == user_id, NoticeRecipient.notice_id.in_(chunk)
+        )
+        removed += cast(CursorResult[Any], s.execute(rows.execution_options(synchronize_session=False))).rowcount
+        orphaned = delete(Notice).where(Notice.tenant_id == tenant_id, Notice.id.in_(chunk), ~others)
+        s.execute(orphaned.execution_options(synchronize_session=False))
+    return removed
+
+
 def purge_user(ctx: Context, user_id: str) -> PurgeReport:
     """Purge `user_id` from `ctx`'s tenant as `ctx`'s user: `tenant.admin`, then `role.assign` on each of their
     assignments (the library's own context, without hooks, allows everything). `LastAdmin` when they hold the last
@@ -44,20 +65,7 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
     with ctx.write() as s:
         ctx.authorize("tenant.admin", None)
         assignments = remove_user_assignments(ctx, s, user_id)
-        tenant = NoticeRecipient.tenant_id == ctx.tenant_id
-        theirs = list(s.scalars(select(NoticeRecipient.notice_id).where(tenant, NoticeRecipient.user_id == user_id)))
-        removed = cast(
-            CursorResult[Any],
-            s.execute(
-                delete(NoticeRecipient)
-                .where(tenant, NoticeRecipient.user_id == user_id)
-                .execution_options(synchronize_session=False)
-            ),
-        )
-        if theirs:  # only their notices now left with no recipient: others stored without one are not theirs
-            others = exists().where(NoticeRecipient.tenant_id == ctx.tenant_id, NoticeRecipient.notice_id == Notice.id)
-            orphaned = delete(Notice).where(Notice.tenant_id == ctx.tenant_id, Notice.id.in_(theirs), ~others)
-            s.execute(orphaned.execution_options(synchronize_session=False))
+        notices = _remove_from_notices(ctx.tenant_id, s, user_id)
         plugins = ctx.plugins.purge_user(PurgeContext(ctx.tenant_id, s, ctx.now()), user_id)
         s.flush()
-    return PurgeReport(user_id=user_id, role_assignments=assignments, notices=removed.rowcount, plugins=plugins)
+    return PurgeReport(user_id=user_id, role_assignments=assignments, notices=notices, plugins=plugins)

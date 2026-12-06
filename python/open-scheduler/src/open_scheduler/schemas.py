@@ -642,8 +642,8 @@ class HolidayCountryOut(_Out):
 
 
 class HolidayRegionOut(_Out):
-    """A country's subdivision: its code (a calendar's `subdivision`) and the library's name for it, in the country's
-    own language, or the code when the library has none."""
+    """A country's subdivision: its code (a calendar's `subdivision`) and the holiday library's name for it, often in
+    the country's language ("Bayern") but not always ("British Columbia"), or the code when the library has none."""
 
     code: str
     name: str

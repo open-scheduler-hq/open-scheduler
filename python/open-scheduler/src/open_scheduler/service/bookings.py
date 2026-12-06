@@ -451,7 +451,7 @@ class Bookings:
         comes back unless `statuses` says. `include` adds, for the page's bookings, `allowed` (what the user may do
         with each, as the timeline says) and `users` (the names of their people) (M5 spec §12.4, §12.5).
 
-        Across workspaces (M7 spec §3.4): `mine` keeps the user's own bookings (made by them, for them, or on their
+        Across workspaces (M7 spec §3.5): `mine` keeps the user's own bookings (made by them, for them, or on their
         row), `approvable` the requested ones they may approve, as the approve endpoint decides. Without
         `workspace_id`, one of them is needed, and the list searches every workspace the user may view (`mine`) or
         approve in (`approvable`); `mine` alone then needs a window or `statuses`. Each booking is as the user may see
@@ -472,9 +472,7 @@ class Bookings:
                 self._ctx.authorize("workspace.view", workspace)
                 scope = Searched([workspace_id] if self._ctx.allowed(action, workspace) else [])
             else:
-                scope = searched(self._ctx, s, action)
-            if scope.empty:
-                return BookingPage(items=[], next_cursor=None, allowed={} if "allowed" in include else None)
+                scope = searched(self._ctx, s, "workspace.view", action)
             base = select(Booking)
             if (clause := scope.where(Booking)) is not None:
                 base = base.where(clause)

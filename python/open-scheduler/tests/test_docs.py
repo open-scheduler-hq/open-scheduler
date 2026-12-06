@@ -375,8 +375,11 @@ def test_the_guide_tells_hosts_and_plugin_authors_what_the_m7_spec_asks_of_part_
         "`mine=true` or `approvable=true`",  # §3.5
         "`GET /v1/holidays/countries/{code}`",  # §3.5 as decision 14 has it
         "`new Intl.DisplayNames(locale, { type: 'region' }).of(code)`",  # decision 14
+        "(`/v1/plugins/notes/ui.js?v=…`)",  # the review: what `ui` holds
+        '"British Columbia"',  # the review: region names are the holiday library's, not always local
     ):
         assert words in guide, words
+    assert "named in the country's own language" not in guide
 
 
 EXCERPT_BLOCK = re.compile(r"^```py\n(.*?)^```", re.DOTALL | re.MULTILINE)

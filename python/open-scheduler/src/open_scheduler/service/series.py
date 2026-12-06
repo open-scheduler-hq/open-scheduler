@@ -671,7 +671,7 @@ class Series:
         limit: int = 100,
         cursor: str | None = None,
     ) -> Page[SeriesOut]:
-        """A workspace's series, oldest first; with `external_id`, only that one. Across workspaces (M7 spec §3.4):
+        """A workspace's series, oldest first; with `external_id`, only that one. Across workspaces (M7 spec §3.5):
         `mine` keeps the user's own series (made by them, for them, or on their row), `approvable` those with a
         requested occurrence that hasn't started (what approving acts on) and that the user may approve as a series.
         Without `workspace_id`, one of them is needed, and the list searches every workspace the user may view
@@ -685,9 +685,7 @@ class Series:
                 self._ctx.authorize("workspace.view", workspace)
                 scope = Searched([workspace_id] if self._ctx.allowed(action, workspace) else [])
             else:
-                scope = searched(self._ctx, s, action)
-            if scope.empty:
-                return Page[SeriesOut](items=[], next_cursor=None)
+                scope = searched(self._ctx, s, "workspace.view", action)
             base = select(BookingSeries)
             if (clause := scope.where(BookingSeries)) is not None:
                 base = base.where(clause)

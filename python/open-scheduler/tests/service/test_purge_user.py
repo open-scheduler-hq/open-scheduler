@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, insert, select
 
 from open_scheduler.data_out.ics_feeds import IcsFeed, IcsSecret
 from open_scheduler.errors import Forbidden, LastAdmin, ValidationFailed
@@ -287,3 +287,55 @@ def test_ids_that_cant_be_users_are_refused(db: Database, tenant: Tenant, user_i
     with nb.as_user(scheduler(db), "alice") as alice, pytest.raises(ValidationFailed) as refused:
         alice.purge_user(user_id)  # the API's 422, not a 500
     assert [issue.path for issue in refused.value.issues] == [("id",)]
+
+
+def test_a_user_with_more_notices_than_a_statement_takes_parameters_is_purged(db: Database, tenant: Tenant) -> None:
+    """The review's I3: 70,000 notices, past SQLite's 32,766 variables and PostgreSQL's 65,535 parameters, which a
+    list of the user's notice ids in one statement would need."""
+    many = 70_000
+    notices = [
+        {
+            "id": uuid7(), "tenant_id": TENANT, "kind": "booking.changed", "workspace_id": None,
+            "subject_kind": "booking", "subject_id": uuid7(), "event_id": uuid7(), "event_seq": 1, "write_id": None,
+            "actor": "alice", "comment": None, "values": {}, "created_at": NOW, "updated_at": NOW,
+        }
+        for _ in range(many)
+    ]  # fmt: skip
+    rows = [
+        {"tenant_id": TENANT, "notice_id": n["id"], "user_id": "dana", "created_at": NOW, "updated_at": NOW}
+        for n in notices
+    ]
+    with db.engine.connect() as connection:
+        before = connection.scalar(select(func.count()).select_from(Notice))
+    with db.engine.begin() as connection:  # the tenant session takes no bulk inserts
+        for start in range(0, many, 5_000):
+            connection.execute(insert(Notice), notices[start : start + 5_000])
+            connection.execute(insert(NoticeRecipient), rows[start : start + 5_000])
+    report = scheduler(db).purge_user(TENANT, "dana")
+    assert report.notices == many
+    with db.engine.connect() as connection:
+        theirs = select(func.count()).select_from(NoticeRecipient).where(NoticeRecipient.user_id == "dana")
+        assert connection.scalar(theirs) == 0
+        assert connection.scalar(select(func.count()).select_from(Notice)) == before
+
+
+class ByIdOnly:
+    """A plugin whose `purge_user` takes only the user id, as pluggy lets a hook implementation take a subset."""
+
+    OPEN_SCHEDULER_NAME = "byid"
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    @hookimpl
+    def purge_user(self, user_id: str) -> int:
+        self.seen.append(user_id)
+        return 1
+
+
+def test_a_plugins_purge_may_take_only_the_user_id(db: Database, tenant: Tenant) -> None:
+    plugin = ByIdOnly()
+    report = scheduler(db, plugin).purge_user(TENANT, "bob")
+    assert report.plugins == {"byid": 1, "ics": 0}
+    assert plugin.seen == ["bob"]

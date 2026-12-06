@@ -248,3 +248,87 @@ def test_help_still_works_with_a_broken_extension(
     captured = capsys.readouterr()
     assert "db" in captured.out
     assert "'broken' was skipped" in captured.err
+
+
+# --- the review's I4: one extension can't break the command line --------------------------------------------------
+
+
+def _run(args: argparse.Namespace, context: CommandContext) -> int:
+    return 0
+
+
+def _host_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("-h", "--host")  # -h is the help of every command
+
+
+class _SecondTimeRaises:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, parser: argparse.ArgumentParser) -> None:
+        self.calls += 1
+        if self.calls > 1:
+            raise RuntimeError("not twice")
+        parser.add_argument("--port")
+
+
+def _sys_exit_extension(commands: CliCommands) -> None:
+    raise SystemExit(3)
+
+
+def _dash_h(commands: CliCommands) -> None:
+    commands.add("app serve", help="serve", run=_run, arguments=_host_option)
+
+
+def _second_call(commands: CliCommands) -> None:
+    commands.add("app serve", help="serve", run=_run, arguments=_SecondTimeRaises())
+
+
+def _group_percent(commands: CliCommands) -> None:
+    commands.group("app", help="50% off")
+    commands.add("app serve", help="serve", run=_run)
+
+
+def _command_percent(commands: CliCommands) -> None:
+    commands.add("app serve", help="100% off", run=_run)
+
+
+@pytest.mark.parametrize(
+    "extension",
+    [
+        pytest.param(_dash_h, id="dash-h"),
+        pytest.param(_second_call, id="second-call"),
+        pytest.param(_group_percent, id="group-%"),
+        pytest.param(_command_percent, id="command-%"),
+        pytest.param(_sys_exit_extension, id="sys-exit"),
+        pytest.param(SystemExit(4), id="sys-exit-at-import"),
+    ],
+)
+def test_a_broken_extension_never_stops_the_library_or_its_help(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], extension: Any
+) -> None:
+    install(monkeypatch, broken=extension)
+    assert main(["openapi"]) == 0
+    skipped(capsys, "broken")
+    for words in (["--help"], ["app", "--help"]):
+        with pytest.raises(SystemExit):
+            main(words)
+        assert "Traceback" not in capsys.readouterr().err
+
+
+def test_an_option_may_be_named_like_the_librarys_own_bookkeeping(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: Ran = []
+
+    def run(args: argparse.Namespace, context: CommandContext) -> int:
+        ran.append((args, context))
+        return 0
+
+    def options(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--extension")
+        parser.add_argument("--named")
+        parser.add_argument("--extension-parser")
+
+    install(monkeypatch, app=lambda c: c.add("app serve", help="serve", run=run, arguments=options, database=False))
+    assert main(["app", "serve", "--extension", "x", "--named", "y", "--extension-parser", "z"]) == 0
+    [(args, _)] = ran
+    assert (args.extension, args.named, args.extension_parser) == ("x", "y", "z")

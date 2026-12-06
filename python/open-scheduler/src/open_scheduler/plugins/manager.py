@@ -711,7 +711,8 @@ class Plugins:
         for impl in impls:
             if impl.plugin_name not in active:
                 continue
-            value = impl.function(context=context, user_id=user_id)
+            given = {"context": context, "user_id": user_id}
+            value = impl.function(**{name: given[name] for name in impl.argnames})  # a subset, as pluggy allows
             if value is None:
                 value = 0
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:

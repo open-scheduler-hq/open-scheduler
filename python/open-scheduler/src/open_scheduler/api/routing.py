@@ -147,20 +147,20 @@ Cursor = Annotated[str | None, Query(description="`next_cursor` of the previous 
 ExternalIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
 WorkspaceFilter = Annotated[
     uuid.UUID | None,
-    Query(description="Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4)."),
+    Query(description="Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.5)."),
 ]
 Mine = Annotated[
     bool,
     Query(
         description="Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every "
-        "workspace they may view (M7 spec §3.4)."
+        "workspace they may view (M7 spec §3.5)."
     ),
 ]
 Approvable = Annotated[
     bool,
     Query(
         description="Only requested ones the caller may approve, as the approve endpoint decides. Without "
-        "`workspace_id`, in every workspace they may approve in (M7 spec §3.4)."
+        "`workspace_id`, in every workspace they may approve in (M7 spec §3.5)."
     ),
 ]
 Include = Annotated[
