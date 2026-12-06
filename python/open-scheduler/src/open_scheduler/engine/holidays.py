@@ -13,7 +13,15 @@ from typing import Literal
 
 import holidays as library
 
-__all__ = ["HolidayRegion", "holiday_names", "match_language", "unknown_part"]
+__all__ = [
+    "HolidayCountry",
+    "HolidayRegion",
+    "countries",
+    "country",
+    "holiday_names",
+    "match_language",
+    "unknown_part",
+]
 
 _NO_HOLIDAYS: Mapping[date, str] = MappingProxyType({})
 
@@ -26,6 +34,45 @@ class HolidayRegion:
     subdivision: str | None = None
     categories: tuple[str, ...] = ("public",)
     observed: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class HolidayCountry:
+    """What a calendar screen offers for a country (M7 spec §3.5): its categories, its languages as BCP 47 tags
+    (`en-US`), and its regions as (code, name) pairs, named by the library's first alias for the code that is longer
+    than three characters (`Bayern`), in the country's own language, else by the code itself."""
+
+    code: str
+    categories: tuple[str, ...]
+    languages: tuple[str, ...]
+    regions: tuple[tuple[str, str], ...]
+
+
+@lru_cache(maxsize=1)
+def countries() -> tuple[str, ...]:
+    """The ISO 3166-1 alpha-2 codes of the countries the library knows, sorted; read once per process."""
+    return tuple(sorted(library.list_supported_countries(include_aliases=False)))
+
+
+@lru_cache(maxsize=256)
+def country(code: str) -> HolidayCountry | None:
+    """The country `code` (exactly as listed: `DE`, not `de`), or None for one the library doesn't know."""
+    if code not in countries():
+        return None
+    entity = _entity(code)
+    if entity is None:
+        return None
+    aliases: dict[str, str] = getattr(entity, "subdivisions_aliases", None) or {}
+    names: dict[str, str] = {}
+    for alias, subdivision in aliases.items():
+        if len(alias) > 3:
+            names.setdefault(subdivision, alias)
+    return HolidayCountry(
+        code=code,
+        categories=tuple(sorted(entity.supported_categories)),
+        languages=tuple(language.replace("_", "-") for language in entity.supported_languages),
+        regions=tuple((sub, names.get(sub, sub)) for sub in entity.subdivisions),
+    )
 
 
 def holiday_names(region: HolidayRegion, year: int, language: str | None) -> Mapping[date, str]:

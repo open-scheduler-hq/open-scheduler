@@ -4,9 +4,11 @@ feed in `ics_fetch`, the format in `ics_format`, the texts in `ics_texts`."""
 
 from pathlib import Path
 
+from sqlalchemy import delete, func, select
+
 from ..hooks import Hooks, UserLookup
-from ..plugins import PluginRoutes, hookimpl
-from .ics_feeds import IcsSettings, feed_routes
+from ..plugins import PluginRoutes, PurgeContext, hookimpl
+from .ics_feeds import IcsFeed, IcsSecret, IcsSettings, feed_routes
 from .ics_fetch import fetch_routes
 from .ics_texts import MESSAGES
 
@@ -43,6 +45,16 @@ class IcsPlugin:
     @hookimpl
     def api_routes(self) -> PluginRoutes:
         return PluginRoutes(router=feed_routes(self.settings), public=fetch_routes(self.settings))
+
+    @hookimpl
+    def purge_user(self, context: PurgeContext, user_id: str) -> int:
+        """The user's feeds go, with their secrets: their addresses are 404 at once (M7 spec §3.6)."""
+        s = context.session
+        owned = IcsFeed.tenant_id == context.tenant_id, IcsFeed.owner == user_id
+        count = s.scalar(select(func.count()).select_from(IcsFeed).where(*owned)) or 0
+        s.execute(delete(IcsSecret).where(IcsSecret.tenant_id == context.tenant_id, IcsSecret.owner == user_id))
+        s.execute(delete(IcsFeed).where(*owned).execution_options(synchronize_session=False))
+        return count
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

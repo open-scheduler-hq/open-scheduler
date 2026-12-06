@@ -37,9 +37,13 @@ export interface paths {
         post?: never;
         /**
          * Forget User
-         * @description Forget what the host remembers of the user `id`, such as the users an engine has seen in tokens (M6 spec §2.5),
-         *     through its `forget_user`: their calendar feeds stop at once, until they're seen again. 404 `user.not_found` when
-         *     the host doesn't know them, or keeps no users. `tenant.admin`.
+         * @description Remove the user `id` from the tenant (M7 spec §3.6): first what the library keeps of them (their role
+         *     assignments, their place among notices' recipients, their calendar feeds, which are deleted, and what other
+         *     plugins keep), then, through the host's `forget_user`, what the host remembers, such as the users an engine has
+         *     seen in tokens (M6 spec §2.5). Their bookings, the event log, quotas and resources stay. `tenant.admin`, and
+         *     `role.assign` on each of their assignments: one the caller couldn't unassign is a 403, and leaving no tenant-wide
+         *     admin assignment a 409 `role_assignment.last_admin`, both with nothing removed. 404 `user.not_found` when nothing
+         *     was purged and the host doesn't know them, or keeps no users.
          */
         delete: operations["forget_user"];
         options?: never;
@@ -243,6 +247,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/holidays/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Holiday Countries
+         * @description Every country a calendar's `holidays` may name, by code, sorted. A UI names them in its language with
+         *     `Intl.DisplayNames`.
+         */
+        get: operations["list_holiday_countries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/holidays/countries/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Holiday Country
+         * @description A country's holiday `categories`, the `languages` its holidays' names come in (BCP 47), and its `regions`, each
+         *     named by the library's name for it (`Bayern`) or else its code. 404 `holidays.unknown_country` for a code the
+         *     library doesn't know (codes are upper case).
+         */
+        get: operations["get_holiday_country"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/nodes": {
         parameters: {
             query?: never;
@@ -398,6 +445,11 @@ export interface paths {
          *     Every status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook
          *     allows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and
          *     people booked for, from the host's `get_user`.
+         *
+         *     Across workspaces (M7 spec §3.4): `mine` keeps the caller's own bookings, `approvable` the requested ones they
+         *     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
+         *     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
+         *     the caller may see it.
          */
         get: operations["list_bookings"];
         put?: never;
@@ -533,7 +585,9 @@ export interface paths {
         /**
          * List Series
          * @description A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by
-         *     `GET /bookings?series_id=`.
+         *     `GET /bookings?series_id=`. Across workspaces (M7 spec §3.4): `mine` keeps the caller's own series, `approvable`
+         *     those with a requested occurrence that hasn't started and that the caller may approve; without `workspace_id`,
+         *     one of the two is needed.
          */
         get: operations["list_series"];
         put?: never;
@@ -2542,6 +2596,30 @@ export interface components {
             label: string;
         };
         /**
+         * HolidayCountryDetail
+         * @description What a calendar's holidays may name in a country (M7 spec §3.5): its `categories`, the `languages` (BCP 47) the
+         *     holidays' names come in, and its `regions`.
+         */
+        HolidayCountryDetail: {
+            /** Code */
+            code: string;
+            /** Categories */
+            categories: string[];
+            /** Languages */
+            languages: string[];
+            /** Regions */
+            regions: components["schemas"]["HolidayRegionOut"][];
+        };
+        /**
+         * HolidayCountryOut
+         * @description A country the holiday library knows, by its ISO 3166-1 alpha-2 code. A UI names it in its own language
+         *     (`Intl.DisplayNames(locale, {type: 'region'})`) (M7 spec §3.5).
+         */
+        HolidayCountryOut: {
+            /** Code */
+            code: string;
+        };
+        /**
          * HolidayRegionIn
          * @description Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library.
          */
@@ -2557,6 +2635,17 @@ export interface components {
              * @default true
              */
             observed?: boolean;
+        };
+        /**
+         * HolidayRegionOut
+         * @description A country's subdivision: its code (a calendar's `subdivision`) and the library's name for it, in the country's
+         *     own language, or the code when the library has none.
+         */
+        HolidayRegionOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
         };
         /**
          * HoursIn
@@ -4933,6 +5022,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Content */
             422: {
                 headers: {
@@ -6377,6 +6475,121 @@ export interface operations {
             };
         };
     };
+    list_holiday_countries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HolidayCountryOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_holiday_country: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ISO 3166-1 alpha-2 code, as listed (`DE`). */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HolidayCountryDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_nodes: {
         parameters: {
             query?: never;
@@ -7327,8 +7540,9 @@ export interface operations {
     };
     list_bookings: {
         parameters: {
-            query: {
-                workspace_id: string;
+            query?: {
+                /** @description Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4). */
+                workspace_id?: string | null;
                 /** @description Window start, with an offset. */
                 from?: string | null;
                 /** @description Window end (exclusive). */
@@ -7338,6 +7552,10 @@ export interface operations {
                 status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
                 /** @description Only the occurrences of this series. */
                 series_id?: string | null;
+                /** @description Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4). */
+                mine?: boolean;
+                /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4). */
+                approvable?: boolean;
                 /** @description Page size (1–1000). */
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */
@@ -8050,9 +8268,14 @@ export interface operations {
     };
     list_series: {
         parameters: {
-            query: {
-                workspace_id: string;
+            query?: {
+                /** @description Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4). */
+                workspace_id?: string | null;
                 external_id?: string | null;
+                /** @description Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4). */
+                mine?: boolean;
+                /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4). */
+                approvable?: boolean;
                 /** @description Page size (1–1000). */
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */

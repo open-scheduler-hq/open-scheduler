@@ -288,6 +288,7 @@ class Booking(MainEntity, Base):
         Index("ix_os_booking_type", "tenant_id", "booking_type_id"),
         Index("ix_os_booking_status", "tenant_id", "workspace_id", "status"),
         Index("ix_os_booking_booked_for", "tenant_id", "booked_for"),
+        Index("ix_os_booking_created_by", "tenant_id", "created_by"),  # "mine" across workspaces (M7 spec §3.4)
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)

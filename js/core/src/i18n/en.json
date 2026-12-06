@@ -48,6 +48,7 @@
   "calendar.hours_overlap": "The working hours of a day must be in order and must not overlap.",
   "calendar.exceptions_overlap": "Two exceptions cover the same day.",
   "calendar.unknown_region": "{part, select, country {“{value}” isn’t a country code with known holidays, such as DE or US.} subdivision {“{value}” isn’t a known region of this country.} other {“{value}” isn’t a known holiday category for this country.}}",
+  "holidays.unknown_country": "“{country}” isn’t a country code with known holidays, such as DE or US.",
   "calendar.cycle": "A calendar can’t inherit from itself or from a calendar that inherits from it.",
   "calendar.too_deep": "Calendars can inherit from each other at most {max, number} levels deep.",
   "calendar.in_use": "{used_by, select, resource {A resource still uses this calendar, so it can’t be deleted.} resource_type {A resource type still uses this calendar, so it can’t be deleted.} calendar {Another calendar still inherits from this calendar, so it can’t be deleted.} other {This calendar is still in use, so it can’t be deleted.}}",

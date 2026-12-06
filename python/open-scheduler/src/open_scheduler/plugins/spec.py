@@ -26,6 +26,7 @@ from .declarations import (
     NotificationChannel,
     Permission,
     PluginRoutes,
+    PurgeContext,
     RuleKind,
     Template,
 )
@@ -179,6 +180,13 @@ class HookSpec:
     @hookspec
     def notification_channels(self) -> list[NotificationChannel]:
         """The plugin's ways of delivering notices (M7 spec §2.6), each named `<plugin>.<channel>`."""
+        raise NotImplementedError
+
+    @hookspec
+    def purge_user(self, context: PurgeContext, user_id: str) -> int | None:
+        """Remove what the plugin keeps of the user `user_id` in `context.tenant_id` (M7 spec §3.6), with
+        `context.session`, the purge's write; return how many rows went (None counts as 0). Raising rolls the whole
+        purge back, and the error reaches the caller."""
         raise NotImplementedError
 
     @hookspec

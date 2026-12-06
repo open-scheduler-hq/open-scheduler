@@ -37,6 +37,7 @@ from .routes.bookings import bookings
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
+from .routes.holidays import holidays
 from .routes.me import me
 from .routes.notices import notices
 from .routes.plugin_ui import plugin_ui
@@ -131,6 +132,7 @@ def create_app(
         resource_types,
         resources,
         calendars,
+        holidays,
         nodes,
         booking_types,
         blocked_periods,

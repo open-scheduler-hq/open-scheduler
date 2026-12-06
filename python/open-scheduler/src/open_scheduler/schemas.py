@@ -70,7 +70,10 @@ __all__ = [
     "ExpiringOut",
     "FieldDef",
     "FieldOption",
+    "HolidayCountryDetail",
+    "HolidayCountryOut",
     "HolidayRegionIn",
+    "HolidayRegionOut",
     "HoursIn",
     "IntervalOut",
     "IsoDuration",
@@ -111,6 +114,7 @@ __all__ = [
     "PrincipalKind",
     "PrincipalOut",
     "PrivateBookingOut",
+    "PurgeReport",
     "QuotaAllowanceIn",
     "QuotaAllowanceOut",
     "QuotaAllowancePatch",
@@ -628,6 +632,31 @@ class HolidayRegionIn(_In):
         list[Annotated[str, Field(min_length=1, max_length=32)]], Field(min_length=1, max_length=10)
     ] = Field(default_factory=lambda: ["public"])
     observed: bool = True  # the library's substitute days, e.g. a US holiday on a Saturday observed on the Friday
+
+
+class HolidayCountryOut(_Out):
+    """A country the holiday library knows, by its ISO 3166-1 alpha-2 code. A UI names it in its own language
+    (`Intl.DisplayNames(locale, {type: 'region'})`) (M7 spec §3.5)."""
+
+    code: str
+
+
+class HolidayRegionOut(_Out):
+    """A country's subdivision: its code (a calendar's `subdivision`) and the library's name for it, in the country's
+    own language, or the code when the library has none."""
+
+    code: str
+    name: str
+
+
+class HolidayCountryDetail(_Out):
+    """What a calendar's holidays may name in a country (M7 spec §3.5): its `categories`, the `languages` (BCP 47) the
+    holidays' names come in, and its `regions`."""
+
+    code: str
+    categories: list[str]
+    languages: list[str]
+    regions: list[HolidayRegionOut]
 
 
 class CalendarExceptionIn(_In):
@@ -1483,6 +1512,16 @@ class RoleAssignmentOut(_Out):
     workspace_id: uuid.UUID | None  # None: tenant-wide
     created_at: datetime
     updated_at: datetime
+
+
+class PurgeReport(_Out):
+    """What purging a user removed (M7 spec §3.6): their role assignments, their rows among notices' recipients, and
+    each active plugin's count (its `purge_user`)."""
+
+    user_id: str
+    role_assignments: int
+    notices: int
+    plugins: dict[str, int]
 
 
 # --- timeline -----------------------------------------------------------------------------------------------------

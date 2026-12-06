@@ -7,7 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from open_scheduler.api import create_app
+from open_scheduler.api import create_app, scheduler_of
+from open_scheduler.hooks import User
+from open_scheduler.schemas import Principal, RoleAssignmentIn
 from open_scheduler.storage import Database
 
 from .build import error_items, problem
@@ -98,3 +100,52 @@ def test_the_host_is_asked_after_the_authorizing_read_gave_its_connection_back(d
     with TestClient(app, headers={"X-User": "alice"}) as c:
         assert c.delete("/v1/users", params={"id": "bob"}).status_code == 204
     one.engine.dispose()
+
+
+# --- purging (M7 spec §3.6) ----------------------------------------------------------------------------------------
+
+
+def give(client: TestClient, preset: str, user: str) -> None:
+    """A tenant-wide preset role for `user` in acme, made as the library."""
+    scheduler = scheduler_of(client.app)  # pyright: ignore[reportArgumentType]
+    with scheduler.session("acme", User(id="setup")) as s:
+        role = next(r for r in s.roles.presets() if r.preset == preset)
+        s.role_assignments.create(RoleAssignmentIn(role_id=role.id, principal=Principal(kind="user", id=user)))
+
+
+def assigned(client: TestClient) -> list[str | None]:
+    page = client.get("/v1/role-assignments", params={"tenant_wide": "true"}).json()
+    return sorted(a["principal"]["id"] for a in page["items"])
+
+
+def test_a_user_the_host_doesnt_know_is_purged_and_then_not_found(client: TestClient, records: Records) -> None:
+    give(client, "owner", "alice")
+    give(client, "viewer", "carol")
+    assert client.delete("/v1/users", params={"id": "carol"}).status_code == 204
+    assert assigned(client) == ["alice"]
+    assert records.forgotten == [("acme", "carol")]
+    problem(client.delete("/v1/users", params={"id": "carol"}), 404, "user.not_found")
+
+
+def test_the_last_admin_is_refused_before_anything_goes(client: TestClient, records: Records) -> None:
+    give(client, "owner", "bob")
+    problem(client.delete("/v1/users", params={"id": "bob"}), 409, "role_assignment.last_admin")
+    assert assigned(client) == ["bob"]
+    assert records.forgotten == []
+
+
+def test_an_assignment_the_caller_may_not_unassign_is_refused_before_anything_goes(
+    client: TestClient, records: Records
+) -> None:
+    give(client, "owner", "alice")
+    give(client, "viewer", "bob")
+    records.refuse = lambda check: check.action == "role.assign"
+    problem(client.delete("/v1/users", params={"id": "bob"}), 403, "forbidden")
+    assert assigned(client) == ["alice", "bob"]
+    assert records.forgotten == []
+
+
+def test_a_library_id_is_refused(client: TestClient, records: Records) -> None:
+    for id in ("open-scheduler", "plugin:ics"):
+        assert error_items(client.delete("/v1/users", params={"id": id})) == [("value.invalid", ["id"])]
+    assert records.forgotten == []

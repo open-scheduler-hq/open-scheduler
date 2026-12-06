@@ -6,6 +6,7 @@ a malformed body, and a body that isn't JSON is 415 before anything else looks a
 
 import logging
 import re
+import uuid
 from collections.abc import Callable, Coroutine, Iterator
 from typing import Annotated, Any
 
@@ -21,17 +22,20 @@ from ..service import Scheduler, SchedulerSession
 from .problems import PROBLEM_JSON, status_phrase
 
 __all__ = [
+    "Approvable",
     "Cursor",
     "ExternalIdFilter",
     "IfMatch",
     "Limit",
     "Locale",
+    "Mine",
     "OptionalTimeFrom",
     "OptionalTimeTo",
     "Session",
     "TimeFrom",
     "TimeTo",
     "UserIdFilter",
+    "WorkspaceFilter",
     "expected_version",
     "make_router",
     "no_content",
@@ -141,6 +145,24 @@ Session = Annotated[SchedulerSession, Depends(_session)]
 Limit = Annotated[int, Query(ge=1, le=1000, description="Page size (1–1000).")]
 Cursor = Annotated[str | None, Query(description="`next_cursor` of the previous page.")]
 ExternalIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
+WorkspaceFilter = Annotated[
+    uuid.UUID | None,
+    Query(description="Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4)."),
+]
+Mine = Annotated[
+    bool,
+    Query(
+        description="Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every "
+        "workspace they may view (M7 spec §3.4)."
+    ),
+]
+Approvable = Annotated[
+    bool,
+    Query(
+        description="Only requested ones the caller may approve, as the approve endpoint decides. Without "
+        "`workspace_id`, in every workspace they may approve in (M7 spec §3.4)."
+    ),
+]
 Include = Annotated[
     str | None,
     Query(max_length=200, description="What to add to the page, comma-separated (M5 spec §3.2, §12.4)."),

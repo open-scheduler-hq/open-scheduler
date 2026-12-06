@@ -48,6 +48,7 @@
   "calendar.hours_overlap": "Die Arbeitszeiten eines Tages müssen sortiert sein und dürfen sich nicht überschneiden.",
   "calendar.exceptions_overlap": "Zwei Ausnahmen betreffen denselben Tag.",
   "calendar.unknown_region": "{part, select, country {„{value}“ ist kein Ländercode mit bekannten Feiertagen, wie DE oder US.} subdivision {„{value}“ ist keine bekannte Region dieses Landes.} other {„{value}“ ist keine bekannte Feiertagskategorie dieses Landes.}}",
+  "holidays.unknown_country": "„{country}“ ist kein Ländercode mit bekannten Feiertagen, wie DE oder US.",
   "calendar.cycle": "Ein Kalender kann nicht von sich selbst erben oder von einem Kalender, der von ihm erbt.",
   "calendar.too_deep": "Kalender können höchstens {max, number} Ebenen tief voneinander erben.",
   "calendar.in_use": "{used_by, select, resource {Eine Ressource verwendet diesen Kalender noch, daher kann er nicht gelöscht werden.} resource_type {Ein Ressourcentyp verwendet diesen Kalender noch, daher kann er nicht gelöscht werden.} calendar {Ein anderer Kalender erbt noch von diesem Kalender, daher kann er nicht gelöscht werden.} other {Dieser Kalender wird noch verwendet, daher kann er nicht gelöscht werden.}}",

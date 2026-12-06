@@ -8,7 +8,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -20,6 +20,8 @@ from ..hooks import AuthCheck, User
 from ..retries import WEBHOOK_RETRIES
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from ..schemas import BookingOut, EventOut, PrivateBookingOut, SeriesOut
     from ..service import Scheduler, SchedulerSession
     from ..service.jobs import Running
@@ -46,6 +48,7 @@ __all__ = [
     "Permission",
     "PluginError",
     "PluginRoutes",
+    "PurgeContext",
     "RenderedTexts",
     "RuleKind",
     "Template",
@@ -269,6 +272,16 @@ class NoticeContext:
     write: "Sequence[EventOut]"
     session: "SchedulerSession"
     scheduler: "Scheduler"
+
+
+@dataclass(frozen=True)
+class PurgeContext:
+    """What a plugin's `purge_user` gets (M7 spec §3.6): the tenant, the purge's write `session` (the tenant filter is
+    on; flush, never commit: the purge commits once, all or nothing), and `now`."""
+
+    tenant_id: str
+    session: "Session"
+    now: datetime
 
 
 @dataclass(frozen=True)

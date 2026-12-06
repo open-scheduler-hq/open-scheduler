@@ -451,6 +451,12 @@ def _(b: TestClient, a: Seed) -> None:
     mine = book(b, own, at(9), at(10))
     page = call(b, "GET", "/bookings", status=200, params={**included, "workspace_id": own.workspace})
     assert (list(page["allowed"]), page["users"]) == ([mine["id"]], [{"id": "bob", "display_name": "Bob"}])
+    # Across workspaces (M7 spec §3.4): only globex's, though acme has a user of the same id.
+    window = {"from": at(0), "to": at(23)}
+    assert ids(b.get("/v1/bookings", params={"mine": "true", **window})) == {mine["id"]}
+    assert ids(b.get("/v1/bookings", params={"mine": "true", "status": "confirmed"})) == {mine["id"]}
+    assert ids(b.get("/v1/bookings", params={"approvable": "true"})) == set()
+    not_found(b.get("/v1/bookings", params={"workspace_id": a.workspace, "mine": "true", **window}))
 
 
 @check("POST", "/bookings")
@@ -526,6 +532,16 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     assert ids(b.get("/v1/calendars")) == set()
     assert ids(b.get("/v1/calendars", params={"external_id": "cal-1"})) == set()
+
+
+@check("GET", "/holidays/countries")
+def _(b: TestClient, a: Seed) -> None:
+    assert {"code": "DE"} in call(b, "GET", "/holidays/countries", status=200)  # no tenant data: the same for all
+
+
+@check("GET", "/holidays/countries/{code}")
+def _(b: TestClient, a: Seed) -> None:
+    assert call(b, "GET", "/holidays/countries/DE", status=200)["code"] == "DE"
 
 
 @check("POST", "/calendars")
@@ -637,6 +653,9 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/series", params={"workspace_id": a.workspace, "external_id": "s-1"}))
     own = lab(b, "Globex")
     assert ids(b.get("/v1/series", params={"workspace_id": own.workspace, "external_id": "s-1"})) == set()
+    assert ids(b.get("/v1/series", params={"mine": "true"})) == set()
+    assert ids(b.get("/v1/series", params={"approvable": "true"})) == set()
+    not_found(b.get("/v1/series", params={"workspace_id": a.workspace, "approvable": "true"}))
 
 
 @check("POST", "/series")

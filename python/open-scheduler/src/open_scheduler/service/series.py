@@ -61,6 +61,8 @@ from ..storage.models import Booking, BookingSeries, BookingSeriesResource, Book
 from ..storage.tenant import OSSession
 from . import access, events
 from . import booking_steps as steps
+from .across import Searched, require_scope, searched
+from .across import mine as mine_clause
 from .booking_status import DONE, PERMISSIONS, TARGETS, add_excluded, drop_history, record_status
 from .context import (
     Context,
@@ -660,18 +662,50 @@ class Series:
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
     def list(
-        self, workspace_id: uuid.UUID, *, external_id: str | None = None, limit: int = 100, cursor: str | None = None
+        self,
+        workspace_id: uuid.UUID | None = None,
+        *,
+        external_id: str | None = None,
+        mine: bool = False,
+        approvable: bool = False,
+        limit: int = 100,
+        cursor: str | None = None,
     ) -> Page[SeriesOut]:
-        """A workspace's series, oldest first; with `external_id`, only that one."""
+        """A workspace's series, oldest first; with `external_id`, only that one. Across workspaces (M7 spec §3.4):
+        `mine` keeps the user's own series (made by them, for them, or on their row), `approvable` those with a
+        requested occurrence that hasn't started (what approving acts on) and that the user may approve as a series.
+        Without `workspace_id`, one of them is needed, and the list searches every workspace the user may view
+        (`mine`) or approve in (`approvable`)."""
         check_filters(external_id=external_id)
+        require_scope(workspace_id, mine=mine, approvable=approvable)
         with self._ctx.read() as s:
-            workspace = get_or_404(s, Workspace, workspace_id)
-            self._ctx.authorize("workspace.view", workspace_out(workspace))
-            base = select(BookingSeries).where(BookingSeries.workspace_id == workspace_id)
+            action = "workspace.approve" if approvable else "workspace.view"
+            if workspace_id is not None:
+                workspace = workspace_out(get_or_404(s, Workspace, workspace_id))
+                self._ctx.authorize("workspace.view", workspace)
+                scope = Searched([workspace_id] if self._ctx.allowed(action, workspace) else [])
+            else:
+                scope = searched(self._ctx, s, action)
+            if scope.empty:
+                return Page[SeriesOut](items=[], next_cursor=None)
+            base = select(BookingSeries)
+            if (clause := scope.where(BookingSeries)) is not None:
+                base = base.where(clause)
             if external_id is not None:
                 base = base.where(BookingSeries.external_id == external_id)
-            types = s.scalars(select(BookingType).where(BookingType.workspace_id == workspace_id))
-            defs = {t.id: field_defs(t.field_defs) for t in types}
+            if mine:
+                base = base.where(mine_clause(s, BookingSeries, self._ctx.user.id))
+            if approvable:
+                waiting = select(Booking.series_id).where(
+                    Booking.series_id.is_not(None),
+                    Booking.status == BookingStatus.REQUESTED.value,
+                    Booking.start_at > self._ctx.now(),
+                )
+                base = base.where(BookingSeries.id.in_(waiting))
+            types = select(BookingType)
+            if (clause := scope.where(BookingType)) is not None:
+                types = types.where(clause)
+            defs = {t.id: field_defs(t.field_defs) for t in s.scalars(types)}
             visibility = Visibility(self._ctx, s)
             page = paginate(
                 s,
@@ -680,7 +714,7 @@ class Series:
                 limit=limit,
                 cursor=cursor,
                 convert=lambda x: series_out(x, defs[x.booking_type_id]),
-                keep=visibility.booking,
+                keep=(lambda x: visibility.may("booking.approve", x)) if approvable else visibility.booking,
                 prime=visibility.prime_rows,
             )
             items = [visibility.redacted(x, defs[x.booking_type_id]) for x in page.items]

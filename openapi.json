@@ -2953,6 +2953,58 @@
         ],
         "title": "FieldOption"
       },
+      "HolidayCountryDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Languages"
+          },
+          "regions": {
+            "items": {
+              "$ref": "#/components/schemas/HolidayRegionOut"
+            },
+            "type": "array",
+            "title": "Regions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "categories",
+          "languages",
+          "regions"
+        ],
+        "title": "HolidayCountryDetail",
+        "description": "What a calendar's holidays may name in a country (M7 spec §3.5): its `categories`, the `languages` (BCP 47) the\nholidays' names come in, and its `regions`."
+      },
+      "HolidayCountryOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "HolidayCountryOut",
+        "description": "A country the holiday library knows, by its ISO 3166-1 alpha-2 code. A UI names it in its own language\n(`Intl.DisplayNames(locale, {type: 'region'})`) (M7 spec §3.5)."
+      },
       "HolidayRegionIn": {
         "properties": {
           "country": {
@@ -2998,6 +3050,25 @@
         ],
         "title": "HolidayRegionIn",
         "description": "Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library."
+      },
+      "HolidayRegionOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "HolidayRegionOut",
+        "description": "A country's subdivision: its code (a calendar's `subdivision`) and the library's name for it, in the country's\nown language, or the code when the library has none."
       },
       "HoursIn": {
         "properties": {
@@ -8993,7 +9064,7 @@
           "users"
         ],
         "summary": "Forget User",
-        "description": "Forget what the host remembers of the user `id`, such as the users an engine has seen in tokens (M6 spec §2.5),\nthrough its `forget_user`: their calendar feeds stop at once, until they're seen again. 404 `user.not_found` when\nthe host doesn't know them, or keeps no users. `tenant.admin`.",
+        "description": "Remove the user `id` from the tenant (M7 spec §3.6): first what the library keeps of them (their role\nassignments, their place among notices' recipients, their calendar feeds, which are deleted, and what other\nplugins keep), then, through the host's `forget_user`, what the host remembers, such as the users an engine has\nseen in tokens (M6 spec §2.5). Their bookings, the event log, quotas and resources stay. `tenant.admin`, and\n`role.assign` on each of their assignments: one the caller couldn't unassign is a 403, and leaving no tenant-wide\nadmin assignment a 409 `role_assignment.last_admin`, both with nothing removed. 404 `user.not_found` when nothing\nwas purged and the host doesn't know them, or keeps no users.",
         "operationId": "forget_user",
         "parameters": [
           {
@@ -9036,6 +9107,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11038,6 +11119,148 @@
         }
       }
     },
+    "/v1/holidays/countries": {
+      "get": {
+        "tags": [
+          "calendars"
+        ],
+        "summary": "List Holiday Countries",
+        "description": "Every country a calendar's `holidays` may name, by code, sorted. A UI names them in its language with\n`Intl.DisplayNames`.",
+        "operationId": "list_holiday_countries",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HolidayCountryOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Holiday Countries"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/holidays/countries/{code}": {
+      "get": {
+        "tags": [
+          "calendars"
+        ],
+        "summary": "Get Holiday Country",
+        "description": "A country's holiday `categories`, the `languages` its holidays' names come in (BCP 47), and its `regions`, each\nnamed by the library's name for it (`Bayern`) or else its code. 404 `holidays.unknown_country` for a code the\nlibrary doesn't know (codes are upper case).",
+        "operationId": "get_holiday_country",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "description": "An ISO 3166-1 alpha-2 code, as listed (`DE`).",
+              "title": "Code"
+            },
+            "description": "An ISO 3166-1 alpha-2 code, as listed (`DE`)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayCountryDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace_id}/nodes": {
       "get": {
         "tags": [
@@ -12336,18 +12559,27 @@
           "bookings"
         ],
         "summary": "List Bookings",
-        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.",
+        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.\n\nAcross workspaces (M7 spec §3.4): `mine` keeps the caller's own bookings, `approvable` the requested ones they\nmay approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches\nevery workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as\nthe caller may see it.",
         "operationId": "list_bookings",
         "parameters": [
           {
             "name": "workspace_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "uuid",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4).",
               "title": "Workspace Id"
-            }
+            },
+            "description": "Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4)."
           },
           {
             "name": "from",
@@ -12450,6 +12682,30 @@
               "title": "Series Id"
             },
             "description": "Only the occurrences of this series."
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4).",
+              "default": false,
+              "title": "Mine"
+            },
+            "description": "Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4)."
+          },
+          {
+            "name": "approvable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4).",
+              "default": false,
+              "title": "Approvable"
+            },
+            "description": "Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4)."
           },
           {
             "name": "limit",
@@ -13507,18 +13763,27 @@
           "series"
         ],
         "summary": "List Series",
-        "description": "A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by\n`GET /bookings?series_id=`.",
+        "description": "A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by\n`GET /bookings?series_id=`. Across workspaces (M7 spec §3.4): `mine` keeps the caller's own series, `approvable`\nthose with a requested occurrence that hasn't started and that the caller may approve; without `workspace_id`,\none of the two is needed.",
         "operationId": "list_series",
         "parameters": [
           {
             "name": "workspace_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "uuid",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4).",
               "title": "Workspace Id"
-            }
+            },
+            "description": "Only this workspace's. Without it, `mine` or `approvable` is needed (M7 spec §3.4)."
           },
           {
             "name": "external_id",
@@ -13537,6 +13802,30 @@
               ],
               "title": "External Id"
             }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4).",
+              "default": false,
+              "title": "Mine"
+            },
+            "description": "Only the caller's: made by them, for them, or on their row. Without `workspace_id`, in every workspace they may view (M7 spec §3.4)."
+          },
+          {
+            "name": "approvable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4).",
+              "default": false,
+              "title": "Approvable"
+            },
+            "description": "Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.4)."
           },
           {
             "name": "limit",

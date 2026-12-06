@@ -8,12 +8,15 @@ from fastapi import Query, Response
 
 from ...schemas import Page, SeriesIn, SeriesOut, SeriesPatch, SeriesWrite, StatusChangeIn
 from ..routing import (
+    Approvable,
     Cursor,
     ExternalIdFilter,
     IfMatch,
     Include,
     Limit,
+    Mine,
     Session,
+    WorkspaceFilter,
     expected_version,
     included,
     make_router,
@@ -33,11 +36,21 @@ SeriesDryRun = Annotated[
 
 @series.get("/series", responses=problems())
 def list_series(
-    s: Session, workspace_id: uuid.UUID, external_id: ExternalIdFilter = None, limit: Limit = 100, cursor: Cursor = None
+    s: Session,
+    workspace_id: WorkspaceFilter = None,
+    external_id: ExternalIdFilter = None,
+    mine: Mine = False,
+    approvable: Approvable = False,
+    limit: Limit = 100,
+    cursor: Cursor = None,
 ) -> Page[SeriesOut]:
     """A workspace's series, oldest first; with `external_id`, only that one. Their occurrences are listed by
-    `GET /bookings?series_id=`."""
-    return s.series.list(workspace_id, external_id=external_id, limit=limit, cursor=cursor)
+    `GET /bookings?series_id=`. Across workspaces (M7 spec §3.4): `mine` keeps the caller's own series, `approvable`
+    those with a requested occurrence that hasn't started and that the caller may approve; without `workspace_id`,
+    one of the two is needed."""
+    return s.series.list(
+        workspace_id, external_id=external_id, mine=mine, approvable=approvable, limit=limit, cursor=cursor
+    )
 
 
 _DRY_RUN: dict[int | str, dict[str, Any]] = {

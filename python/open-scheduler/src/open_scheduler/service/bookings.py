@@ -34,6 +34,8 @@ from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, R
 from ..storage.tenant import OSSession
 from . import access, events
 from . import booking_steps as steps
+from .across import Searched, require_scope, searched
+from .across import mine as mine_clause
 from .booking_status import (
     DONE,
     PERMISSIONS,
@@ -431,13 +433,15 @@ class Bookings:
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
     def list(
         self,
-        workspace_id: uuid.UUID,
+        workspace_id: uuid.UUID | None = None,
         *,
         start: datetime | None = None,
         end: datetime | None = None,
         external_id: str | None = None,
         statuses: Sequence[str] | None = None,
         series_id: uuid.UUID | None = None,
+        mine: bool = False,
+        approvable: bool = False,
         limit: int = 100,
         cursor: str | None = None,
         include: Collection[str] = (),
@@ -445,30 +449,61 @@ class Bookings:
         """A workspace's bookings overlapping `[start, end)`, with `external_id`, with one of `statuses` (M2 spec
         §5.4), or of the series `series_id` (§7.5): at least one of the four; together they all apply. Every status
         comes back unless `statuses` says. `include` adds, for the page's bookings, `allowed` (what the user may do
-        with each, as the timeline says) and `users` (the names of their people) (M5 spec §12.4, §12.5)."""
+        with each, as the timeline says) and `users` (the names of their people) (M5 spec §12.4, §12.5).
+
+        Across workspaces (M7 spec §3.4): `mine` keeps the user's own bookings (made by them, for them, or on their
+        row), `approvable` the requested ones they may approve, as the approve endpoint decides. Without
+        `workspace_id`, one of them is needed, and the list searches every workspace the user may view (`mine`) or
+        approve in (`approvable`); `mine` alone then needs a window or `statuses`. Each booking is as the user may see
+        it."""
         check_filters(external_id=external_id)
+        require_scope(workspace_id, mine=mine, approvable=approvable)
         known = {status.value for status in BookingStatus}
         if statuses is not None and any(status not in known for status in statuses):
             raise ValidationFailed([Issue("value.invalid", ("status",), {"allowed": sorted(known)})])
+        windowless = external_id is not None or bool(statuses) or series_id is not None or approvable
+        if not windowless and start is None and end is None:
+            reason = "window_or_external_id" if workspace_id is not None else "window_or_status"
+            raise ValidationFailed([Issue("value.invalid", ("from",), {"reason": reason})])
         with self._ctx.read() as s:
-            workspace = get_or_404(s, Workspace, workspace_id)
-            self._ctx.authorize("workspace.view", workspace_out(workspace))
-            base = select(Booking).where(Booking.workspace_id == workspace_id)
+            action = "workspace.approve" if approvable else "workspace.view"
+            if workspace_id is not None:
+                workspace = workspace_out(get_or_404(s, Workspace, workspace_id))
+                self._ctx.authorize("workspace.view", workspace)
+                scope = Searched([workspace_id] if self._ctx.allowed(action, workspace) else [])
+            else:
+                scope = searched(self._ctx, s, action)
+            if scope.empty:
+                return BookingPage(items=[], next_cursor=None, allowed={} if "allowed" in include else None)
+            base = select(Booking)
+            if (clause := scope.where(Booking)) is not None:
+                base = base.where(clause)
             if external_id is not None:
                 base = base.where(Booking.external_id == external_id)
             if statuses:
                 base = base.where(Booking.status.in_(list(statuses)))
             if series_id is not None:
                 base = base.where(Booking.series_id == series_id)
-            windowless = external_id is not None or bool(statuses) or series_id is not None
-            if not windowless and start is None and end is None:
-                raise ValidationFailed([Issue("value.invalid", ("from",), {"reason": "window_or_external_id"})])
+            if mine:
+                base = base.where(mine_clause(s, Booking, self._ctx.user.id))
+            if approvable:
+                base = base.where(Booking.status == BookingStatus.REQUESTED.value)
             if not windowless or start is not None or end is not None:
                 start, end = check_window(start, end)
                 base = base.where(Booking.start_at < end, Booking.end_at > start)
-            types = s.scalars(select(BookingType).where(BookingType.workspace_id == workspace_id))
-            defs = {t.id: field_defs(t.field_defs) for t in types}
+            types = select(BookingType)
+            if (clause := scope.where(BookingType)) is not None:
+                types = types.where(clause)
+            defs = {t.id: field_defs(t.field_defs) for t in s.scalars(types)}
             visibility = Visibility(self._ctx, s)
+
+            def may_approve(booking: BookingOut) -> bool:
+                """As the approve endpoint asks: they may see it and approve it, and still see it confirmed."""
+                confirmed = {"status": BookingStatus.CONFIRMED.value, "version": booking.version + 1}
+                return visibility.may("booking.approve", booking) and visibility.booking(
+                    booking.model_copy(update=confirmed)
+                )
+
             page = paginate(
                 s,
                 base,
@@ -476,7 +511,7 @@ class Bookings:
                 limit=limit,
                 cursor=cursor,
                 convert=lambda b: booking_out(b, defs[b.booking_type_id]),
-                keep=visibility.booking,
+                keep=may_approve if approvable else visibility.booking,
                 prime=visibility.prime_rows,
             )
             items = [visibility.redacted(b, defs[b.booking_type_id]) for b in page.items]

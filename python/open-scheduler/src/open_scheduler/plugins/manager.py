@@ -53,6 +53,7 @@ from .declarations import (
     Permission,
     PluginError,
     PluginRoutes,
+    PurgeContext,
     RuleKind,
     Template,
     notice_text_key,
@@ -700,6 +701,25 @@ class Plugins:
                 self.ui_modules[plugin] = module
 
     # --- reading ----------------------------------------------------------------------------------------------------
+
+    def purge_user(self, context: PurgeContext, user_id: str) -> dict[str, int]:
+        """Each active plugin's `purge_user`, in name order, inside the purge's write (M7 spec §3.6): how many rows each
+        removed. An error propagates, so the purge rolls back."""
+        active = {plugin.name for plugin in self.active}
+        impls = sorted(self._caller("purge_user").get_hookimpls(), key=lambda impl: impl.plugin_name)
+        counts: dict[str, int] = {}
+        for impl in impls:
+            if impl.plugin_name not in active:
+                continue
+            value = impl.function(context=context, user_id=user_id)
+            if value is None:
+                value = 0
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise PluginError(
+                    f"plugin {impl.plugin_name!r}: purge_user() must return a count or None, not {value!r}"
+                )
+            counts[impl.plugin_name] = value
+        return counts
 
     @property
     def names(self) -> list[str]:

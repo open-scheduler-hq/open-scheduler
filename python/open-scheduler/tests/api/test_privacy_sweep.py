@@ -518,6 +518,17 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/calendars", status=200)
 
 
+@probe("GET", "/holidays/countries")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/holidays/countries", status=200)
+
+
+@probe("GET", "/holidays/countries/{code}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "GET", "/holidays/countries/DE", status=200)
+    ask(frank, "GET", "/holidays/countries/XX", status=404)
+
+
 @probe("POST", "/calendars")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", "/calendars", {"name": "Mine", "time_zone": "Europe/Berlin"}, status=403)
@@ -618,6 +629,13 @@ def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", "/bookings", status=200, params={"workspace_id": s.lab, **WINDOW})["items"] != []
     in_series = {"workspace_id": s.clinic, "series_id": s.private_series, **WINDOW}
     assert ask(frank, "GET", "/bookings", status=200, params=in_series)["items"] == []
+    # Across workspaces (M7 spec §3.4): each booking as Frank, or Ann, may see it.
+    mine = ask(frank, "GET", "/bookings", status=200, params={"mine": "true", **WINDOW, "include": "allowed,users"})
+    assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(mine))
+    assert ask(frank, "GET", "/bookings", status=200, params={"approvable": "true"})["items"] == []
+    ann = approver(frank)
+    approvable = ask(ann, "GET", "/bookings", status=200, params={"approvable": "true", "include": "allowed,users"})
+    assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(approvable))
 
 
 @probe("POST", "/bookings")
@@ -708,6 +726,9 @@ def _(frank: TestClient, s: Seed) -> None:
 def _(frank: TestClient, s: Seed) -> None:
     page = ask(frank, "GET", "/series", status=200, params={"workspace_id": s.clinic})
     assert [(item["id"], item["fields"]) for item in page["items"]] == [(s.public_series, {"room": "R1"})]
+    assert s.private_series not in ids(ask(frank, "GET", "/series", status=200, params={"mine": "true"}))
+    ann = approver(frank)
+    assert s.private_series not in ids(ask(ann, "GET", "/series", status=200, params={"approvable": "true"}))
 
 
 @probe("POST", "/series")

@@ -20,10 +20,10 @@ from sqlalchemy import Engine
 
 from ..engine.utilization import Step
 from ..errors import NotFound
-from ..hooks import ACTIONS, Hooks, User, UserRecords, reserved_user_id
+from ..hooks import ACTIONS, SYSTEM_USER_ID, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins, UiModule
-from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, TimelineOut, UtilizationOut
+from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, PurgeReport, TimelineOut, UtilizationOut
 from ..storage import Database, OSSession
 from . import events, holders, jobs, notices
 from .blocked_periods import BlockedPeriods
@@ -39,6 +39,7 @@ from .jobs import JobsRun
 from .live import Live
 from .nodes import Nodes
 from .notices import DEFAULT_NOTICE_RETENTION
+from .purge import check_user_id, purge_user, refuse_user_id
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
@@ -106,6 +107,15 @@ class SchedulerSession:
             user=CurrentUserOut(id=user.id, display_name=user.display_name, groups=list(user.groups)),
             tenant_admin=tenant_admin,
         )
+
+    def purge_user(self, user_id: str) -> PurgeReport:
+        """Remove what the library and its plugins keep of the user `user_id` of this tenant (M7 spec §3.6): their role
+        assignments, their place among notices' recipients, and what plugins keep (the `ics` plugin's feeds), as the
+        caller: `tenant.admin`, then `role.assign` on each assignment, so one they couldn't unassign is a 403 with
+        nothing removed. Bookings, events, quotas and resources stay. `LastAdmin` when no tenant-wide admin assignment
+        would be left; 422 for an id that can't be a user's. The host's own records are its `forget_user`'s."""
+        refuse_user_id(user_id)
+        return purge_user(self._ctx, user_id)
 
     def forget_user(self, user_id: str) -> None:
         """Make the host forget the user `user_id` of this tenant, through its optional `forget_user`
@@ -436,6 +446,18 @@ class Scheduler:
             for job in claimed:
                 outcomes[jobs.run(self, job)] += 1
         return JobsRun(done=outcomes["done"], retried=outcomes["retried"], failed=outcomes["failed"])
+
+    def purge_user(self, tenant_id: str, user_id: str) -> PurgeReport:
+        """`SchedulerSession.purge_user` as the library (`open-scheduler`, whom its events name), asking no hook: for
+        the host's own code, such as an app's command line (M7 spec §3.6). `LastAdmin` still applies. Raises
+        `ValueError` for a tenant id that isn't 1 to 64 characters and a user id that isn't 1 to 255, or is one of the
+        library's own (`hooks.reserved_user_id`)."""
+        self.db.session(tenant_id).close()  # validates the tenant id
+        reason = check_user_id(user_id)
+        if reason is not None:
+            raise ValueError(f"the user id {user_id!r} can't be purged ({reason})")
+        ctx = Context(self.db, tenant_id, User(id=SYSTEM_USER_ID), None, self.plugins, self.clock)
+        return purge_user(ctx, user_id)
 
     def bootstrap_owner(self, tenant_id: str, user_id: str, *, reset_role: bool = False) -> OwnerBootstrap:
         """Make `user_id` owner of the tenant without asking any hook (M3 spec §3.4); running it again changes nothing.

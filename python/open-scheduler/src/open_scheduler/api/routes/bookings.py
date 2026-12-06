@@ -18,14 +18,17 @@ from ...schemas import (
     StatusChangeOut,
 )
 from ..routing import (
+    Approvable,
     Cursor,
     ExternalIdFilter,
     IfMatch,
     Include,
     Limit,
+    Mine,
     OptionalTimeFrom,
     OptionalTimeTo,
     Session,
+    WorkspaceFilter,
     expected_version,
     included,
     make_router,
@@ -57,12 +60,14 @@ _DRY_RUN: dict[int | str, dict[str, Any]] = {
 @bookings.get("/bookings", responses=problems())
 def list_bookings(
     s: Session,
-    workspace_id: uuid.UUID,
+    workspace_id: WorkspaceFilter = None,
     start: OptionalTimeFrom = None,
     end: OptionalTimeTo = None,
     external_id: ExternalIdFilter = None,
     statuses: StatusFilter = None,
     series_id: SeriesFilter = None,
+    mine: Mine = False,
+    approvable: Approvable = False,
     limit: Limit = 100,
     cursor: Cursor = None,
     include: Include = None,
@@ -71,7 +76,12 @@ def list_bookings(
     of `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.
     Every status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook
     allows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and
-    people booked for, from the host's `get_user`."""
+    people booked for, from the host's `get_user`.
+
+    Across workspaces (M7 spec §3.4): `mine` keeps the caller's own bookings, `approvable` the requested ones they
+    may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
+    every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
+    the caller may see it."""
     return s.bookings.list(
         workspace_id,
         start=start,
@@ -79,6 +89,8 @@ def list_bookings(
         external_id=external_id,
         statuses=statuses,
         series_id=series_id,
+        mine=mine,
+        approvable=approvable,
         limit=limit,
         cursor=cursor,
         include=included(include, ("allowed", "users")),

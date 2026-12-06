@@ -49,7 +49,7 @@ from .context import (
 )
 from .convert import role_assignment_out, role_out, workspace_out
 
-__all__ = ["OwnerBootstrap", "RoleAssignments", "Roles", "bootstrap_owner", "ensure_presets"]
+__all__ = ["OwnerBootstrap", "RoleAssignments", "Roles", "bootstrap_owner", "ensure_presets", "remove_user_assignments"]
 
 TENANT_ADMIN = "tenant.admin"
 _ATTRIBUTES = {"metadata": "meta"}  # patch property → model attribute, where they differ
@@ -126,6 +126,38 @@ def _admins(assignments: Sequence[RoleAssignment], roles: Sequence[Role]) -> lis
 
 def _last_admin() -> LastAdmin:
     return LastAdmin("the tenant would have no tenant-wide assignment of a role with tenant.admin left")
+
+
+def remove_user_assignments(ctx: Context, s: OSSession, user_id: str) -> int:
+    """Delete every role assignment naming the user `user_id` (M7 spec §3.6), in `s`, a write: each as
+    `RoleAssignments.delete` would, `role.assign` asked on each before any goes (one refusal is 403 with nothing
+    removed), each with its `role_assignment.deleted` event. It locks as that does: the roles, then the admin
+    assignments and the user's in id order. 409 `role_assignment.last_admin` when no tenant-wide assignment of a role
+    with `tenant.admin` would be left; a group's or everyone's counts. Returns how many went."""
+    roles = _lock_roles(s)
+    admin_roles = [r.id for r in roles if TENANT_ADMIN in r.permissions]
+    is_admin = and_(RoleAssignment.workspace_id.is_(None), RoleAssignment.role_id.in_(admin_roles))
+    is_users = and_(RoleAssignment.principal_kind == "user", RoleAssignment.principal_id == user_id)
+    statement = (
+        select(RoleAssignment)
+        .where(or_(is_admin, is_users))
+        .order_by(RoleAssignment.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    locked = list(s.scalars(statement))
+    users = [a for a in locked if a.principal_kind == "user" and a.principal_id == user_id]
+    for assignment in users:
+        ctx.authorize("role.assign", role_assignment_out(assignment))
+    going = {a.id for a in users}
+    admins = _admins(locked, roles)
+    if admins and all(a.id in going for a in admins):
+        raise _last_admin()
+    for assignment in users:
+        events.deleted(s, "role_assignment", role_assignment_out(assignment), workspace_id=assignment.workspace_id)
+        s.delete(assignment)
+    s.flush()
+    return len(users)
 
 
 def _ensure_presets(ctx: Context, s: OSSession, roles: Sequence[Role]) -> tuple[dict[str, Role], list[str]]:

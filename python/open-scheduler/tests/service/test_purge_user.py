@@ -1,0 +1,289 @@
+"""Purging a user (M7 spec §3.6): their role assignments, their place in notices, and what plugins keep of them (the
+`ics` plugin's feeds) go; bookings, the event log, quotas and resources stay. `Scheduler.purge_user` acts as the
+library; `SchedulerSession.purge_user` as the caller, who must be allowed to unassign each assignment. It refuses the
+last admin, and it is all or nothing."""
+
+import threading
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import select
+
+from open_scheduler.data_out.ics_feeds import IcsFeed, IcsSecret
+from open_scheduler.errors import Forbidden, LastAdmin, ValidationFailed
+from open_scheduler.hooks import SYSTEM_USER_ID, User
+from open_scheduler.ids import uuid7
+from open_scheduler.plugins import PurgeContext, hookimpl
+from open_scheduler.schemas import Principal, PurgeReport, RoleAssignmentIn, RoleIn, RoleOut, WorkspaceOut
+from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Event, Notice, NoticeRecipient, RoleAssignment
+
+from . import notice_build as nb
+from .build import workspace
+
+NOW = datetime(2026, 12, 7, tzinfo=UTC)
+TENANT = nb.TENANT
+
+
+@dataclass
+class Tenant:
+    ws: WorkspaceOut
+    presets: dict[str, RoleOut]
+    notices: dict[str, uuid.UUID] = field(default_factory=lambda: {})
+
+
+def scheduler(db: Database, *plugins: object) -> Scheduler:
+    return Scheduler(db, nb.Host(), plugins=plugins, load_entry_points=False, clock=lambda: NOW)
+
+
+@pytest.fixture
+def setup(db: Database) -> Iterator[SchedulerSession]:
+    with Scheduler(db, load_entry_points=False).session(TENANT, User(id="setup")) as s:
+        yield s
+
+
+def assign(s: SchedulerSession, role: RoleOut, kind: str, id: str | None, ws: WorkspaceOut | None = None) -> uuid.UUID:
+    principal = Principal(kind=kind, id=id)  # pyright: ignore[reportArgumentType]
+    made = s.role_assignments.create(
+        RoleAssignmentIn(role_id=role.id, principal=principal, workspace_id=ws.id if ws else None)
+    )
+    return made.id
+
+
+def notice(db: Database, users: tuple[str, ...], tenant: str = TENANT) -> uuid.UUID:
+    with db.session(tenant) as s:
+        made = Notice(
+            id=uuid7(), tenant_id=tenant, kind="booking.changed", workspace_id=None, subject_kind="booking",
+            subject_id=uuid7(), event_id=uuid7(), event_seq=1, write_id=None, actor="alice", comment=None, values={},
+            created_at=NOW, updated_at=NOW,
+        )  # fmt: skip
+        s.add(made)
+        s.flush()
+        for user in users:
+            s.add(NoticeRecipient(tenant_id=tenant, notice_id=made.id, user_id=user, created_at=NOW, updated_at=NOW))
+        s.commit()
+        return made.id
+
+
+def feed(db: Database, owner: str, tenant: str = TENANT) -> uuid.UUID:
+    with db.session(tenant) as s:
+        row = IcsFeed(
+            id=uuid7(), tenant_id=tenant, owner=owner, name=f"{owner}'s", workspace_ids=[], mine=True, resource_ids=[],
+            booking_type_ids=[], statuses=[], details=False, include_private=False, locale="en",
+            last_fetched_at=None, created_at=NOW, updated_at=NOW,
+        )  # fmt: skip
+        s.add(row)
+        s.flush()
+        s.add(IcsSecret(hash=uuid7().hex + uuid7().hex, tenant_id=tenant, feed_id=row.id, owner=owner))
+        s.commit()
+        return row.id
+
+
+@pytest.fixture
+def tenant(db: Database, setup: SchedulerSession) -> Tenant:
+    """Alice owns the tenant. Bob is a viewer tenant-wide and a member of Team; the group staff views tenant-wide.
+    Bob has a notice of his own and one shared with Chris; one notice has no recipient; Bob and Chris have a feed."""
+    presets = {str(r.preset): setup.roles.get(r.id) for r in setup.roles.presets()}
+    ws = workspace(setup, "Team")
+    assign(setup, presets["owner"], "user", "alice")
+    assign(setup, presets["viewer"], "user", "bob")
+    assign(setup, presets["member"], "user", "bob", ws)
+    assign(setup, presets["viewer"], "group", "staff")
+    made = Tenant(ws, presets)
+    made.notices = {
+        "bob": notice(db, ("bob",)),
+        "shared": notice(db, ("bob", "chris")),
+        "nobody": notice(db, ()),
+    }
+    return made
+
+
+def assignments(db: Database, tenant: str = TENANT) -> list[tuple[str, str | None]]:
+    with db.session(tenant) as s:
+        rows = s.scalars(select(RoleAssignment).order_by(RoleAssignment.id))
+        return [(r.principal_kind, r.principal_id) for r in rows]
+
+
+def recipients(db: Database, tenant: str = TENANT) -> dict[uuid.UUID, set[str]]:
+    with db.session(tenant) as s:
+        found: dict[uuid.UUID, set[str]] = {n: set() for n in s.scalars(select(Notice.id))}
+        for row in s.scalars(select(NoticeRecipient)):
+            found[row.notice_id].add(row.user_id)
+        return found
+
+
+def feeds(db: Database, tenant: str = TENANT) -> list[str]:
+    with db.session(tenant) as s:
+        return sorted(s.scalars(select(IcsFeed.owner)))
+
+
+def secrets(db: Database) -> list[str]:
+    with db.system_session() as s:
+        return sorted(s.scalars(select(IcsSecret.owner)))
+
+
+def test_the_library_purges_assignments_notices_and_feeds(db: Database, tenant: Tenant) -> None:
+    feed(db, "bob")
+    feed(db, "chris")
+    report = scheduler(db).purge_user(TENANT, "bob")
+    assert report == PurgeReport(user_id="bob", role_assignments=2, notices=2, plugins={"ics": 1})
+    assert assignments(db) == [("user", "alice"), ("group", "staff")]
+    assert recipients(db) == {tenant.notices["shared"]: {"chris"}, tenant.notices["nobody"]: set()}
+    assert feeds(db) == ["chris"] and secrets(db) == ["chris"]
+    with db.session(TENANT) as s:
+        deleted = s.scalars(select(Event).where(Event.type == "role_assignment.deleted")).all()
+        assert [e.actor for e in deleted] == [SYSTEM_USER_ID, SYSTEM_USER_ID]
+
+
+def test_purging_twice_reports_nothing_the_second_time(db: Database, tenant: Tenant) -> None:
+    feed(db, "bob")
+    scheduler(db).purge_user(TENANT, "bob")
+    again = scheduler(db).purge_user(TENANT, "bob")
+    assert again == PurgeReport(user_id="bob", role_assignments=0, notices=0, plugins={"ics": 0})
+
+
+def test_another_tenants_user_of_the_same_id_is_untouched(db: Database, tenant: Tenant) -> None:
+    with Scheduler(db, load_entry_points=False).session("globex", User(id="setup")) as other:
+        presets = {str(r.preset): other.roles.get(r.id) for r in other.roles.presets()}
+        assign(other, presets["owner"], "user", "zed")
+        assign(other, presets["viewer"], "user", "bob")
+    theirs = notice(db, ("bob",), tenant="globex")
+    feed(db, "bob", tenant="globex")
+    scheduler(db).purge_user(TENANT, "bob")
+    assert assignments(db, "globex") == [("user", "zed"), ("user", "bob")]
+    assert recipients(db, "globex") == {theirs: {"bob"}}
+    assert feeds(db, "globex") == ["bob"]
+
+
+def test_the_last_admin_is_refused_and_nothing_goes(db: Database, tenant: Tenant) -> None:
+    notice(db, ("alice",))
+    feed(db, "alice")
+    before = (assignments(db), recipients(db), feeds(db))
+    with pytest.raises(LastAdmin):
+        scheduler(db).purge_user(TENANT, "alice")
+    assert (assignments(db), recipients(db), feeds(db)) == before
+
+
+def test_another_admin_or_a_groups_admin_assignment_lets_an_admin_go(
+    db: Database, setup: SchedulerSession, tenant: Tenant
+) -> None:
+    assign(setup, tenant.presets["owner"], "user", "dana")
+    assert scheduler(db).purge_user(TENANT, "alice").role_assignments == 1
+    assign(setup, tenant.presets["owner"], "group", "admins")
+    assert scheduler(db).purge_user(TENANT, "dana").role_assignments == 1
+    assert ("group", "admins") in assignments(db)
+
+
+def test_two_purges_racing_for_the_last_two_admins_let_one_through(
+    db: Database, setup: SchedulerSession, tenant: Tenant
+) -> None:
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    assign(setup, tenant.presets["owner"], "user", "dana")
+    results: dict[str, object] = {}
+    barrier = threading.Barrier(2)
+
+    def purge(user: str) -> None:
+        barrier.wait()
+        try:
+            results[user] = scheduler(db).purge_user(TENANT, user)
+        except LastAdmin as error:
+            results[user] = error
+
+    threads = [threading.Thread(target=purge, args=(user,)) for user in ("alice", "dana")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    outcomes = sorted(type(r).__name__ for r in results.values())
+    assert outcomes == ["LastAdmin", "PurgeReport"]
+
+
+# --- as the caller -------------------------------------------------------------------------------------------------
+
+
+def test_the_caller_purges_as_themselves(db: Database, tenant: Tenant) -> None:
+    with nb.as_user(scheduler(db), "alice") as alice:
+        report = alice.purge_user("bob")
+    assert report.role_assignments == 2
+    with db.session(TENANT) as s:
+        deleted = s.scalars(select(Event).where(Event.type == "role_assignment.deleted")).all()
+        assert {e.actor for e in deleted} == {"alice"}
+
+
+def test_a_caller_who_couldnt_unassign_a_role_is_refused_and_nothing_goes(
+    db: Database, setup: SchedulerSession, tenant: Tenant
+) -> None:
+    """Tess administers the tenant without `booking.view_private`, which the owner role holds: she can't take Alice's
+    owner assignment, so she can't purge Alice either."""
+    admins = setup.roles.create(RoleIn(name="Admins", permissions=["tenant.admin", "workspace.view"]))
+    assign(setup, admins, "user", "tess")
+    assign(setup, tenant.presets["owner"], "user", "dana")  # Alice isn't the last admin
+    notice(db, ("alice",))
+    before = (assignments(db), recipients(db))
+    with nb.as_user(scheduler(db), "tess") as tess, pytest.raises(Forbidden):
+        tess.purge_user("alice")
+    assert (assignments(db), recipients(db)) == before
+
+
+def test_purging_needs_tenant_admin(db: Database, tenant: Tenant) -> None:
+    with nb.as_user(scheduler(db), "bob") as bob, pytest.raises(Forbidden):
+        bob.purge_user("chris")
+
+
+# --- plugins -------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Keeper:
+    """A plugin that keeps something of users: `purge_user` returns `count`, or raises `error`."""
+
+    count: int | None = 3
+    error: Exception | None = None
+    seen: list[tuple[PurgeContext, str]] = field(default_factory=lambda: [])
+
+    OPEN_SCHEDULER_NAME = "keeper"
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    @hookimpl
+    def purge_user(self, context: PurgeContext, user_id: str) -> int | None:
+        self.seen.append((context, user_id))
+        if self.error is not None:
+            raise self.error
+        return self.count
+
+
+def test_a_plugins_purge_runs_in_the_write_and_counts(db: Database, tenant: Tenant) -> None:
+    keeper = Keeper()
+    report = scheduler(db, keeper).purge_user(TENANT, "bob")
+    assert report.plugins == {"ics": 0, "keeper": 3}
+    [(context, user)] = keeper.seen
+    assert (context.tenant_id, context.now, user) == (TENANT, NOW, "bob")
+
+
+def test_a_plugin_returning_none_counts_zero(db: Database, tenant: Tenant) -> None:
+    assert scheduler(db, Keeper(count=None)).purge_user(TENANT, "bob").plugins["keeper"] == 0
+
+
+def test_a_plugin_that_raises_rolls_the_whole_purge_back(db: Database, tenant: Tenant) -> None:
+    feed(db, "bob")
+    before = (assignments(db), recipients(db), feeds(db))
+    with pytest.raises(RuntimeError, match="disk full"):
+        scheduler(db, Keeper(error=RuntimeError("disk full"))).purge_user(TENANT, "bob")
+    assert (assignments(db), recipients(db), feeds(db)) == before
+
+
+# --- ids -----------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("user_id", [SYSTEM_USER_ID, "plugin:ics", "", "x" * 256])
+def test_ids_that_cant_be_users_are_refused(db: Database, tenant: Tenant, user_id: str) -> None:
+    with pytest.raises(ValueError):
+        scheduler(db).purge_user(TENANT, user_id)
+    with nb.as_user(scheduler(db), "alice") as alice, pytest.raises(ValidationFailed) as refused:
+        alice.purge_user(user_id)  # the API's 422, not a 500
+    assert [issue.path for issue in refused.value.issues] == [("id",)]
