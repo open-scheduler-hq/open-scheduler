@@ -1,7 +1,7 @@
 """The contract a host implements: who is calling, for which tenant, and what they may do (spec §4.7, M3 spec §3)."""
 
 import uuid
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -22,8 +22,11 @@ __all__ = [
     "Challenge",
     "CredentialsExpiry",
     "Hooks",
+    "NotificationPreferences",
+    "PermissionHolders",
     "User",
     "UserBatchLookup",
+    "UserDirectory",
     "UserLookup",
     "UserRecords",
     "reserved_user_id",
@@ -187,6 +190,33 @@ class BindScheduler(Protocol):
     raises. (Not `bind`: a protocol check looks only at names, and `bind` is common.)"""
 
     def bind_scheduler(self, scheduler: "Scheduler") -> None: ...
+
+
+@runtime_checkable
+class UserDirectory(Protocol):
+    """Optional host methods (M7 spec §2.4): the members of a group, and everyone, in a tenant, by user id. Notices
+    reach those whom role assignments name by group or as everyone through them; without them, such assignments add
+    no one to a notice's recipients."""
+
+    def group_members(self, tenant_id: str, group: str) -> Iterable[str]: ...
+
+    def all_users(self, tenant_id: str) -> Iterable[str]: ...
+
+
+@runtime_checkable
+class PermissionHolders(Protocol):
+    """An optional host method (M7 spec §2.4): users the host's `authorize` gives `permission` in the workspace beyond
+    what role assignments say, as candidates for notices. Each is still checked through `authorize`."""
+
+    def permission_holders(self, tenant_id: str, workspace_id: uuid.UUID, permission: str) -> Iterable[str]: ...
+
+
+@runtime_checkable
+class NotificationPreferences(Protocol):
+    """An optional host method (M7 spec §2.7): the channels (`inbox`, `<plugin>.<channel>`) a user wants notices of
+    `kind` through, or None for every channel. Without it, every recipient gets every channel."""
+
+    def notice_channels(self, tenant_id: str, user_id: str, kind: str) -> Collection[str] | None: ...
 
 
 class AllowAll:

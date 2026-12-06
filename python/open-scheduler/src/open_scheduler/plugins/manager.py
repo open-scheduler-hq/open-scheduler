@@ -36,6 +36,7 @@ from ..schemas import is_event_pattern
 from ..templates import MAX_BYTES, check_document
 from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
 from .declarations import (
+    MAX_CHANNEL,
     MAX_CONTRIBUTION,
     NAME,
     RESERVED,
@@ -44,6 +45,8 @@ from .declarations import (
     CustomFieldType,
     EventHandler,
     JobKind,
+    NoticeKind,
+    NotificationChannel,
     Permission,
     PluginError,
     PluginRoutes,
@@ -58,13 +61,18 @@ if TYPE_CHECKING:
 __all__ = ["ENTRY_POINT_GROUP", "ActiveHandler", "ActivePlugin", "IncompatiblePluginError", "Plugins"]
 
 ENTRY_POINT_GROUP = "open_scheduler.plugins"
+NOTICES: Final = "notices"
+"""The built-in plugin of the core's notice kinds (M7 spec §2.2), which alone names kinds `booking.*` and `series.*`."""
+_CORE_NOTICE_KIND: Final = re.compile(r"(?:booking|series)\.[a-z][a-z0-9_]*")
 NAME_ATTRIBUTE = "OPEN_SCHEDULER_NAME"
 REQUIRES_ATTRIBUTE = "OPEN_SCHEDULER_REQUIRES"
 VERSION_ATTRIBUTE = "OPEN_SCHEDULER_VERSION"
 
 _log = logging.getLogger(__name__)
 
-D = TypeVar("D", JobKind, EventHandler, Permission, Action, CustomFieldType, RuleKind, Template)
+D = TypeVar(
+    "D", JobKind, EventHandler, Permission, Action, CustomFieldType, RuleKind, Template, NoticeKind, NotificationChannel
+)
 
 LOCALE: Final = re.compile(r"[a-z]{2,3}(-[a-z0-9]{1,8})*")
 """A locale as plugins' messages are keyed, lowercased: a language (`de`), then subtags (`de-at`)."""
@@ -282,7 +290,7 @@ def _checked_messages(plugin: str, value: object) -> dict[str, dict[str, str]]:
     return checked
 
 
-def _check_schedule(plugin: str, declaration: JobKind | EventHandler) -> None:
+def _check_schedule(plugin: str, declaration: JobKind | EventHandler | NotificationChannel) -> None:
     """A job kind's or handler's retries are waits (timedeltas of zero or more), and its jitter a finite number of zero
     or more: a bad schedule would otherwise surface at the first failed attempt, as a job that can't settle."""
     retries = cast(object, declaration.retries)  # what an untyped plugin passed
@@ -299,16 +307,40 @@ def _check_schedule(plugin: str, declaration: JobKind | EventHandler) -> None:
         )
 
 
-def _check_hearing(plugin: str, handler: EventHandler) -> None:
-    """A handler's events are one or more patterns of the event log, as webhooks take them, checked against the core's
-    event kinds (M4 spec §4.2); its include_private is True or False."""
-    events = cast(object, handler.events)  # what an untyped plugin passed
+def _check_events(plugin: str, declaration: EventHandler | NoticeKind) -> None:
+    """A handler's or notice kind's events are one or more patterns of the event log, as webhooks take them, checked
+    against the core's event kinds (M4 spec §4.2)."""
+    events = cast(object, declaration.events)  # what an untyped plugin passed
     patterns = list(cast(Sequence[object], events)) if isinstance(events, (tuple, list)) else None
     if not patterns or not all(isinstance(pattern, str) and is_event_pattern(pattern) for pattern in patterns):
         raise PluginError(
-            f"plugin {plugin!r}: the events of {handler.name!r} must be a tuple of one or more patterns of the event "
-            f"log (*, <kind>.* or <kind>.<action>, such as booking.approved), not {events!r}"
+            f"plugin {plugin!r}: the events of {declaration.name!r} must be a tuple of one or more patterns of the "
+            f"event log (*, <kind>.* or <kind>.<action>, such as booking.approved), not {events!r}"
         )
+
+
+def _check_notice_kind(plugin: str, notice_kind: NoticeKind) -> None:
+    """A notice kind hears events of the log, makes its notices with a function, and says whether hosts should email
+    it by default and which values its texts use beyond the common ones (M7 spec §2.2)."""
+    _check_events(plugin, notice_kind)
+    _check_callable(plugin, notice_kind, "make")
+    email_default = cast(object, notice_kind.email_default)
+    if not isinstance(email_default, bool):
+        raise PluginError(
+            f"plugin {plugin!r}: the email_default of {notice_kind.name!r} must be True or False, not {email_default!r}"
+        )
+    values = cast(object, notice_kind.values)
+    names = list(cast(Sequence[object], values)) if isinstance(values, (tuple, list)) else None
+    if names is None or not all(isinstance(name, str) and THING.fullmatch(name) for name in names):
+        raise PluginError(
+            f"plugin {plugin!r}: the values of {notice_kind.name!r} must be a tuple of names (a lowercase letter, then "
+            f"lowercase letters, digits or underscores), not {values!r}"
+        )
+
+
+def _check_hearing(plugin: str, handler: EventHandler) -> None:
+    """A handler's events are patterns of the event log (`_check_events`); its include_private is True or False."""
+    _check_events(plugin, handler)
     include_private = cast(object, handler.include_private)
     if not isinstance(include_private, bool):
         raise PluginError(
@@ -428,14 +460,19 @@ class Plugins:
         impls = sorted(self._caller(hook).get_hookimpls(), key=lambda impl: impl.plugin_name)
         return [(impl.plugin_name, impl.function()) for impl in impls if impl.plugin_name in active]
 
-    def _declared(self, hook: str, kind: type[D], what: str) -> list[tuple[str, D]]:
+    def _declared(self, hook: str, kind: type[D], what: str, *, core_names: bool = False) -> list[tuple[str, D]]:
+        """Each active plugin's `hook` results, checked as a list of `kind`, each named `<plugin>.<thing>`; with
+        `core_names`, the built-in `notices` plugin may name its own as the core's events are named (M7 spec §2.2)."""
+        builtin_notices = any(p.name == NOTICES and p.builtin for p in self.active)
         declared: list[tuple[str, D]] = []
         for plugin, value in self._results(hook):
             items = cast(list[object], value) if isinstance(value, (list, tuple)) else None
             if items is None or not all(isinstance(item, kind) for item in items):
                 raise PluginError(f"plugin {plugin!r}: {hook}() must return a list of {kind.__name__}, not {value!r}")
             for item in cast(list[D], items):
-                _check_name(plugin, what, item.name)
+                named_as_core = _CORE_NOTICE_KIND.fullmatch(str(cast(object, item.name))) is not None
+                if not (core_names and builtin_notices and plugin == NOTICES and named_as_core):
+                    _check_name(plugin, what, item.name)
                 declared.append((plugin, item))
         return declared
 
@@ -528,6 +565,32 @@ class Plugins:
             _check_model(plugin, rule_kind, "params", "rule kind")
         self.rule_kinds: dict[str, RuleKind] = {k.name: k for _, k in self.rule_kind_declarations}
         """The active plugins' rule kinds, by name (M4 spec §8)."""
+
+        self.notice_kind_declarations: tuple[tuple[str, NoticeKind], ...] = tuple(
+            self._declared("notice_kinds", NoticeKind, "notice kind", core_names=True)
+        )
+        _check_unique(self.notice_kind_declarations, "notice kind")
+        for plugin, notice_kind in self.notice_kind_declarations:
+            _check_notice_kind(plugin, notice_kind)
+        self.notice_kinds: dict[str, NoticeKind] = {k.name: k for _, k in self.notice_kind_declarations}
+        """The active plugins' notice kinds, by name (M7 spec §2.2)."""
+        self.notice_kind_plugins: dict[str, str] = {k.name: plugin for plugin, k in self.notice_kind_declarations}
+        """Each notice kind's plugin, whose `messages()` hold its texts."""
+
+        self.channel_declarations: tuple[tuple[str, NotificationChannel], ...] = tuple(
+            self._declared("notification_channels", NotificationChannel, "notification channel")
+        )
+        _check_unique(self.channel_declarations, "notification channel")
+        for plugin, channel in self.channel_declarations:
+            if len(channel.name) > MAX_CHANNEL:
+                raise PluginError(
+                    f"plugin {plugin!r}: the notification channel {channel.name!r} is longer than {MAX_CHANNEL} "
+                    "characters (its deliveries' job kind is notices.<channel>, 64 characters at most)"
+                )
+            _check_callable(plugin, channel, "deliver")
+            _check_schedule(plugin, channel)
+        self.channels: dict[str, NotificationChannel] = {c.name: c for _, c in self.channel_declarations}
+        """The active plugins' notification channels, by name (M7 spec §2.6); the inbox is core's, not here."""
 
         self.messages: dict[str, dict[str, dict[str, str]]] = {
             plugin: _checked_messages(plugin, value) for plugin, value in self._results("messages")

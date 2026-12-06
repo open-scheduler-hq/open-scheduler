@@ -501,13 +501,15 @@ class RoleAssignment(Record, Base):
 class Event(TenantScoped, Base):
     """One changed record in the tenant's event log (M3 spec §5.1). `seq` is its position in the tenant's log, gapless
     and in commit order. `data` is the record's API output after the change (before it, for `deleted`); `changes` each
-    changed property's previous value; `facts` what filtering needs without another query, never shown."""
+    changed property's previous value; `facts` what filtering needs without another query, never shown. `write_id` is
+    the same for every event of one write (M7 spec §2.1); events from before migration 0011 have none."""
 
     __tablename__ = "os_event"
     __table_args__ = (
         UniqueConstraint("tenant_id", "id"),
         UniqueConstraint("tenant_id", "seq"),
         Index("ix_os_event_occurred_at", "tenant_id", "occurred_at"),
+        Index("ix_os_event_write_id", "tenant_id", "write_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7, sort_order=-10)
@@ -523,6 +525,7 @@ class Event(TenantScoped, Base):
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     overridden: Mapped[list[str]] = mapped_column(JSONType, default=list)
     facts: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    write_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
 
 
 class EventCounter(Base):

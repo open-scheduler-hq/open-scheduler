@@ -162,6 +162,7 @@ def event_out(row: Event, data: dict[str, Any], changes: dict[str, Any] | None, 
         changes=changes,
         comment=comment,
         overridden=list(row.overridden),
+        write=row.write_id,
     )
 
 

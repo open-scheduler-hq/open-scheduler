@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy import CursorResult, Engine, case, delete, func, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
+from ..ids import uuid7
 from ..storage.models import Event, EventCounter
 from ..storage.tenant import OSSession
 from . import webhook_rules
@@ -169,6 +170,7 @@ def append_pending(
     s.flush()
     last = _raise_counter(s, tenant_id, len(recorded))
     first = last - len(recorded) + 1
+    write_id = uuid7()
     rows = [
         Event(
             seq=first + n,
@@ -183,6 +185,7 @@ def append_pending(
             comment=e.comment,
             overridden=list(e.overridden),
             facts=dict(e.facts),
+            write_id=write_id,
         )
         for n, e in enumerate(recorded)
     ]

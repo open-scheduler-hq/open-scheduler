@@ -23,7 +23,7 @@ from ..errors import NotFound
 from ..hooks import ACTIONS, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins
-from ..schemas import CurrentUserOut, MeOut, PluginOut, TimelineOut, UtilizationOut
+from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, TimelineOut, UtilizationOut
 from ..storage import Database, OSSession
 from . import events, jobs
 from .blocked_periods import BlockedPeriods
@@ -199,6 +199,13 @@ class SchedulerSession:
         templates: dict[str, list[str]] = {}
         for plugin, template in registry.template_declarations:
             templates.setdefault(plugin, []).append(template.name)
+        notice_kinds: dict[str, list[NoticeKindOut]] = {}
+        for plugin, notice_kind in registry.notice_kind_declarations:
+            out = NoticeKindOut(name=notice_kind.name, email_default=notice_kind.email_default)
+            notice_kinds.setdefault(plugin, []).append(out)
+        channels: dict[str, list[str]] = {}
+        for plugin, channel in registry.channel_declarations:
+            channels.setdefault(plugin, []).append(channel.name)
         listed: list[PluginOut] = []
         for active in registry.active:
             routes = registry.routes.get(active.name)
@@ -214,6 +221,8 @@ class SchedulerSession:
                     rule_kinds=rule_kinds.get(active.name, []),
                     templates=templates.get(active.name, []),
                     messages=pick(registry.messages.get(active.name, {}), locale),
+                    notice_kinds=notice_kinds.get(active.name, []),
+                    channels=channels.get(active.name, []),
                 )
             )
         return listed

@@ -1674,7 +1674,8 @@ class EventOut(_Out):
     the subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,
     each changed property with its previous value, null when the reader may not see the subject as it was; `comment`,
     an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
-    `override_rules` let through."""
+    `override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed
+    with it can be told from changes made one by one (null for events logged before it was kept)."""
 
     id: uuid.UUID
     seq: int
@@ -1688,6 +1689,7 @@ class EventOut(_Out):
     changes: dict[str, Any] | None
     comment: str | None
     overridden: list[str]
+    write: uuid.UUID | None = None
 
 
 class EventPage(_Out):
@@ -1845,7 +1847,8 @@ class PluginOut(_Out):
     role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names
     of its workspace templates (`GET /v1/templates`). `messages`: the
     plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
-    without loading any of its code."""
+    without loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it
+    delivers them (M7 spec §2.2, §2.6)."""
 
     name: str
     version: str | None
@@ -1856,6 +1859,15 @@ class PluginOut(_Out):
     rule_kinds: list[str]
     templates: list[str]
     messages: dict[str, str]
+    notice_kinds: list["NoticeKindOut"]
+    channels: list[str]
+
+
+class NoticeKindOut(_Out):
+    """A plugin's kind of notice: its name, and whether hosts should email it unless a user says otherwise."""
+
+    name: str
+    email_default: bool
 
 
 # --- templates (M4 spec §13) ----------------------------------------------------------------------------------------

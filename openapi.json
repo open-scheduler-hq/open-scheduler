@@ -2322,6 +2322,18 @@
             },
             "type": "array",
             "title": "Overridden"
+          },
+          "write": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write"
           }
         },
         "type": "object",
@@ -2340,7 +2352,7 @@
           "overridden"
         ],
         "title": "EventOut",
-        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through."
+        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed\nwith it can be told from changes made one by one (null for events logged before it was kept)."
       },
       "EventPage": {
         "properties": {
@@ -3475,6 +3487,25 @@
         "title": "NonWorkingOut",
         "description": "Time a calendar doesn't work: `off` (outside its week's hours), a `holiday` or an `exception`, with a name."
       },
+      "NoticeKindOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email_default": {
+            "type": "boolean",
+            "title": "Email Default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "email_default"
+        ],
+        "title": "NoticeKindOut",
+        "description": "A plugin's kind of notice: its name, and whether hosts should email it unless a user says otherwise."
+      },
       "NoticeRuleIn": {
         "properties": {
           "kind": {
@@ -4259,6 +4290,20 @@
             },
             "type": "object",
             "title": "Messages"
+          },
+          "notice_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeKindOut"
+            },
+            "type": "array",
+            "title": "Notice Kinds"
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels"
           }
         },
         "type": "object",
@@ -4271,10 +4316,12 @@
           "field_types",
           "rule_kinds",
           "templates",
-          "messages"
+          "messages",
+          "notice_kinds",
+          "channels"
         ],
         "title": "PluginOut",
-        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names\nof its workspace templates (`GET /v1/templates`). `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code."
+        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names\nof its workspace templates (`GET /v1/templates`). `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it\ndelivers them (M7 spec §2.2, §2.6)."
       },
       "PluginRuleIn": {
         "properties": {

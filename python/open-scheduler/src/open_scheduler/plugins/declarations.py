@@ -5,38 +5,48 @@ the registry checks them once at startup, and the library keeps them.
 """
 
 import re
+import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from ..engine.fields import CustomFieldType
-from ..hooks import AuthCheck
+from ..hooks import AuthCheck, User
 from ..retries import WEBHOOK_RETRIES
 
 if TYPE_CHECKING:
-    from ..schemas import EventOut
-    from ..service import SchedulerSession
+    from ..schemas import BookingOut, EventOut, PrivateBookingOut, SeriesOut
+    from ..service import Scheduler, SchedulerSession
     from ..service.jobs import Running
     from .spec import RuleCheck, RuleViolation
 
 __all__ = [
+    "AUDIENCES",
+    "COMMON_VALUES",
+    "MAX_CHANNEL",
     "MAX_CONTRIBUTION",
     "NAME",
     "RESERVED",
     "THING",
     "Action",
     "CustomFieldType",
+    "Delivery",
     "EventHandler",
     "Handling",
     "JobKind",
+    "NoticeContext",
+    "NoticeDraft",
+    "NoticeKind",
+    "NotificationChannel",
     "Permission",
     "PluginError",
     "PluginRoutes",
+    "RenderedTexts",
     "RuleKind",
     "Template",
 ]
@@ -212,3 +222,96 @@ class Template:
 
     name: str
     document: Mapping[str, Any] | Path
+
+
+# --- notifications (M7 spec §2) ---------------------------------------------------------------------------------------
+
+MAX_CHANNEL: Final = 56
+"""The longest channel name: each channel's deliveries are jobs of the kind `notices.<channel>`, and `os_job.kind`
+holds 64 characters."""
+
+AUDIENCES: Final = frozenset({"people", "approvers"})
+"""The audiences a draft names besides users: the subject's people (its creator, the person it's for, the users its
+resources are) and those who may approve it (M7 spec §2.3, §2.4)."""
+
+COMMON_VALUES: Final = ("actor", "workspace", "type", "start", "end", "comment")
+"""The values every notice kind's texts may use (`{actor}`, …), filled in at delivery as the recipient may see them."""
+
+
+@dataclass(frozen=True)
+class NoticeDraft:
+    """A notice a kind makes from an event (M7 spec §2.2): about the booking or series `subject_id`, for the
+    `audiences` — `"people"`, `"approvers"` and user ids, united — with the event's `comment` where it has one, and
+    `values` for its texts beyond the common ones. The library resolves the audiences, leaves out the actor and library
+    ids, and checks each recipient through the host's hooks: a kind can't skip that."""
+
+    subject_kind: Literal["booking", "series"]
+    subject_id: uuid.UUID
+    audiences: tuple[str, ...]
+    comment: str | None = None
+    values: Mapping[str, str] = field(default_factory=lambda: {})
+
+
+@dataclass(frozen=True)
+class NoticeContext:
+    """What a notice kind's `make` gets: the `event`, complete; the `write`'s events, this one included, in order (so
+    a kind can tell a series' occurrences changed with it); a `session` of the event's tenant, acting as the kind's
+    plugin without the host's hooks, to read; and the `scheduler`."""
+
+    event: "EventOut"
+    write: "Sequence[EventOut]"
+    session: "SchedulerSession"
+    scheduler: "Scheduler"
+
+
+@dataclass(frozen=True)
+class NoticeKind:
+    """A kind of notice (M7 spec §2.2): made by `make` from the events matching `events` (patterns as webhooks take
+    them), at most one notice per event and kind. `email_default`: whether hosts should email it unless a user says
+    otherwise. `values`: the names its texts may use beyond `COMMON_VALUES`, as its drafts fill them. Its texts are
+    `notice.<name>.title` and `notice.<name>.line.<n>` (n from 1) in the plugin's `messages()`, or the library's for
+    the built-in kinds, with `{value}` placeholders only."""
+
+    name: str
+    events: tuple[str, ...]
+    make: Callable[[NoticeContext], Sequence[NoticeDraft]]
+    email_default: bool = False
+    values: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RenderedTexts:
+    """A notice's texts in one locale and time zone: a title and its lines."""
+
+    title: str
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """One notice for one recipient, as a channel delivers it (M7 spec §2.5, §2.6). `level` says what the recipient may
+    see now: `full`, the subject as the API gives it to them; `private`, its private block; `ids`, nothing but ids.
+    `subject`, `comment`, the workspace's and actor's names and `texts(locale, time_zone)` are cut to that level."""
+
+    notice_id: uuid.UUID
+    kind: str
+    recipient: User
+    level: Literal["full", "private", "ids"]
+    subject: "BookingOut | SeriesOut | PrivateBookingOut | None"
+    workspace_id: uuid.UUID | None
+    workspace_name: str | None
+    actor_name: str | None
+    comment: str | None
+    texts: Callable[[str, str], RenderedTexts]
+
+
+@dataclass(frozen=True)
+class NotificationChannel:
+    """A way of delivering notices (M7 spec §2.6), named `<plugin>.<channel>`, at most `MAX_CHANNEL` characters.
+    `deliver` gets one `Delivery` per notice and recipient, as a job of its own; raising `Retry`, or anything else,
+    tries again after `retries`, as for a `JobKind`, and `GiveUp` stops."""
+
+    name: str
+    deliver: Callable[[Delivery], None]
+    retries: tuple[timedelta, ...] = WEBHOOK_RETRIES
+    jitter: float = 0.1

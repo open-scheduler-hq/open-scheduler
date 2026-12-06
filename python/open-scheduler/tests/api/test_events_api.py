@@ -29,6 +29,7 @@ EVENT_KEYS = {
     "changes",
     "comment",
     "overridden",
+    "write",
 }
 
 

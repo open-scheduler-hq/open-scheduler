@@ -18,7 +18,17 @@ from ..engine.fields import CustomFieldType
 from ..engine.quotas import QuotaCheck
 from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
 from ..hooks import Hooks, User
-from .declarations import Action, EventHandler, JobKind, Permission, PluginRoutes, RuleKind, Template
+from .declarations import (
+    Action,
+    EventHandler,
+    JobKind,
+    NoticeKind,
+    NotificationChannel,
+    Permission,
+    PluginRoutes,
+    RuleKind,
+    Template,
+)
 
 __all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "RuleCheck", "RuleViolation", "hookimpl", "hookspec"]
 
@@ -159,4 +169,14 @@ class HookSpec:
     @hookspec
     def templates(self) -> list[Template]:
         """The plugin's workspace templates, its pack (M4 spec §13.4), each named `<plugin>.<name>`."""
+        raise NotImplementedError
+
+    @hookspec
+    def notice_kinds(self) -> list[NoticeKind]:
+        """The plugin's kinds of notices (M7 spec §2.2), each named `<plugin>.<kind>`."""
+        raise NotImplementedError
+
+    @hookspec
+    def notification_channels(self) -> list[NotificationChannel]:
+        """The plugin's ways of delivering notices (M7 spec §2.6), each named `<plugin>.<channel>`."""
         raise NotImplementedError
