@@ -327,8 +327,7 @@ class Bookings:
             booking = get_or_404(s, Booking, id)
             visibility = Visibility(self._ctx, s)
             stored = booking_out(booking)
-            visibility.require(stored)
-            self._ctx.authorize(PERMISSIONS[action], stored)
+            visibility.require_may(PERMISSIONS[action], stored)  # as notices check their recipients (M7 spec §2.4)
             if action is StatusAction.CANCEL:
                 self._lock_series(s, booking)
             # Approving keeps what the booking uses; declining and cancelling drop it, under its quotas' locks.

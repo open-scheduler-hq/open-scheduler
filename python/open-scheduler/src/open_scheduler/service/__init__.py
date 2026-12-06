@@ -25,7 +25,7 @@ from ..i18n import pick
 from ..plugins import Plugins
 from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, TimelineOut, UtilizationOut
 from ..storage import Database, OSSession
-from . import events, jobs
+from . import events, holders, jobs
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
@@ -295,6 +295,15 @@ class Scheduler:
         if reserved_user_id(user.id):
             raise ValueError(f"the user id {user.id!r} is reserved for the library")
         yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock), self.hub)
+
+    def holders(self, tenant_id: str, workspace_id: uuid.UUID, permission: str) -> set[str]:
+        """The users who hold `permission` in the workspace (M7 spec §2.4): named in role assignments of roles holding
+        it, tenant-wide or there; the members of groups and everyone so assigned, through the hooks' `UserDirectory`;
+        and whom the hooks' `PermissionHolders` adds. Never the library's own ids. A candidate list: the host's
+        `authorize` still decides each one."""
+        with self.db.session(tenant_id) as s:
+            found = holders.assigned(s, workspace_id, [permission])
+        return holders.expand(self.hooks, tenant_id, workspace_id, [permission], found)
 
     @contextmanager
     def system_read(self) -> Generator[OSSession]:

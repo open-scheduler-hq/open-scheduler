@@ -73,6 +73,19 @@ class Visibility:
         if not self.booking(target):
             raise Forbidden("booking.view is not allowed")
 
+    def may(self, action: str, target: BookingOut | SeriesOut, *, facts: BookingFacts | None = None) -> bool:
+        """Whether the user may do `action` (`booking.approve`, `booking.cancel`, …) on the booking or series as its
+        endpoints check it before acting (`require_may`): they may see it, and the action is allowed on it. `facts`
+        as for `booking`: an event's, for a subject that is gone (M7 spec §2.4). A series is asked about as itself,
+        its template; the series endpoints also ask about each occurrence they change."""
+        return self.booking(target, facts=facts) and self._ask(action, target, facts)
+
+    def require_may(self, action: str, target: BookingOut | SeriesOut) -> None:
+        """403 unless `may`: whether the user may see it, then the action; each refusal names what was refused."""
+        self.require(target)
+        if not self._ask(action, target):
+            raise Forbidden(f"{action} is not allowed")
+
     def booking_fields(self, target: BookingTarget, defs: Sequence[FieldDef]) -> bool:
         """Whether the user may see the booking's private fields (`booking.view_private`), asked only when its type
         has some."""
