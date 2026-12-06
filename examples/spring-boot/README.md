@@ -47,8 +47,8 @@ Open <http://localhost:8082/> and sign in as one of the two demo users:
 
 Drag across a room to book it, and watch `booking.created` appear in the list below the timeline. Meeting bookings
 wait for approval, even Alice's own: open a booking's menu as Alice to approve it. Bob can book but can't approve,
-neither in his menu nor through the API (403). Open the page twice, once as each user, and watch one window follow the
-other's changes.
+neither in his menu nor through the API (403). Sign in as each user in a different browser (or a private window: one
+browser keeps one session), and watch one window follow the other's changes.
 
 The data stays in the `engine-data` volume across `docker compose down` and `up`. Each start finds what the setup made
 before, so nothing is made twice. `docker compose down -v` starts afresh.
@@ -73,7 +73,7 @@ The app reads `src/main/resources/application.yaml`, and the environment overrid
 | `EXAMPLE_ENGINE_URL` | `http://localhost:8083` | the engine as the app reaches it (compose: `http://engine:8080`) |
 | `EXAMPLE_ENGINE_PUBLIC_URL` | `http://localhost:8083` | the engine as the browser reaches it: the timeline's `api-base` |
 | `EXAMPLE_WEBHOOK_URL` | `http://localhost:8082/webhooks/open-scheduler` | the receiver as the engine reaches it |
-| `EXAMPLE_KEY_FILE` | (none: a new key at each start) | a PKCS#8 PEM file with the RSA key that signs the tokens |
+| `EXAMPLE_KEY_FILE` | (none: a new key at each start) | a PKCS#8 PEM file with the RSA key (2048 bits or more) that signs the tokens |
 | `EXAMPLE_ALICE_PASSWORD`, `EXAMPLE_BOB_PASSWORD` | the demo values | |
 | `SERVER_ADDRESS` | `127.0.0.1` | the image sets `0.0.0.0` for its network |
 
@@ -111,7 +111,9 @@ All of it is in `src/main/java/com/example/scheduler/`:
 ## In production
 
 - **Keep the signing key** in a file that every instance reads (`EXAMPLE_KEY_FILE`), so tokens survive a restart and
-  any instance's tokens check. Rotate it by publishing the new key in the JWKS before you sign with it.
+  any instance's tokens check. Make one with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out
+  key.pem`. This app's JWKS holds one key, so a new file ends the old key's tokens, which the page then replaces. To
+  rotate without that, publish the new key in the JWKS beside the old one before you sign with it.
 - **Serve the JWKS over https** and drop `OPEN_SCHEDULER_JWT_JWKS_ALLOW_HTTP`. Give the engine the app's real
   public URL as its issuer.
 - **Use real users:** your own user store or identity provider. The engine only needs what a token says.
@@ -119,8 +121,8 @@ All of it is in `src/main/java/com/example/scheduler/`:
   it at start would leave the others checking an old one.
 - **Know the timings:**
   - A token keeps working until it expires, up to 5 minutes after its user signs out.
-  - The engine retries a failed delivery after 5 seconds, then after 5 minutes, whatever `Retry-After` says. An event
-    sent while the app restarts can show up minutes late.
+  - The engine retries a failed delivery after 5 seconds, then after 5 minutes. A later `Retry-After` delays a retry,
+    but an earlier one doesn't bring it forward, so an event sent while the app restarts can show up minutes late.
 - **Point the webhook** at an address the engine reaches, and allow private networks in the engine only if that
   address is one.
 

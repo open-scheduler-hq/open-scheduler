@@ -12,7 +12,7 @@ bookings may do, how to put the elements on a page, and how plugins add to them.
 > - events with live updates and webhooks;
 > - plugins, exports and templates;
 > - the elements in English and German, on phones, in light and dark, and in React;
-> - service mode, with examples in Django, Flask and Spring Boot.
+> - embedding in Django and Flask, and service mode, with a Spring Boot example.
 >
 > Nothing is on PyPI or npm yet, so install from a checkout of this repository. Names and APIs may still change
 > before 0.1.0.

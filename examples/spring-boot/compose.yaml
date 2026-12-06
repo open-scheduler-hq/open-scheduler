@@ -43,6 +43,9 @@ services:
       EXAMPLE_ENGINE_URL: http://engine:8080
       EXAMPLE_ENGINE_PUBLIC_URL: http://localhost:${ENGINE_PORT:-8083}
       EXAMPLE_WEBHOOK_URL: http://app:8082/webhooks/open-scheduler
+      # The demo passwords unless these are set: EXAMPLE_ALICE_PASSWORD=… docker compose up
+      EXAMPLE_ALICE_PASSWORD: ${EXAMPLE_ALICE_PASSWORD:-alice-demo-password}
+      EXAMPLE_BOB_PASSWORD: ${EXAMPLE_BOB_PASSWORD:-bob-demo-password}
     ports:
       - 127.0.0.1:${APP_PORT:-8082}:8082
     depends_on:

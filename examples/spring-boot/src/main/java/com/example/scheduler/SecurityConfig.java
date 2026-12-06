@@ -1,7 +1,9 @@
 package com.example.scheduler;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -14,7 +16,11 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 /**
  * Spring Security: its own form login with the two demo users (decision 4). Open to anyone: the health check, the
@@ -44,12 +50,26 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+        // What the page's script asks for is never where signing in leads, and asking signed out makes no session:
+        // only a page asked for signed out is remembered.
+        HttpSessionRequestCache pages = new HttpSessionRequestCache();
+        pages.setRequestMatcher(new AndRequestMatcher(
+                paths.matcher(HttpMethod.GET, "/**"),
+                new NegatedRequestMatcher(new OrRequestMatcher(
+                        paths.matcher("/token"),
+                        paths.matcher("/events"),
+                        paths.matcher("/favicon.ico"),
+                        paths.matcher("/error")))));
         http.authorizeHttpRequests(requests -> requests
+                        // An error page shows the status of what failed: a 405 on the receiver stays a 405.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR)
+                        .permitAll()
                         .requestMatchers("/healthz", "/.well-known/jwks.json", WEBHOOK_PATH)
                         .permitAll()
                         .anyRequest()
                         .authenticated())
                 .formLogin(Customizer.withDefaults())
+                .requestCache(cache -> cache.requestCache(pages))
                 .csrf(csrf -> csrf.ignoringRequestMatchers(paths.matcher(WEBHOOK_PATH)))
                 .exceptionHandling(errors -> {
                     // The page's script asks for these: 401, not a redirect that fetch follows to the login page.

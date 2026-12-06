@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,6 +23,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
 /** {@code GET /token} for the signed-in user, and the JWKS, through the app's own login (decision 4). */
@@ -58,6 +62,34 @@ class TokenControllerTest {
     @Test
     void signedOutTokenAnswers401NotTheLoginPage() throws Exception {
         mvc.perform(get("/token")).andExpect(status().isUnauthorized());
+    }
+
+    MockHttpServletRequestBuilder signInWith(MockHttpSession session) {
+        return post("/login")
+                .session(session)
+                .param("username", "alice")
+                .param("password", "alice-demo-password")
+                .with(csrf());
+    }
+
+    @Test
+    void aSignedOutFetchMakesNoSessionAndSigningInLaterLeadsToThePageNotToIt() throws Exception {
+        for (String path : new String[] {"/token", "/events"}) {
+            var answer = mvc.perform(get(path)).andExpect(status().isUnauthorized()).andReturn();
+            assertThat(answer.getRequest().getSession(false)).as(path).isNull();
+            assertThat(answer.getResponse().getHeader("Set-Cookie")).as(path).isNull();
+            // The page's script asked for it after the session ended; the user then signs in again.
+            MockHttpSession session = new MockHttpSession();
+            mvc.perform(get(path).session(session)).andExpect(status().isUnauthorized());
+            mvc.perform(signInWith(session)).andExpect(redirectedUrl("/"));
+        }
+    }
+
+    @Test
+    void aPageAskedForSignedOutIsWhereSigningInLeads() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mvc.perform(get("/?day=2026-12-07").session(session)).andExpect(status().isFound());
+        mvc.perform(signInWith(session)).andExpect(redirectedUrl("http://localhost/?day=2026-12-07&continue"));
     }
 
     @Test

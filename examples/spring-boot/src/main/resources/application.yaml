@@ -5,6 +5,8 @@ server:
   address: 127.0.0.1
   servlet:
     session:
+      # In its cookie only, never in a URL.
+      tracking-modes: cookie
       cookie:
         same-site: lax
   compression:

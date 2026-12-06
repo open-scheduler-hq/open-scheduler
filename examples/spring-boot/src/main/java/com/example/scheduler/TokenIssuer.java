@@ -115,14 +115,25 @@ public class TokenIssuer {
         return new RSAKey.Builder((RSAPublicKey) pair.getPublic()).privateKey(pair.getPrivate()).build();
     }
 
-    /** A PKCS#8 PEM file ({@code -----BEGIN PRIVATE KEY-----}) holding an RSA key. */
+    /** The smallest RSA key the engine accepts tokens from. */
+    static final int MIN_BITS = 2048;
+
+    /** A PKCS#8 PEM file ({@code -----BEGIN PRIVATE KEY-----}) holding an RSA key of at least {@link #MIN_BITS}. */
     private static RSAKey readKey(Path file) throws IOException, GeneralSecurityException {
         String pem = Files.readString(file);
+        if (!pem.contains("-----BEGIN PRIVATE KEY-----")) {
+            throw new IllegalArgumentException(file + " holds no PKCS#8 private key (-----BEGIN PRIVATE KEY-----);"
+                    + " make one with: openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out key.pem");
+        }
         String body = pem.replaceAll("-----(BEGIN|END) PRIVATE KEY-----", "").replaceAll("\\s", "");
         var factory = KeyFactory.getInstance("RSA");
         var encoded = new PKCS8EncodedKeySpec(Base64.getDecoder().decode(body));
         var privateKey = (RSAPrivateCrtKey) factory.generatePrivate(encoded);
         BigInteger modulus = privateKey.getModulus();
+        if (modulus.bitLength() < MIN_BITS) {
+            throw new IllegalArgumentException(file + " holds a key of " + modulus.bitLength() + " bits; the engine"
+                    + " accepts tokens signed with " + MIN_BITS + " bits or more");
+        }
         var publicSpec = new RSAPublicKeySpec(modulus, privateKey.getPublicExponent());
         var publicKey = (RSAPublicKey) factory.generatePublic(publicSpec);
         return new RSAKey.Builder(publicKey).privateKey(privateKey).build();
