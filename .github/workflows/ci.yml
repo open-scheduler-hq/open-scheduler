@@ -1,6 +1,6 @@
 # Every push and pull request (spec §9): Python on the oldest and the newest supported versions, on SQLite and on
-# PostgreSQL; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's image and UI-only mode (M6 spec
-# §4.3); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in a comment.
+# PostgreSQL; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's
+# image and UI-only mode (M6 spec §4.3); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in a comment.
 name: CI
 
 on:
@@ -104,6 +104,26 @@ jobs:
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres
+
+  examples:
+    # No matrix: a matrix's Python would override each example's .python-version (3.14; Django 5.2 stops there).
+    name: Examples · Django and Flask
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Django (examples/django)
+        working-directory: examples/django
+        run: uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
+      - name: Flask (examples/flask)
+        working-directory: examples/flask
+        run: uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
 
   js:
     name: TypeScript · Node 24

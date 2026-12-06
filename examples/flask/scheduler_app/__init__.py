@@ -24,7 +24,7 @@ from scheduler_app.hooks import FlaskHooks, signed_in
 from scheduler_app.mount import mount_asgi
 from scheduler_app.users import check_password, session_auth
 
-__all__ = ["BUNDLE", "ELEMENTS_DIR", "EXAMPLE_DIR", "PREFIX", "create_app", "database_url"]
+__all__ = ["BUNDLE", "ELEMENTS_DIR", "EXAMPLE_DIR", "PREFIX", "create_app", "example_database_url"]
 
 EXAMPLE_DIR: Final = Path(__file__).resolve().parent.parent
 ELEMENTS_DIR: Final = EXAMPLE_DIR.parents[1] / "js" / "elements" / "dist" / "standalone"
@@ -32,7 +32,7 @@ BUNDLE: Final = "os-elements.js"
 PREFIX: Final = "/scheduler"
 
 
-def database_url() -> str:
+def example_database_url() -> str:
     """The SQLite file of the app's tables and Open Scheduler's: `EXAMPLE_DB`, or `db.sqlite3` in this folder."""
     return f"sqlite:///{Path(os.environ.get('EXAMPLE_DB') or EXAMPLE_DIR / 'db.sqlite3')}"
 
@@ -57,7 +57,7 @@ def create_app(
         "Lax"  # with the API's JSON-only bodies, what keeps other sites from booking
     )
     app.config["SESSION_COOKIE_SECURE"] = not app.debug
-    url = database_url or globals()["database_url"]()
+    url = database_url or example_database_url()
     app.config[DATABASE_URL] = url
     engine = create_engine(url)  # the app's own, for its `users` table
     hooks = FlaskHooks(app, engine)

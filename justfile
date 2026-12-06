@@ -8,6 +8,8 @@ default:
 setup:
     cd python && uv sync
     cd examples/fastapi && uv sync
+    cd examples/django && uv sync
+    cd examples/flask && uv sync
     cd js && pnpm install
     cd js/e2e && pnpm exec playwright install chromium
 
@@ -15,12 +17,16 @@ setup:
 lint:
     cd python && uv run ruff check . ../deploy ../scripts && uv run ruff format --check . ../deploy ../scripts && uv run pyright
     cd examples/fastapi && uv run ruff check . && uv run ruff format --check . && uv run pyright
+    cd examples/django && uv run ruff check . && uv run ruff format --check . && uv run pyright
+    cd examples/flask && uv run ruff check . && uv run ruff format --check . && uv run pyright
     cd js && pnpm lint && pnpm typecheck
 
 # Apply formatting and safe lint fixes.
 fmt:
     cd python && uv run ruff format . ../deploy ../scripts && uv run ruff check --fix . ../deploy ../scripts
     cd examples/fastapi && uv run ruff format . && uv run ruff check --fix .
+    cd examples/django && uv run ruff format . && uv run ruff check --fix .
+    cd examples/flask && uv run ruff format . && uv run ruff check --fix .
     cd js && pnpm format
 
 # Run the Python tests on SQLite (library and demo host) and the JS unit tests, the time-zone ones under four
@@ -28,6 +34,8 @@ fmt:
 test:
     cd python && uv run pytest
     cd examples/fastapi && uv run pytest
+    cd examples/django && uv run pytest
+    cd examples/flask && uv run pytest
     cd js && pnpm test && pnpm -C core test:zones
 
 # Run the Python tests on SQLite and on a throwaway PostgreSQL container.

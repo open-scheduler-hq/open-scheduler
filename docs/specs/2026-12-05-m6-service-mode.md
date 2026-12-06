@@ -705,3 +705,13 @@ New problem codes, with English and German texts: `user.not_found`, `identity.ke
     ones refused; Kubernetes' service-link variables are skipped; CORS origins are normalized; a public URL's path may
     not be `/v1`. `create_server` also takes `hooks` (or a factory given the engine's database), `keys` and
     `plugins`.
+16. **Amended with the part C plan** (`docs/plans/2026-12-06-m6c-django-flask.md`): the spike found streams reach the
+    browser unbuffered through a2wsgi and waitress, so Flask keeps waitress and live mode. a2wsgi 1.10 never ends a
+    stream whose browser went away, so Flask mounts the API with the example's `mount_asgi`, which cancels a
+    response's task when the server closes or drops it before its end; waitress keeps reading busy connections
+    (`channel_request_lookahead`), so a closed tab frees its thread at the stream's next ping. Django's dispatcher
+    (`scheduler_site/site.py`, which `asgi.py` builds) also answers the lifespan, starting the worker and calling
+    `hub.close()` at the end; since uvicorn waits for open connections first, both examples' `serve` end open streams
+    (`restart`) before they stop. Flask's session holds an HMAC of the user's password hash, so a new password signs
+    the other sessions out, as in Django. `DJANGO_DEBUG` and `FLASK_DEBUG` give cookies that work over plain http.
+    The examples' tests run on SQLite only; the library's own tests cover PostgreSQL.

@@ -321,3 +321,58 @@ def test_the_guide_tells_engine_operators_what_the_m6_spec_asks_it_to() -> None:
         "`read_settings(environ, own_hooks=True)`",  # the M6 part B review: own hooks need no JWT variables
     ):
         assert words in engine, words
+
+
+EXCERPT_BLOCK = re.compile(r"^```py\n(.*?)^```", re.DOTALL | re.MULTILINE)
+EXAMPLE_PACKAGES = (
+    GUIDE.parents[1] / "examples" / "django" / "scheduler_site",
+    GUIDE.parents[1] / "examples" / "flask" / "scheduler_app",
+)
+
+
+def _without_line_end_spaces(text: str) -> str:
+    return "\n".join(line.rstrip() for line in text.splitlines())
+
+
+def _django_and_flask(guide: str) -> str:
+    return guide[guide.index("## 19. Django and Flask") : guide.index("## The REST API")]
+
+
+def test_the_guide_tells_django_and_flask_hosts_what_the_m6_spec_asks_it_to() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "come later" not in guide[: guide.index("## 2. Call it without HTTP")]  # section 1 points to section 19
+    section = _django_and_flask(guide)
+    for words in (
+        "`examples/django`",  # M6 spec §5
+        "`examples/flask`",  # §6
+        "`root_path`",  # §5: the URLs the API makes hold the mount
+        "`close_old_connections()`",  # §5: Django's connections in the hooks' threads
+        "`django.contrib.auth.get_user`",  # §5: a changed password signs the session out
+        "`django:superusers`",  # §5: superusers are owners; a real group of that name gives nothing
+        "`DispatcherMiddleware`",  # §6
+        "`mount_asgi`",  # part C plan, decision 1: a2wsgi never ends a stream whose browser went away
+        "an HMAC of the user's password hash",  # decision 5
+        "`SameSite=Lax`",  # CLAUDE.md §4.9 with the API's JSON-only bodies
+        "`DJANGO_DEBUG=1`",  # decision 3
+        "`FLASK_DEBUG=1`",  # decision 6
+        "one of waitress's threads",  # decision 1: one thread per open timeline
+        "`uv run serve --trusted-proxy",  # decision 6
+        "`uv run serve --forwarded-allow-ips",  # decision 2
+        "`hub.close()`",  # decision 2: a stop ends the streams first
+        "`SECRET_KEY_FALLBACKS`",  # the sessions outlive a new key
+    ):
+        assert words in section, words
+
+
+def test_the_guide_s_django_and_flask_excerpts_are_the_examples_own_code() -> None:
+    """Section 19's ```py blocks are excerpts, not run here: each must stand, line for line, in the examples' tested
+    code (part C plan, decision 12)."""
+    blocks = EXCERPT_BLOCK.findall(_django_and_flask(GUIDE.read_text(encoding="utf-8")))
+    assert len(blocks) >= 4
+    code = "\n".join(
+        _without_line_end_spaces(path.read_text(encoding="utf-8"))
+        for package in EXAMPLE_PACKAGES
+        for path in sorted(package.rglob("*.py"))
+    )
+    for block in blocks:
+        assert _without_line_end_spaces(block).strip("\n") in code, block

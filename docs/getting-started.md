@@ -86,7 +86,7 @@ app.mount("/scheduler", create_app("sqlite:///scheduler.db", MyHooks()))
 ```
 
 The API is now at `/scheduler/v1/…`, for example `GET /scheduler/v1/workspaces`. Starlette mounts it the same way;
-examples for Django (ASGI routing) and Flask (an adapter) come later.
+Django and Flask mount it too, with their own login (section 19).
 
 Tenants are kept apart: every query on the library's tables is filtered by the tenant your hook returns, and another
 tenant's records answer 404, as if they didn't exist.
@@ -2679,6 +2679,119 @@ with TestClient(engine_app) as engine_client:
 then no `JWT_*`, `TENANT`, `ROLE_MAP` or `KNOWN_USERS*` variable is needed, and one that's set is refused rather than
 ignored. `keys=` takes a key ring of your own, with settings read by `read_settings(environ, own_keys=True)`, which
 then need no key variable; `plugins=` adds plugin objects.
+
+## 19. Django and Flask
+
+Django and Flask apps mount the API as they mount anything else, and their own login signs people in to it: the hooks
+read the app's session cookie. Two whole examples show how, with their tests: [`examples/django`](../examples/django/README.md)
+(Django 5.2 under uvicorn) and [`examples/flask`](../examples/flask/README.md) (Flask 3 under waitress). `just django`
+and `just flask` run them on http://127.0.0.1:8000. Each keeps its own tables and Open Scheduler's in one SQLite file;
+ours keep their prefix and their own migration history. The code below is quoted from them.
+
+### Django
+
+**Mounting.** uvicorn serves one ASGI app (`scheduler_site/site.py`): a dispatcher of a few lines in front of Django's
+ASGI handler and Open Scheduler's API, where `PREFIX` is `"/scheduler"`:
+
+```py
+        root: str = scope.get("root_path", "")
+        path: str = scope["path"]
+        route = path[len(root) :] if root and path.startswith(root) else path
+        if route == PREFIX or route.startswith(f"{PREFIX}/"):
+            await self.api({**scope, "root_path": root + PREFIX}, receive, send)
+        elif route.startswith("/elements/"):
+            await self.elements(scope, receive, send)
+        else:
+            await self.django(scope, receive, send)
+```
+
+The API gets `root_path` grown by `/scheduler`, as Starlette's `Mount` does, so the URLs it makes (a calendar feed's)
+hold the mount. The dispatcher also answers the lifespan, which Django's handler refuses: at the start it starts Open
+Scheduler's worker, and at the end it calls `hub.close()`, so that open live streams end with `restart` and browsers
+reconnect to the next server. uvicorn waits for open connections before the lifespan's end, so the example's `serve`
+calls `hub.close()` first when it stops. `manage.py runserver` doesn't serve the API: use `uv run serve` (or
+`uvicorn scheduler_site.asgi:application`).
+
+**The hooks** (`scheduler_site/hooks.py`) hand Django's session cookie to `django.contrib.auth.get_user`, as Django's
+own request handling does, so a changed password, or a user deactivated or deleted, signs the session out at the next
+request:
+
+```py
+        key = request.cookies.get(settings.SESSION_COOKIE_NAME)
+        if not key:
+            return None
+        django_request = HttpRequest()
+        django_request.COOKIES = dict(request.cookies)
+        django_request.session = _session_store()(key)
+        with _connections():
+            user = get_user(django_request)
+            return _as_user(cast("AbstractUser", user)) if user.is_authenticated else None
+```
+
+The hooks run in a threadpool, outside Django's request cycle, so `_connections()` calls `close_old_connections()`
+before and after, as Django does around each request. `_session_store()` is the session engine's store with a
+`cycle_key` that does nothing: for a session made before the secret key changed (`SECRET_KEY_FALLBACKS`), `get_user`
+would give the session a new key, but a hook can't send the browser a cookie; the next page Django serves renews it.
+Superusers get the group `django:superusers`, which `RoleMap({"django:superusers": "owner", "*": "member"})` makes the
+tenant's owners; a Django group of that name is dropped, so it gives nothing. `get_user` and `get_users` read Django's
+active users, for calendar feeds and for people's names in lists.
+
+**Plain http and proxies.** Outside debug, the session and CSRF cookies are `Secure`: set `DJANGO_DEBUG=1` to try the
+example over `http://127.0.0.1` (Chrome keeps such cookies there anyway, but not every browser or HTTP client does).
+Behind a proxy, start `uv run serve --forwarded-allow-ips <the proxy's address>` and set `DJANGO_ALLOWED_HOSTS` and
+`DJANGO_CSRF_TRUSTED_ORIGINS`; add `--root-path` if the proxy serves the site under a path.
+
+### Flask
+
+**Mounting.** A WSGI app can't run an ASGI app by itself: a2wsgi's adapter runs it, and werkzeug's
+`DispatcherMiddleware` sends `/scheduler` to it (`scheduler_app/__init__.py`):
+
+```py
+    engine = create_engine(url)  # the app's own, for its `users` table
+    hooks = FlaskHooks(app, engine)
+    api = create_scheduler_api(url, hooks, run_jobs=run_jobs)
+    app.extensions.update(open_scheduler=api, example_users=engine, example_hooks=hooks)
+    register_commands(app)
+    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {PREFIX: mount_asgi(api)})  # pyright: ignore[reportAttributeAccessIssue]
+```
+
+`DispatcherMiddleware` sets `SCRIPT_NAME`, which a2wsgi passes on as `root_path`, so the URLs the API makes hold the
+mount. WSGI has no startup event: with `run_jobs`, Open Scheduler's worker starts at the API's first request.
+
+**`mount_asgi`** (`scheduler_app/mount.py`) is a2wsgi's `ASGIMiddleware` and one thing it lacks. When a browser goes
+away, the server closes the response; a2wsgi 1.10 then leaves the API's task waiting to send, so a live stream would
+never end: it would stay in the hub, and keep its thread, for good. `mount_asgi` cancels the task when a response is
+closed, or dropped, before its end; a response that ended is left alone.
+
+**The hooks** (`scheduler_app/hooks.py`) open Flask's session cookie with the app's own session interface, so its key,
+salt and lifetime apply:
+
+```py
+        cookie = request.headers.get("cookie")
+        if not cookie:
+            return None
+        session = self.app.session_interface.open_session(self.app, flask.Request({"HTTP_COOKIE": cookie}))
+        row = signed_in(self.app, self.engine, session) if session is not None else None
+        return as_user(row) if row is not None else None
+```
+
+Flask's session is a signed cookie, with no record on the server to end. So at login the example keeps the username
+and an HMAC of the user's password hash in the session, and `signed_in` accepts the session only while that matches an
+active user's: a new password, or a user deactivated or deleted, signs it out at the next request, as in Django. With
+`SECRET_KEY_FALLBACKS` (Flask 3.1), sessions made with an old key stay signed in. The example's admins get the group
+`flask:admins`, owners through `RoleMap`. The login and logout forms carry a CSRF token kept in the session.
+
+**One thread per open timeline.** Under WSGI a request holds a thread until it ends, and a live stream lasts up to 15
+minutes: each open timeline holds one of waitress's threads. The example's `serve` starts 32 (`--threads`); with more
+open timelines than that, new pages wait. Waitress keeps reading a busy connection (`channel_request_lookahead`), so a
+closed tab is seen at once and frees its thread at its stream's next ping, within 15 seconds. A stop (Ctrl+C or
+SIGTERM) ends the open streams first, with `restart`. Set `FLASK_DEBUG=1` over plain http (the session cookie is
+otherwise `Secure`), and behind a proxy start `uv run serve --trusted-proxy <the proxy's address>`, adding
+`--url-prefix` if it serves the site under a path.
+
+**Cookies, in both.** The session cookie is HTTP-only and `SameSite=Lax`, and the API takes JSON bodies only: that is
+what keeps other sites from booking in a user's name (section 1). The pages call the API on the same origin, so the
+cookie signs their requests, with no token in the page.
 
 ## The REST API
 
