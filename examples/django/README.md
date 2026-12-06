@@ -36,8 +36,9 @@ admin is at http://127.0.0.1:8000/admin/; make someone a superuser there and the
 keep them from `http://localhost` and `http://127.0.0.1` too, but other browsers and HTTP clients may not, and then the
 login fails with "CSRF verification failed". Leave it off in production, where the site is served over https.
 
-**`manage.py runserver` doesn't serve Open Scheduler's API**: it is Django's own server. Use `uv run serve` (or
-`uvicorn scheduler_site.asgi:application`).
+**`manage.py runserver` doesn't serve Open Scheduler's API**: it is Django's own server. Use `uv run serve`. Plain
+`uvicorn scheduler_site.asgi:application` serves it too, but at a stop it waits for open timelines' live streams, for
+up to 15 minutes; `serve` ends them first.
 
 ## Settings
 
@@ -81,7 +82,8 @@ All from environment variables (`scheduler_site/settings.py`):
   host, and calendar feeds get the right address. If the proxy serves the site under a path, also give uvicorn
   `--root-path`.
 - **Static files:** here Django serves the admin's CSS itself (`ASGIStaticFilesHandler`). In production, run
-  `manage.py collectstatic` and let the proxy serve them.
+  `manage.py collectstatic` and let the proxy serve them at `/static/`: Django's links to them (from `STATIC_URL`)
+  don't carry a `--root-path`.
 - **PostgreSQL:** set Django's `DATABASES` and give Open Scheduler the same database's URL
   (`postgresql+psycopg://…`, with `open-scheduler[postgres]`); its tables keep their prefix and their own migration
   history, beside Django's.
@@ -94,3 +96,4 @@ uv run ruff check . && uv run ruff format --check . && uv run pyright
 ```
 
 The tests sign in through Django's own login, over https as in production.
+The page's script runs in a real browser in the repository's end-to-end tests: `just e2e-examples` from the root.

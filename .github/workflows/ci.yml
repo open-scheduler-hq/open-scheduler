@@ -1,6 +1,7 @@
 # Every push and pull request (spec §9): Python on the oldest and the newest supported versions, on SQLite and on
 # PostgreSQL; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's
-# image and UI-only mode (M6 spec §4.3); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in a comment.
+# image, UI-only mode (M6 spec §4.3) and the Django and Flask examples' pages; and the drift checks. Actions are pinned
+# to commit SHAs, with the release they belong to in a comment.
 name: CI
 
 on:
@@ -226,7 +227,7 @@ jobs:
         run: bash deploy/engine/smoke.sh open-scheduler-engine:ci
 
   ui-only:
-    name: UI only · plain HTML against the engine
+    name: Pages · plain HTML against the engine, Django and Flask
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -256,13 +257,19 @@ jobs:
       - name: Playwright against the engine (examples/plain-html)
         working-directory: js/e2e
         run: pnpm exec playwright test -c playwright.ui-only.config.ts
-      - name: Keep the report and the traces
+      - name: Playwright against the Django and Flask examples' pages
+        # After the step above even when it fails, so that one run reports on both.
+        if: ${{ !cancelled() }}
+        working-directory: js/e2e
+        run: pnpm exec playwright test -c playwright.examples.config.ts
+      - name: Keep the reports and the traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-ui-only
+          name: playwright-report-pages
           path: |
             js/e2e/playwright-report-ui-only
+            js/e2e/playwright-report-examples
             js/e2e/test-results
           retention-days: 7
 

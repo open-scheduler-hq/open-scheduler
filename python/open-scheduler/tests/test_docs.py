@@ -351,6 +351,8 @@ def test_the_guide_tells_django_and_flask_hosts_what_the_m6_spec_asks_it_to() ->
         "`django:superusers`",  # §5: superusers are owners; a real group of that name gives nothing
         "`DispatcherMiddleware`",  # §6
         "`mount_asgi`",  # part C plan, decision 1: a2wsgi never ends a stream whose browser went away
+        "its task would wait, for good",  # what a2wsgi alone leaks: the stream and its task, not the thread
+        "plain `uvicorn scheduler_site.asgi:application` would wait for them",  # serve ends the streams first
         "an HMAC of the user's password hash",  # decision 5
         "`SameSite=Lax`",  # CLAUDE.md §4.9 with the API's JSON-only bodies
         "`DJANGO_DEBUG=1`",  # decision 3

@@ -11,7 +11,7 @@ import os
 import secrets
 from pathlib import Path
 from typing import Final
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from flask import Flask, abort, redirect, render_template, request, send_from_directory, session, url_for
 from open_scheduler.api import create_app as create_scheduler_api
@@ -122,8 +122,16 @@ def _check_csrf() -> None:
 
 
 def _local(target: str | None) -> str:
-    """`next`, if it is a path of this site; the page otherwise, so a link can't send a user elsewhere."""
-    if target and target.startswith("/") and not target.startswith(("//", "/\\")):
+    """`next`, if it is a path of this site; the page otherwise, so a link can't send a user elsewhere. Browsers drop
+    tabs and line breaks from a URL and read a backslash as a slash (`/<tab>/evil.example` is `//evil.example`), so
+    only a path of printable ASCII without backslashes, as the page makes them, is taken."""
+    if (
+        target
+        and target.startswith("/")
+        and not target.startswith("//")
+        and all("!" <= char <= "~" and char != "\\" for char in target)
+        and not urlsplit(target).netloc
+    ):
         return target
     return url_for("index")
 

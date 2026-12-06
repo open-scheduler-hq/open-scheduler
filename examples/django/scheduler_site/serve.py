@@ -1,13 +1,14 @@
 """`uv run serve`: the site under uvicorn, on http://127.0.0.1:8000 by default (part C plan, decisions 2 and 3).
 
 Over plain http, set `DJANGO_DEBUG=1`: Django's cookies are otherwise `Secure`, and a browser that keeps those only
-over https fails the login. Behind a
-proxy, name the proxy's addresses with `--forwarded-allow-ips`: uvicorn then takes the scheme and the client's address
-from `X-Forwarded-Proto` and `X-Forwarded-For`, for Django and for Open Scheduler's URLs (the proxy passes the `Host`
-header on). `manage.py runserver` doesn't serve Open Scheduler's API: it is Django's own server.
+over https fails the login. Behind a proxy, name the proxy's addresses with `--forwarded-allow-ips`: uvicorn then
+takes the scheme and the client's address from `X-Forwarded-Proto` and `X-Forwarded-For`, for Django and for Open
+Scheduler's URLs (the proxy passes the `Host` header on). `manage.py runserver` doesn't serve Open Scheduler's API: it
+is Django's own server.
 """
 
 import argparse
+import contextlib
 import socket
 import sys
 from collections.abc import Sequence
@@ -72,7 +73,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         forwarded_allow_ips=args.forwarded_allow_ips,
         root_path=args.root_path,
     )
-    server.run()
+    # uvicorn stops gracefully, then raises Ctrl+C again for its caller, which `uvicorn.run` swallows too.
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
     return 0
 
 

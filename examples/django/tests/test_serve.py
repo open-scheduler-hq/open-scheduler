@@ -123,3 +123,17 @@ def test_under_a_proxy_s_path_the_feed_url_holds_it(site: SchedulerSite, bob: Dj
     finally:
         server.should_exit = True
         thread.join(10)
+
+
+def test_ctrl_c_stops_serve_quietly(monkeypatch: pytest.MonkeyPatch, elements_dir: Path) -> None:
+    """uvicorn stops gracefully, then raises the signal again (KeyboardInterrupt for Ctrl+C), as `uvicorn.run` expects
+    to swallow: `main` does the same, so a stop ends with 0 and no traceback."""
+
+    class Stopped:
+        def run(self) -> None:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(serve, "ELEMENTS_DIR", elements_dir)
+    monkeypatch.setattr(serve, "build_site", lambda: object())
+    monkeypatch.setattr(serve, "make_server", lambda site, **options: Stopped())  # pyright: ignore[reportUnknownLambdaType]
+    assert serve.main([]) == 0

@@ -156,12 +156,36 @@ def test_signing_out_ends_the_api_s_session_too(client: FlaskClient) -> None:
     assert client.get("/scheduler/v1/me").status_code == 401
 
 
-@pytest.mark.parametrize("target", ["https://elsewhere.example.com/", "//elsewhere.example.com/", "javascript:x"])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://elsewhere.example.com/",
+        "//elsewhere.example.com/",
+        "javascript:x",
+        "/%09/elsewhere.example.com",  # a tab, which browsers and werkzeug drop: `//elsewhere...`
+        "/%0a/elsewhere.example.com",
+        "/%0d/elsewhere.example.com",
+        "/%5Celsewhere.example.com",  # a backslash, which browsers read as a slash
+        "%5C%5Celsewhere.example.com",
+        "/%E2%80%8B/elsewhere.example.com",
+        "///elsewhere.example.com",
+    ],
+)
 def test_the_login_goes_back_only_to_a_page_of_its_own(client: FlaskClient, target: str) -> None:
     token = csrf_of(client.get("/login").text)
     answer = client.post(f"/login?next={target}", data={"username": "bob", "password": "bob-password", "csrf": token})
     assert answer.status_code == 302
     assert answer.headers["Location"] == "/"
+
+
+@pytest.mark.parametrize("target", ["/", "/?view=week", "/outer/page#top"])
+def test_the_login_goes_back_to_the_page_it_came_from(client: FlaskClient, target: str) -> None:
+    token = csrf_of(client.get("/login").text)
+    answer = client.post(
+        "/login", query_string={"next": target}, data={"username": "bob", "password": "bob-password", "csrf": token}
+    )
+    assert answer.status_code == 302
+    assert answer.headers["Location"] == target
 
 
 def test_an_expired_session_is_401(app: Flask, client: FlaskClient) -> None:

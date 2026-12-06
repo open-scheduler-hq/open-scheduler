@@ -2709,8 +2709,8 @@ The API gets `root_path` grown by `/scheduler`, as Starlette's `Mount` does, so 
 hold the mount. The dispatcher also answers the lifespan, which Django's handler refuses: at the start it starts Open
 Scheduler's worker, and at the end it calls `hub.close()`, so that open live streams end with `restart` and browsers
 reconnect to the next server. uvicorn waits for open connections before the lifespan's end, so the example's `serve`
-calls `hub.close()` first when it stops. `manage.py runserver` doesn't serve the API: use `uv run serve` (or
-`uvicorn scheduler_site.asgi:application`).
+calls `hub.close()` first when it stops; plain `uvicorn scheduler_site.asgi:application` would wait for them, for up
+to 15 minutes. `manage.py runserver` doesn't serve the API: use `uv run serve`.
 
 **The hooks** (`scheduler_site/hooks.py`) hand Django's session cookie to `django.contrib.auth.get_user`, as Django's
 own request handling does, so a changed password, or a user deactivated or deleted, signs the session out at the next
@@ -2759,9 +2759,9 @@ Behind a proxy, start `uv run serve --forwarded-allow-ips <the proxy's address>`
 mount. WSGI has no startup event: with `run_jobs`, Open Scheduler's worker starts at the API's first request.
 
 **`mount_asgi`** (`scheduler_app/mount.py`) is a2wsgi's `ASGIMiddleware` and one thing it lacks. When a browser goes
-away, the server closes the response; a2wsgi 1.10 then leaves the API's task waiting to send, so a live stream would
-never end: it would stay in the hub, and keep its thread, for good. `mount_asgi` cancels the task when a response is
-closed, or dropped, before its end; a response that ended is left alone.
+away, the server closes the response and its thread is free again; but a2wsgi 1.10 leaves the API's task waiting to
+send, so the live stream would never end: it would stay in the hub, and its task would wait, for good. `mount_asgi`
+cancels the task when a response is closed, or dropped, before its end; a response that ended is left alone.
 
 **The hooks** (`scheduler_app/hooks.py`) open Flask's session cookie with the app's own session interface, so its key,
 salt and lifetime apply:

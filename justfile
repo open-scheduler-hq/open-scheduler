@@ -80,6 +80,11 @@ dev port="8000": build
 e2e-ui-only *ARGS: build
     cd js/e2e && pnpm exec playwright test -c playwright.ui-only.config.ts {{ARGS}}
 
+# Run the end-to-end tests of the Django and Flask examples' pages, in Chromium, each example on a free port and a fresh
+# database (js/e2e/playwright.examples.config.ts). `just e2e` leaves them out.
+e2e-examples *ARGS: build
+    cd js/e2e && pnpm exec playwright test -c playwright.examples.config.ts {{ARGS}}
+
 # Run the plain-HTML example (examples/plain-html) on http://localhost:8081 against `just engine`; start that first.
 # Its tokens come from deploy/engine/dev/'s key pair (not secure: a demo).
 plain-html port="8081": build

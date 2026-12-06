@@ -57,3 +57,28 @@ def test_under_an_outer_root_path_the_page_s_addresses_follow_it(client: TestCli
         text = outer.get("/outer/").text
     assert config_of(text) == {"apiBase": "/outer/scheduler", "loginUrl": "/outer/accounts/login/?next=/outer/"}
     assert 'src="/outer/elements/os-elements.js"' in text
+
+
+def test_under_an_outer_root_path_signing_in_and_out_stay_under_it(client: TestClient, bob: DjangoUser) -> None:
+    """Behind a proxy that serves the site under a path (`serve --root-path`): after the login (without `next`) and
+    after signing out, the browser goes to the page under that path, not to the proxy's root."""
+    with TestClient(client.app, base_url=ORIGIN, root_path="/outer") as outer:
+        page = outer.get("/outer/accounts/login/")
+        found = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.text)
+        assert found is not None
+        signed_in = outer.post(
+            "/outer/accounts/login/",
+            data={"username": "bob", "password": "bob-password", "csrfmiddlewaretoken": found[1]},
+            headers={"Referer": f"{ORIGIN}/outer/accounts/login/"},
+            follow_redirects=False,
+        )
+        assert signed_in.status_code == 302, signed_in.text
+        assert signed_in.headers["location"] == "/outer/"
+        signed_out = outer.post(
+            "/outer/accounts/logout/",
+            data={"csrfmiddlewaretoken": outer.cookies["csrftoken"]},
+            headers={"Referer": f"{ORIGIN}/outer/"},
+            follow_redirects=False,
+        )
+        assert signed_out.status_code == 302, signed_out.text
+        assert signed_out.headers["location"] == "/outer/"

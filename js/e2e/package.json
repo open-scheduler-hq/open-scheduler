@@ -6,6 +6,7 @@
   "scripts": {
     "e2e": "playwright test",
     "e2e:ui-only": "playwright test -c playwright.ui-only.config.ts",
+    "e2e:examples": "playwright test -c playwright.examples.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

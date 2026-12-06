@@ -36,6 +36,7 @@ node_modules/
 coverage/
 playwright-report/
 playwright-report-ui-only/
+playwright-report-examples/
 test-results/
 
 # Local databases and uploads

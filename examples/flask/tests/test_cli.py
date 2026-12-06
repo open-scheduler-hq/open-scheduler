@@ -9,11 +9,11 @@ from flask import Flask
 from flask.testing import FlaskClient
 from open_scheduler.hooks import User
 from open_scheduler.service import Scheduler
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import Engine, create_engine, inspect, select
 
 from scheduler_app import create_app
 from scheduler_app.hooks import TENANT_ID
-from scheduler_app.users import check_password
+from scheduler_app.users import USERS, check_password
 from tests.conftest import SECRET_KEY
 from tests.support import sign_in
 
@@ -36,6 +36,11 @@ def tables(app: Flask) -> set[str]:
         return set(inspect(engine).get_table_names())
     finally:
         engine.dispose()
+
+
+def admins(engine: Engine) -> dict[str, bool]:
+    with engine.connect() as connection:
+        return {row.username: row.is_admin for row in connection.execute(select(USERS.c.username, USERS.c.is_admin))}
 
 
 def workspaces(app: Flask) -> list[str]:
@@ -65,6 +70,7 @@ def test_seed_makes_two_users_and_a_workspace_and_prints_the_passwords(fresh: Fl
         assert check_password(engine, username, line.rsplit(" ", 1)[1]) is not None
     assert "made the admin alice" in said.output
     assert "made the user bob" in said.output
+    assert admins(engine) == {"alice": True, "bob": False}  # Alice is the tenant's owner, Bob a member
     assert 'made the workspace "Meeting rooms"' in said.output
     assert workspaces(fresh) == ["Meeting rooms"]
 

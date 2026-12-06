@@ -91,3 +91,5 @@ with threads for the live streams and a stop that ends them first.
 uv run pytest           # the hooks, the mount, the page, the commands and serve
 uv run ruff check . && uv run ruff format --check . && uv run pyright
 ```
+
+The page's script runs in a real browser in the repository's end-to-end tests: `just e2e-examples` from the root.

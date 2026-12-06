@@ -111,7 +111,8 @@ def test_a_tampered_session_is_401(client: TestClient, bob: DjangoUser) -> None:
     sign_in(client, "bob", "bob-password")
     key = client.cookies["sessionid"]
     client.cookies.clear()
-    assert client.get("/scheduler/v1/me", headers={"Cookie": f"sessionid={key[:-1]}x"}).status_code == 401
+    tampered = key[:-1] + ("a" if key[-1] != "a" else "b")  # always another key: a fixed letter is the last 1 in 36
+    assert client.get("/scheduler/v1/me", headers={"Cookie": f"sessionid={tampered}"}).status_code == 401
     assert client.get("/scheduler/v1/me", headers={"Cookie": f"sessionid={key}"}).status_code == 200
 
 

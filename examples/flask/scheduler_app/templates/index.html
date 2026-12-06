@@ -46,7 +46,8 @@
       message.hidden = false;
     }
 
-    // A 401 means the session ended (signed out elsewhere, a changed password): to the login page, once.
+    // A 401 from the timeline, or from the form as it loads, means the session ended (signed out elsewhere, a
+    // changed password): to the login page, once. A save refused so says "Please sign in again" in the form.
     let leaving = false;
     function signedOut() {
       if (leaving) return;
@@ -67,7 +68,8 @@
       document.getElementById('timeline').append(timeline);
     }
 
-    // A fresh form for each new booking: the timeline shows a saved one at once, through its live stream.
+    // A fresh form for each new booking, and after Close: the timeline shows a saved one at once, through its live
+    // stream.
     function showForm(workspace) {
       document.querySelector('os-booking-form')?.remove();
       const form = document.createElement('os-booking-form');
@@ -75,6 +77,7 @@
       form.setAttribute('workspace', workspace);
       form.addEventListener('os-error', onError);
       form.addEventListener('os-booking-saved', () => showForm(workspace));
+      form.addEventListener('os-close', () => showForm(workspace));
       const aside = document.getElementById('booking');
       aside.append(form);
       aside.hidden = false;
