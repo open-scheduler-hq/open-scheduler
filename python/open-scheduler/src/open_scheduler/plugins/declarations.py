@@ -49,6 +49,7 @@ __all__ = [
     "RenderedTexts",
     "RuleKind",
     "Template",
+    "notice_text_key",
 ]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9]{1,31}")
@@ -238,6 +239,12 @@ COMMON_VALUES: Final = ("actor", "workspace", "type", "start", "end", "comment")
 """The values every notice kind's texts may use (`{actor}`, …), filled in at delivery as the recipient may see them."""
 
 
+def notice_text_key(plugin: str, kind: str) -> str:
+    """Where the texts of `plugin`'s notice kind `kind` start in its messages: the kind's name, which starts with the
+    plugin's (`pings.booked`); for the built-in plugin's kinds, named as the core's events are, `notices.<kind>`."""
+    return kind if kind.startswith(f"{plugin}.") else f"{plugin}.{kind}"
+
+
 @dataclass(frozen=True)
 class NoticeDraft:
     """A notice a kind makes from an event (M7 spec §2.2): about the booking or series `subject_id`, for the
@@ -269,8 +276,8 @@ class NoticeKind:
     """A kind of notice (M7 spec §2.2): made by `make` from the events matching `events` (patterns as webhooks take
     them), at most one notice per event and kind. `email_default`: whether hosts should email it unless a user says
     otherwise. `values`: the names its texts may use beyond `COMMON_VALUES`, as its drafts fill them. Its texts are
-    `notice.<name>.title` and `notice.<name>.line.<n>` (n from 1) in the plugin's `messages()`, or the library's for
-    the built-in kinds, with `{value}` placeholders only."""
+    `<name>.title` and `<name>.line.<n>` (n from 1) in its plugin's `messages()` (`notice_text_key`), with `{value}`
+    placeholders only; a line whose values are missing or empty is left out."""
 
     name: str
     events: tuple[str, ...]

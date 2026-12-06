@@ -118,6 +118,13 @@ class Pings:
     def notification_channels(self) -> list[NotificationChannel]:
         return [NotificationChannel("pings.sms", self.delivered.append)]
 
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        return {
+            "en": {"pings.booked.title": "{actor} pinged you", "pings.booked.line.1": "Extra: {extra}"},
+            "de": {"pings.booked.title": "{actor} hat Sie angepingt"},
+        }
+
 
 @dataclass
 class Office:

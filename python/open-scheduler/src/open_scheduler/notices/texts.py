@@ -1,6 +1,151 @@
-"""The built-in notice kinds' texts (M7 spec §2.6), English and German."""
+"""Notice texts (M7 spec §2.6): the built-in kinds' English and German texts, and `render`, which fills any kind's
+texts for one recipient, in their language and time zone.
 
-from collections.abc import Mapping
+A kind's texts are a title and numbered lines under its key (`notice_text_key`): `<key>.title`, `<key>.line.1`, …,
+picked key by key for the locale with English as the fallback. Their `{name}` placeholders take the notice's values:
+the common ones (`COMMON_VALUES`) and the kind's own. `{start}` and `{end}` are the subject's times, written out in the
+recipient's zone with the server's date names (`date.*` in `i18n`). A line whose values are missing or empty is left
+out; a title's missing values are left empty. Startup refuses a kind without an English title, or with a placeholder
+its values don't offer (`check_texts`).
+"""
+
+import string
+from collections.abc import Collection, Mapping
+from datetime import datetime
 from typing import Final
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-MESSAGES: Final[Mapping[str, Mapping[str, str]]] = {"en": {}, "de": {}}
+from .. import i18n
+from ..plugins.declarations import COMMON_VALUES, RenderedTexts
+
+__all__ = ["MESSAGES", "check_texts", "placeholders", "render"]
+
+_LINES: Final = {
+    "en": ("When: {start} – {end}", "What: {type}", "By: {actor}", "Where: {workspace}", "Comment: {comment}"),
+    "de": ("Wann: {start} – {end}", "Was: {type}", "Von: {actor}", "Wo: {workspace}", "Kommentar: {comment}"),
+}
+
+_TITLES: Final = {
+    "en": {
+        "booking.requested": "A booking awaits your approval",
+        "booking.approved": "Your booking was approved",
+        "booking.declined": "Your booking was declined",
+        "booking.cancelled": "A booking was cancelled",
+        "booking.booked_for_you": "A booking was made for you",
+        "booking.changed": "A booking was changed",
+        "booking.deleted": "A booking was deleted",
+        "series.requested": "A repeating booking awaits your approval",
+        "series.approved": "Your repeating booking was approved",
+        "series.declined": "Your repeating booking was declined",
+        "series.cancelled": "A repeating booking was cancelled",
+        "series.booked_for_you": "A repeating booking was made for you",
+        "series.changed": "A repeating booking was changed",
+        "series.deleted": "A repeating booking was deleted",
+    },
+    "de": {
+        "booking.requested": "Eine Buchung wartet auf Ihre Genehmigung",
+        "booking.approved": "Ihre Buchung wurde genehmigt",
+        "booking.declined": "Ihre Buchung wurde abgelehnt",
+        "booking.cancelled": "Eine Buchung wurde storniert",
+        "booking.booked_for_you": "Für Sie wurde eine Buchung angelegt",
+        "booking.changed": "Eine Buchung wurde geändert",
+        "booking.deleted": "Eine Buchung wurde gelöscht",
+        "series.requested": "Eine Serienbuchung wartet auf Ihre Genehmigung",
+        "series.approved": "Ihre Serienbuchung wurde genehmigt",
+        "series.declined": "Ihre Serienbuchung wurde abgelehnt",
+        "series.cancelled": "Eine Serienbuchung wurde storniert",
+        "series.booked_for_you": "Für Sie wurde eine Serienbuchung angelegt",
+        "series.changed": "Eine Serienbuchung wurde geändert",
+        "series.deleted": "Eine Serienbuchung wurde gelöscht",
+    },
+}
+
+
+def _built_in() -> dict[str, dict[str, str]]:
+    messages: dict[str, dict[str, str]] = {}
+    for locale, titles in _TITLES.items():
+        texts = messages.setdefault(locale, {})
+        for kind, title in titles.items():
+            texts[f"notices.{kind}.title"] = title
+            for n, line in enumerate(_LINES[locale], 1):
+                texts[f"notices.{kind}.line.{n}"] = line
+    return messages
+
+
+MESSAGES: Final[Mapping[str, Mapping[str, str]]] = _built_in()
+"""The built-in plugin `notices`'s messages: its kinds' texts in English and German."""
+
+
+def placeholders(text: str) -> set[str]:
+    """The names of `text`'s `{name}` placeholders. Raises `ValueError` for a text `str.format` can't read."""
+    return {name for _, name, _, _ in string.Formatter().parse(text) if name is not None}
+
+
+def _date(when: datetime, zone: ZoneInfo, words: Mapping[str, str]) -> str:
+    local = when.astimezone(zone)
+    return words["date.format"].format(
+        weekday=words[f"date.weekday.{local.weekday()}"],
+        month=words[f"date.month.{local.month}"],
+        day=local.day,
+        year=local.year,
+        time=f"{local.hour:02}:{local.minute:02}",
+    )
+
+
+def _zone(time_zone: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(time_zone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def render(
+    key: str,
+    messages: Mapping[str, Mapping[str, str]],
+    values: Mapping[str, str],
+    when: tuple[datetime, datetime] | None,
+    locale: str,
+    time_zone: str,
+) -> RenderedTexts:
+    """The kind's texts under `key` in `messages` (a plugin's, by locale) for `locale` and `time_zone`, filled from
+    `values` and the subject's times `when`. An unknown locale falls back to English, an unknown zone to UTC."""
+    texts = i18n.pick(messages, locale)
+    filled = {name: value for name, value in values.items() if value}
+    if when is not None:
+        zone, words = _zone(time_zone), i18n.messages(locale)
+        filled["start"], filled["end"] = (_date(moment, zone, words) for moment in when)
+    title = string.Formatter().vformat(texts.get(f"{key}.title", ""), (), _Blank(filled))
+    numbered = sorted(
+        (int(name.rsplit(".", 1)[1]), text)
+        for name, text in texts.items()
+        if name.startswith(f"{key}.line.") and name.rsplit(".", 1)[1].isdigit()
+    )
+    lines = tuple(text.format_map(filled) for _, text in numbered if placeholders(text) <= filled.keys())
+    return RenderedTexts(title, lines)
+
+
+class _Blank(dict[str, str]):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def check_texts(
+    plugin: str, kind: str, key: str, messages: Mapping[str, Mapping[str, str]], values: Collection[str]
+) -> str | None:
+    """What is wrong with the texts of `plugin`'s notice kind `kind` under `key`, or None: an English title is
+    needed, and every placeholder must be one of the common values or the kind's own `values`."""
+    if f"{key}.title" not in messages.get("en", {}):
+        return f"its notice kind {kind!r} has no English title ({key}.title in its messages)"
+    allowed = {*COMMON_VALUES, *values}
+    for locale, texts in messages.items():
+        for name, text in texts.items():
+            if name != f"{key}.title" and not name.startswith(f"{key}.line."):
+                continue
+            try:
+                unknown = placeholders(text) - allowed
+            except ValueError:
+                return f"the text {name!r} in {locale!r} isn't one str.format can read"
+            if unknown:
+                shown = ", ".join(f"{{{u}}}" for u in sorted(unknown))
+                return f"the text {name!r} in {locale!r} uses {shown}, which the kind {kind!r} doesn't offer"
+    return None

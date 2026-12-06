@@ -52,6 +52,7 @@ from .declarations import (
     PluginRoutes,
     RuleKind,
     Template,
+    notice_text_key,
 )
 from .spec import PROJECT, BookingCheck, Finding, HookSpec
 
@@ -601,6 +602,18 @@ class Plugins:
             plugin: _checked_messages(plugin, value) for plugin, value in self._results("messages")
         }
         """Each active plugin's texts that has any: plugin → locale (lowercased) → key → ICU text (M4 spec §9.2)."""
+        for kind, plugin in self.notice_kind_plugins.items():
+            from ..notices.texts import check_texts  # the notices package imports this one
+
+            wrong = check_texts(
+                plugin,
+                kind,
+                notice_text_key(plugin, kind),
+                self.messages.get(plugin, {}),
+                self.notice_kinds[kind].values,
+            )
+            if wrong is not None:
+                raise PluginError(f"plugin {plugin!r}: {wrong} (M7 spec §2.6)")
 
         self.migrations: dict[str, Path] = {}
         for plugin, value in self._results("migrations"):

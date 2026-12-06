@@ -20,6 +20,7 @@ from open_scheduler.plugins import (
     hookimpl,
 )
 from open_scheduler.plugins import builtin as builtin_module
+from open_scheduler.plugins.declarations import notice_text_key
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
@@ -60,6 +61,13 @@ class Pings:
     @hookimpl
     def notification_channels(self) -> list[object]:
         return self.channels
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        """A title for each kind it declares, which startup needs (M7 spec §2.6)."""
+        plugin = self.OPEN_SCHEDULER_NAME
+        names = [k.name for k in self.kinds if isinstance(k, NoticeKind)]
+        return {"en": {f"{notice_text_key(plugin, name)}.title": name for name in names}}
 
 
 def plugins(*given: object) -> Plugins:
