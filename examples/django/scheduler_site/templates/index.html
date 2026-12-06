@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler in Django</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; font: 14px/1.45 system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 1rem; background: #fff; border-bottom: 1px solid #d0d7de; }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    header form { margin: 0; }
+    button { font: inherit; padding: 0.3rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer; }
+    main { flex: 1; display: flex; gap: 1rem; min-height: 0; padding: 0.75rem 1rem; }
+    #timeline { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    os-timeline { flex: 1; min-height: 360px; border: 1px solid var(--os-toolbar-line); background: var(--os-surface); }
+    aside { width: 24rem; overflow: auto; }
+    os-booking-form { display: block; padding: 1rem; background: var(--os-surface); border: 1px solid var(--os-toolbar-line); border-radius: 8px; }
+    #message { margin: 0; padding: 0.75rem 1rem; background: #fff8c5; border: 1px solid #d4a72c; border-radius: 6px; }
+    @media (max-width: 800px) { main { flex-direction: column; } aside { width: auto; } }
+  </style>
+  <script type="module" src="{{ bundle }}"></script>
+</head>
+<body>
+  <header>
+    <h1>Open Scheduler in Django</h1>
+    <span>Signed in as {{ name }}</span>
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit">Sign out</button>
+    </form>
+  </header>
+  <main>
+    <section id="timeline"><p id="message" hidden></p></section>
+    <aside id="booking" hidden></aside>
+  </main>
+  {{ config|json_script:"scheduler-config" }}
+  <script type="module">
+    // Open Scheduler's API answers under the same origin, signed in with Django's session cookie: the elements need
+    // nothing but its address and a workspace.
+    const { apiBase, loginUrl } = JSON.parse(document.getElementById('scheduler-config').textContent);
+
+    function say(text) {
+      const message = document.getElementById('message');
+      message.textContent = text;
+      message.hidden = false;
+    }
+
+    // A 401 means Django's session ended (signed out elsewhere, a changed password): to the login page, once.
+    let leaving = false;
+    function signedOut() {
+      if (leaving) return;
+      leaving = true;
+      location.assign(loginUrl);
+    }
+    function onError(event) {
+      if (event.detail?.problem?.status === 401) signedOut();
+    }
+
+    // Each element is made with its attributes set, so it asks for nothing before it knows its workspace.
+    function showTimeline(workspace) {
+      const timeline = document.createElement('os-timeline');
+      timeline.setAttribute('api-base', apiBase);
+      timeline.setAttribute('workspace', workspace);
+      timeline.setAttribute('view', 'week'); // rooms are booked by the hour
+      timeline.addEventListener('os-error', onError);
+      document.getElementById('timeline').append(timeline);
+    }
+
+    // A fresh form for each new booking: the timeline shows a saved one at once, through its live stream.
+    function showForm(workspace) {
+      document.querySelector('os-booking-form')?.remove();
+      const form = document.createElement('os-booking-form');
+      form.setAttribute('api-base', apiBase);
+      form.setAttribute('workspace', workspace);
+      form.addEventListener('os-error', onError);
+      form.addEventListener('os-booking-saved', () => showForm(workspace));
+      const aside = document.getElementById('booking');
+      aside.append(form);
+      aside.hidden = false;
+    }
+
+    try {
+      const answer = await fetch(`${apiBase}/v1/workspaces`, { headers: { Accept: 'application/json' } });
+      if (answer.status === 401) {
+        signedOut();
+      } else if (!answer.ok) {
+        say(`Open Scheduler answered ${answer.status} for the workspaces.`);
+      } else {
+        const { items } = await answer.json();
+        if (items.length === 0) {
+          say('There is no workspace yet: run "uv run manage.py seed", or make one through the API.');
+        } else {
+          showTimeline(items[0].id);
+          showForm(items[0].id);
+        }
+      }
+    } catch (error) {
+      say(`Open Scheduler can't be reached: ${error.message}`);
+    }
+  </script>
+</body>
+</html>

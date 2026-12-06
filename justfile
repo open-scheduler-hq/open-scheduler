@@ -77,6 +77,15 @@ e2e-ui-only *ARGS: build
 plain-html port="8081": build
     PORT={{port}} node examples/plain-html/server.mjs
 
+# Run the Django example (examples/django) on http://127.0.0.1:8000 over plain http (DJANGO_DEBUG=1): Django's and Open
+# Scheduler's tables in examples/django/db.sqlite3; on first use, two users (their passwords are printed) and a
+# workspace. Django's admin is at /admin/.
+django port="8000": build
+    cd examples/django && uv run manage.py migrate --verbosity 0
+    cd examples/django && uv run open-scheduler db upgrade --url sqlite:///db.sqlite3
+    cd examples/django && DJANGO_DEBUG=1 uv run manage.py seed
+    cd examples/django && DJANGO_DEBUG=1 uv run serve --port {{port}}
+
 # Run the React example (examples/react) on http://127.0.0.1:5173 against the demo; start `just demo` first. Vite's dev
 # server reloads on every change to the example.
 react-demo: build

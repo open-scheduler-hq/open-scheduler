@@ -1,7 +1,8 @@
 """Django's settings for the example, from environment variables (M6 part C plan, decision 3):
 
 - `DJANGO_DEBUG` (`1`, `true`, `yes` or `on`; off by default). Without it, the session and CSRF cookies are `Secure`,
-  so a browser keeps them only over https: set it to try the example on `http://127.0.0.1`.
+  meant for https (Chrome keeps them from `http://127.0.0.1` too; other browsers may not): set it to try the example
+  over plain http.
 - `DJANGO_SECRET_KEY`, or else a key made once in `DJANGO_SECRET_KEY_FILE` (default: `.secret_key` in the example's
   folder, readable only by its owner).
 - `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS`, comma-separated.
