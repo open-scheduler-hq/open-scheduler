@@ -1,0 +1,163 @@
+"""The built-in plugin `notices` (M7 spec §2.2): the kinds of notices the core's events make, as a host would declare
+them. A host switches them off with `disabled_plugins=["notices"]`, for example to declare its own.
+
+Each kind is decided from its event and the other events of the same write:
+
+- **No floods.** A booking event makes no notice when its series' event in the same write makes one: a series acted on
+  as a whole is one notice. Cancelling or deleting one occurrence alone also updates its series (its `excluded`), which
+  makes no notice, so the occurrence's own notice stands.
+- **A schedule change** to a series ends it (updated or deleted) and starts a new one in the same write: that is one
+  `series.changed`, about the new series, and nothing about the old one or the occurrences either touches.
+- The core leaves out the actor, so "by someone else" needs no rule here.
+"""
+
+import uuid
+from collections.abc import Callable, Sequence
+from typing import Final
+
+from ..plugins.declarations import NoticeContext, NoticeDraft, NoticeKind
+from ..plugins.spec import hookimpl
+from ..schemas import EventOut
+
+__all__ = ["NoticesPlugin"]
+
+BOOKING_CHANGES: Final = frozenset({"start", "end", "resources", "booking_type_id", "status"})
+"""What a `booking.changed` is about: moving, resizing, its resources, its type, its status."""
+
+SERIES_CHANGES: Final = frozenset({"start", "end", "rule", "time_zone", "resources", "booking_type_id"})
+"""What a `series.changed` is about: its schedule, its resources, its type; not `excluded` alone."""
+
+PEOPLE: Final[tuple[str, ...]] = ("people",)
+APPROVERS: Final[tuple[str, ...]] = ("approvers",)
+
+
+def _status(event: EventOut) -> object:
+    return event.data.get("status")
+
+
+def _was(event: EventOut, key: str) -> object:
+    return (event.changes or {}).get(key)
+
+
+def _changed(event: EventOut, keys: frozenset[str]) -> bool:
+    return bool(keys & set(event.changes or {}))
+
+
+def _occurrences(write: Sequence[EventOut], series_id: uuid.UUID, type_: str) -> list[EventOut]:
+    return [e for e in write if e.type == type_ and e.data.get("series_id") == str(series_id)]
+
+
+def _successions(write: Sequence[EventOut]) -> dict[uuid.UUID, uuid.UUID]:
+    """In a schedule change, each ended series' successor: a write that ends one series (updated or deleted) and then
+    creates another (M2 spec §7.4)."""
+    ended = [e.subject_id for e in write if e.type in ("series.updated", "series.deleted")]
+    created = [e.subject_id for e in write if e.type == "series.created"]
+    return {old: new for old, new in zip(ended, created, strict=False) if old != new}
+
+
+def series_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, tuple[str, ...]]:
+    """The kinds of notice the series event makes, each with its audiences."""
+    successions = _successions(write)
+    if event.subject_id in successions:
+        return {}  # the successor's series.changed covers it
+    if event.type == "series.created":
+        if event.subject_id in successions.values():
+            return {"series.changed": PEOPLE}
+        made: dict[str, tuple[str, ...]] = {"series.booked_for_you": PEOPLE}
+        created = _occurrences(write, event.subject_id, "booking.created")
+        if any(_status(e) == "requested" for e in created):
+            made["series.requested"] = APPROVERS
+        return made
+    if event.type == "series.updated":
+        return {"series.changed": PEOPLE} if _changed(event, SERIES_CHANGES) else {}
+    if event.type == "series.deleted":
+        return {"series.deleted": PEOPLE}
+    if event.type in ("series.approved", "series.declined"):
+        return {event.type: PEOPLE}
+    if event.type == "series.cancelled":
+        cancelled = _occurrences(write, event.subject_id, "booking.cancelled")
+        requested = any(_was(e, "status") == "requested" for e in cancelled)
+        return {event.type: (*PEOPLE, *APPROVERS) if requested else PEOPLE}
+    return {}
+
+
+def _covered(write: Sequence[EventOut]) -> set[str]:
+    """The series (as id strings) whose events in the write make a notice, or are covered by a successor's."""
+    covered = {str(old) for old in _successions(write)}
+    for event in write:
+        if event.subject_kind == "series" and series_audiences(event, write):
+            covered.add(str(event.subject_id))
+    return covered
+
+
+def booking_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, tuple[str, ...]]:
+    """The kinds of notice the booking event makes, each with its audiences."""
+    series_id = event.data.get("series_id")
+    if series_id is not None and str(series_id) in _covered(write):
+        return {}
+    made: dict[str, tuple[str, ...]] = {}
+    if event.type == "booking.created":
+        made["booking.booked_for_you"] = PEOPLE
+        if _status(event) == "requested":
+            made["booking.requested"] = APPROVERS
+    elif event.type == "booking.updated":
+        if "status" in (event.changes or {}) and _status(event) == "requested":
+            made["booking.requested"] = APPROVERS
+        if _changed(event, BOOKING_CHANGES):
+            made["booking.changed"] = PEOPLE
+    elif event.type in ("booking.approved", "booking.declined", "booking.deleted"):
+        made[event.type] = PEOPLE
+    elif event.type == "booking.cancelled":
+        made[event.type] = (*PEOPLE, *APPROVERS) if _was(event, "status") == "requested" else PEOPLE
+    return made
+
+
+def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
+    subject = "series" if name.startswith("series.") else "booking"
+    decide: Callable[[EventOut, Sequence[EventOut]], dict[str, tuple[str, ...]]] = (
+        series_audiences if subject == "series" else booking_audiences
+    )
+
+    def make(context: NoticeContext) -> Sequence[NoticeDraft]:
+        audiences = decide(context.event, context.write).get(name)
+        if audiences is None:
+            return []
+        event = context.event
+        return [NoticeDraft(subject, event.subject_id, audiences, comment=event.comment)]  # pyright: ignore[reportArgumentType]
+
+    return NoticeKind(name, events, make, email_default=email)
+
+
+def _kinds() -> list[NoticeKind]:
+    booking, series = ("booking.*",), ("series.*",)
+    return [
+        _kind(f"{subject}.{what}", booking if subject == "booking" else series, email=email)
+        for subject in ("booking", "series")
+        for what, email in (
+            ("requested", True),
+            ("approved", True),
+            ("declined", True),
+            ("cancelled", True),
+            ("booked_for_you", True),
+            ("changed", False),
+            ("deleted", False),
+        )
+    ]
+
+
+class NoticesPlugin:
+    """The built-in notice kinds: requests to the approvers, and approvals, declines, cancellations, bookings made for
+    someone, changes and deletions to the booking's people (M7 spec §2.2)."""
+
+    OPEN_SCHEDULER_NAME = "notices"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # it ships with the core: a new minor version updates both
+
+    @hookimpl
+    def notice_kinds(self) -> list[NoticeKind]:
+        return _kinds()
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        from .texts import MESSAGES  # the texts of its kinds, for channels and UIs alike
+
+        return {locale: dict(words) for locale, words in MESSAGES.items()}

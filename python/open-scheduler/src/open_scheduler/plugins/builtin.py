@@ -13,5 +13,6 @@ def __getattr__(name: str) -> tuple[type, ...]:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from ..data_out.csv_plugin import CsvPlugin
     from ..data_out.ics_plugin import IcsPlugin
+    from ..notices.builtin import NoticesPlugin
 
-    return (CsvPlugin, IcsPlugin)
+    return (CsvPlugin, IcsPlugin, NoticesPlugin)

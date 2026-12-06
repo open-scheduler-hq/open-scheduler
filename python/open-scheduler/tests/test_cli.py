@@ -42,7 +42,7 @@ from .storage.migration_helpers import to_revision
 
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 NOTES_PLUGIN = "tests.plugins.notes:NOTES"
-BUILT_IN = "plugins csv, ics"  # the built-in plugins, which every command runs (M4 spec §2.3)
+BUILT_IN = "plugins csv, ics, notices"  # the built-in plugins, which every command runs (M4 spec §2.3)
 HISTORIES = "ics 0001"  # the histories of those with tables, after the core's
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
 NOT_UP_TO_DATE = (
@@ -540,7 +540,7 @@ def test_worker_runs_the_jobs_of_the_plugins_it_loads(
     assert ran == [JobsRun(done=0, retried=0, failed=0), JobsRun(done=1, retried=0, failed=0)]
     assert capsys.readouterr().out == (
         f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\nworker stopped\n"
-        f"worker started ({BUILT_IN}, notes; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+        "worker started (plugins csv, ics, notes, notices; events kept 30d; webhook timeout 15s)\nworker stopped\n"
     )
     db = Database(url)
     try:
