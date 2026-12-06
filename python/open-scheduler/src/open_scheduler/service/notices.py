@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..hooks import NotificationPreferences, User, UserLookup, reserved_user_id
-from ..plugins.declarations import AUDIENCES, NoticeContext, NoticeDraft, NoticeKind
+from ..plugins.declarations import AUDIENCES, Delivery, NoticeContext, NoticeDraft, NoticeKind
 from ..retries import WEBHOOK_RETRIES
 from ..schemas import BookingOut, EventOut, SeriesOut, event_patterns_match
 from ..storage.models import Event, Notice, NoticeRecipient
@@ -30,6 +30,7 @@ from .context import Context
 from .event_facts import asked
 from .event_reads import event_out
 from .holders import may_as
+from .notice_views import read_notice, seen
 from .users import lookup_user
 
 if TYPE_CHECKING:
@@ -315,7 +316,45 @@ def _store(s: Session, scheduler: "Scheduler", plan: _Planned, now: datetime) ->
 
 
 def _deliverer(channel: str) -> Callable[[jobs.Running], None]:
+    """The run of `channel`'s delivery jobs: one notice for one recipient, read as they may see it now (M7 spec
+    §2.5). It gives up when the notice, the recipient's row, the user or the channel is gone, and retries when it runs
+    without `get_user` (fail closed) or the host's lookup fails."""
+
     def run(running: jobs.Running) -> None:
-        raise NotImplementedError(f"delivering through {channel!r} comes with M7 part A's delivery task")
+        scheduler = running.scheduler
+        if not notices_on(scheduler.hooks):
+            raise jobs.Retry("delivering a notice needs the host's get_user (M7 spec §2.6)")
+        tenant, payload = running.job.tenant_id, running.job.payload
+        notice_id, user_id = uuid.UUID(str(payload["notice_id"])), str(payload["user_id"])
+        with running.ctx.read() as s:
+            notice = read_notice(s, notice_id)
+            kept = s.scalar(
+                select(NoticeRecipient.id).where(
+                    NoticeRecipient.notice_id == notice_id, NoticeRecipient.user_id == user_id
+                )
+            )
+        if notice is None or kept is None:
+            raise jobs.GiveUp(f"the notice {notice_id} or its recipient {user_id!r} is gone")
+        found = scheduler.plugins.channels.get(channel)
+        if found is None:
+            raise jobs.GiveUp(f"the channel {channel!r} is gone")
+        user = lookup_user(scheduler.hooks, tenant, user_id)
+        if user is None:
+            raise jobs.GiveUp(f"the host no longer knows the user {user_id!r}")
+        view = seen(scheduler, tenant, notice, user)
+        found.deliver(
+            Delivery(
+                notice_id=notice.id,
+                kind=notice.kind,
+                recipient=user,
+                level=view.level,
+                subject=view.subject,
+                workspace_id=view.workspace_id,
+                workspace_name=view.workspace_name,
+                actor_name=view.actor_name,
+                comment=view.comment,
+                texts=view.texts,
+            )
+        )
 
     return run

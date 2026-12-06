@@ -1,0 +1,137 @@
+"""What a notice's recipient may see of it now (M7 spec §2.5), for its deliveries and the inbox alike.
+
+A notice stores ids. Each reading takes the subject as the recipient, at one of three levels: `full`, the booking or
+series as its `GET` gives it to them, redacted; `private`, its private block, when they may view the workspace but not
+it; `ids`, when it's gone or they may no longer view the workspace. Everything else is cut to the level: the type's
+name and the kind's own values only at `full`, the comment only where the API shows comments (`Visibility.comments`),
+and the workspace's and the actor's names only to those who may view the workspace."""
+
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal
+
+from sqlalchemy import select
+
+from ..hooks import SYSTEM_USER_ID, User, reserved_user_id
+from ..plugins.declarations import RenderedTexts, notice_text_key
+from ..schemas import BookingOut, PrivateBookingOut, SeriesOut
+from ..storage.models import Booking, BookingSeries, Notice, Workspace
+from ..storage.tenant import OSSession
+from .context import Context, field_defs
+from .convert import booking_out, series_out, workspace_out
+from .users import lookup_user
+from .visibility import Visibility, private_block_id
+
+if TYPE_CHECKING:
+    from . import Scheduler
+
+__all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "seen"]
+
+LIBRARY_NAME = "Open Scheduler"
+"""The actor's name when the library did it (a job, a plugin)."""
+
+Level = Literal["full", "private", "ids"]
+
+
+@dataclass(frozen=True)
+class NoticeRef:
+    """A stored notice, read out of its session."""
+
+    id: uuid.UUID
+    kind: str
+    workspace_id: uuid.UUID | None
+    subject_kind: str
+    subject_id: uuid.UUID
+    actor: str
+    comment: str | None
+    values: Mapping[str, str]
+    created_at: datetime
+
+
+def notice_ref(row: Notice) -> NoticeRef:
+    return NoticeRef(
+        id=row.id,
+        kind=row.kind,
+        workspace_id=row.workspace_id,
+        subject_kind=row.subject_kind,
+        subject_id=row.subject_id,
+        actor=row.actor,
+        comment=row.comment,
+        values={str(k): str(v) for k, v in (row.values or {}).items()},
+        created_at=row.created_at,
+    )
+
+
+def read_notice(s: OSSession, id: uuid.UUID) -> NoticeRef | None:
+    row = s.scalar(select(Notice).where(Notice.id == id))
+    return notice_ref(row) if row is not None else None
+
+
+@dataclass(frozen=True)
+class Seen:
+    """A notice as one recipient may see it now."""
+
+    level: Level
+    subject: BookingOut | SeriesOut | PrivateBookingOut | None
+    workspace_id: uuid.UUID | None
+    workspace_name: str | None
+    actor_name: str | None
+    comment: str | None
+    texts: Callable[[str, str], RenderedTexts]
+
+
+def seen(scheduler: "Scheduler", tenant: str, notice: NoticeRef, user: User) -> Seen:
+    """Read the notice's subject as `user`, through the host's hooks, and cut what it holds to their level. Raises
+    what `get_user` raises for the actor's name (the job then runs again)."""
+    from ..notices.texts import render  # the notices package imports the plugins, which import the services
+
+    ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
+    level: Level = "ids"
+    subject: BookingOut | SeriesOut | PrivateBookingOut | None = None
+    type_name: str | None = None
+    comment: str | None = None
+    with ctx.read() as s:
+        workspace = s.get(Workspace, notice.workspace_id) if notice.workspace_id is not None else None
+        workspace_name = workspace.name if workspace is not None else None
+        sees_workspace = workspace is not None and ctx.allowed("workspace.view", workspace_out(workspace))
+        model = Booking if notice.subject_kind == "booking" else BookingSeries
+        row: Any = s.get(model, notice.subject_id)
+        if row is not None and sees_workspace:
+            defs = field_defs(row.booking_type.field_defs)
+            shown: BookingOut | SeriesOut = booking_out(row, defs) if model is Booking else series_out(row, defs)
+            visibility = Visibility(ctx, s)
+            if visibility.booking(shown):
+                level, subject, type_name = "full", visibility.redacted(shown, defs), row.booking_type.name
+                if notice.comment and visibility.comments(shown):
+                    comment = notice.comment
+            else:
+                level = "private"
+                subject = PrivateBookingOut(
+                    id=private_block_id(shown.id),
+                    resources=shown.resources,
+                    start=shown.start,
+                    end=shown.end,
+                    label=row.booking_type.private_label,
+                )
+    actor_name = _actor_name(scheduler, tenant, notice.actor) if sees_workspace else None
+    if not sees_workspace:
+        workspace_name = None
+    values: dict[str, str] = dict(notice.values) if level == "full" else {}
+    values.update(actor=actor_name or "", workspace=workspace_name or "", type=type_name or "", comment=comment or "")
+    when = (subject.start, subject.end) if subject is not None else None
+    plugin = scheduler.plugins.notice_kind_plugins.get(notice.kind)
+    messages = scheduler.plugins.messages.get(plugin, {}) if plugin is not None else {}
+    key = notice_text_key(plugin, notice.kind) if plugin is not None else notice.kind
+    texts = partial(render, key, messages, values, when)
+    return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
+
+
+def _actor_name(scheduler: "Scheduler", tenant: str, actor: str) -> str:
+    """The actor's display name: the library's for its own ids, the host's for its users, else the id."""
+    if actor == SYSTEM_USER_ID or reserved_user_id(actor):
+        return LIBRARY_NAME
+    user = lookup_user(scheduler.hooks, tenant, actor)
+    return (user.display_name or actor) if user is not None else actor

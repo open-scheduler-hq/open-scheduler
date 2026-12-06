@@ -101,18 +101,20 @@ class Pings:
     drafts: int = 1
     delivered: list[Delivery] = field(default_factory=lambda: [])
     made: list[NoticeContext] = field(default_factory=lambda: [])
+    events: tuple[str, ...] = ("booking.created",)
 
     OPEN_SCHEDULER_NAME = "pings"
     OPEN_SCHEDULER_REQUIRES = ">=0"
 
     def _make(self, context: NoticeContext) -> Sequence[NoticeDraft]:
         self.made.append(context)
-        draft = NoticeDraft("booking", context.event.subject_id, self.audiences, values={"extra": "x"})
+        event = context.event
+        draft = NoticeDraft("booking", event.subject_id, self.audiences, comment=event.comment, values={"extra": "x"})
         return [draft] * self.drafts
 
     @hookimpl
     def notice_kinds(self) -> list[NoticeKind]:
-        return [NoticeKind("pings.booked", ("booking.created",), self._make, values=("extra",))]
+        return [NoticeKind("pings.booked", self.events, self._make, values=("extra",))]
 
     @hookimpl
     def notification_channels(self) -> list[NotificationChannel]:
@@ -121,7 +123,12 @@ class Pings:
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:
         return {
-            "en": {"pings.booked.title": "{actor} pinged you", "pings.booked.line.1": "Extra: {extra}"},
+            "en": {
+                "pings.booked.title": "{actor} pinged you",
+                "pings.booked.line.1": "Extra: {extra}",
+                "pings.booked.line.2": "What: {type}",
+                "pings.booked.line.3": "Comment: {comment}",
+            },
             "de": {"pings.booked.title": "{actor} hat Sie angepingt"},
         }
 
@@ -190,6 +197,17 @@ def make_notices(scheduler: Scheduler) -> int:
     while claimed := jobs.claim(scheduler.db, scheduler.clock(), limit=1, kinds=kinds):
         jobs.run(scheduler, claimed[0])
         ran += 1
+    return ran
+
+
+def deliver(scheduler: Scheduler) -> list[jobs.Outcome]:
+    """Run the due delivery jobs (`notices.<channel>`), one at a time; what each came to."""
+    kinds = {
+        name: kind for name, kind in scheduler.kinds.items() if name.startswith("notices.") and name != "notices.make"
+    }
+    ran: list[jobs.Outcome] = []
+    while claimed := jobs.claim(scheduler.db, scheduler.clock(), limit=1, kinds=kinds):
+        ran.append(jobs.run(scheduler, claimed[0]))
     return ran
 
 
