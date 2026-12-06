@@ -12,7 +12,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 
 /**
  * Spring Security: its own form login with the two demo users (decision 4). Open to anyone: the health check, the
@@ -50,9 +52,13 @@ class SecurityConfig {
                 .formLogin(Customizer.withDefaults())
                 .csrf(csrf -> csrf.ignoringRequestMatchers(paths.matcher(WEBHOOK_PATH)))
                 .exceptionHandling(errors -> {
+                    // The page's script asks for these: 401, not a redirect that fetch follows to the login page.
                     var unauthorized = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);
                     errors.defaultAuthenticationEntryPointFor(unauthorized, paths.matcher("/token"));
                     errors.defaultAuthenticationEntryPointFor(unauthorized, paths.matcher("/events"));
+                    // Every other request, whatever it accepts, goes to the login page.
+                    errors.defaultAuthenticationEntryPointFor(
+                            new LoginUrlAuthenticationEntryPoint("/login"), AnyRequestMatcher.INSTANCE);
                 });
         return http.build();
     }

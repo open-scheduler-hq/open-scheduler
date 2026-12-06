@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseActions;
 import org.springframework.web.client.RestClient;
@@ -67,6 +68,12 @@ class RoomsSetupTest {
                 .andExpect(queryParam("external_id", externalId))
                 .andRespond(withSuccess(json, MediaType.APPLICATION_JSON));
     }
+
+    static String hook(String url, String events, boolean active) {
+        return "{\"id\":\"h1\",\"url\":\"" + url + "\",\"events\":" + events + ",\"active\":" + active + "}";
+    }
+
+    static final String OUR_HOOK = hook(HOOK_URL, "[\"booking.*\"]", true);
 
     static String page(String item) {
         return "{\"items\":[" + item + "]}";
@@ -150,7 +157,7 @@ class RoomsSetupTest {
     @Test
     void aRestartMakesNothingTwiceAndRotatesTheWebhooksSecret() {
         everythingExists(ALL_NODES);
-        found("/webhooks", "spring-example:webhook", page("{\"id\":\"h1\",\"url\":\"" + HOOK_URL + "\"}"));
+        found("/webhooks", "spring-example:webhook", page(OUR_HOOK));
         expect(HttpMethod.POST, "/webhooks/h1/rotate-secret")
                 .andRespond(withSuccess("{\"id\":\"h1\",\"secret\":\"whsec_second\"}", MediaType.APPLICATION_JSON));
 
@@ -172,7 +179,7 @@ class RoomsSetupTest {
         nodes("[{\"id\":\"n1\",\"resource_id\":\"r1\"},{\"id\":\"g\",\"resource_id\":null,\"label\":\"Floor\"}]");
         created("/workspaces/w1/nodes", "{\"resource_id\":\"r2\"}", "{\"id\":\"n2\"}");
         created("/workspaces/w1/nodes", "{\"resource_id\":\"r3\"}", "{\"id\":\"n3\"}");
-        found("/webhooks", "spring-example:webhook", page("{\"id\":\"h1\",\"url\":\"" + HOOK_URL + "\"}"));
+        found("/webhooks", "spring-example:webhook", page(OUR_HOOK));
         expect(HttpMethod.POST, "/webhooks/h1/rotate-secret")
                 .andRespond(withSuccess("{\"secret\":\"whsec_x\"}", MediaType.APPLICATION_JSON));
 
@@ -183,10 +190,27 @@ class RoomsSetupTest {
     @Test
     void aWebhookUrlThatChangedIsUpdatedNotDuplicated() {
         everythingExists(ALL_NODES);
-        found("/webhooks", "spring-example:webhook", page("{\"id\":\"h1\",\"url\":\"http://old.test/hook\"}"));
+        found("/webhooks", "spring-example:webhook", page(hook("http://old.test/hook", "[\"booking.*\"]", true)));
         expect(HttpMethod.PATCH, "/webhooks/h1")
                 .andExpect(content().json("{\"url\":\"" + HOOK_URL + "\"}"))
                 .andRespond(withSuccess("{\"id\":\"h1\",\"url\":\"" + HOOK_URL + "\"}", MediaType.APPLICATION_JSON));
+        expect(HttpMethod.POST, "/webhooks/h1/rotate-secret")
+                .andRespond(withSuccess("{\"secret\":\"whsec_x\"}", MediaType.APPLICATION_JSON));
+
+        setup.runOnce();
+        server.verify();
+    }
+
+    @Test
+    void aWebhookSomeoneTurnedOffOrNarrowedIsTurnedBackOnForBookingEvents() {
+        everythingExists(ALL_NODES);
+        found("/webhooks", "spring-example:webhook", page(hook(HOOK_URL, "[\"booking.approved\"]", false)));
+        expect(HttpMethod.PATCH, "/webhooks/h1")
+                .andExpect(content()
+                        .json(
+                                "{\"url\":\"" + HOOK_URL + "\",\"events\":[\"booking.*\"],\"active\":true}",
+                                JsonCompareMode.STRICT))
+                .andRespond(withSuccess(OUR_HOOK, MediaType.APPLICATION_JSON));
         expect(HttpMethod.POST, "/webhooks/h1/rotate-secret")
                 .andRespond(withSuccess("{\"secret\":\"whsec_x\"}", MediaType.APPLICATION_JSON));
 
@@ -203,7 +227,7 @@ class RoomsSetupTest {
         server.reset();
 
         everythingExists(ALL_NODES);
-        found("/webhooks", "spring-example:webhook", page("{\"id\":\"h1\",\"url\":\"" + HOOK_URL + "\"}"));
+        found("/webhooks", "spring-example:webhook", page(OUR_HOOK));
         expect(HttpMethod.POST, "/webhooks/h1/rotate-secret")
                 .andRespond(withSuccess("{\"secret\":\"whsec_x\"}", MediaType.APPLICATION_JSON));
         setup.runOnce();

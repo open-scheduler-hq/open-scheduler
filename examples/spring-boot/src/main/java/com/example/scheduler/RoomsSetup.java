@@ -24,6 +24,7 @@ public class RoomsSetup {
 
     static final String PREFIX = "spring-example:";
     static final int ROOMS = 3;
+    static final String EVENTS = "booking.*";
 
     /** Where the setup is: the workspace once known, and whether everything is in place. */
     public record State(String workspaceId, boolean ready, String problem) {}
@@ -113,12 +114,18 @@ public class RoomsSetup {
         String externalId = PREFIX + "webhook";
         Optional<JsonNode> existing = found("/webhooks", externalId, Map.of());
         if (existing.isEmpty()) {
-            Map<String, ?> body = Map.of("url", url, "events", List.of("booking.*"), "external_id", externalId);
+            Map<String, ?> body = Map.of("url", url, "events", List.of(EVENTS), "external_id", externalId);
             return engine.post("/webhooks", body).path("secret").asString();
         }
-        String id = existing.get().path("id").asString();
-        if (!url.equals(existing.get().path("url").asString())) {
-            engine.patch("/webhooks/" + id, Map.of("url", url));
+        JsonNode hook = existing.get();
+        String id = hook.path("id").asString();
+        // Someone may have pointed it elsewhere, turned it off or narrowed its events: the example needs all three.
+        boolean ours = url.equals(hook.path("url").asString())
+                && hook.path("active").asBoolean(false)
+                && hook.path("events").size() == 1
+                && EVENTS.equals(hook.path("events").path(0).asString());
+        if (!ours) {
+            engine.patch("/webhooks/" + id, Map.of("url", url, "events", List.of(EVENTS), "active", true));
         }
         return engine.post("/webhooks/" + id + "/rotate-secret", null).path("secret").asString();
     }

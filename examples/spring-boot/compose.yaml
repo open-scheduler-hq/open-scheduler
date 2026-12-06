@@ -1,0 +1,59 @@
+# The Spring Boot example and the headless engine (M6 spec §7): `docker compose up --build`, then
+# http://localhost:8082 (Alice: alice-demo-password, Bob: bob-demo-password). Other ports: APP_PORT, ENGINE_PORT.
+# With PostgreSQL: `docker compose -f compose.yaml -f compose.postgres.yaml up --build`.
+#
+# Both listen on 127.0.0.1 only: the demo passwords are public. Every URL below is derived from the two ports, since
+# the engine compares the tokens' issuer and the browser's origin exactly.
+name: open-scheduler-spring-boot
+
+services:
+  engine:
+    build:
+      context: ../..
+      dockerfile: deploy/engine/Dockerfile
+    environment:
+      OPEN_SCHEDULER_PUBLIC_URL: http://localhost:${ENGINE_PORT:-8083}
+      # The app's public key, fetched over the compose network (plain http is allowed for that only).
+      OPEN_SCHEDULER_JWT_JWKS_URL: http://app:8082/.well-known/jwks.json
+      OPEN_SCHEDULER_JWT_JWKS_ALLOW_HTTP: "true"
+      OPEN_SCHEDULER_JWT_ISSUER: http://localhost:${APP_PORT:-8082}
+      OPEN_SCHEDULER_JWT_AUDIENCE: open-scheduler
+      OPEN_SCHEDULER_ROLE_MAP: '{"scheduler-admins": "owner", "staff": "member"}'
+      OPEN_SCHEDULER_CORS_ORIGINS: http://localhost:${APP_PORT:-8082}
+      # The app's webhook receiver is on the compose network, a private address the engine refuses otherwise.
+      OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS: "true"
+    volumes:
+      - engine-data:/data
+    ports:
+      - 127.0.0.1:${ENGINE_PORT:-8083}:8080
+    healthcheck:
+      # The image has Python and no curl.
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/readyz', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ../..
+      dockerfile: examples/spring-boot/Dockerfile
+    environment:
+      EXAMPLE_PUBLIC_URL: http://localhost:${APP_PORT:-8082}
+      EXAMPLE_ENGINE_URL: http://engine:8080
+      EXAMPLE_ENGINE_PUBLIC_URL: http://localhost:${ENGINE_PORT:-8083}
+      EXAMPLE_WEBHOOK_URL: http://app:8082/webhooks/open-scheduler
+    ports:
+      - 127.0.0.1:${APP_PORT:-8082}:8082
+    depends_on:
+      engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8082/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+volumes:
+  engine-data:

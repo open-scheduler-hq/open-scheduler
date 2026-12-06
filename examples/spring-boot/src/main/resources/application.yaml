@@ -1,12 +1,26 @@
 # The example's settings. Each can be set from the environment: EXAMPLE_PUBLIC_URL, EXAMPLE_ENGINE_URL, …
 server:
   port: 8082
+  # Loopback only: the demo passwords below are public. The image sets SERVER_ADDRESS=0.0.0.0 for its network.
+  address: 127.0.0.1
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/javascript,application/javascript,application/json
 spring:
   application:
     name: open-scheduler-spring-boot-example
   threads:
     virtual:
       enabled: true
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          max-age: 1h
 example:
   public-url: http://localhost:8082
   engine-url: http://localhost:8083

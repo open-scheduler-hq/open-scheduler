@@ -1,0 +1,33 @@
+# The engine on PostgreSQL instead of SQLite (M6 spec §3.8): its image built with PostgreSQL's driver.
+#
+#   docker compose -f compose.yaml -f compose.postgres.yaml up --build
+#
+# The database answers on the compose network only; its password is a demo value.
+services:
+  engine:
+    build:
+      args:
+        EXTRAS: jwt,server,postgres
+    environment:
+      OPEN_SCHEDULER_DATABASE_URL: postgresql+psycopg://scheduler:scheduler-demo-password@postgres/scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: scheduler
+      POSTGRES_PASSWORD: scheduler-demo-password
+      POSTGRES_DB: scheduler
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "scheduler", "-d", "scheduler"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

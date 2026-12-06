@@ -8,11 +8,6 @@ plugins {
 group = "com.example"
 version = "0.1.0"
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-}
 
 repositories {
     mavenCentral()
@@ -32,7 +27,9 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Java 21's language and API, built by any JDK 21 or later: no toolchain to provision.
 tasks.withType<JavaCompile>().configureEach {
+    options.release = 21
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror", "-parameters"))
 }
 

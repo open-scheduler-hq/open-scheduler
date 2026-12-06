@@ -37,6 +37,7 @@ test:
     cd examples/django && uv run pytest
     cd examples/flask && uv run pytest
     cd js && pnpm test && pnpm -C core test:zones
+    if java -version 2>&1 | grep -Eq 'version "(2[1-9]|[3-9][0-9])'; then cd examples/spring-boot && ./gradlew test --console=plain -q; else echo "Skipped examples/spring-boot's tests: they need a JDK 21 or later."; fi
 
 # Run the Python tests on SQLite and on a throwaway PostgreSQL container.
 test-pg *ARGS:
@@ -106,6 +107,31 @@ flask port="8000": build
     cd examples/flask && uv run flask --app scheduler_app init-db
     cd examples/flask && FLASK_DEBUG=1 uv run flask --app scheduler_app seed
     cd examples/flask && FLASK_DEBUG=1 uv run serve --port {{port}}
+
+# The Spring Boot example (examples/spring-boot) without Docker: the engine (uv) on http://localhost:8083, its data in
+# examples/spring-boot/engine.sqlite3, and the app (Gradle) on http://localhost:8082. Alice: alice-demo-password, Bob:
+# bob-demo-password (demo values: the app listens on 127.0.0.1). Ctrl+C stops both. Needs a JDK 21 or later.
+spring-boot: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    data="$PWD/examples/spring-boot/engine.sqlite3"
+    (
+        cd python
+        export OPEN_SCHEDULER_DATABASE_URL="sqlite:///$data" OPEN_SCHEDULER_PORT=8083 \
+            OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8083 \
+            OPEN_SCHEDULER_JWT_JWKS_URL=http://localhost:8082/.well-known/jwks.json OPEN_SCHEDULER_JWT_JWKS_ALLOW_HTTP=true \
+            OPEN_SCHEDULER_JWT_ISSUER=http://localhost:8082 OPEN_SCHEDULER_JWT_AUDIENCE=open-scheduler \
+            OPEN_SCHEDULER_ROLE_MAP='{"scheduler-admins": "owner", "staff": "member"}' \
+            OPEN_SCHEDULER_CORS_ORIGINS=http://localhost:8082 OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true
+        exec uv run --package open-scheduler --extra jwt --extra server open-scheduler serve
+    ) &
+    engine=$!
+    trap 'kill "$engine" 2>/dev/null || true; wait "$engine" 2>/dev/null || true' EXIT
+    cd examples/spring-boot && ./gradlew bootRun --console=plain
+
+# The Spring Boot example with Docker: the engine's image and the app's, on http://localhost:8082 (see its README).
+spring-boot-compose *ARGS:
+    cd examples/spring-boot && docker compose up --build {{ARGS}}
 
 # Run the React example (examples/react) on http://127.0.0.1:5173 against the demo; start `just demo` first. Vite's dev
 # server reloads on every change to the example.

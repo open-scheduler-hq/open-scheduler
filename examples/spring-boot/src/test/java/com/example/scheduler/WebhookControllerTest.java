@@ -143,6 +143,17 @@ class WebhookControllerTest {
     }
 
     @Test
+    void aSignedPingWhichNamesNoBookingIsAccepted() throws Exception {
+        byte[] ping = ("{\"id\":\"" + UUID.randomUUID() + "\",\"type\":\"webhook.ping\","
+                        + "\"occurred_at\":\"2026-12-06T10:00:00Z\",\"webhook_id\":\"" + UUID.randomUUID() + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        deliver("msg_ping", ping).andExpect(status().isNoContent());
+        assertThat(listed()).singleElement().satisfies(e -> assertThat(e)
+                .containsEntry("type", "webhook.ping")
+                .containsEntry("booking_id", ""));
+    }
+
+    @Test
     void aBodyOverOneMebibyteIs413() throws Exception {
         byte[] body = new byte[1024 * 1024 + 1];
         java.util.Arrays.fill(body, (byte) ' ');

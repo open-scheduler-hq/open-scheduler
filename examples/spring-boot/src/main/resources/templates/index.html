@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler: Spring Boot</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      flex-direction: column;
+      font: 14px/1.45 system-ui, sans-serif;
+      color: #1f2328;
+      background: #f6f8fa;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    header form { margin: 0; }
+    button { font: inherit; padding: 0.3rem 0.8rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    main { flex: 1; display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; padding: 0.75rem 1rem; }
+    os-timeline { flex: 1; min-height: 320px; border: 1px solid var(--os-toolbar-line); background: var(--os-surface); }
+    #events { max-height: 14rem; overflow: auto; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; }
+    #events h2 { margin: 0; padding: 0.5rem 0.75rem; font-size: 0.95rem; border-bottom: 1px solid #d0d7de; }
+    #events ol { margin: 0; padding: 0; list-style: none; }
+    #events li { padding: 0.3rem 0.75rem; border-bottom: 1px solid #eaeef2; font-variant-numeric: tabular-nums; }
+    #events li:last-child { border-bottom: 0; }
+    #events code { font-size: 0.9em; }
+    .muted { color: #59636e; }
+    .problem { color: #b42318; }
+  </style>
+  <!-- Every element, with Bryntum, in one file: the elements' standalone bundle, copied into the app at build. -->
+  <script type="module" th:src="@{/elements/os-elements.js}"></script>
+</head>
+<body>
+  <header>
+    <h1>Rooms</h1>
+    <span>Signed in as <strong th:text="${name}">Alice Admin</strong></span>
+    <form method="post" th:action="@{/logout}"><button type="submit">Sign out</button></form>
+  </header>
+  <main id="main" th:attr="data-engine=${engine},data-workspace=${workspace}">
+    <p th:if="${workspace == null}" id="waiting">
+      The Rooms workspace is being set up through the engine's API.
+      <span class="muted" th:if="${problem != null}" th:text="'Last attempt: ' + ${problem}"></span>
+    </p>
+    <section id="events" aria-live="polite">
+      <h2>Webhook events this app received</h2>
+      <ol><li class="muted">None yet: book a room.</li></ol>
+    </section>
+  </main>
+  <script type="module">
+    // The page's whole integration: tokens from this app, and <os-timeline> pointed at the engine.
+    const main = document.getElementById('main');
+    const { engine, workspace } = main.dataset;
+
+    // A 401 from /token, /events or the engine means the session ended: to the login page, once.
+    let leaving = false;
+    function signedOut() {
+      if (leaving) return;
+      leaving = true;
+      location.assign('/login');
+    }
+
+    // The token, kept in memory (never in localStorage or a URL) until a minute before it expires; one request at a
+    // time.
+    let cached;
+    let pending;
+    function currentToken() {
+      if (cached && cached.expiresAt - Date.now() > 60_000) return Promise.resolve(cached.token);
+      pending ??= fetch('/token', { cache: 'no-store', credentials: 'same-origin' })
+        .then(async (answer) => {
+          if (answer.status === 401) signedOut();
+          if (!answer.ok) throw new Error(`/token answered ${answer.status}`);
+          const { token, expires_in: seconds } = await answer.json();
+          cached = { token, expiresAt: Date.now() + seconds * 1000 };
+          return token;
+        })
+        .finally(() => {
+          pending = undefined;
+        });
+      return pending;
+    }
+
+    if (!workspace) {
+      // The setup runs in the background until the engine answers: look again shortly.
+      setTimeout(() => location.reload(), 2000);
+    } else {
+      // Made with its attributes set, so it asks for nothing before it knows its workspace.
+      const timeline = document.createElement('os-timeline');
+      timeline.getHeaders = async () => ({ Authorization: `Bearer ${await currentToken()}` });
+      timeline.setAttribute('api-base', engine);
+      timeline.setAttribute('workspace', workspace);
+      timeline.setAttribute('view', 'day'); // rooms are booked by the hour
+      timeline.addEventListener('os-error', (event) => {
+        if (event.detail?.problem?.status === 401) signedOut();
+      });
+      main.prepend(timeline);
+    }
+
+    // The events the app's webhook receiver accepted, newest first.
+    const list = document.querySelector('#events ol');
+    async function showEvents() {
+      const answer = await fetch('/events', { cache: 'no-store', credentials: 'same-origin' });
+      if (answer.status === 401) return signedOut();
+      if (!answer.ok) return;
+      const events = await answer.json();
+      if (events.length === 0) return;
+      list.replaceChildren(
+        ...events.map((event) => {
+          const item = document.createElement('li');
+          const type = document.createElement('code');
+          type.textContent = event.type;
+          const when = new Date(event.occurred_at);
+          const rest = document.createElement('span');
+          rest.className = 'muted';
+          rest.textContent = ` by ${event.actor || 'someone'} at ${when.toLocaleTimeString()}`;
+          const booking = event.booking_id ? ` · booking ${event.booking_id.slice(0, 8)}` : '';
+          item.append(type, rest, booking);
+          return item;
+        }),
+      );
+    }
+    showEvents();
+    setInterval(() => showEvents().catch(() => {}), 2000);
+  </script>
+</body>
+</html>

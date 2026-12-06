@@ -1,0 +1,18 @@
+# An allowlist: the app's build sees the JavaScript workspace's core and elements and this example, and nothing else,
+# so private files and local databases never reach the builder.
+*
+!js/package.json
+!js/pnpm-lock.yaml
+!js/pnpm-workspace.yaml
+!js/.npmrc
+!js/tsconfig.base.json
+!js/core/
+!js/elements/
+!examples/spring-boot/
+**/node_modules
+**/dist
+**/coverage
+examples/spring-boot/build
+examples/spring-boot/.gradle
+**/*.sqlite3
+**/.DS_Store
