@@ -56,3 +56,7 @@ Thumbs.db
 
 # The engine's development key pair (just engine): never in the repository or the image
 deploy/engine/dev/
+
+# The Django and Flask examples' secret keys, made on first use (M6 part C)
+examples/django/.secret_key
+examples/flask/instance/

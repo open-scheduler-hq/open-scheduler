@@ -1,0 +1,62 @@
+# The Django example (M6 spec §5): Open Scheduler embedded in a Django 5.2 project, signed in with Django's own login.
+# Its own uv project, so it uses the library the way any outside project would.
+[project]
+name = "open-scheduler-django-example"
+version = "0.1.0.dev0"
+description = "Open Scheduler embedded in Django: Django's login and admin, the API under /scheduler/"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "open-scheduler",
+    "django>=5.2,<5.3", # BSD-3-Clause; 5.2 is the LTS release (Python 3.10–3.14)
+    "uvicorn>=0.34", # BSD-3-Clause; serves the ASGI site
+]
+
+[project.scripts]
+serve = "scheduler_site.serve:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["scheduler_site"]
+
+[tool.uv.sources]
+# This repository's library. A project of your own installs `open-scheduler` from PyPI instead.
+open-scheduler = { path = "../../python/open-scheduler", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pytest-django>=4.11", # BSD-3-Clause
+    "django-types>=0.20", # MIT; Django's types, for pyright
+    "ruff>=0.15",
+    "pyright>=1.1.400",
+    "httpx2>=2.17", # Starlette's TestClient
+]
+
+[tool.ruff]
+extend = "../../python/pyproject.toml"
+
+[tool.ruff.lint.isort]
+known-first-party = ["scheduler_site"]
+
+[tool.pyright]
+include = ["scheduler_site", "tests", "manage.py"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+reportPrivateUsage = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+DJANGO_SETTINGS_MODULE = "scheduler_site.settings"
