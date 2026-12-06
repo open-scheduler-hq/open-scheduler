@@ -86,6 +86,11 @@ e2e-ui-only *ARGS: build
 e2e-examples *ARGS: build
     cd js/e2e && pnpm exec playwright test -c playwright.examples.config.ts {{ARGS}}
 
+# End-to-end test of service mode: the Spring Boot example and the engine, built and started with the example's compose
+# file (project os-e2e-service, removed afterwards), in Chromium. Needs Docker.
+e2e-service *ARGS:
+    cd js/e2e && pnpm exec playwright test -c playwright.service.config.ts {{ARGS}}
+
 # Run the plain-HTML example (examples/plain-html) on http://localhost:8081 against `just engine`; start that first.
 # Its tokens come from deploy/engine/dev/'s key pair (not secure: a demo).
 plain-html port="8081": build

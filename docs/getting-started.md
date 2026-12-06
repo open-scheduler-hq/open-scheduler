@@ -5,10 +5,17 @@ next to your own routes, and web components for your pages (a timeline, a calend
 as React components. This guide shows the three ways to use the library, how to say when resources work and what
 bookings may do, how to put the elements on a page, and how plugins add to them.
 
-> **Status:** M5 done: the walking skeleton, the rules engine (calendars, time zones, booking rules, approvals,
-> quotas, series), permissions, privacy, events with live updates and webhooks, plugins, exports and templates, and
-> the elements in English and German, on phones, in light and dark, and in React. Nothing is on PyPI or npm yet, so
-> install from a checkout of this repository. Names and APIs may still change before 0.1.0.
+> **Status:** M6 done, so the library v1 is complete. That covers:
+>
+> - the walking skeleton and the rules engine: calendars, time zones, booking rules, approvals, quotas and series;
+> - permissions and privacy;
+> - events with live updates and webhooks;
+> - plugins, exports and templates;
+> - the elements in English and German, on phones, in light and dark, and in React;
+> - service mode, with examples in Django, Flask and Spring Boot.
+>
+> Nothing is on PyPI or npm yet, so install from a checkout of this repository. Names and APIs may still change
+> before 0.1.0.
 
 ## Try the demo first
 
@@ -2679,6 +2686,34 @@ with TestClient(engine_app) as engine_client:
 then no `JWT_*`, `TENANT`, `ROLE_MAP` or `KNOWN_USERS*` variable is needed, and one that's set is refused rather than
 ignored. `keys=` takes a key ring of your own, with settings read by `read_settings(environ, own_keys=True)`, which
 then need no key variable; `plugins=` adds plugin objects.
+
+### A backend in another language: the Spring Boot example
+
+[`examples/spring-boot`](../examples/spring-boot/README.md) is a Spring Boot 4 app (Java 21) that uses the engine
+through its REST API only, as a backend in Java, .NET, Node, PHP or Go would. `docker compose up --build` in its folder
+builds and starts both, or run `just spring-boot` to start them without Docker. It shows the whole contract:
+
+- **Its own login, its own tokens.** Spring Security signs people in. For the signed-in user, the app signs an RS256
+  token lasting 5 minutes: `iss` the app's URL, `aud` `open-scheduler`, `sub`, `name`, and `groups` from the user's
+  roles. It serves the public key at `/.well-known/jwks.json`. The `kid` is the key's RFC 7638 thumbprint, so a new
+  key never reuses an old one, and the engine fetches the JWKS again when it meets a `kid` it doesn't know. The engine
+  is configured with `JWT_JWKS_URL` (and `JWT_JWKS_ALLOW_HTTP=true` on the compose network only), `JWT_ISSUER`,
+  `JWT_AUDIENCE` and `ROLE_MAP` `{"scheduler-admins": "owner", "staff": "member"}`. No user is created in the engine
+  beforehand: it learns each user from their first token.
+- **Setup through the API.** Once the app serves, so that its JWKS answers the engine's first fetch, the app creates
+  its workspace with a token of its own (`sub` `spring-app`). It finds each thing by its `external_id` before
+  creating it, so a restart creates nothing twice.
+- **Webhooks, checked by hand.** The app finds its webhook by `external_id`, then creates it or rotates its secret,
+  which it keeps in memory only. It checks each delivery's Standard Webhooks signature with `javax.crypto` alone: the
+  HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, compared in constant time, and the timestamp within 5
+  minutes. The engine refuses private addresses for webhooks unless `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, which the
+  compose network needs.
+- **The page** shows `<os-timeline>` with `api-base` set to the engine's public URL. The engine lists the app's origin
+  in `CORS_ORIGINS`, and the page's `getHeaders` asks the app for a token, as above.
+
+With other ports, every URL must follow them: the engine compares the issuer and the browser's origin exactly. The
+example's compose file derives them all from `APP_PORT` and `ENGINE_PORT`. `just e2e-service` runs it under compose in
+Chromium.
 
 ## 19. Django and Flask
 

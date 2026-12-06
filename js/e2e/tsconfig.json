@@ -8,9 +8,12 @@
     "tests",
     "tests-ui-only",
     "tests-examples",
+    "tests-service",
     "playwright.config.ts",
     "playwright.ui-only.config.ts",
     "playwright.examples.config.ts",
+    "playwright.service.config.ts",
+    "service-setup.ts",
     "free-port.ts"
   ]
 }

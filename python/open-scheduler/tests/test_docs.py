@@ -338,6 +338,25 @@ def _django_and_flask(guide: str) -> str:
     return guide[guide.index("## 19. Django and Flask") : guide.index("## The REST API")]
 
 
+def test_the_guide_tells_hosts_in_other_languages_about_the_spring_boot_example() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "> **Status:** M6 done" in guide
+    section = guide[guide.index("### A backend in another language: the Spring Boot example") : guide.index("## 19.")]
+    for words in (
+        "`examples/spring-boot`",  # M6 spec §7
+        "RFC 7638 thumbprint",  # §7: a new key never reuses an old `kid`
+        "`JWT_JWKS_ALLOW_HTTP=true` on the compose network only",  # §7
+        "it learns each user from their first token",  # done-when 11
+        "finds each thing by its `external_id`",  # §7: a restart creates nothing twice
+        "which it keeps in memory only",  # §7, §12.17: rotated at each start
+        "compared in constant time",  # spec decision 12
+        "`WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`",  # §7
+        "derives them all from `APP_PORT` and `ENGINE_PORT`",  # part D plan, decision 3
+        "`just e2e-service`",  # §9
+    ):
+        assert words in section, words
+
+
 def test_the_guide_tells_django_and_flask_hosts_what_the_m6_spec_asks_it_to() -> None:
     guide = GUIDE.read_text(encoding="utf-8")
     assert "come later" not in guide[: guide.index("## 2. Call it without HTTP")]  # section 1 points to section 19

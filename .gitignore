@@ -37,6 +37,7 @@ coverage/
 playwright-report/
 playwright-report-ui-only/
 playwright-report-examples/
+playwright-report-service/
 test-results/
 
 # Local databases and uploads

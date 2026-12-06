@@ -1,7 +1,8 @@
 # Every push and pull request (spec §9): Python on the oldest and the newest supported versions, on SQLite and on
 # PostgreSQL; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's
-# image, UI-only mode (M6 spec §4.3) and the Django and Flask examples' pages; and the drift checks. Actions are pinned
-# to commit SHAs, with the release they belong to in a comment.
+# image, UI-only mode (M6 spec §4.3) and the Django and Flask examples' pages; service mode (the Spring Boot example and
+# the engine under compose); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in
+# a comment.
 name: CI
 
 on:
@@ -271,6 +272,54 @@ jobs:
             js/e2e/playwright-report-ui-only
             js/e2e/playwright-report-examples
             js/e2e/test-results
+          retention-days: 7
+
+  service:
+    name: Service mode · the Spring Boot example and the engine
+    runs-on: ubuntu-latest
+    # Two cold image builds, one of which downloads Gradle and the app's dependencies.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The wrapper's jar is a binary in the repository: check it is Gradle's own.
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            examples/spring-boot/*.gradle.kts
+            examples/spring-boot/gradle/wrapper/gradle-wrapper.properties
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: js/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: js/pnpm-lock.yaml
+      - name: The example's JUnit tests
+        working-directory: examples/spring-boot
+        run: ./gradlew test --console=plain
+      - name: Install
+        run: |
+          (cd js && pnpm install --frozen-lockfile)
+          (cd js/e2e && pnpm exec playwright install --with-deps chromium)
+      - name: Playwright against the example and the engine (both images built by compose)
+        working-directory: js/e2e
+        run: pnpm exec playwright test -c playwright.service.config.ts
+      - name: Keep the reports and the traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: service-mode-reports
+          path: |
+            js/e2e/playwright-report-service
+            js/e2e/test-results
+            examples/spring-boot/build/reports/tests
           retention-days: 7
 
   drift:
