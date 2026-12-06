@@ -1,8 +1,9 @@
 /**
  * Plugins in the demo host's UI (M4 spec §9.3, §10; done-when 7 and 8). The demo plugin's rule texts come from
- * `GET /v1/plugins`, with or without a UI plugin. The demo's UI plugin (`static/plugin-ui.js`) shows the ticket on
- * Allocation bars and adds "Comments…" to the booking menu; `?ui-plugins=off` opens the page without it. The other
- * tests register contributions from the page, into the registry the bundle exports.
+ * `GET /v1/plugins`, with or without a UI plugin. The demo's UI plugin (`src/demo_host/ui.js`, served as the demo
+ * plugin's UI module) shows the ticket on Allocation bars and adds "Comments…" to the booking menu; `?ui-plugins=off`
+ * opens the page without it. The other tests register contributions from the page, into the registry the bundle
+ * exports.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {

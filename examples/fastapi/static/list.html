@@ -56,6 +56,7 @@
     <nav>
       <a href="/" data-text="timelinePage">Timeline</a>
       <a href="/demo/approvals" data-text="approvalsPage">Approvals</a>
+      <a href="/demo/settings" data-text="settingsPage">Settings</a>
       <a href="/demo/calendar" data-text="calendarPage">Calendar</a>
       <a href="/demo/form" data-text="formPage">Booking form</a>
     </nav>
@@ -85,6 +86,8 @@
   </main>
   <footer><ol id="events" aria-live="polite"></ol></footer>
   <script type="module">
+    import { createApiClient, defaultRegistry, loadPluginUi } from '/elements/os-elements.js';
+
     // <os-list> (M5 spec §12): the bookings of a window of days, or of one status, in the workspaces the user may see.
     // Every text from the server goes into the page through textContent, never as HTML.
     const TEXTS = {
@@ -92,6 +95,7 @@
         title: 'Bookings list',
         timelinePage: 'Timeline',
         approvalsPage: 'Approvals',
+        settingsPage: 'Settings',
         calendarPage: 'Calendar',
         formPage: 'Booking form',
         bannerTitle: 'Demo login: not secure.',
@@ -115,6 +119,7 @@
         title: 'Buchungsliste',
         timelinePage: 'Zeitleiste',
         approvalsPage: 'Genehmigungen',
+        settingsPage: 'Einstellungen',
         calendarPage: 'Kalender',
         formPage: 'Buchungsformular',
         bannerTitle: 'Demo-Anmeldung: nicht sicher.',
@@ -229,6 +234,7 @@
       if (!session.user || !page) return showSignIn(session.users);
       user = session.user;
       workspaces = page.items;
+      await loadUi();
       showApp();
     }
 
@@ -353,13 +359,13 @@
       await start();
     });
 
-    // The demo's UI plugin (plugin-ui.js); ?ui-plugins=off leaves it out.
-    if (state.uiPlugins) {
-      try {
-        await import('/demo/plugin-ui.js');
-      } catch (error) {
-        console.error('The demo’s UI plugin did not load:', error);
-      }
+    // The plugins' UI modules (M7 spec §3.1), such as the demo plugin's (src/demo_host/ui.js). They load after
+    // sign-in, since listing the server's plugins needs a user; loading again after a user switch adds nothing twice.
+    // Without them (?ui-plugins=off) the page looks as it does with no UI plugins; the server plugin's texts still show.
+    async function loadUi() {
+      if (!state.uiPlugins) return;
+      const client = createApiClient({ baseUrl: '/scheduler' });
+      await loadPluginUi({ client, registry: defaultRegistry, locale: state.locale });
     }
     start();
   </script>

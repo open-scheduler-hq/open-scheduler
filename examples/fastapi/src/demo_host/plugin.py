@@ -347,5 +347,10 @@ class DemoPlugin:
     def templates(self) -> list[Template]:
         return [Template(MEETING_ROOMS, Path(__file__).parent / "templates" / "meeting_rooms.json")]
 
+    @hookimpl
+    def ui_module(self) -> Path:
+        """The browser half (ui.js), which the API serves at /v1/plugins/demo/ui.js (M7 spec §3.1)."""
+        return Path(__file__).parent / "ui.js"
+
 
 plugin = DemoPlugin()

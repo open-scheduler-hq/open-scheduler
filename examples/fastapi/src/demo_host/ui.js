@@ -1,17 +1,20 @@
 /**
- * The demo's UI plugin (M4 spec §10): the browser half of the demo plugin (src/demo_host/plugin.py), for <os-timeline>.
+ * The demo's UI plugin (M4 spec §10): the browser half of the demo plugin (plugin.py), for <os-timeline>. The server
+ * plugin names this file in `ui_module()`, so the API serves it at /scheduler/v1/plugins/demo/ui.js, and each page
+ * loads it with `loadPluginUi` after sign-in (M7 spec §3.1).
  *
  * - A booking's ticket, a field of the plugin's type `demo.ticket`, shows under the booking's name on its bar, and in
  *   its tooltip with the field's label.
  * - "Comments…" in the booking menu lists the booking's comments and adds one, through the plugin's routes.
  * - In <os-booking-form>, a ticket field is a one-line field that upper-cases what's typed, and whose pattern is the
  *   field's own (M5 spec §5.1).
+ * - A panel of the tenant's settings says what a ticket looks like (M7 spec §3.2).
  *
- * All three need the server plugin `demo` (`requires`), so a host without it shows neither. Plugins give text, never markup:
- * the element encodes what they return, and the dialog's nodes are built here with `textContent`. The page
- * (index.html) loads this file unless its address says `?ui-plugins=off`.
+ * All of them need the server plugin `demo` (`requires`), so a host without it shows none. Plugins give text, never
+ * markup: the element encodes what they return, and the dialog's and panel's nodes are built here with `textContent`.
+ * A page loads this module unless its address says `?ui-plugins=off`. It is one self-contained file, served to anyone,
+ * so it imports nothing and holds no secrets.
  */
-import { defaultRegistry } from '/elements/os-elements.js';
 
 const NAME = 'demo-ui';
 /** The server plugin this one goes with: its field type and its comment routes. */
@@ -36,6 +39,8 @@ const MESSAGES = {
     'demo-ui.comments.add': 'Add',
     'demo-ui.comments.close': 'Close',
     'demo-ui.comments.added': 'Comment added.',
+    'demo-ui.settings.title': 'Tickets',
+    'demo-ui.settings.text': 'A ticket field takes tickets such as {example}; each field may set its own pattern.',
   },
   de: {
     'demo-ui.comments': 'Kommentare…',
@@ -46,10 +51,12 @@ const MESSAGES = {
     'demo-ui.comments.add': 'Hinzufügen',
     'demo-ui.comments.close': 'Schließen',
     'demo-ui.comments.added': 'Kommentar hinzugefügt.',
+    'demo-ui.settings.title': 'Tickets',
+    'demo-ui.settings.text': 'Ein Ticketfeld nimmt Tickets wie {example}; jedes Feld kann sein eigenes Muster haben.',
   },
 };
 
-defaultRegistry.use({
+export default {
   name: NAME,
   register(registry) {
     for (const [locale, entries] of Object.entries(MESSAGES)) {
@@ -79,8 +86,23 @@ defaultRegistry.use({
       type: TICKET,
       create: ticketEditor,
     });
+    registry.add('settingsPanels', {
+      id: `${NAME}.tickets`,
+      plugin: NAME,
+      requires: SERVER,
+      scope: 'tenant',
+      title: 'demo-ui.settings.title',
+      mount: ticketSettings,
+    });
   },
-});
+};
+
+/** The tenant's settings panel: what a ticket looks like. Nothing to clean up: the host empties the element. */
+function ticketSettings(target, context) {
+  const text = element('p', context.translator.t('demo-ui.settings.text', { example: example(DEFAULT_PATTERN) }));
+  text.className = 'demo-ui-settings';
+  target.append(text);
+}
 
 /**
  * A ticket field's editor: a one-line field that upper-cases what's typed. Its pattern is the field's own setting, so

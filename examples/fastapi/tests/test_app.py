@@ -13,6 +13,7 @@ from open_scheduler.hooks import AuthCheck, BookingFacts, User
 from open_scheduler.service import Scheduler
 from starlette.requests import Request
 
+import demo_host
 from demo_host import app as demo_app
 from demo_host.app import SESSION_COOKIE, create_host, main
 from demo_host.hooks import DemoHooks
@@ -45,25 +46,48 @@ def test_the_page_loads_the_element(client: TestClient) -> None:
     assert 'src="/elements/os-elements.js"' in response.text
 
 
-def test_the_page_loads_the_ui_plugin_unless_told_not_to(client: TestClient) -> None:
+def test_the_page_loads_the_ui_plugins_unless_told_not_to(client: TestClient) -> None:
     page = client.get("/").text
-    assert "import('/demo/plugin-ui.js')" in page
+    assert "loadPluginUi(" in page
     assert "params.get('ui-plugins') !== 'off'" in page
 
 
-def test_the_ui_plugin_is_served_as_a_module_that_registers(client: TestClient) -> None:
-    response = client.get("/demo/plugin-ui.js")
+def ui_module(client: TestClient) -> str:
+    """The demo plugin's UI module, at the address `GET /v1/plugins` gives (M7 spec §3.1)."""
+    assert sign_in(client).status_code == 204
+    listed = client.get("/scheduler/v1/plugins")
+    ui = next(p["ui"] for p in listed.json() if p["name"] == "demo")
+    assert ui.startswith("/v1/plugins/demo/ui.js?v=")
+    response = client.get(f"/scheduler{ui}")
     assert response.status_code == 200
-    assert "javascript" in response.headers["content-type"]
-    assert response.headers["cache-control"] == "no-store"
-    assert "from '/elements/os-elements.js'" in response.text
-    assert "defaultRegistry.use(" in response.text
+    assert response.headers["content-type"] == "text/javascript; charset=utf-8"
+    return response.text
 
 
-def test_the_ui_plugin_edits_tickets(client: TestClient) -> None:
-    script = client.get("/demo/plugin-ui.js").text
+def test_the_ui_plugin_is_the_demo_plugins_module(client: TestClient) -> None:
+    script = ui_module(client)
+    assert script == (Path(demo_host.__file__).parent / "ui.js").read_text()
+    assert "export default {" in script
+    assert "import " not in script  # one self-contained file
+    assert client.get("/demo/plugin-ui.js").status_code == 404
+
+
+def test_the_ui_plugin_edits_tickets_and_has_a_settings_panel(client: TestClient) -> None:
+    script = ui_module(client)
     assert "registry.add('fieldEditors'" in script
     assert "type: TICKET" in script
+    assert "registry.add('settingsPanels'" in script
+    assert "scope: 'tenant'" in script
+
+
+def test_the_settings_page_mounts_the_panels_by_scope(client: TestClient) -> None:
+    response = client.get("/demo/settings")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    page = response.text
+    assert "mountSettingsPanel(" in page
+    assert "loadPluginUi(" in page
+    assert "list('settingsPanels'" in page
 
 
 def test_the_form_page_shows_the_form_on_its_own(client: TestClient) -> None:
@@ -75,7 +99,7 @@ def test_the_form_page_shows_the_form_on_its_own(client: TestClient) -> None:
     assert 'src="/elements/os-elements.js"' in page
     assert "document.createElement('os-booking-form')" in page
     assert "/scheduler/v1/workspaces?include=actions" in page
-    assert "import('/demo/plugin-ui.js')" in page
+    assert "loadPluginUi(" in page
     assert "not secure" in page
 
 
@@ -91,7 +115,7 @@ def test_the_view_pages_show_their_element(client: TestClient, path: str, elemen
     page = response.text
     assert 'src="/elements/os-elements.js"' in page
     assert f"document.createElement('{element}')" in page
-    assert "import('/demo/plugin-ui.js')" in page
+    assert "loadPluginUi(" in page
     assert "not secure" in page
 
 

@@ -57,6 +57,7 @@
       <a href="/" data-text="timelinePage">Timeline</a>
       <a href="/demo/list" data-text="listPage">Bookings list</a>
       <a href="/demo/approvals" data-text="approvalsPage">Approvals</a>
+      <a href="/demo/settings" data-text="settingsPage">Settings</a>
       <a href="/demo/form" data-text="formPage">Booking form</a>
     </nav>
     <div class="controls" id="controls" hidden>
@@ -78,6 +79,8 @@
   </main>
   <footer><ol id="events" aria-live="polite"></ol></footer>
   <script type="module">
+    import { createApiClient, defaultRegistry, loadPluginUi } from '/elements/os-elements.js';
+
     // <os-calendar> (M5 spec §11): one workspace's bookings by day, week, month, year or as an agenda; its toolbar picks
     // the resources whose bookings show. Lab equipment opens with Microscope 1 picked, so a borrower sees when it's
     // free. Every text from the server goes into the page through textContent, never as HTML.
@@ -87,6 +90,7 @@
         timelinePage: 'Timeline',
         listPage: 'Bookings list',
         approvalsPage: 'Approvals',
+        settingsPage: 'Settings',
         formPage: 'Booking form',
         bannerTitle: 'Demo login: not secure.',
         banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
@@ -106,6 +110,7 @@
         timelinePage: 'Zeitleiste',
         listPage: 'Buchungsliste',
         approvalsPage: 'Genehmigungen',
+        settingsPage: 'Einstellungen',
         formPage: 'Buchungsformular',
         bannerTitle: 'Demo-Anmeldung: nicht sicher.',
         banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
@@ -221,6 +226,7 @@
       if (!session.user || !page) return showSignIn(session.users);
       user = session.user;
       workspaces = page.items;
+      await loadUi();
       await showApp();
     }
 
@@ -361,13 +367,13 @@
       await start();
     });
 
-    // The demo's UI plugin (plugin-ui.js); ?ui-plugins=off leaves it out.
-    if (state.uiPlugins) {
-      try {
-        await import('/demo/plugin-ui.js');
-      } catch (error) {
-        console.error('The demo’s UI plugin did not load:', error);
-      }
+    // The plugins' UI modules (M7 spec §3.1), such as the demo plugin's (src/demo_host/ui.js). They load after
+    // sign-in, since listing the server's plugins needs a user; loading again after a user switch adds nothing twice.
+    // Without them (?ui-plugins=off) the page looks as it does with no UI plugins; the server plugin's texts still show.
+    async function loadUi() {
+      if (!state.uiPlugins) return;
+      const client = createApiClient({ baseUrl: '/scheduler' });
+      await loadPluginUi({ client, registry: defaultRegistry, locale: state.locale });
     }
     start();
   </script>

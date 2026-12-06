@@ -22,8 +22,8 @@ just demo         # or: just demo 8001
 It builds `<os-timeline>`, loads the sample data into a fresh `examples/fastapi/demo.db` and serves
 <http://127.0.0.1:8000>, with the booking form on its own at <http://127.0.0.1:8000/demo/form>, the calendar at
 <http://127.0.0.1:8000/demo/calendar>, the bookings list at <http://127.0.0.1:8000/demo/list>, the approvals at
-<http://127.0.0.1:8000/demo/approvals> and the webhook inbox at <http://127.0.0.1:8000/demo/inbox>. Each page links to
-the others. Pick a user to sign in. The page keeps its state in the address, e.g.
+<http://127.0.0.1:8000/demo/approvals>, the plugins' settings panels at <http://127.0.0.1:8000/demo/settings> and the
+webhook inbox at <http://127.0.0.1:8000/demo/inbox>. Each page links to the others. Pick a user to sign in. The page keeps its state in the address, e.g.
 `/?workspace=…&locale=de&view=month&date=2026-12-14&zone=local`.
 
 The two commands behind it, from this folder:
@@ -62,7 +62,8 @@ uv run open-scheduler worker --url sqlite:///demo.db --plugin demo_host.plugin:p
 | [`static/calendar.html`](static/calendar.html) | put `<os-calendar>` on a plain page: its attributes, Lab equipment with Microscope 1 picked at first, English/German, a time-zone picker, the view, the date and the picked resources kept in the address from its DOM events |
 | [`static/list.html`](static/list.html) | put `<os-list>` on a plain page: a workspace picker, the window's days, the status and "Only mine" as attributes, English/German, its DOM events |
 | [`static/approvals.html`](static/approvals.html) | put `<os-list status="requested">` on a plain page: Vacation's requests for whoever may approve them |
-| [`static/plugin-ui.js`](static/plugin-ui.js) | write a UI plugin: for `<os-timeline>`, a line under a bar's name and in its tooltip, an item in the booking menu that opens a dialog and calls the plugin's routes; for `<os-booking-form>`, an editor for the plugin's field type `demo.ticket`; texts in English and German. Both pages load it unless their address says `?ui-plugins=off` |
+| [`src/demo_host/ui.js`](src/demo_host/ui.js) | write a UI plugin and ship it with the server plugin (`ui_module()`, M7 spec §3.1): for `<os-timeline>`, a line under a bar's name and in its tooltip, an item in the booking menu that opens a dialog and calls the plugin's routes; for `<os-booking-form>`, an editor for the plugin's field type `demo.ticket`; a panel of the organization's settings; texts in English and German. The API serves it at `/scheduler/v1/plugins/demo/ui.js`, and every page loads it with `loadPluginUi` after sign-in, unless its address says `?ui-plugins=off` |
+| [`static/settings.html`](static/settings.html) | show the plugins' settings panels of one scope (the organization's, a workspace's, or the user's own), each mounted with `mountSettingsPanel` |
 | [`static/inbox.html`](static/inbox.html) | show what a webhook delivered, newest first |
 
 ## The sample data
@@ -223,7 +224,8 @@ its sample days, they move on a week; the seed says which Monday they start on. 
 - **The UI plugin:** in Projects, each allocation's ticket shows under its name and in its tooltip. Right-click a
   booking and pick "Comments…": a dialog lists its comments and adds one. Chris, a viewer there, reads them, but adding
   one is refused with the server's reason. Open the page with `?ui-plugins=off` to see the timeline without it: no
-  tickets and no "Comments…", but the plugin rule's text still shows, since it comes from the server. The toolbar's
+  tickets and no "Comments…", but the plugin rule's text still shows, since it comes from the server. The settings page
+  shows the plugin's panel under the organization's settings. The toolbar's
   "Export CSV" and "Subscribe" stay too: they come with the elements, and show because the server has the built-in
   plugins `csv` and `ics`.
 - **Export CSV:** "Export CSV", above the timeline, saves the bookings of the range on screen: one row per booking and

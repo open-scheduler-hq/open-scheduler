@@ -50,15 +50,20 @@ for (const failure of ['an error', 'a failed request'] as const) {
     page,
   }) => {
     const warned = warnings(page);
-    await page.route(PLUGINS, (route) =>
-      failure === 'an error'
+    // The page's own first listing, which finds the plugins' UI modules after sign-in (M7 spec §3.1), goes through;
+    // the element's reads fail.
+    let listings = 0;
+    await page.route(PLUGINS, (route) => {
+      listings += 1;
+      if (listings === 1) return route.continue();
+      return failure === 'an error'
         ? route.fulfill({
             status: 500,
             contentType: 'application/problem+json',
             body: JSON.stringify({ code: 'internal', status: 500 }),
           })
-        : route.abort(),
-    );
+        : route.abort();
+    });
     await open(page, THIS_WEEK);
     await showWorkspace(page, 'Projects', PROJECTS_ROWS);
     const target = await bar(page, await booking(page, 'Projects', 'Project Zephyr'), 'Alice');

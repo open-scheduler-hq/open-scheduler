@@ -56,6 +56,7 @@
     <a href="/demo/calendar" data-text="calendarPage">Calendar</a>
     <a href="/demo/list" data-text="listPage">Bookings list</a>
     <a href="/demo/approvals" data-text="approvalsPage">Approvals</a>
+    <a href="/demo/settings" data-text="settingsPage">Settings</a>
     <a id="inbox" href="/demo/inbox" target="_blank" rel="noopener" data-text="inbox">Webhook inbox</a>
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
@@ -77,6 +78,8 @@
   <footer><ol id="events" aria-live="polite"></ol></footer>
 
   <script type="module">
+    import { createApiClient, defaultRegistry, loadPluginUi } from '/elements/os-elements.js';
+
     // The page around <os-timeline>: demo login, workspace picker, view and language. Every text from the server goes
     // into the page through textContent, never as HTML.
     const TEXTS = {
@@ -99,6 +102,7 @@
         calendarPage: 'Calendar',
         listPage: 'Bookings list',
         approvalsPage: 'Approvals',
+        settingsPage: 'Settings',
       },
       de: {
         title: 'Open-Scheduler-Demo',
@@ -119,6 +123,7 @@
         calendarPage: 'Kalender',
         listPage: 'Buchungsliste',
         approvalsPage: 'Genehmigungen',
+        settingsPage: 'Einstellungen',
       },
     };
     const EVENTS = [
@@ -229,6 +234,7 @@
       }
       if (!session.user || !workspaces) return showSignIn(session.users);
       user = session.user;
+      await loadUi();
       showApp(workspaces);
     }
 
@@ -355,14 +361,14 @@
       await start();
     });
 
-    // The demo's UI plugin (plugin-ui.js): tickets on Allocation bars and "Comments…" in the booking menu. Without it
-    // (?ui-plugins=off) the timeline looks as it does with no UI plugins; the server plugin's texts still show.
-    if (state.uiPlugins) {
-      try {
-        await import('/demo/plugin-ui.js');
-      } catch (error) {
-        console.error('The demo’s UI plugin did not load:', error);
-      }
+    // The plugins' UI modules (M7 spec §3.1), such as the demo plugin's (src/demo_host/ui.js): tickets on Allocation
+    // bars and "Comments…" in the booking menu. They load after
+    // sign-in, since listing the server's plugins needs a user; loading again after a user switch adds nothing twice.
+    // Without them (?ui-plugins=off) the page looks as it does with no UI plugins; the server plugin's texts still show.
+    async function loadUi() {
+      if (!state.uiPlugins) return;
+      const client = createApiClient({ baseUrl: '/scheduler' });
+      await loadPluginUi({ client, registry: defaultRegistry, locale: state.locale });
     }
     start();
   </script>

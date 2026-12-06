@@ -144,12 +144,10 @@ def create_host(
         """<os-calendar>: Lab equipment with Microscope 1 picked at first (static/calendar.html)."""
         return FileResponse(STATIC_DIR / "calendar.html", headers={"Cache-Control": "no-store"})
 
-    @host.get("/demo/plugin-ui.js", include_in_schema=False)
-    def ui_plugin() -> FileResponse:
-        """The demo's UI plugin (static/plugin-ui.js), which the page loads unless its address says ?ui-plugins=off."""
-        return FileResponse(
-            STATIC_DIR / "plugin-ui.js", media_type="text/javascript", headers={"Cache-Control": "no-store"}
-        )
+    @host.get("/demo/settings", include_in_schema=False)
+    def settings_page() -> FileResponse:
+        """The plugins' settings panels, by scope (static/settings.html, M7 spec §3.2)."""
+        return FileResponse(STATIC_DIR / "settings.html", headers={"Cache-Control": "no-store"})
 
     @host.get("/demo/session")
     def session(request: Request) -> SessionOut:

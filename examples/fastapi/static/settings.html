@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler demo: settings</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body {
+      display: flex;
+      flex-direction: column;
+      font: 14px/1.45 system-ui, sans-serif;
+      color: #1f2328;
+      background: #f6f8fa;
+    }
+    .banner {
+      margin: 0;
+      padding: 0.5rem 1rem;
+      background: #fff8c5;
+      border-bottom: 1px solid #d4a72c;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+    nav { display: flex; gap: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+    label { display: inline-flex; align-items: center; gap: 0.4rem; }
+    select, button { font: inherit; padding: 0.3rem 0.6rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    button { cursor: pointer; }
+    button:hover { background: #f3f4f6; }
+    main { flex: 1; padding: 1rem; }
+    #panels { display: grid; gap: 1rem; max-width: 48rem; }
+    .panel { padding: 1rem 1.25rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    #sign-in { margin: 2rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    #users { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    #users button { min-width: 6rem; }
+    [hidden] { display: none !important; }
+  </style>
+  <script type="module" src="/elements/os-elements.js"></script>
+</head>
+<body>
+  <p class="banner"><strong data-text="bannerTitle">Demo login: not secure.</strong>
+    <span data-text="banner">Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.</span></p>
+  <header>
+    <h1 data-text="title">Settings</h1>
+    <nav>
+      <a href="/" data-text="timelinePage">Timeline</a>
+      <a href="/demo/list" data-text="listPage">Bookings list</a>
+      <a href="/demo/calendar" data-text="calendarPage">Calendar</a>
+      <a href="/demo/form" data-text="formPage">Booking form</a>
+      <a href="/demo/approvals" data-text="approvalsPage">Approvals</a>
+    </nav>
+    <div class="controls" id="controls" hidden>
+      <label><span data-text="scope">Settings of</span>
+        <select id="scope">
+          <option value="tenant" data-text="tenant">the organization</option>
+          <option value="workspace" data-text="workspace">a workspace</option>
+          <option value="user" data-text="user">my account</option>
+        </select></label>
+      <label id="workspace-field" hidden><span data-text="workspaceLabel">Workspace</span>
+        <select id="workspace"></select></label>
+      <label><span data-text="language">Language</span>
+        <select id="locale"><option value="en">English</option><option value="en-GB">English (UK)</option><option value="de">Deutsch</option></select></label>
+      <span id="who"></span>
+      <button type="button" id="sign-out" data-text="signOut">Sign out</button>
+    </div>
+  </header>
+  <main id="main">
+    <section id="sign-in" hidden>
+      <h2 data-text="signInAs">Sign in as</h2>
+      <div id="users"></div>
+    </section>
+    <p id="message" hidden></p>
+    <div id="panels"></div>
+  </main>
+  <script type="module">
+    import {
+      createApiClient,
+      createTranslator,
+      defaultRegistry,
+      loadPluginUi,
+      loadServerPlugins,
+      mountSettingsPanel,
+      pluginMessages,
+    } from '/elements/os-elements.js';
+
+    // The plugins' settings panels (M7 spec §3.2), as a host's settings screens show them: the panels of one scope
+    // (the organization's, a workspace's, or the user's own), each mounted into its own box through core's
+    // mountSettingsPanel and unmounted when the scope, the workspace or the language changes. The demo plugin's UI
+    // module (src/demo_host/ui.js) adds one to the organization's settings. Every text from the server goes into the
+    // page through textContent, never as HTML.
+    const TEXTS = {
+      en: {
+        title: 'Settings',
+        timelinePage: 'Timeline',
+        listPage: 'Bookings list',
+        calendarPage: 'Calendar',
+        formPage: 'Booking form',
+        approvalsPage: 'Approvals',
+        bannerTitle: 'Demo login: not secure.',
+        banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
+        signInAs: 'Sign in as',
+        signedInAs: 'Signed in as {name}',
+        signOut: 'Sign out',
+        language: 'Language',
+        scope: 'Settings of',
+        tenant: 'the organization',
+        workspace: 'a workspace',
+        user: 'my account',
+        workspaceLabel: 'Workspace',
+        noPanels: 'No plugin adds settings here.',
+        unreachable: 'The demo server can’t be reached.',
+      },
+      de: {
+        title: 'Einstellungen',
+        timelinePage: 'Zeitleiste',
+        listPage: 'Buchungsliste',
+        calendarPage: 'Kalender',
+        formPage: 'Buchungsformular',
+        approvalsPage: 'Genehmigungen',
+        bannerTitle: 'Demo-Anmeldung: nicht sicher.',
+        banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
+        signInAs: 'Anmelden als',
+        signedInAs: 'Angemeldet als {name}',
+        signOut: 'Abmelden',
+        language: 'Sprache',
+        scope: 'Einstellungen für',
+        tenant: 'die Organisation',
+        workspace: 'einen Arbeitsbereich',
+        user: 'mein Konto',
+        workspaceLabel: 'Arbeitsbereich',
+        noPanels: 'Hier fügt kein Plugin Einstellungen hinzu.',
+        unreachable: 'Der Demo-Server ist nicht erreichbar.',
+      },
+    };
+    const SCOPES = ['tenant', 'workspace', 'user'];
+    const $ = (id) => document.getElementById(id);
+    const client = createApiClient({ baseUrl: '/scheduler' });
+    // The state lives in the address (?scope=user&locale=de&ui-plugins=off).
+    function localeTag(value) {
+      try {
+        return Intl.getCanonicalLocales(value.trim().replace(/_/g, '-'))[0] ?? 'en';
+      } catch {
+        return 'en';
+      }
+    }
+    function language() {
+      return state.locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+    }
+    function menuLocale() {
+      return [...$('locale').options].some((option) => option.value === state.locale) ? state.locale : language();
+    }
+    const params = new URLSearchParams(location.search);
+    const state = {
+      locale: localeTag(params.get('locale') ?? navigator.language),
+      scope: SCOPES.includes(params.get('scope')) ? params.get('scope') : 'tenant',
+      workspace: params.get('workspace') ?? '',
+      uiPlugins: params.get('ui-plugins') !== 'off',
+    };
+    let user = null;
+    let unmounts = [];
+
+    const t = (key, values = {}) =>
+      (TEXTS[language()][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+
+    function applyTexts() {
+      document.documentElement.lang = state.locale;
+      for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
+      $('locale').value = menuLocale();
+      $('scope').value = state.scope;
+      if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
+    }
+
+    function remember() {
+      const query = new URLSearchParams();
+      query.set('scope', state.scope);
+      if (state.scope === 'workspace' && state.workspace) query.set('workspace', state.workspace);
+      query.set('locale', state.locale);
+      if (!state.uiPlugins) query.set('ui-plugins', 'off');
+      history.replaceState(null, '', `${location.pathname}?${query}`);
+    }
+
+    function say(key) {
+      $('message').textContent = t(key);
+      $('message').hidden = false;
+    }
+
+    async function start() {
+      applyTexts();
+      let session;
+      let page;
+      try {
+        session = await (await fetch('/demo/session')).json();
+        if (session.user) {
+          const response = await fetch('/scheduler/v1/workspaces?limit=100');
+          if (response.ok) page = await response.json();
+        }
+      } catch {
+        return say('unreachable');
+      }
+      if (!session.user || !page) return showSignIn(session.users);
+      user = session.user;
+      await loadUi();
+      showApp(page.items);
+    }
+
+    function showSignIn(users) {
+      user = null;
+      unmountPanels();
+      $('controls').hidden = true;
+      $('message').hidden = true;
+      $('sign-in').hidden = false;
+      $('users').replaceChildren(
+        ...users.map((candidate) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = candidate.display_name;
+          button.addEventListener('click', () => signIn(candidate.id));
+          return button;
+        }),
+      );
+    }
+
+    async function signIn(id) {
+      const response = await fetch('/demo/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: id }),
+      });
+      if (response.ok) await start();
+    }
+
+    function showApp(workspaces) {
+      $('sign-in').hidden = true;
+      $('controls').hidden = false;
+      $('who').textContent = t('signedInAs', { name: user.display_name });
+      $('workspace').replaceChildren(
+        ...workspaces.map((workspace) => {
+          const option = document.createElement('option');
+          option.value = workspace.id;
+          option.textContent = workspace.name;
+          return option;
+        }),
+      );
+      if (!workspaces.some((workspace) => workspace.id === state.workspace)) state.workspace = workspaces[0]?.id ?? '';
+      $('workspace').value = state.workspace;
+      showPanels();
+    }
+
+    function unmountPanels() {
+      for (const unmount of unmounts) unmount();
+      unmounts = [];
+      $('panels').replaceChildren();
+    }
+
+    // The panels of the scope, in the registry's order, leaving out those whose server plugin isn't active. A panel's
+    // title is a message key of its plugin, so it follows the language.
+    async function showPanels() {
+      remember();
+      $('workspace-field').hidden = state.scope !== 'workspace';
+      const server = (await loadServerPlugins(client, language())) ?? { names: new Set(), messages: {} };
+      unmountPanels();
+      const translator = createTranslator(state.locale, {
+        messages: pluginMessages(defaultRegistry, { fieldTypes: new Set(), ...server }, language()),
+      });
+      const panels = defaultRegistry.list('settingsPanels', server.names).filter((panel) => panel.scope === state.scope);
+      $('message').hidden = true;
+      if (panels.length === 0) return say('noPanels');
+      const context = {
+        client,
+        translator,
+        locale: state.locale,
+        ...(state.scope === 'workspace' ? { workspaceId: state.workspace } : {}),
+      };
+      for (const panel of panels) {
+        const box = document.createElement('section');
+        box.className = 'panel';
+        box.dataset.panel = panel.id;
+        const title = document.createElement('h2');
+        title.textContent = translator.t(panel.title);
+        const body = document.createElement('div');
+        box.append(title, body);
+        $('panels').append(box);
+        unmounts.push(mountSettingsPanel(defaultRegistry, panel, body, context));
+      }
+    }
+
+    $('scope').addEventListener('change', () => {
+      state.scope = $('scope').value;
+      showPanels();
+    });
+    $('workspace').addEventListener('change', () => {
+      state.workspace = $('workspace').value;
+      showPanels();
+    });
+    $('locale').addEventListener('change', () => {
+      state.locale = $('locale').value;
+      applyTexts();
+      showPanels();
+    });
+    $('sign-out').addEventListener('click', async () => {
+      await fetch('/demo/logout', { method: 'POST' });
+      await start();
+    });
+
+    // The plugins' UI modules (M7 spec §3.1), which add the panels. They load after sign-in, since listing the
+    // server's plugins needs a user; loading again after a user switch adds nothing twice.
+    async function loadUi() {
+      if (!state.uiPlugins) return;
+      await loadPluginUi({ client, registry: defaultRegistry, locale: state.locale });
+    }
+    start();
+  </script>
+</body>
+</html>

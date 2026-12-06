@@ -58,6 +58,7 @@
       <a href="/demo/list" data-text="listPage">Bookings list</a>
       <a href="/demo/calendar" data-text="calendarPage">Calendar</a>
       <a href="/demo/form" data-text="formPage">Booking form</a>
+      <a href="/demo/settings" data-text="settingsPage">Settings</a>
     </nav>
     <div class="controls" id="controls" hidden>
       <label><span data-text="language">Language</span>
@@ -75,6 +76,8 @@
   </main>
   <footer><ol id="events" aria-live="polite"></ol></footer>
   <script type="module">
+    import { createApiClient, defaultRegistry, loadPluginUi } from '/elements/os-elements.js';
+
     // The approvals inbox (M5 spec §12.1): <os-list status="requested"> on the sample's Vacation workspace, where Bob's
     // request waits for Alice, who signs in first. Every text from the server goes into the page through textContent,
     // never as HTML.
@@ -86,6 +89,7 @@
         listPage: 'Bookings list',
         calendarPage: 'Calendar',
         formPage: 'Booking form',
+        settingsPage: 'Settings',
         bannerTitle: 'Demo login: not secure.',
         banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
         signInAs: 'Sign in as',
@@ -101,6 +105,7 @@
         listPage: 'Buchungsliste',
         calendarPage: 'Kalender',
         formPage: 'Buchungsformular',
+        settingsPage: 'Einstellungen',
         bannerTitle: 'Demo-Anmeldung: nicht sicher.',
         banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
         signInAs: 'Anmelden als',
@@ -180,6 +185,7 @@
       if (!session.user || !page) return showSignIn(session.users);
       user = session.user;
       workspace = page.items.find((item) => item.name === WORKSPACE) ?? null;
+      await loadUi();
       showApp();
     }
 
@@ -267,13 +273,13 @@
       await start();
     });
 
-    // The demo's UI plugin (plugin-ui.js); ?ui-plugins=off leaves it out.
-    if (state.uiPlugins) {
-      try {
-        await import('/demo/plugin-ui.js');
-      } catch (error) {
-        console.error('The demo’s UI plugin did not load:', error);
-      }
+    // The plugins' UI modules (M7 spec §3.1), such as the demo plugin's (src/demo_host/ui.js). They load after
+    // sign-in, since listing the server's plugins needs a user; loading again after a user switch adds nothing twice.
+    // Without them (?ui-plugins=off) the page looks as it does with no UI plugins; the server plugin's texts still show.
+    async function loadUi() {
+      if (!state.uiPlugins) return;
+      const client = createApiClient({ baseUrl: '/scheduler' });
+      await loadPluginUi({ client, registry: defaultRegistry, locale: state.locale });
     }
     start();
   </script>

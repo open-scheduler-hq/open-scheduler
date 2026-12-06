@@ -56,6 +56,7 @@
     <a href="/demo/calendar" data-text="calendarPage">Calendar</a>
     <a href="/demo/list" data-text="listPage">Bookings list</a>
     <a href="/demo/approvals" data-text="approvalsPage">Approvals</a>
+    <a href="/demo/settings" data-text="settingsPage">Settings</a>
     <div class="controls" id="controls" hidden>
       <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
       <label><span data-text="language">Language</span>
@@ -75,6 +76,8 @@
   <footer><ol id="events" aria-live="polite"></ol></footer>
 
   <script type="module">
+    import { createApiClient, defaultRegistry, loadPluginUi } from '/elements/os-elements.js';
+
     // <os-booking-form> on its own (M5 spec §4): the workspaces the user may see, each with what they may do there, and
     // the form for a new booking, or for the booking the address names (?booking=…). Every text from the server goes
     // into the page through textContent, never as HTML.
@@ -85,6 +88,7 @@
         calendarPage: 'Calendar',
         listPage: 'Bookings list',
         approvalsPage: 'Approvals',
+        settingsPage: 'Settings',
         bannerTitle: 'Demo login: not secure.',
         banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
         signInAs: 'Sign in as',
@@ -103,6 +107,7 @@
         calendarPage: 'Kalender',
         listPage: 'Buchungsliste',
         approvalsPage: 'Genehmigungen',
+        settingsPage: 'Einstellungen',
         bannerTitle: 'Demo-Anmeldung: nicht sicher.',
         banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
         signInAs: 'Anmelden als',
@@ -204,6 +209,7 @@
         ...workspace,
         book: (page.actions?.[workspace.id] ?? []).includes('book'),
       }));
+      await loadUi();
       showApp();
     }
 
@@ -335,13 +341,14 @@
       await start();
     });
 
-    // The demo's UI plugin (plugin-ui.js) edits ticket fields; without it (?ui-plugins=off) a ticket is a text field.
-    if (state.uiPlugins) {
-      try {
-        await import('/demo/plugin-ui.js');
-      } catch (error) {
-        console.error('The demo’s UI plugin did not load:', error);
-      }
+    // The plugins' UI modules (M7 spec §3.1), such as the demo plugin's (src/demo_host/ui.js): it edits ticket
+    // fields, which are text fields without it. They load after
+    // sign-in, since listing the server's plugins needs a user; loading again after a user switch adds nothing twice.
+    // Without them (?ui-plugins=off) the page looks as it does with no UI plugins; the server plugin's texts still show.
+    async function loadUi() {
+      if (!state.uiPlugins) return;
+      const client = createApiClient({ baseUrl: '/scheduler' });
+      await loadPluginUi({ client, registry: defaultRegistry, locale: state.locale });
     }
     start();
   </script>
