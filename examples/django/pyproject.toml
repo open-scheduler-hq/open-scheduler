@@ -51,6 +51,7 @@ venv = ".venv"
 
 [[tool.pyright.executionEnvironments]]
 root = "tests"
+extraPaths = ["."]
 reportPrivateUsage = false
 reportUnknownMemberType = false
 reportUnknownVariableType = false
