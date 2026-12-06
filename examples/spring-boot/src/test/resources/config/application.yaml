@@ -1,0 +1,4 @@
+# The tests' settings, over src/main/resources/application.yaml: no setup against an engine at start.
+example:
+  setup:
+    enabled: false
