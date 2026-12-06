@@ -197,3 +197,15 @@ def test_after_the_secret_key_changes_a_session_made_with_the_old_one_stays_sign
     assert raw(new).get("/scheduler/v1/me", headers=header).status_code == 401
     new.config["SECRET_KEY_FALLBACKS"] = [SECRET_KEY]
     assert raw(new).get("/scheduler/v1/me", headers=header).status_code == 200
+
+
+def test_without_a_key_one_is_made_once_in_the_instance_folder(tmp_path: Path) -> None:
+    from scheduler_app import _instance_key
+
+    folder = tmp_path / "instance"
+    first = _instance_key(Flask("one", instance_path=str(folder)))
+    again = _instance_key(Flask("two", instance_path=str(folder)))
+    assert len(first) >= 50
+    assert again == first
+    assert (folder / "secret_key").stat().st_mode & 0o777 == 0o600
+    assert [path.name for path in folder.iterdir()] == ["secret_key"]  # no draft left behind

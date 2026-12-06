@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": { "en": "Meeting rooms", "de": "Besprechungsräume" },
+  "description": { "en": "Three rooms, booked without approval.", "de": "Drei Räume, ohne Genehmigung gebucht." },
+  "workspace": { "name": { "en": "Meeting rooms", "de": "Besprechungsräume" }, "time_zone": "Europe/Berlin" },
+  "resource_types": [{ "ref": "room", "name": { "en": "Room", "de": "Raum" } }],
+  "resources": [
+    { "ref": "room_1", "type": { "$ref": "room" }, "name": "Room 1" },
+    { "ref": "room_2", "type": { "$ref": "room" }, "name": "Room 2" },
+    { "ref": "room_3", "type": { "$ref": "room" }, "name": "Room 3" }
+  ],
+  "tree": [{ "resource": { "$ref": "room_1" } }, { "resource": { "$ref": "room_2" } }, { "resource": { "$ref": "room_3" } }],
+  "booking_types": [{ "ref": "meeting", "name": { "en": "Meeting", "de": "Besprechung" }, "color": "#0969da" }]
+}

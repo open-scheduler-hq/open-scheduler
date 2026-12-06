@@ -2,9 +2,9 @@
 people in, Open Scheduler's API answers under `/scheduler/` through werkzeug's `DispatcherMiddleware` and a2wsgi, and
 one SQLite file holds the app's `users` table and Open Scheduler's tables.
 
-    flask --app scheduler_app init-db      # the tables
-    flask --app scheduler_app seed         # two users and a workspace
-    uv run serve                           # waitress on http://127.0.0.1:8000
+    uv run flask --app scheduler_app init-db      # the tables
+    uv run flask --app scheduler_app seed         # two users and a workspace
+    FLASK_DEBUG=1 uv run serve                    # waitress on http://127.0.0.1:8000
 """
 
 import os
@@ -19,6 +19,7 @@ from sqlalchemy import create_engine
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 from werkzeug.wrappers import Response
 
+from scheduler_app.cli import DATABASE_URL, register_commands
 from scheduler_app.hooks import FlaskHooks, signed_in
 from scheduler_app.mount import mount_asgi
 from scheduler_app.users import check_password, session_auth
@@ -57,10 +58,12 @@ def create_app(
     )
     app.config["SESSION_COOKIE_SECURE"] = not app.debug
     url = database_url or globals()["database_url"]()
+    app.config[DATABASE_URL] = url
     engine = create_engine(url)  # the app's own, for its `users` table
     hooks = FlaskHooks(app, engine)
     api = create_scheduler_api(url, hooks, run_jobs=run_jobs)
     app.extensions.update(open_scheduler=api, example_users=engine, example_hooks=hooks)
+    register_commands(app)
     app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {PREFIX: mount_asgi(api)})  # pyright: ignore[reportAttributeAccessIssue]
 
     def back_here() -> str:
