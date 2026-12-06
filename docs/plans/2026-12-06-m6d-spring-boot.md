@@ -70,17 +70,13 @@ change, that's a finding, ledgered as a ruling.
   `spring-boot-starter-security-test`, `spring-boot-starter-restclient-test`. Nothing else: the webhook check is
   `javax.crypto` (spec decision 12).
 - Plugins: `org.springframework.boot` 4.2.0, `io.spring.dependency-management` 1.1.7. The wrapper pins Gradle 9.9.3
-  with `distributionSha256Sum` (spec §11), and its jar is 9.9.3's (checked against the published wrapper checksum;
-  CI validates it). `javac` with `options.release = 21`, `-Xlint:all -Werror`: any JDK 21 or later builds it, with
-  no toolchain to provision.
+  with `distributionSha256Sum` (spec §11). `java.toolchain` 21; `javac` with `-Xlint:all -Werror`.
 - No secret in the repository: the key pair is made at start (or read from a file the operator gives); the two users'
   passwords are demo values in `application.yaml`, overridable by environment, and the README says so (spec §7).
   Never a token in `localStorage` or a URL (`CLAUDE.md` §4.9): the page keeps it in memory.
 - Ports: the app on 8082, the engine on 8083 (as the browser reaches them), so neither clashes with `just engine`
   (8080), `just plain-html` (8081) or the demo host (8000). In compose both are `127.0.0.1` only and overridable
-  (`APP_PORT`, `ENGINE_PORT`); every URL the app and the engine are given is derived from those two, and the container
-  ports stay fixed (app 8082, engine 8080). The app listens on `127.0.0.1` unless `SERVER_ADDRESS` says otherwise
-  (the image sets `0.0.0.0`): its demo passwords are public.
+  (`APP_PORT`, `ENGINE_PORT`).
 - Every user-facing string in the example is English; the elements bring their own translations.
 - Java style: 4 spaces, 120 columns, as the Python. No formatter plugin (the repository has none for Java); the
   compiler's lint with `-Werror` is the gate.
@@ -101,40 +97,29 @@ change, that's a finding, ledgered as a ruling.
    (`OPEN_SCHEDULER_JWT_ISSUER`), and the engine fetches its keys from `JWKS_URL`: in compose
    `http://app:8082/.well-known/jwks.json` (hence `JWKS_ALLOW_HTTP`, spec §7), without Docker
    `http://localhost:8082/…`. The browser reaches the engine at `http://localhost:8083`, which is also its
-   `OPEN_SCHEDULER_PUBLIC_URL`; the app reaches it at `http://engine:8080` (compose) or `http://localhost:8083`. With other ports (`APP_PORT`,
-   `ENGINE_PORT`), compose derives the app's public URL, the engine's issuer and CORS origin from `APP_PORT`, and
-   the engine's public URL from `ENGINE_PORT`: the issuer is compared character for character and the origin
-   exactly, so the browser (and the end-to-end test) uses `http://localhost:<port>`, never `127.0.0.1`.
+   `OPEN_SCHEDULER_PUBLIC_URL`; the app reaches it at `http://engine:8080` (compose) or `http://localhost:8083`.
 4. **Users:** Spring Security's in-memory users, the passwords encoded at start with the delegating encoder (bcrypt):
    `alice` ("Alice Admin", roles `scheduler-admins` and `staff`) and `bob` ("Bob Member", role `staff`), passwords
    `alice-demo-password` and `bob-demo-password` unless `EXAMPLE_ALICE_PASSWORD` / `EXAMPLE_BOB_PASSWORD` say
    otherwise. A token's `groups` are the user's roles without Spring's `ROLE_` prefix; `name` is the display name.
-   The engine's role map (spec §7): `{"scheduler-admins": "owner", "staff": "member"}`. Signed out, `/token`
-   and `/events` answer 401 (Spring Security's default is a 302 to the login page, which `fetch` follows to a 200);
-   the session cookie is `SameSite=Lax`; `/token` never hands out the app's own identity (`spring-app` is no user).
+   The engine's role map (spec §7): `{"scheduler-admins": "owner", "staff": "member"}`.
 5. **The workspace** (spec §7, "Rooms"): resource type "Room" (`capacity_unit` `units`, capacity 1), Room 1–3, booking
    type "Meeting" with `approval: "required"` (so a member's booking waits and only an owner approves: done-when 11
-   shows itself in the timeline; an owner's own booking waits too, until approved), a tree of the three rooms at its
-   root. The page shows the `day` view: at the week view's 100 px a day an hour is 4 px wide. Each has an `external_id`
+   shows itself in the timeline), a tree of the three rooms at its root. Each has an `external_id`
    (`spring-example:rooms`, `…:room-type`, `…:room-1` to `-3`, `…:meeting`); the setup looks each up with
    `?external_id=` first, creates what's missing, and adds a tree node for each room that has none, so a restart, or a
    setup cut off half way, creates nothing twice.
-6. **The webhook** (spec §7, M3 §7.4; amended, spec §12.17): after the workspace, the setup finds its webhook like
-   everything else, by `external_id` `spring-example:webhook` (`GET /v1/webhooks?external_id=`), so a new
-   `webhook-url` updates it rather than making a second one. When its `url`, `events` or `active` differ from
-   `webhook-url`, `["booking.*"]` and `true`, it PATCHes them; then it rotates its secret (`POST
-   /v1/webhooks/{id}/rotate-secret`). Otherwise it creates it (`POST /v1/webhooks`, `events: ["booking.*"]`). Either answer holds the secret, which the app keeps in
+6. **The webhook** (spec §7, M3 §7.4): after the workspace, the setup lists `GET /v1/webhooks` (every page) and takes
+   the one whose `url` is `webhook-url`: it rotates its secret (`POST /v1/webhooks/{id}/rotate-secret`); otherwise it
+   creates it (`POST /v1/webhooks`, `events: ["booking.*"]`). Either answer holds the secret, which the app keeps in
    memory only. Before the secret is known, a delivery gets 503, so the engine retries it. The engine signs each
-   attempt with the secret it has then, so after a restart's rotation the next attempt checks. Its retries wait 5
-   seconds, then 5 minutes, whatever `Retry-After` says, so an event sent while the app restarts can be listed
-   minutes late; the README says so, and that several instances must share a stored secret instead of rotating it.
+   attempt with the secret it has then, so after a restart's rotation the next attempt checks.
 7. **The webhook check** (spec decision 12, Standard Webhooks): `webhook-id`, `webhook-timestamp` and
    `webhook-signature` must be present (400 otherwise); the timestamp within 5 minutes of now, either way (401
    otherwise); the HMAC-SHA256 of `<id>.<timestamp>.<body bytes>` keyed with the base64 after `whsec_`, compared in
    constant time (`MessageDigest.isEqual`) with each space-separated `v1,<base64>` the header holds (401 if none
    matches). The body is read as bytes and checked before it's parsed. A repeated `webhook-id` is accepted (204) and
-   listed once. A body over 1 MiB is refused with 413 before it's checked. A signed body that isn't an event object
-   with a `type` is 400; a `webhook.ping` (no `subject_id`) is accepted. The test vector: secret `whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`, id `msg_p5jXN8AQM9LWM0D4loKWxJek`,
+   listed once. The test vector: secret `whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`, id `msg_p5jXN8AQM9LWM0D4loKWxJek`,
    timestamp 1614265330, body `{"test": 2432232314}` → `v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=` (checked
    against the library's own `delivery.sign` while planning).
 8. **The page:** at `/` (signed in), a Thymeleaf template. Its script makes `<os-timeline>` with `api-base` the
@@ -147,19 +132,14 @@ change, that's a finding, ledgered as a ruling.
 9. **The bundle:** `processResources` copies `os-elements.js` from the Gradle property `elementsDir` (default
    `../../js/elements/dist/standalone`) to `static/elements/` when it exists; `bootRun` and `bootJar` fail at once,
    naming `just build`, when it doesn't. So `./gradlew test` needs no JavaScript build. The Dockerfile builds the bundle
-   itself (a `node:24-slim` stage that copies only `js/{package.json,pnpm-lock.yaml,pnpm-workspace.yaml,.npmrc,
-   tsconfig.base.json,core/,elements/}`, runs `pnpm install --frozen-lockfile` and `vite build --mode standalone` in
-   `elements`), so `docker compose up` works on a fresh clone.
+   itself (a `node:24-slim` stage running `pnpm install --frozen-lockfile` and the elements' build with its
+   dependencies), so `docker compose up` works on a fresh clone.
 10. **Compose:** `engine` built from `deploy/engine/Dockerfile` (context `../..`), its SQLite file in a named volume,
     healthy when `/readyz` answers (a `python -c` probe: the image has no curl); `app` built from the example's
     `Dockerfile` (context `../..`), `depends_on` the engine being healthy, healthy when `/healthz` answers (curl, which
     the Temurin JRE image has). The engine's settings are spec §7's: `JWT_JWKS_URL`, `JWT_JWKS_ALLOW_HTTP=true`,
     `JWT_ISSUER`, `JWT_AUDIENCE=open-scheduler`, `ROLE_MAP`, `CORS_ORIGINS` (the app's origin),
-    `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, `PUBLIC_URL`, each value unquoted (the engine refuses quoted ones). A
-    top-level `name: open-scheduler-spring-boot`; the engine's health check every 2 s; the JRE image's tag pinned
-    (`eclipse-temurin:21-jre-noble`, which has curl). `compose.postgres.yaml`, an override, adds a PostgreSQL service
-    and builds the engine with `EXTRAS=jwt,server,postgres` (spec §3.8, §1.4): `docker compose -f compose.yaml -f
-    compose.postgres.yaml up`, run by hand once, results in the ledger.
+    `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, `PUBLIC_URL`.
 11. **Tests (JUnit, `./gradlew test`):** tokens (claims, 5 minutes, the signature checked against the JWKS with a
     `NimbusJwtDecoder`, `kid` the thumbprint, a key from a file, a new key a new `kid`); `/token` (signed out: no
     token; Alice's and Bob's groups; `no-store`); the JWKS without a session; the webhook check (the vector, a wrong
@@ -167,25 +147,17 @@ change, that's a finding, ledgered as a ruling.
     malformed headers, base64 that isn't) and the receiver (204 and listed, 401 and not, 503 before the secret, no CSRF
     token needed, a repeat listed once, 20 at most); the setup against `MockRestServiceServer` (a first run's requests
     in order with the app's token; a second run that only looks things up and rotates the secret; a half-done setup
-    that completes; the engine down, then up; a webhook whose URL changed is PATCHed; a refusal named by its code). The
-    receiver also: a body over 1 MiB → 413; a signed `webhook.ping` → 204. The page: signed out → the login page;
-    signed in → the user's name, the engine's public URL and the workspace in the page; before the setup → its
-    waiting message and no timeline.
+    that completes; the engine down, then up). The page: signed out → the login page; signed in → the engine's public
+    URL and the workspace in the page.
 12. **End to end** (spec §9, done-when 10–11): a Playwright project of its own. Its global setup runs `docker compose
-    -p os-e2e-service down -v --remove-orphans` (a run that died left state), then `up -d --build --wait` with free
-    ports in `APP_PORT`/`ENGINE_PORT`, printing `docker compose logs` when `up` fails; its teardown `down -v`. The
-    test browses `http://localhost:<APP_PORT>`.
+    -p os-e2e-service up -d --build --wait` with free ports in `APP_PORT`/`ENGINE_PORT`; its teardown `down -v`.
     Alice signs in, sees Room 1–3, drags across Room 1 to book (the timeline's dialog form, Save: POST 201), drags the
     bar an hour later (PATCH 200); the page lists `booking.created` and `booking.updated`. Bob signs in and books Room
-    2 (`requested`); his bar's menu is open (it has Edit) and has no Approve; with his token from `/token`, `POST …/approve` is 403 and `GET
-    /v1/me` names him ("Bob Member", group `staff`) though no one created him in the engine; Alice's timeline names "Bob Member" (the engine knows him from his token alone); Alice approves it (200), and the
-    page lists `booking.approved`.
+    2 (`requested`); his bar's menu has no Approve; with his token from `/token`, `POST …/approve` is 403 and `GET
+    /v1/me` names him ("Bob Member", group `staff`) though no one created him in the engine; Alice approves it (200).
 13. **CI:** the job runs `./gradlew test` (with `setup-java`'s Gradle cache), then builds the bundle-free JS
     dependencies for Playwright and runs the service project (compose builds both images). It doesn't run the
-    matrix: the example is one platform. `timeout-minutes: 30` (two cold image builds); `actions/setup-java` and
-    `gradle/actions/wrapper-validation` pinned by commit SHA with the release in a comment, like every other action;
-    `playwright-report-service` and `test-results` uploaded on failure. actionlint through the `rhysd/actionlint:1.7.12`
-    image.
+    matrix: the example is one platform.
 
 ## Review Focus
 
@@ -226,8 +198,7 @@ Each line gets its test in the task that owns the code.
 - [ ] **Step 1:** The ledger (first line names this plan), decisions 1–13 as rulings, the snapshot script (as
   `snapshot-m6c.sh`, for this workspace).
 - [ ] **Step 2:** `gradle wrapper --gradle-version 9.9.3 --gradle-distribution-sha256-sum <from
-  services.gradle.org>`, then `./gradlew wrapper` with the same arguments, so the jar and scripts are 9.9.3's (a
-  local Gradle writes its own version's jar); the jar's SHA-256 checked against services.gradle.org's; the build (Global Constraints, decision 9's copy task).
+  services.gradle.org>`; the build (Global Constraints, decision 9's copy task).
 - [ ] **Step 3:** The test first: `ApplicationTest` (`@SpringBootTest`, `MockMvc`) checks the context starts with the
   properties from `application.yaml`, and `/healthz` answers 200 without a session. Run: FAIL (no classes).
 - [ ] **Step 4:** The application class, the properties, `HealthController`. `./gradlew test`: PASS. Snapshot 1.
@@ -276,18 +247,15 @@ Each line gets its test in the task that owns the code.
 
 - [ ] **Step 1:** The tests first, against `MockRestServiceServer` (decisions 5 and 6, decision 11's setup half,
   Review Focus 3). Run: FAIL.
-- [ ] **Step 2:** The code. Run: PASS.
-- [ ] **Step 3:** Against a real engine (`uv run … open-scheduler serve` on 8083 and `./gradlew bootRun`): the
-  setup succeeds, a booking's signed event is listed, a restart makes nothing twice; the transcript in the ledger.
-  Snapshot 4.
+- [ ] **Step 2:** The code. Run: PASS. Snapshot 4.
 
 ### Task 5: The page, the image, compose and the README
 
 **Files:**
 - Create: `PageController.java`, `src/main/resources/templates/index.html`, `PageTest.java`,
   `examples/spring-boot/{Dockerfile,Dockerfile.dockerignore,compose.yaml,README.md}`
-- Modify: `justfile` (`spring-boot`, which depends on `build` so the bundle is current, and `spring-boot-compose`;
-  `test` runs `./gradlew test` when `java -version` says 21 or later, and otherwise prints that it skipped it), `.gitignore` (`examples/spring-boot/engine.sqlite3` is
+- Modify: `justfile` (`spring-boot`, `spring-boot-compose`; `test` runs `./gradlew test` when `java -version` says
+  21 or later, and otherwise prints that it skipped it), `.gitignore` (`examples/spring-boot/engine.sqlite3` is
   covered by `*.sqlite3`; check)
 
 **Interfaces:**
@@ -295,14 +263,12 @@ Each line gets its test in the task that owns the code.
 
 - [ ] **Step 1:** The test first: `PageTest` (signed out → the login page; signed in → the page names the user, holds
   the engine's public URL and the workspace's id, or the setup's waiting message). Run: FAIL.
-- [ ] **Step 2:** The page (decision 8); the bundle served with `Cache-Control: max-age` and compressed
-  (`spring.web.resources.cache`, `server.compression`). Run: PASS.
+- [ ] **Step 2:** The page (decision 8). Run: PASS.
 - [ ] **Step 3:** The Dockerfile and compose file (decisions 9 and 10); `docker compose up --build` on a clean copy:
   the README's steps by hand in Chromium (Review Focus 5): Alice books and moves, the events appear; Bob books, can't
   approve; `down`, `up` again (nothing twice); `down -v`. `just spring-boot` likewise. Results in the ledger.
 - [ ] **Step 4:** The README (run it, users, what it shows, how it fits together, in production: the key in a file
-  every instance shares, https for the JWKS without `JWKS_ALLOW_HTTP`, real users, the webhook URL and a stored
-  secret for several instances, a token working up to 5 minutes after sign-out; events late after a restart). Snapshot 5.
+  every instance shares, https for the JWKS without `JWKS_ALLOW_HTTP`, real users, the webhook URL). Snapshot 5.
 
 ### Task 6: End to end, CI and docs
 

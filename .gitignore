@@ -61,3 +61,5 @@ deploy/engine/dev/
 # The Django and Flask examples' secret keys, made on first use (M6 part C)
 examples/django/.secret_key
 examples/flask/instance/
+examples/spring-boot/build/
+examples/spring-boot/.gradle/

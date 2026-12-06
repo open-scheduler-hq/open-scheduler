@@ -1,0 +1,18 @@
+# The example's settings. Each can be set from the environment: EXAMPLE_PUBLIC_URL, EXAMPLE_ENGINE_URL, …
+server:
+  port: 8082
+spring:
+  application:
+    name: open-scheduler-spring-boot-example
+  threads:
+    virtual:
+      enabled: true
+example:
+  public-url: http://localhost:8082
+  engine-url: http://localhost:8083
+  engine-public-url: http://localhost:8083
+  webhook-url: http://localhost:8082/webhooks/open-scheduler
+  key-file:
+  # Demo passwords, for trying the example out: set EXAMPLE_ALICE_PASSWORD and EXAMPLE_BOB_PASSWORD for anything else.
+  alice-password: alice-demo-password
+  bob-password: bob-demo-password
