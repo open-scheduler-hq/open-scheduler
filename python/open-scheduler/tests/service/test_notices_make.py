@@ -4,13 +4,25 @@ library's ids, checks each recipient as the API would, and stores the notice, it
 one write. It runs twice without adding anything."""
 
 import logging
+import time
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from open_scheduler.plugins import JobKind, PluginError, Plugins, Running, hookimpl, queue
+from open_scheduler.plugins import (
+    JobKind,
+    NoticeContext,
+    NoticeDraft,
+    NoticeKind,
+    PluginError,
+    Plugins,
+    Running,
+    hookimpl,
+    queue,
+)
 from open_scheduler.service import Scheduler, jobs
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job
@@ -19,6 +31,7 @@ from . import notice_build as nb
 from .notice_build import DirectoryHost, Host, NoGetUser, Office, Pings, PreferringHost, as_user, book
 
 MAKE = "notices.make"
+NOW = datetime(2026, 12, 7, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -51,6 +64,83 @@ def test_a_scheduler_without_get_user_never_claims_a_notice_job(db: Database, of
         bare.run_due_jobs()
     (job,) = nb.notice_jobs(db)
     assert (job.status, job.attempts) == ("queued", 0)
+
+
+def test_a_worker_without_get_user_says_notice_jobs_wait_for_one_with_it(
+    db: Database, office: Office, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The review of part A: `open-scheduler worker` beside an API with `run_jobs=False` leaves notices undelivered;
+    its log says so at start and daily, instead of failing them silently 30 days later."""
+    caplog.set_level(logging.INFO, logger="open_scheduler")
+    with as_user(scheduler(db, Host(), Pings()), "alice") as alice:
+        book(alice, office.meeting, office.bob, booked_for="bob")
+    for hooks in (None, NoGetUser()):
+        caplog.clear()
+        bare = scheduler(db, hooks, Pings())
+        bare.start_worker(poll_every=timedelta(seconds=60))
+        try:
+            deadline = time.monotonic() + 5
+            while "notice jobs wait" not in caplog.text:
+                assert time.monotonic() < deadline, caplog.text
+                time.sleep(0.02)
+        finally:
+            bare.stop_worker()
+        assert "1 notice jobs wait for a worker whose hooks have get_user" in caplog.text
+    caplog.clear()
+    with_hooks = scheduler(db, Host(), Pings())
+    with_hooks.start_worker(poll_every=timedelta(seconds=60))
+    try:
+        deadline = time.monotonic() + 5
+        while "the worker pruned" not in caplog.text:
+            assert time.monotonic() < deadline, caplog.text
+            time.sleep(0.02)
+    finally:
+        with_hooks.stop_worker()
+    assert "notice jobs wait" not in caplog.text
+
+
+class Broken:
+    """A plugin whose kind fails until `fixed`."""
+
+    OPEN_SCHEDULER_NAME = "broken"
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    def __init__(self) -> None:
+        self.fixed = False
+
+    def _make(self, context: NoticeContext) -> Sequence[NoticeDraft]:
+        if not self.fixed:
+            raise RuntimeError("bug in a plugin's kind")
+        return [NoticeDraft("booking", context.event.subject_id, ("people",))]
+
+    @hookimpl
+    def notice_kinds(self) -> list[NoticeKind]:
+        return [NoticeKind("broken.kind", ("booking.created",), self._make)]
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        return {"en": {"broken.kind.title": "x"}}
+
+
+def test_a_failing_kind_holds_up_no_other_and_runs_again(db: Database, office: Office) -> None:
+    """The review of part A: the other kinds' notices of the write are stored; the job runs again for the failing one
+    alone, as M4's handlers each have a job of their own."""
+    broken = Broken()
+    host = Scheduler(db, Host(), plugins=[broken], load_entry_points=False, clock=lambda: NOW)
+    with as_user(host, "dana") as dana:
+        book(dana, office.meeting, office.bob, booked_for="bob")
+    nb.make_notices(host)
+    assert [n.kind for n in nb.notices(db)] == ["booking.booked_for_you"]
+    (job,) = nb.notice_jobs(db, MAKE)
+    assert (job.status, job.attempts) == ("queued", 1)
+    broken.fixed = True
+    with db.system_session() as s:
+        s.execute(update(Job).where(Job.id == job.id).values(run_at=NOW))
+        s.commit()
+    nb.make_notices(host)
+    assert sorted(n.kind for n in nb.notices(db)) == ["booking.booked_for_you", "broken.kind"]
+    (job,) = nb.notice_jobs(db, MAKE)
+    assert job.status == "done"
 
 
 def test_a_plugin_cant_queue_a_notice_job(db: Database) -> None:

@@ -18,7 +18,7 @@ import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
-from . import delivery, jobs
+from . import delivery, jobs, notices
 
 if TYPE_CHECKING:
     from . import Scheduler
@@ -153,6 +153,23 @@ class Worker:
         )  # fmt: skip
         if unknown:
             _log.warning("the worker failed %d jobs whose kind no worker has known for 30 days", unknown)
+        if not scheduler.notices:
+            self._say_notices_wait()
+
+    def _say_notices_wait(self) -> None:
+        """A worker without `get_user` (`open-scheduler worker`) never runs notice jobs (M7 spec §2.6): say so when
+        some wait, so a host with `run_jobs=False` learns that a process with its hooks must run them."""
+        try:
+            waiting = notices.waiting(self._scheduler.db.engine)
+        except Exception:
+            _log.exception("the worker could not count the notice jobs that wait")
+            return
+        if waiting:
+            _log.warning(
+                "%d notice jobs wait for a worker whose hooks have get_user: this one has none, so it leaves them; run "
+                "jobs in a process with your hooks (scheduler_of(app).start_worker() or run_worker())",
+                waiting,
+            )
 
     def _work(self) -> None:
         while (job := self._todo.get()) is not None:

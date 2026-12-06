@@ -14,13 +14,17 @@ from .notice_views import notice_ref, seen
 __all__ = ["Inbox"]
 
 
+MAX_SEQ = 2**63 - 1
+"""The largest event seq a database column holds: a cursor past it is malformed, not a 500."""
+
+
 def _after(cursor: str | None) -> tuple[int, str] | None:
     """The page's position: the last notice's event seq and kind."""
     text = decode_text_cursor(cursor)
     if text is None:
         return None
     seq, _, kind = text.partition(":")
-    if not seq.isdigit() or not kind:
+    if not (seq.isascii() and seq.isdigit()) or not kind or int(seq) > MAX_SEQ:
         raise ValidationFailed([Issue("value.invalid", ("after",), {"reason": "invalid_cursor"})])
     return int(seq), kind
 

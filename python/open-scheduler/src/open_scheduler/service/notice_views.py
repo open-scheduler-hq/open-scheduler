@@ -6,6 +6,7 @@ it; `ids`, when it's gone or they may no longer view the workspace. Everything e
 name and the kind's own values only at `full`, the comment only where the API shows comments (`Visibility.comments`),
 and the workspace's and the actor's names only to those who may view the workspace."""
 
+import logging
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -15,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
 
-from ..hooks import SYSTEM_USER_ID, User, reserved_user_id
+from ..engine import ACTIVE_STATUSES
+from ..hooks import SYSTEM_USER_ID, User, UserLookup, reserved_user_id
 from ..plugins.declarations import RenderedTexts, notice_text_key
 from ..schemas import BookingOut, PrivateBookingOut, SeriesOut
 from ..storage.models import Booking, BookingSeries, Notice, Workspace
@@ -24,6 +26,9 @@ from .context import Context, field_defs
 from .convert import booking_out, series_out, workspace_out
 from .users import lookup_user
 from .visibility import Visibility, private_block_id
+
+_log = logging.getLogger(__name__)
+_ACTIVE = tuple(sorted(status.value for status in ACTIVE_STATUSES))
 
 if TYPE_CHECKING:
     from . import Scheduler
@@ -90,8 +95,7 @@ def user_context(scheduler: "Scheduler", tenant: str, user: User) -> Context:
 
 def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -> Seen:
     """Read the notice's subject as the context's user, through its hooks, and cut what it holds to their level.
-    `names`: the actors' names looked up so far, filled as it goes. Raises what `get_user` raises for the actor's
-    name (a delivery then runs again)."""
+    `names`: the actors' names looked up so far, filled as it goes."""
     from ..notices.texts import render  # the notices package imports the plugins, which import the services
 
     level: Level = "ids"
@@ -112,15 +116,8 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
                 level, subject, type_name = "full", visibility.redacted(shown, defs), row.booking_type.name
                 if notice.comment and visibility.comments(shown):
                     comment = notice.comment
-            else:
-                level = "private"
-                subject = PrivateBookingOut(
-                    id=private_block_id(shown.id),
-                    resources=shown.resources,
-                    start=shown.start,
-                    end=shown.end,
-                    label=row.booking_type.private_label,
-                )
+            elif (block := _private_block(s, row, defs)) is not None:
+                level, subject = "private", block
     actor_name = None
     if sees_workspace:
         found = names if names is not None else {}
@@ -139,9 +136,42 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
 
 
+def _private_block(s: OSSession, row: Booking | BookingSeries, defs: Any) -> PrivateBookingOut | None:
+    """What the timeline's `private_bookings` shows of the subject (M3 spec §4.7): an active booking's block; for a
+    series, its first active occurrence's; else nothing, and the notice drops to ids."""
+    booking: Booking | None
+    if isinstance(row, BookingSeries):
+        first = (
+            select(Booking)
+            .where(Booking.series_id == row.id, Booking.status.in_(_ACTIVE))
+            .order_by(Booking.start_at, Booking.id)
+            .limit(1)
+        )
+        booking = s.scalar(first)
+    else:
+        booking = row if row.status in _ACTIVE else None
+    if booking is None:
+        return None
+    shown = booking_out(booking, defs)
+    return PrivateBookingOut(
+        id=private_block_id(shown.id),
+        resources=shown.resources,
+        start=shown.start,
+        end=shown.end,
+        label=booking.booking_type.private_label,
+    )
+
+
 def _actor_name(hooks: object | None, tenant: str, actor: str) -> str:
-    """The actor's display name: the library's for its own ids, the host's for its users, else the id."""
+    """The actor's display name: the library's for its own ids, the host's for its users, else the id. Best effort:
+    hooks without `get_user`, or a lookup that raises, name them by id (logged), since a name never fails a notice."""
     if actor == SYSTEM_USER_ID or reserved_user_id(actor):
         return LIBRARY_NAME
-    user = lookup_user(hooks, tenant, actor)
+    if hooks is not None and not isinstance(hooks, UserLookup):
+        return actor
+    try:
+        user = lookup_user(hooks, tenant, actor)
+    except Exception:
+        _log.warning("could not look up the name of user %r of tenant %r for a notice", actor, tenant, exc_info=True)
+        return actor
     return (user.display_name or actor) if user is not None else actor

@@ -8,6 +8,8 @@ Each kind is decided from its event and the other events of the same write:
   makes no notice, so the occurrence's own notice stands.
 - **A schedule change** to a series ends it (updated or deleted) and starts a new one in the same write: that is one
   `series.changed`, about the new series, and nothing about the old one or the occurrences either touches.
+- **A series that becomes a request again,** when a change to it (not one occurrence alone) makes its occurrences
+  requests, is one `series.requested` to the approvers, as a single booking's is.
 - The core leaves out the actor, so "by someone else" needs no rule here.
 """
 
@@ -47,6 +49,15 @@ def _occurrences(write: Sequence[EventOut], series_id: uuid.UUID, type_: str) ->
     return [e for e in write if e.type == type_ and e.data.get("series_id") == str(series_id)]
 
 
+def _requests(write: Sequence[EventOut], series_id: uuid.UUID) -> bool:
+    """Whether the write made any of the series' occurrences a request: created as one, or changed back into one."""
+    return any(
+        _status(e) == "requested" and (e.type == "booking.created" or "status" in (e.changes or {}))
+        for e in write
+        if e.type in ("booking.created", "booking.updated") and e.data.get("series_id") == str(series_id)
+    )
+
+
 def _successions(write: Sequence[EventOut]) -> dict[uuid.UUID, uuid.UUID]:
     """In a schedule change, each ended series' successor: a write that ends one series (updated or deleted) and then
     creates another (M2 spec §7.4)."""
@@ -60,16 +71,21 @@ def series_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, tu
     successions = _successions(write)
     if event.subject_id in successions:
         return {}  # the successor's series.changed covers it
+    made: dict[str, tuple[str, ...]] = {}
     if event.type == "series.created":
         if event.subject_id in successions.values():
-            return {"series.changed": PEOPLE}
-        made: dict[str, tuple[str, ...]] = {"series.booked_for_you": PEOPLE}
-        created = _occurrences(write, event.subject_id, "booking.created")
-        if any(_status(e) == "requested" for e in created):
+            made["series.changed"] = PEOPLE
+        else:
+            made["series.booked_for_you"] = PEOPLE
+        if _requests(write, event.subject_id):
             made["series.requested"] = APPROVERS
         return made
     if event.type == "series.updated":
-        return {"series.changed": PEOPLE} if _changed(event, SERIES_CHANGES) else {}
+        if _changed(event, SERIES_CHANGES):
+            made["series.changed"] = PEOPLE
+        if set(event.changes or {}) - {"excluded"} and _requests(write, event.subject_id):
+            made["series.requested"] = APPROVERS  # a template change that makes its occurrences requests again
+        return made
     if event.type == "series.deleted":
         return {"series.deleted": PEOPLE}
     if event.type in ("series.approved", "series.declined"):

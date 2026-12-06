@@ -17,14 +17,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import CursorResult, Engine, delete, select
+from sqlalchemy import CursorResult, Engine, delete, func, select
 from sqlalchemy.orm import Session
 
 from ..hooks import NotificationPreferences, User, UserLookup, reserved_user_id
 from ..plugins.declarations import AUDIENCES, Delivery, NoticeContext, NoticeDraft, NoticeKind
 from ..retries import WEBHOOK_RETRIES
 from ..schemas import BookingOut, EventOut, SeriesOut, event_patterns_match
-from ..storage.models import Event, Notice, NoticeRecipient
+from ..storage.models import Event, Job, Notice, NoticeRecipient
 from . import jobs
 from .context import Context
 from .event_facts import asked
@@ -140,11 +140,13 @@ def _make(running: jobs.Running) -> None:
         )}  # fmt: skip
         write = [event_out(row, row.data, row.changes, row.comment) for row in rows]
         facts: dict[uuid.UUID, dict[str, Any]] = {row.id: dict(row.facts) for row in rows}
-    planned = _plan(running, write, facts, made)
+    planned, failed = _plan(running, write, facts, made)
     now = running.ctx.now()
     with running.ctx.write() as s:
         for plan in planned:
             _store(s, scheduler, plan, now)
+    if failed:  # the others are stored: a run again asks only the failing ones, until the job's retries run out
+        raise jobs.Retry(f"notice kinds {', '.join(sorted(failed))} failed: they run again")
 
 
 def _plan(
@@ -152,30 +154,50 @@ def _plan(
     write: Sequence[EventOut],
     facts: Mapping[uuid.UUID, Mapping[str, Any]],
     made: Collection[tuple[uuid.UUID, str]],
-) -> list[_Planned]:
-    """Phase 1: each kind's drafts for each event of the write, with their checked recipients. Asks the kinds and the
-    host; writes nothing."""
+) -> tuple[list[_Planned], set[str]]:
+    """Phase 1: each kind's drafts for each event of the write, with their checked recipients, and the kinds that
+    failed (raised, or the host's hooks did for them): one failing kind holds up no other. Asks the kinds and the host;
+    writes nothing."""
     scheduler = running.scheduler
     registry = scheduler.plugins
     planned: list[_Planned] = []
+    failed: set[str] = set()
     for event in write:
         for name, kind in registry.notice_kinds.items():
             if (event.id, name) in made or not event_patterns_match(kind.events, event.type):
                 continue
-            plugin = registry.notice_kind_plugins[name]
-            drafts = list(kind.make(NoticeContext(event, write, _plugin_session(running, plugin), scheduler)))
-            if not drafts:
+            try:
+                plan = _plan_one(running, name, kind, event, write, facts)
+            except Exception:
+                _log.exception("notice kind %r failed on event %d of tenant %r", name, event.seq, running.job.tenant_id)
+                failed.add(name)
                 continue
-            if len(drafts) > 1:
-                _log.warning(
-                    "notice kind %r made %d notices from event %d of tenant %r: one per event is kept, the first",
-                    name, len(drafts), event.seq, running.job.tenant_id,
-                )  # fmt: skip
-            draft = drafts[0]
-            recipients = _recipients(running, name, event, draft, write, facts)
-            if recipients:
-                planned.append(_Planned(name, event, draft, tuple(recipients)))
-    return planned
+            if plan is not None:
+                planned.append(plan)
+    return planned, failed
+
+
+def _plan_one(
+    running: jobs.Running,
+    name: str,
+    kind: NoticeKind,
+    event: EventOut,
+    write: Sequence[EventOut],
+    facts: Mapping[uuid.UUID, Mapping[str, Any]],
+) -> _Planned | None:
+    scheduler = running.scheduler
+    plugin = scheduler.plugins.notice_kind_plugins[name]
+    drafts = list(kind.make(NoticeContext(event, write, _plugin_session(running, plugin), scheduler)))
+    if not drafts:
+        return None
+    if len(drafts) > 1:
+        _log.warning(
+            "notice kind %r made %d notices from event %d of tenant %r: one per event is kept, the first",
+            name, len(drafts), event.seq, running.job.tenant_id,
+        )  # fmt: skip
+    draft = drafts[0]
+    recipients = _recipients(running, name, event, draft, write, facts)
+    return _Planned(name, event, draft, tuple(recipients)) if recipients else None
 
 
 def _plugin_session(running: jobs.Running, plugin: str) -> "Any":
@@ -316,6 +338,14 @@ def _store(s: Session, scheduler: "Scheduler", plan: _Planned, now: datetime) ->
 
 
 # --- retention ------------------------------------------------------------------------------------------------------
+
+
+def waiting(engine: Engine) -> int:
+    """How many notice jobs (making and delivering) wait in every tenant (read outside any tenant): a worker without
+    `get_user` leaves them to one with it."""
+    with engine.connect() as connection:
+        found = select(func.count()).select_from(Job).where(Job.kind.like("notices.%"), Job.status == "queued")
+        return int(connection.scalar(found) or 0)
 
 
 def tenants_to_prune(engine: Engine, before: datetime) -> list[str]:

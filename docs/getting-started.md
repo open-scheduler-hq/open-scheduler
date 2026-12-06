@@ -1091,11 +1091,12 @@ your app instead, so that deliveries don't wait for a request after a restart, c
 at startup and `stop_worker()` at shutdown, as the demo host does. To run jobs in a process of their own, pass
 `run_jobs=False` and run `open-scheduler worker` with the same plugins as your app (section 13), the database in
 `--url` or `OPEN_SCHEDULER_DATABASE_URL` and the settings in `OPEN_SCHEDULER_EVENT_RETENTION`,
-`OPEN_SCHEDULER_NOTICE_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM,
-after the jobs it runs (up to 30 seconds). Workers on several processes and machines can run side by side: each job
-runs on one of them at a time, and again after 5 minutes if that one died. Every day, the worker prunes the events
-older than `event_retention`, the notices older than `notice_retention` (section 20), done jobs after 7 days,
-failed ones and webhook attempts after 30.
+`OPEN_SCHEDULER_NOTICE_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and
+`OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM, after the jobs it runs (up to 30
+seconds). It has no hooks, so it leaves notices' jobs to a worker that has them (section 20). Workers on several
+processes and machines can run side by side: each job runs on one of them at a time, and again after 5 minutes if
+that one died. Every day, the worker prunes the events older than `event_retention`, the notices older than
+`notice_retention` (section 20), done jobs after 7 days, failed ones and webhook attempts after 30.
 `Scheduler.run_due_jobs()` runs what's due in the calling thread, as above, for tests and scripts.
 
 ## 13. Plugins
@@ -2661,7 +2662,7 @@ engine_settings = read_settings(
         "OPEN_SCHEDULER_JWT_SECRET": SIGNING_SECRET,
         "OPEN_SCHEDULER_ROLE_MAP": '{"scheduler-admins": "owner", "*": "member"}',
         "OPEN_SCHEDULER_CORS_ORIGINS": "https://app.example.com",
-        "OPEN_SCHEDULER_RUN_JOBS": "false",  # a worker of its own runs them
+        "OPEN_SCHEDULER_RUN_JOBS": "false",  # no jobs in this example; notices need one process with true
     }
 ).settings
 engine_app = create_server(engine_settings)
@@ -2852,14 +2853,17 @@ its own. Disable the built-in plugin `notices` (`disabled_plugins=["notices"]`) 
 **Who may hear is the host's to say.** Each candidate is checked through your hooks, as the API checks them: they must
 be able to see the booking (or approve it, for requests). Notices need **`get_user`**: hooks without it make no notices,
 and `create_app` warns `notices are off` at startup. So writes through the CLI and a bare `open-scheduler worker`, which
-have no hooks, make none; jobs a plugin runs in a process with your hooks do. Roles given to groups or to everyone reach
+have no hooks, make none; jobs a plugin runs in a process with your hooks do. **Notices' jobs run only in a worker
+whose hooks have `get_user`**: with `run_jobs=False`, `open-scheduler worker` leaves them and logs `notice jobs wait`,
+so run `Scheduler(db, hooks, plugins=...).run_worker()` in a process of your own with your hooks and plugins instead.
+The engine's notices need `RUN_JOBS=true` on at least one engine process. Roles given to groups or to everyone reach
 people only through a **`UserDirectory`** (`group_members(tenant_id, group)`, `all_users(tenant_id)`); without one,
 `create_app` warns that they reach no one. **`PermissionHolders`** (`permission_holders(tenant_id, workspace_id,
 permission)`) adds people whom your own rules allow. A notice goes to at most 1,000 people, the first by id.
 
 **What a recipient sees is read again at delivery**, as they may see it then: the booking as its `GET` gives it to
-them, its private block when they may view the workspace but not the booking (sick leave stays "Busy" in an email, as
-on the timeline), or ids only when it's gone. The comment goes only to those the API shows comments to, the type's name
+them, its private block when they may view the workspace but not the booking, as the timeline shows it (sick leave
+stays "Busy" in an email; a series shows its first active occurrence), or ids only when it's gone or no longer active. The comment goes only to those the API shows comments to, the type's name
 only with the booking itself.
 
 **Channels** are plugins: `notification_channels()` returns `NotificationChannel(name, deliver, retries)`, named

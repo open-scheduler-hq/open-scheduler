@@ -194,6 +194,27 @@ def test_a_schedule_change_to_a_series_makes_one_notice(db: Database, office: Of
     assert told(db, host) == [("series.changed", {"bob"})]
 
 
+@pytest.mark.parametrize("change", ["template", "schedule"])
+def test_a_series_change_that_makes_it_a_request_again_tells_the_approvers(
+    db: Database, office: Office, change: str
+) -> None:
+    """The review of part A: as a single booking that becomes a request again does (§2.2's `series.requested`)."""
+    host = scheduler(db)
+    made = _series(host, office, "bob", office.leave)
+    with as_user(host, "chris") as chris:
+        chris.series.approve(made.id)
+    nb.make_notices(host)
+    clear(db)
+    patch = (
+        SeriesPatch(resources=[AllocationIn(resource_id=office.bob.id), alloc(office.rooms[1])])
+        if change == "template"
+        else SeriesPatch(start=at(14, day=7), end=at(15, day=7))
+    )
+    with as_user(host, "bob") as bob:
+        bob.series.update(made.id, patch)
+    assert told(db, host) == [("series.requested", APPROVERS)]
+
+
 def test_deleting_a_series_makes_one_notice(db: Database, office: Office) -> None:
     host = scheduler(db)
     made = _series(host, office, "dana", office.meeting)

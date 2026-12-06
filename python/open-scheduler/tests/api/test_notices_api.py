@@ -1,9 +1,10 @@
 """The inbox API (M7 spec §2.6): `GET /v1/notices`, `GET /v1/notices/count` and `POST /v1/notices/read`, for the
 caller only, each notice as they may see it now (§2.5)."""
 
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,13 +13,17 @@ from starlette.requests import Request
 
 from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.hooks import User
-from open_scheduler.schemas import BookingTypePatch
+from open_scheduler.schemas import BookingTypePatch, Principal, RoleAssignmentIn, RoleIn
 from open_scheduler.service import Scheduler
+from open_scheduler.service.context import encode_text_cursor
+from open_scheduler.service.visibility import private_block_id
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import NoticeRecipient
 
 from ..service import notice_build as nb
+from ..service.build import at
 from ..service.notice_build import Office, as_user, book
+from ..service.series_build import series_in
 
 NOW = datetime(2026, 12, 7, tzinfo=UTC)
 
@@ -166,12 +171,104 @@ def test_each_notice_is_shown_at_the_callers_level_now(app: Any, host: Scheduler
         assert "M-desc" not in bob.get("/v1/notices").text
 
 
+def assign(s: Any, permissions: list[str], user: str, office: Office) -> uuid.UUID:
+    role = s.roles.create(RoleIn(name=f"{user} {uuid.uuid4().hex[:6]}", permissions=permissions))
+    given = s.role_assignments.create(
+        RoleAssignmentIn(role_id=role.id, principal=Principal(kind="user", id=user), workspace_id=office.ws.id)
+    )
+    return given.id
+
+
+def nurse_gina(host: Scheduler, office: Office) -> uuid.UUID:
+    """Gina may view the workspace, and (the returned assignment) view private bookings and approve."""
+    with as_user(host, "alice") as alice:
+        assign(alice, ["workspace.view"], "gina", office)
+        return assign(alice, ["booking.view_private", "booking.approve"], "gina", office)
+
+
+def test_a_private_block_no_longer_on_the_timeline_isnt_shown(app: Any, host: Scheduler, office: Office) -> None:
+    """The review of part A: level `private` shows what the timeline's `private_bookings` would, an active booking's
+    block; a cancelled one shows nothing but ids."""
+    nurse = nurse_gina(host, office)
+    with as_user(host, "bob") as b:
+        made = book(b, office.sick, office.bob, booked_for="bob", description="Flu")
+    host.run_due_jobs()
+    with as_user(host, "alice") as alice:
+        alice.role_assignments.delete(nurse)
+    with as_user(host, "bob") as b:
+        b.bookings.cancel(made.id, "feeling better")
+    host.run_due_jobs()
+    with client(app, "gina") as gina:
+        items = inbox(gina)["items"]
+        assert [i["kind"] for i in items] == ["booking.requested"]  # told while she could approve it
+        for item in items:
+            assert (item["level"], item["subject"]) == ("ids", None), item
+            assert not any(line.startswith("When:") for line in item["lines"]), item
+
+
+def test_a_private_series_block_is_its_first_occurrence_still_on_the_timeline(
+    app: Any, host: Scheduler, office: Office
+) -> None:
+    nurse = nurse_gina(host, office)
+    with as_user(host, "bob") as b:
+        made = b.series.create(
+            series_in(
+                office.sick, at(9), at(10), office.bob, rule="FREQ=WEEKLY;COUNT=3", booked_for="bob", description="X"
+            )
+        )
+        b.bookings.delete(made.bookings[0].id)  # the first occurrence alone
+    host.run_due_jobs()
+    with as_user(host, "alice") as alice:
+        alice.role_assignments.delete(nurse)
+    with client(app, "gina") as gina:
+        (item,) = [i for i in inbox(gina)["items"] if i["subject_kind"] == "series"]
+        assert item["level"] == "private"
+        assert item["subject"]["start"] == at(9, day=7).isoformat().replace("+00:00", "Z")
+        assert item["subject"]["id"] == str(private_block_id(made.bookings[1].id))
+
+
 @pytest.mark.parametrize(
     "params",
-    [{"limit": 0}, {"limit": 101}, {"after": "!!"}, {"after": "eA"}, {"time_zone": "Mars/Base"}, {"locale": "x"}],
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"after": "!!"},
+        {"after": "eA"},
+        {"after": encode_text_cursor("²:x")},  # a digit to str.isdigit, not to int()
+        {"after": encode_text_cursor("9" * 30 + ":x")},  # too large for the database
+        {"time_zone": "Mars/Base"},
+        {"locale": "x"},
+    ],
 )
 def test_bad_parameters_are_refused(bob: TestClient, params: dict[str, Any]) -> None:
     assert bob.get("/v1/notices", params=params).status_code == 422
+
+
+def test_an_actor_whose_name_cant_be_looked_up_is_named_by_id(
+    db: Database, office: Office, host: Scheduler, bob: TestClient
+) -> None:
+    booked_for_bob(host, office)
+    cast(ApiHost, host.hooks).fail_lookups = 1  # the actor's lookup, the first of the page
+    (item,) = inbox(bob)["items"]
+    assert item["actor_name"] == "dana"
+
+
+def test_the_inbox_lists_without_get_user(db: Database, office: Office, host: Scheduler) -> None:
+    """Hooks without `get_user` make no notices, but a host may drop it with notices stored: they still list."""
+    booked_for_bob(host, office)
+
+    class NoGetUserApi(nb.NoGetUser):
+        def get_tenant_id(self, request: Request) -> str:
+            return nb.TENANT
+
+        def get_current_user(self, request: Request) -> User | None:
+            user = request.headers.get("X-User")
+            return User(id=user) if user else None
+
+    bare = create_app(db, NoGetUserApi(), load_entry_points=False, run_jobs=False, clock=lambda: NOW)
+    with client(bare, "bob") as bob:
+        (item,) = inbox(bob)["items"]
+        assert item["actor_name"] == "dana"
 
 
 def test_ids_or_all_only(bob: TestClient) -> None:

@@ -257,6 +257,27 @@ def test_a_user_the_host_no_longer_knows_gives_up(db: Database, office: Office) 
     assert nb.deliver(host) == ["failed"]
 
 
+class ActorUnknowable(Host):
+    """`get_user` raises for Dana, the actor, every time."""
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        if user_id == "dana":
+            raise LookupError("dana's directory entry is broken")
+        return super().get_user(tenant_id, user_id)
+
+
+def test_an_actor_whose_name_cant_be_looked_up_is_named_by_id(db: Database, office: Office) -> None:
+    """The review of part A: the actor's name is cosmetic; a lookup that raises names them by id, it doesn't fail the
+    delivery."""
+    pings = Pings(("eve",))
+    host = scheduler(db, pings, hooks=ActorUnknowable())
+    with as_user(host, "dana") as dana:
+        book(dana, office.meeting, office.rooms[0])
+    nb.make_notices(host)
+    assert nb.deliver(host) == ["done"]
+    assert delivered(pings)["eve"].actor_name == "dana"
+
+
 def test_a_run_without_get_user_retries(db: Database, office: Office) -> None:
     host = scheduler(db, Pings(("eve",)))
     with as_user(host, "dana") as dana:

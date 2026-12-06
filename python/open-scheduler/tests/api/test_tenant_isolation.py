@@ -5,9 +5,10 @@ acme's ids must behave as if the ids didn't exist (404, `reference.not_found`, o
 must be unchanged afterwards. A route without an entry in `CHECKS` fails `test_every_route_has_an_isolation_check`.
 """
 
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import httpx2 as httpx
 import pytest
@@ -41,6 +42,7 @@ class Seed:
     assignment: str
     webhook: str
     feed: str
+    notice: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -151,7 +153,31 @@ def seed(client: TestClient) -> Seed:
         assignment,
         webhook,
         feed,
+        seed_notice(client, booking),
     )
+
+
+def seed_notice(client: TestClient, booking: str) -> str:
+    """An unread notice for alice: the suite runs no jobs, so it's stored as `notices.make` would store it."""
+    from datetime import UTC, datetime
+
+    from open_scheduler.api import scheduler_of
+    from open_scheduler.storage.models import Notice, NoticeRecipient
+
+    db = scheduler_of(cast(FastAPI, client.app)).db
+    now = datetime(2026, 12, 7, tzinfo=UTC)
+    with db.session("acme") as s:
+        db.begin_write(s)
+        notice = Notice(
+            kind="booking.approved", workspace_id=None, subject_kind="booking", subject_id=uuid.UUID(booking),
+            event_id=uuid.uuid4(), event_seq=1, write_id=None, actor="bob", comment=None, values={},
+            created_at=now, updated_at=now,
+        )  # fmt: skip
+        s.add(notice)
+        s.flush()
+        s.add(NoticeRecipient(notice_id=notice.id, user_id="alice", inbox=True, created_at=now, updated_at=now))
+        s.commit()
+        return str(notice.id)
 
 
 def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
@@ -254,7 +280,7 @@ def _(b: TestClient, a: Seed) -> None:
 @check("POST", "/notices/read")
 def _(b: TestClient, a: Seed) -> None:
     assert b.post("/v1/notices/read", json={"all": True}).status_code == 204
-    assert b.post("/v1/notices/read", json={"ids": list(vars(a).values())[:3]}).status_code == 204
+    assert b.post("/v1/notices/read", json={"ids": [a.notice, *list(vars(a).values())[:3]]}).status_code == 204
 
 
 @check("DELETE", "/users")

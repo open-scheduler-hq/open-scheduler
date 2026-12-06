@@ -98,7 +98,7 @@ on a name it doesn't know among the `JWT_` ones, and on a near-miss of any.
 | `CORS_ORIGINS`, `CORS_HEADERS` | none | origins (or `*`) whose pages may call the engine; extra request headers |
 | `MAX_BODY_BYTES` | `1048576` | larger requests get 413 |
 | `MIGRATE` | `true` | `false`: refuse to start on a database that isn't up to date |
-| `RUN_JOBS` | `true` | `false`: leave jobs to a `worker` |
+| `RUN_JOBS` | `true` | `false`: leave jobs to a `worker`, which has no token hooks: keep it `true` on one engine process for notices |
 | `EVENT_RETENTION`, `WEBHOOK_TIMEOUT`, `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `30d`, `15s`, `false` | |
 | `NOTICE_RETENTION` | `90d` | how long notices are kept |
 | `STREAM_MAX_AGE` | `15m` | live streams restart after this |

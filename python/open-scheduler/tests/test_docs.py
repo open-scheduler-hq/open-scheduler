@@ -344,6 +344,8 @@ def test_the_guide_tells_hosts_about_notifications_what_the_m7_spec_asks() -> No
         "`GET /v1/notices/count`",  # §2.6: the inbox
         "`OPEN_SCHEDULER_NOTICE_RETENTION`",
         "`KNOWN_USERS`",  # service mode
+        "`notice jobs wait`",  # the review of part A: a worker without get_user leaves them
+        "`RUN_JOBS=true` on at least one engine process",
     ):
         assert words in section, words
     assert "| `NOTICE_RETENTION` | `90d` |" in guide
