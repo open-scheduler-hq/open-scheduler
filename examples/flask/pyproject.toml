@@ -1,0 +1,64 @@
+# The Flask example (M6 spec §6): Open Scheduler embedded in a Flask 3 app, signed in with Flask's own session.
+# Its own uv project, so it uses the library the way any outside project would.
+[project]
+name = "open-scheduler-flask-example"
+version = "0.1.0.dev0"
+description = "Open Scheduler embedded in Flask: Flask's session, the API under /scheduler/ through a2wsgi"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "open-scheduler",
+    "flask>=3.1,<4", # BSD-3-Clause
+    "a2wsgi>=1.10", # Apache-2.0; runs Open Scheduler's ASGI API under WSGI
+    "waitress>=3.0.2", # ZPL-2.1; the WSGI server
+]
+
+[project.scripts]
+serve = "scheduler_app.serve:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["scheduler_app"]
+
+[tool.uv.sources]
+# This repository's library. A project of your own installs `open-scheduler` from PyPI instead.
+open-scheduler = { path = "../../python/open-scheduler", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "ruff>=0.15",
+    "pyright>=1.1.400",
+    "types-waitress>=3.0", # Apache-2.0; waitress's types, for pyright
+]
+
+[tool.ruff]
+extend = "../../python/pyproject.toml"
+
+[tool.ruff.lint.isort]
+known-first-party = ["scheduler_app"]
+
+[tool.pyright]
+include = ["scheduler_app", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.11"
+venvPath = "."
+venv = ".venv"
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["."]
+reportPrivateUsage = false
+reportOptionalSubscript = false # `answer.json[...]`: a test that gets no JSON fails anyway
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# A request whose ASGI task was left waiting shows up as a coroutine closed at garbage collection: a failure here.
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]

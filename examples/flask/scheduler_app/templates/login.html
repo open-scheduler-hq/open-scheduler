@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Open Scheduler in Flask</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; color: #1f2328; background: #f6f8fa; margin: 0; }
+    main { max-width: 22rem; margin: 4rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+    label { display: block; margin: 0.75rem 0 0.25rem; }
+    input { width: 100%; box-sizing: border-box; font: inherit; padding: 0.4rem 0.5rem; border: 1px solid #d0d7de; border-radius: 6px; }
+    button { margin-top: 1rem; font: inherit; padding: 0.4rem 1rem; border: 1px solid #1f883d; border-radius: 6px; background: #1f883d; color: #fff; cursor: pointer; }
+    .error { color: #cf222e; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sign in</h1>
+    {% if failed %}<p class="error">Your username and password didn't match. Please try again.</p>{% endif %}
+    <form method="post" action="{{ action }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" autofocus required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>
