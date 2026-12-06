@@ -14,10 +14,10 @@ import logging
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, Engine, delete, select
 from sqlalchemy.orm import Session
 
 from ..hooks import NotificationPreferences, User, UserLookup, reserved_user_id
@@ -57,6 +57,9 @@ INBOX: Final = "inbox"
 
 MAX_RECIPIENTS: Final = 1000
 """The most candidates a notice is checked for and goes to (M7 spec §2.4): the first, by id."""
+
+DEFAULT_NOTICE_RETENTION: Final = timedelta(days=90)
+"""How long notices are kept by default (M7 spec §2.6)."""
 
 CORE_JOB_KINDS: Final = frozenset({MAKE})
 """Job kinds no plugin may declare: a plugin named `notices` could otherwise shadow the core's."""
@@ -310,6 +313,26 @@ def _store(s: Session, scheduler: "Scheduler", plan: _Planned, now: datetime) ->
             name = delivery_kind(channel)
             payload = {"notice_id": str(notice.id), "user_id": recipient.user_id}
             jobs.queue_known(s, name, kinds[name], payload, now=now)
+
+
+# --- retention ------------------------------------------------------------------------------------------------------
+
+
+def tenants_to_prune(engine: Engine, before: datetime) -> list[str]:
+    """The tenants holding notices made before `before` (read outside any tenant)."""
+    with engine.connect() as connection:
+        found = select(Notice.tenant_id).where(Notice.created_at < before).distinct()
+        return sorted(connection.scalars(found))
+
+
+def prune(s: Session, before: datetime) -> int:
+    """Delete the session's tenant's notices made before `before`, recipients first; how many notices went."""
+    old = select(Notice.id).where(Notice.created_at < before)
+    s.execute(
+        delete(NoticeRecipient).where(NoticeRecipient.notice_id.in_(old)).execution_options(synchronize_session=False)
+    )
+    gone = s.execute(delete(Notice).where(Notice.created_at < before).execution_options(synchronize_session=False))
+    return cast(CursorResult[Any], gone).rowcount
 
 
 # --- delivering -----------------------------------------------------------------------------------------------------

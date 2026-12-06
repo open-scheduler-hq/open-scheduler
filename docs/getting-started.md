@@ -1091,10 +1091,11 @@ your app instead, so that deliveries don't wait for a request after a restart, c
 at startup and `stop_worker()` at shutdown, as the demo host does. To run jobs in a process of their own, pass
 `run_jobs=False` and run `open-scheduler worker` with the same plugins as your app (section 13), the database in
 `--url` or `OPEN_SCHEDULER_DATABASE_URL` and the settings in `OPEN_SCHEDULER_EVENT_RETENTION`,
-`OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM,
+`OPEN_SCHEDULER_NOTICE_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`; it stops at Ctrl+C or SIGTERM,
 after the jobs it runs (up to 30 seconds). Workers on several processes and machines can run side by side: each job
 runs on one of them at a time, and again after 5 minutes if that one died. Every day, the worker prunes the events
-older than `event_retention`, done jobs after 7 days, failed ones and webhook attempts after 30.
+older than `event_retention`, the notices older than `notice_retention` (section 20), done jobs after 7 days,
+failed ones and webhook attempts after 30.
 `Scheduler.run_due_jobs()` runs what's due in the calling thread, as above, for tests and scripts.
 
 ## 13. Plugins
@@ -2544,6 +2545,7 @@ for a Service named `open-scheduler` are skipped, except `OPEN_SCHEDULER_PORT`, 
 | `MAX_BODY_BYTES` | `1048576` | at least `1024`; larger bodies get 413 `request.too_large` |
 | `MIGRATE`, `RUN_JOBS` | `true`, `true` | migrate at the start; run the jobs in this process |
 | `EVENT_RETENTION`, `WEBHOOK_TIMEOUT`, `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `30d`, `15s`, `false` | as for `open-scheduler worker` (section 12) |
+| `NOTICE_RETENTION` | `90d` | how long notices are kept (section 20) |
 | `STREAM_MAX_AGE` | `15m` | live streams restart after it |
 | `PLUGINS`, `DISABLED_PLUGINS` | none | as `--plugin` and `--disable` (section 13) |
 | `SERVE_OPENAPI` | `true` | `/openapi.json` |
@@ -2827,6 +2829,62 @@ otherwise `Secure`), and behind a proxy start `uv run serve --trusted-proxy <the
 **Cookies, in both.** The session cookie is HTTP-only and `SameSite=Lax`, and the API takes JSON bodies only: that is
 what keeps other sites from booking in a user's name (section 1). The pages call the API on the same origin, so the
 cookie signs their requests, with no token in the page.
+
+## 20. Notifications
+
+Every write that changes a booking or a series can tell people about it: a **notice**. The core makes them in a job of
+its own, `notices.make`, one per write, in the same transaction as the write's events, and delivers each through every
+**channel**: the **inbox** is the core's own, and plugins add others, such as email.
+
+| Notice | Who hears | Email by default |
+|---|---|---|
+| `booking.requested`, `series.requested` | those who may approve it | yes |
+| `booking.approved`, `.declined`, `series.approved`, `.declined` | its people: the creator, whom it's for, the users its resources are | yes |
+| `booking.cancelled`, `series.cancelled` | its people; a cancelled request, its approvers too | yes |
+| `booking.booked_for_you`, `series.booked_for_you` | its people, when someone else made it | yes |
+| `booking.changed`, `series.changed` | its people, when it moves, or its resources, type or status change | no |
+| `booking.deleted`, `series.deleted` | its people | no |
+
+The one who acted never hears about it. A series acted on as a whole makes one notice, not one per occurrence; a
+schedule change, which ends a series and starts a new one, is one `series.changed`. One occurrence acted on alone makes
+its own. Disable the built-in plugin `notices` (`disabled_plugins=["notices"]`) to declare kinds of your own instead.
+
+**Who may hear is the host's to say.** Each candidate is checked through your hooks, as the API checks them: they must
+be able to see the booking (or approve it, for requests). Notices need **`get_user`**: hooks without it make no notices,
+and `create_app` warns `notices are off` at startup. So writes through the CLI and a bare `open-scheduler worker`, which
+have no hooks, make none; jobs a plugin runs in a process with your hooks do. Roles given to groups or to everyone reach
+people only through a **`UserDirectory`** (`group_members(tenant_id, group)`, `all_users(tenant_id)`); without one,
+`create_app` warns that they reach no one. **`PermissionHolders`** (`permission_holders(tenant_id, workspace_id,
+permission)`) adds people whom your own rules allow. A notice goes to at most 1,000 people, the first by id.
+
+**What a recipient sees is read again at delivery**, as they may see it then: the booking as its `GET` gives it to
+them, its private block when they may view the workspace but not the booking (sick leave stays "Busy" in an email, as
+on the timeline), or ids only when it's gone. The comment goes only to those the API shows comments to, the type's name
+only with the booking itself.
+
+**Channels** are plugins: `notification_channels()` returns `NotificationChannel(name, deliver, retries)`, named
+`<plugin>.<channel>`. `deliver` gets a `Delivery` per notice and recipient, as a job of its own (`notices.<channel>`),
+so one slow channel holds up no other: the recipient (`User`), the `level` (`full`, `private` or `ids`), the `subject`,
+the workspace's and the actor's names, the `comment`, and `texts(locale, time_zone)`, the notice's title and lines in
+English or German. It may raise `Retry` or `GiveUp`, as job kinds do.
+
+**Kinds of your own:** `notice_kinds()` returns `NoticeKind(name, events, make, email_default, values)`; `make` gets
+the event and the other events of its write and returns `NoticeDraft`s naming the subject and the audiences
+(`"people"`, `"approvers"`, user ids). Its texts are `<name>.title` and `<name>.line.<n>` in the plugin's `messages()`,
+with `{actor}`, `{workspace}`, `{type}`, `{start}`, `{end}`, `{comment}` and its own `values`; startup refuses a kind
+without an English title.
+
+**Preferences** are the host's: **`NotificationPreferences`** (`notice_channels(tenant_id, user_id, kind)`) answers
+which channels a person wants, `"inbox"` among them, or `None` for all. Without it, everyone gets every channel.
+
+**The inbox:** `GET /v1/notices?unread&after&limit&locale&time_zone` lists the caller's notices, newest first, each
+with its texts and its subject as they may see it now; `GET /v1/notices/count` gives `{"unread": n}`; `POST
+/v1/notices/read` takes `{"ids": [...]}` or `{"all": true}`. Notices are kept for `notice_retention` (90 days by
+default; `create_app(notice_retention=...)`); the worker prunes them daily, and `open-scheduler events prune` with
+`--notice-retention` or `OPEN_SCHEDULER_NOTICE_RETENTION`.
+
+**In service mode** the engine's token hooks have `get_user` when they keep the users they've seen (`KNOWN_USERS`, on by
+default), so notices work there; they have no `UserDirectory`, so roles given to groups reach no one by notice.
 
 ## The REST API
 

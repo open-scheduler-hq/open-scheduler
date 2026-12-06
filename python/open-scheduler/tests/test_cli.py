@@ -21,6 +21,7 @@ from open_scheduler.api import openapi_document
 from open_scheduler.cli import (
     ENV_ALLOW_PRIVATE,
     ENV_DISABLED_PLUGINS,
+    ENV_NOTICE_RETENTION,
     ENV_PLUGINS,
     ENV_RETENTION,
     ENV_URL,
@@ -38,6 +39,7 @@ from open_scheduler.storage.models import Event
 
 from .plugins.notes import NOTES, Note
 from .service.build import at, book, booking_type, place, resource, resource_type, workspace
+from .service.test_notice_retention import old_notice
 from .storage.migration_helpers import to_revision
 
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
@@ -214,10 +216,10 @@ def test_events_prune_deletes_old_events_and_says_how_many(
     made_ago(url, timedelta(days=40), "Team")
     made_ago(url, timedelta(days=2), "Lab")
     assert main(["events", "prune", "--url", url]) == 0
-    assert capsys.readouterr().out == "deleted 1 event older than 30d in 1 tenant\n"
+    assert capsys.readouterr().out == "deleted 1 event older than 30d in 1 tenant\nno notices older than 90d\n"
     monkeypatch.setenv(ENV_URL, url)
     assert main(["events", "prune"]) == 0
-    assert capsys.readouterr().out == "no events older than 30d\n"
+    assert capsys.readouterr().out == "no events older than 30d\nno notices older than 90d\n"
 
 
 def test_events_prune_takes_the_retention_from_the_flag_or_the_environment(
@@ -227,9 +229,32 @@ def test_events_prune_takes_the_retention_from_the_flag_or_the_environment(
     made_ago(url, timedelta(hours=3), "Team", "Lab")
     monkeypatch.setenv(ENV_RETENTION, "1d")
     assert main(["events", "prune", "--url", url]) == 0
-    assert capsys.readouterr().out == "no events older than 1d\n"
+    assert capsys.readouterr().out == "no events older than 1d\nno notices older than 90d\n"
     assert main(["events", "prune", "--url", url, "--retention", "7200s"]) == 0
-    assert capsys.readouterr().out == "deleted 2 events older than 7200s in 1 tenant\n"
+    assert capsys.readouterr().out == "deleted 2 events older than 7200s in 1 tenant\nno notices older than 90d\n"
+
+
+def test_events_prune_prunes_notices_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(ENV_RETENTION, raising=False)
+    monkeypatch.delenv(ENV_NOTICE_RETENTION, raising=False)
+    url = upgraded(tmp_path, capsys)
+    database, now = Database(url), datetime.now(UTC)
+    old_notice(database, "acme", timedelta(days=91), now)
+    old_notice(database, "globex", timedelta(days=2), now)
+    old_notice(database, "globex", timedelta(hours=3), now)
+    database.engine.dispose()
+    assert main(["events", "prune", "--url", url]) == 0
+    assert capsys.readouterr().out == "no events older than 30d\ndeleted 1 notice older than 90d\n"
+    monkeypatch.setenv(ENV_NOTICE_RETENTION, "1d")
+    assert main(["events", "prune", "--url", url]) == 0
+    assert capsys.readouterr().out == "no events older than 30d\ndeleted 1 notice older than 1d\n"
+    assert main(["events", "prune", "--url", url, "--notice-retention", "2h"]) == 0
+    assert capsys.readouterr().out == "no events older than 30d\ndeleted 1 notice older than 2h\n"
+    with pytest.raises(SystemExit):
+        main(["events", "prune", "--url", url, "--notice-retention", "30m"])  # at least an hour
+    assert "--notice-retention" in capsys.readouterr().err
 
 
 def test_events_prune_needs_an_upgraded_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -295,7 +320,7 @@ def test_worker_runs_a_worker_with_the_settings_of_the_environment(
     assert main(["worker", "--url", url]) == 0
     assert (
         capsys.readouterr().out
-        == f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+        == f"worker started ({BUILT_IN}; events kept 30d; notices kept 90d; webhook timeout 15s)\nworker stopped\n"
     )
     worker_env.setenv(ENV_URL, url)
     worker_env.setenv(ENV_RETENTION, "7d")
@@ -303,7 +328,8 @@ def test_worker_runs_a_worker_with_the_settings_of_the_environment(
     worker_env.setenv(ENV_WEBHOOK_TIMEOUT, "2.5")
     assert main(["worker"]) == 0
     assert capsys.readouterr().out == (
-        f"worker started ({BUILT_IN}; events kept 7d; webhook timeout 2.5s; webhooks may reach private networks)\n"
+        f"worker started ({BUILT_IN}; events kept 7d; notices kept 90d; webhook timeout 2.5s; "
+        "webhooks may reach private networks)\n"
         "worker stopped\n"
     )
     worker_env.setenv(ENV_ALLOW_PRIVATE, "off")
@@ -387,7 +413,10 @@ def test_the_worker_command_prunes_when_it_starts_and_stops_on_a_signal(
     )
     try:
         out = lines_of(process.stdout)
-        assert out.get(timeout=30) == f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\n"
+        assert (
+            out.get(timeout=30)
+            == f"worker started ({BUILT_IN}; events kept 30d; notices kept 90d; webhook timeout 15s)\n"
+        )
         db = Database(url)
         try:
             deadline = time.monotonic() + 10
@@ -539,8 +568,9 @@ def test_worker_runs_the_jobs_of_the_plugins_it_loads(
     assert main(["worker", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
     assert ran == [JobsRun(done=0, retried=0, failed=0), JobsRun(done=1, retried=0, failed=0)]
     assert capsys.readouterr().out == (
-        f"worker started ({BUILT_IN}; events kept 30d; webhook timeout 15s)\nworker stopped\n"
-        "worker started (plugins csv, ics, notes, notices; events kept 30d; webhook timeout 15s)\nworker stopped\n"
+        f"worker started ({BUILT_IN}; events kept 30d; notices kept 90d; webhook timeout 15s)\nworker stopped\n"
+        "worker started (plugins csv, ics, notes, notices; events kept 30d; notices kept 90d; webhook timeout 15s)\n"
+        "worker stopped\n"
     )
     db = Database(url)
     try:

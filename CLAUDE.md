@@ -103,7 +103,7 @@ screens look like), it belongs in the app. If it's a scheduling rule that must b
 | Data | database models, migrations, automatic tenant filter | organizations mapped to tenants |
 | API | mountable REST API | mounts it, plus app-only endpoints |
 | Users | **hooks only**: current user, permission decision | **login**, accounts, sessions, OIDC, user management |
-| Notifications | **emits domain events** (`booking.requested`, `booking.approved`, …) | **email/SMTP**, notification preferences, channel plugins |
+| Notifications | **emits domain events** (`booking.requested`, `booking.approved`, …); **notices**: who should hear, checked through the hooks, the inbox, the channel hook | **email/SMTP**, notification preferences, channel plugins |
 | UI | `core`, `elements`, `react` (the Bryntum wrapper lives here) | admin screens, settings, branding, app shell |
 | Extensibility | plugin system and hook definitions | the built-in plugins it bundles |
 | Running it | embedded: the host's job; service mode: the headless engine image (§4.11) | Docker image, compose, Helm, job runner, file storage |

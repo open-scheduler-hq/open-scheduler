@@ -158,6 +158,7 @@ def create_server(
                 plugins=given,
                 disabled_plugins=settings.disabled_plugins,
                 event_retention=settings.event_retention.delta,
+                notice_retention=settings.notice_retention.delta,
                 stream_max_age=settings.stream_max_age,
                 run_jobs=False,  # the lifespan starts the worker (decision 8)
                 webhooks_allow_private_networks=settings.webhooks_allow_private_networks,

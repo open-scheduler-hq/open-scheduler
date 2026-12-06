@@ -100,6 +100,7 @@ on a name it doesn't know among the `JWT_` ones, and on a near-miss of any.
 | `MIGRATE` | `true` | `false`: refuse to start on a database that isn't up to date |
 | `RUN_JOBS` | `true` | `false`: leave jobs to a `worker` |
 | `EVENT_RETENTION`, `WEBHOOK_TIMEOUT`, `WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `30d`, `15s`, `false` | |
+| `NOTICE_RETENTION` | `90d` | how long notices are kept |
 | `STREAM_MAX_AGE` | `15m` | live streams restart after this |
 | `PLUGINS`, `DISABLED_PLUGINS` | none | plugins to load (`module:object`), built-in ones to switch off |
 | `SERVE_OPENAPI` | `true` | `/openapi.json` |

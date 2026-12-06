@@ -182,7 +182,8 @@ def test_alices_decision_on_bobs_vacation_becomes_a_comment(app: FastAPI, host: 
     approved = as_user(host, "alice").post(f"{API}/bookings/{request}/approve", json={"comment": "Enjoy!"})
     assert approved.status_code == 200, approved.text
     assert comments(host, request) == []  # not yet: the worker runs the handler
-    assert scheduler_of(app).run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+    # The handler's job, and the core's that makes the write's notices (M7 spec §2.2: the host has get_user).
+    assert scheduler_of(app).run_due_jobs() == JobsRun(done=2, retried=0, failed=0)
     assert comments(host, request) == [("plugin:demo", "alice approved this booking")]
     assert comments(as_user(host, "bob"), request) == [("plugin:demo", "alice approved this booking")]
 
@@ -254,7 +255,9 @@ def test_a_worker_of_its_own_runs_the_handler_and_stops_on_sigterm(database_url:
     try:
         assert process.stdout is not None
         out = lines_of(process.stdout)
-        assert out.get(timeout=60) == "worker started (plugins csv, demo, ics; events kept 30d; webhook timeout 15s)\n"
+        assert out.get(timeout=60) == (
+            "worker started (plugins csv, demo, ics, notices; events kept 30d; notices kept 90d; webhook timeout 15s)\n"
+        )
         deciding = Scheduler(database_url, DemoHooks(), plugins=[plugin], load_entry_points=False)
         try:
             with deciding.session(TENANT_ID, USERS["alice"]) as s:  # a process that runs the plugin queues its jobs

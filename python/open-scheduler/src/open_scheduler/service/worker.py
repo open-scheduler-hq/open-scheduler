@@ -131,13 +131,14 @@ class Worker:
             self._todo.put(job)
 
     def _maintain(self) -> None:
-        """Prune events (M3 spec §5.4), jobs (§7.1) and webhook attempts (§7.5), and fail the jobs no worker has known
-        for 30 days (M4 spec §4.3), when it's time: at start, then daily."""
+        """Prune events (M3 spec §5.4), notices (M7 spec §2.6), jobs (§7.1) and webhook attempts (§7.5), and fail the
+        jobs no worker has known for 30 days (M4 spec §4.3), when it's time: at start, then daily."""
         if time.monotonic() < self._maintain_at:
             return
         scheduler = self._scheduler
         try:
             events = scheduler.prune_events()
+            notices = scheduler.prune_notices()
             pruned_jobs = jobs.prune(scheduler.db, scheduler.clock())
             attempts = delivery.prune_attempts(scheduler.db, scheduler.clock())
             unknown = jobs.fail_unknown(scheduler.db, scheduler.clock(), scheduler.kinds)
@@ -146,7 +147,10 @@ class Worker:
             return
         self._fine("could not prune")
         self._maintain_at = time.monotonic() + MAINTAIN_EVERY.total_seconds()
-        _log.info("the worker pruned %d events, %d jobs and %d webhook attempts", events.deleted, pruned_jobs, attempts)
+        _log.info(
+            "the worker pruned %d events, %d notices, %d jobs and %d webhook attempts",
+            events.deleted, notices, pruned_jobs, attempts,
+        )  # fmt: skip
         if unknown:
             _log.warning("the worker failed %d jobs whose kind no worker has known for 30 days", unknown)
 

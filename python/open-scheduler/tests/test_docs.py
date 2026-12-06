@@ -323,6 +323,32 @@ def test_the_guide_tells_engine_operators_what_the_m6_spec_asks_it_to() -> None:
         assert words in engine, words
 
 
+def test_the_guide_tells_hosts_about_notifications_what_the_m7_spec_asks() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    section = guide[guide.index("## 20. Notifications") : guide.index("## The REST API")]
+    for words in (
+        "`notices.make`",  # §2.2: a core job per write
+        "never hears about it",  # §2.3: not the actor
+        "makes one notice, not one per occurrence",  # §2.2: no floods
+        '`disabled_plugins=["notices"]`',  # §2.2: the built-in kinds are a plugin
+        "Notices need **`get_user`**",  # §2.6: fail closed
+        "`notices are off`",  # the startup warning
+        "**`UserDirectory`**",  # §2.4
+        "**`PermissionHolders`**",
+        "at most 1,000 people",  # §2.4
+        "its private block",  # §2.5
+        "`notification_channels()`",  # §2.6
+        "`texts(locale, time_zone)`",
+        "`<name>.title`",  # texts of a plugin's kind
+        "**`NotificationPreferences`**",  # §2.7
+        "`GET /v1/notices/count`",  # §2.6: the inbox
+        "`OPEN_SCHEDULER_NOTICE_RETENTION`",
+        "`KNOWN_USERS`",  # service mode
+    ):
+        assert words in section, words
+    assert "| `NOTICE_RETENTION` | `90d` |" in guide
+
+
 EXCERPT_BLOCK = re.compile(r"^```py\n(.*?)^```", re.DOTALL | re.MULTILINE)
 EXAMPLE_PACKAGES = (
     GUIDE.parents[1] / "examples" / "django" / "scheduler_site",

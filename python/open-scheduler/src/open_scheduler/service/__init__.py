@@ -38,6 +38,7 @@ from .inbox import Inbox
 from .jobs import JobsRun
 from .live import Live
 from .nodes import Nodes
+from .notices import DEFAULT_NOTICE_RETENTION
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
@@ -244,12 +245,14 @@ class Scheduler:
         stream_max_age: timedelta = DEFAULT_MAX_AGE,
         webhooks_allow_private_networks: bool = False,
         webhook_timeout: timedelta = DEFAULT_TIMEOUT,
+        notice_retention: timedelta = DEFAULT_NOTICE_RETENTION,
     ) -> None:
         """`plugins`: plugin objects in code, besides the built-in and installed ones (`load_entry_points=False`
         skips the installed ones); `disabled_plugins`: names of plugins to switch off, built-in ones included (M4 spec
         §2.3). With `hooks`, a plugin may leave itself out (`unavailable`).
         `clock` returns the current time as an aware datetime (default: the system clock); tests fix it.
         `event_retention`: how long `prune_events` keeps events, at least an hour (M3 spec §5.4); else `ValueError`.
+        `notice_retention`: how long `prune_notices` keeps notices, at least an hour (M7 spec §2.6); else `ValueError`.
         `stream_max_age`: how long a stream runs before it tells the client to load the timeline again and reconnect
         (M3 spec §6.5), so that changes to a host's own rules reach open timelines; positive, else `ValueError`.
         `webhooks_allow_private_networks`: deliver webhooks to private, loopback and other non-global addresses too
@@ -257,6 +260,8 @@ class Scheduler:
         and at most a minute, so it ends well inside its job's lease, else `ValueError`."""
         if event_retention < MIN_RETENTION:
             raise ValueError("event_retention must be at least one hour")
+        if notice_retention < MIN_RETENTION:
+            raise ValueError("notice_retention must be at least one hour")
         if stream_max_age <= timedelta(0):
             raise ValueError("stream_max_age must be positive")
         if not timedelta(0) < webhook_timeout <= MAX_TIMEOUT:
@@ -266,6 +271,7 @@ class Scheduler:
         self.plugins = Plugins(plugins, load_entry_points=load_entry_points, disabled=disabled_plugins, hooks=hooks)
         self.clock: Callable[[], datetime] = clock or system_clock
         self.event_retention = event_retention
+        self.notice_retention = notice_retention
         self.webhooks_allow_private_networks = webhooks_allow_private_networks
         self.webhook_timeout = webhook_timeout
         self.hub = Hub(self.db, max_age=stream_max_age)  # the streams; its timings are knobs for tests
@@ -338,6 +344,22 @@ class Scheduler:
             if gone:
                 deleted, tenants = deleted + gone, tenants + 1
         return PruneResult(deleted=deleted, tenants=tenants, before=before)
+
+    def prune_notices(self) -> int:
+        """Delete the notices made longer than `notice_retention` ago, with their recipients, in every tenant, each
+        tenant in its own transaction (M7 spec §2.6); how many went. The worker runs it daily, with `prune_events`;
+        `open-scheduler events prune` runs both once. It needs no hooks: it's the storage's upkeep."""
+        try:
+            before = self.clock() - self.notice_retention
+        except OverflowError:  # a retention reaching past the calendar: nothing is that old
+            return 0
+        deleted = 0
+        for tenant in notices.tenants_to_prune(self.db.engine, before):
+            with self.db.session(tenant) as s:
+                self.db.begin_write(s)
+                deleted += notices.prune(s, before)
+                s.commit()
+        return deleted
 
     @property
     def kinds(self) -> Mapping[str, jobs.Kind]:

@@ -13,6 +13,7 @@ Run the migrations first (`open_scheduler.storage.migrate`). Every route asks `h
 """
 
 import json
+import logging
 from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Any
@@ -23,10 +24,11 @@ from sqlalchemy import Engine
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .. import __version__
-from ..hooks import AllowAll, BindScheduler, Hooks
+from ..hooks import AllowAll, BindScheduler, Hooks, UserDirectory, UserLookup
 from ..service import Scheduler
 from ..service.delivery import DEFAULT_TIMEOUT
 from ..service.events import DEFAULT_RETENTION
+from ..service.notices import DEFAULT_NOTICE_RETENTION
 from ..service.stream import DEFAULT_MAX_AGE
 from ..storage import Database
 from .plugin_routes import check_routes, include_plugin
@@ -47,6 +49,8 @@ from .routes.webhooks import webhooks
 from .routes.workspace_parts import blocked_periods, booking_types, nodes, timeline, utilization
 from .routing import STATE_KEY
 
+_log = logging.getLogger("open_scheduler.api")
+
 __all__ = ["create_app", "openapi_document", "render_openapi", "scheduler_of"]
 
 API_PREFIX = "/v1"
@@ -65,6 +69,7 @@ def create_app(
     run_jobs: bool = True,
     webhooks_allow_private_networks: bool = False,
     webhook_timeout: timedelta = DEFAULT_TIMEOUT,
+    notice_retention: timedelta = DEFAULT_NOTICE_RETENTION,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `disabled_plugins` names plugins to switch off, built-in ones included (M4 spec
@@ -75,8 +80,11 @@ def create_app(
 
     `run_jobs`: start the scheduler's worker at the first request (§7.2), since a mounted app gets no startup event;
     a host that runs jobs itself (`open-scheduler worker`, `Scheduler.run_worker`) passes False. `scheduler_of(app)`
-    gives the scheduler, to start the worker at startup instead. `webhooks_allow_private_networks` and
-    `webhook_timeout` are the scheduler's (`Scheduler`).
+    gives the scheduler, to start the worker at startup instead. `webhooks_allow_private_networks`, `webhook_timeout`
+    and `notice_retention` are the scheduler's (`Scheduler`).
+
+    Notices (M7 spec §2) need the hooks' `get_user`; without it, a warning says they're off. With it but without a
+    `UserDirectory`, a warning says roles given to groups or everyone reach no one by notice.
 
     Hooks with `bind_scheduler` (`hooks.BindScheduler`) are bound to the scheduler here, once its plugins are loaded;
     what that raises, `create_app` raises (M6 spec §2.7)."""
@@ -93,7 +101,9 @@ def create_app(
         stream_max_age=stream_max_age,
         webhooks_allow_private_networks=webhooks_allow_private_networks,
         webhook_timeout=webhook_timeout,
+        notice_retention=notice_retention,
     )
+    _say_about_notices(hooks)
     if isinstance(hooks, BindScheduler):  # M6 spec §2.7: once the plugins are known, before serving
         hooks.bind_scheduler(scheduler)
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.
@@ -165,6 +175,17 @@ def create_app(
 
     app.openapi = openapi
     return app
+
+
+def _say_about_notices(hooks: Hooks) -> None:
+    """Warn at startup when notices can't work as a host may expect (M7 spec §2.4, §2.6)."""
+    if not isinstance(hooks, UserLookup):
+        _log.warning("notices are off: the hooks have no get_user, so no recipient can be checked (M7 spec §2.6)")
+    elif not isinstance(hooks, UserDirectory):
+        _log.warning(
+            "the hooks have no UserDirectory (group_members, all_users): roles given to groups or to everyone reach "
+            "no one by notice (M7 spec §2.4)"
+        )
 
 
 def scheduler_of(app: FastAPI) -> Scheduler:

@@ -10,8 +10,9 @@
 
 `--url` falls back to the OPEN_SCHEDULER_DATABASE_URL environment variable, or the file OPEN_SCHEDULER_DATABASE_URL_FILE
 names (a Docker or Kubernetes secret), then OPEN_SCHEDULER_DATABASE_URL_DEFAULT, so the URL (and its password) need
-not appear in the shell history or the process list; `--retention` to OPEN_SCHEDULER_EVENT_RETENTION, then 30d. The
-worker reads its settings from the environment: OPEN_SCHEDULER_EVENT_RETENTION, OPEN_SCHEDULER_WEBHOOK_TIMEOUT and
+not appear in the shell history or the process list; `--retention` to OPEN_SCHEDULER_EVENT_RETENTION, then 30d;
+`--notice-retention` to OPEN_SCHEDULER_NOTICE_RETENTION, then 90d (M7 spec §2.6). The worker reads its settings from
+the environment: OPEN_SCHEDULER_EVENT_RETENTION, OPEN_SCHEDULER_NOTICE_RETENTION, OPEN_SCHEDULER_WEBHOOK_TIMEOUT and
 OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS (M3 spec §7.7).
 
 Every command that opens the database runs the plugins the API runs (M4 spec §2.3): the built-in and installed ones,
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ENV_ALLOW_PRIVATE",
     "ENV_DISABLED_PLUGINS",
+    "ENV_NOTICE_RETENTION",
     "ENV_PLUGINS",
     "ENV_RETENTION",
     "ENV_URL",
@@ -50,11 +52,13 @@ __all__ = [
 
 ENV_URL = env.DATABASE_URL
 ENV_RETENTION = "OPEN_SCHEDULER_EVENT_RETENTION"
+ENV_NOTICE_RETENTION = "OPEN_SCHEDULER_NOTICE_RETENTION"
 ENV_WEBHOOK_TIMEOUT = "OPEN_SCHEDULER_WEBHOOK_TIMEOUT"
 ENV_ALLOW_PRIVATE = "OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS"
 ENV_PLUGINS = "OPEN_SCHEDULER_PLUGINS"
 ENV_DISABLED_PLUGINS = "OPEN_SCHEDULER_DISABLED_PLUGINS"
 _DEFAULT_RETENTION = "30d"
+_DEFAULT_NOTICE_RETENTION = "90d"
 _DEFAULT_WEBHOOK_TIMEOUT = "15"
 T = TypeVar("T")
 
@@ -231,9 +235,10 @@ def _parser() -> argparse.ArgumentParser:
     event_commands = events.add_subparsers(dest="events_command", required=True, metavar="COMMAND")
     prune = event_commands.add_parser(
         "prune",
-        help="delete the events older than the retention, in every tenant",
-        description="Deletes the events older than the retention in every tenant. Readers whose position is gone "
-        "start again from now. Until something prunes, events stay, with the data of the records they describe.",
+        help="delete the events and notices older than their retention, in every tenant",
+        description="Deletes the events older than the retention in every tenant, and the notices older than the "
+        "notice retention. Readers whose position is gone start again from now. Until something prunes, events stay, "
+        "with the data of the records they describe.",
     )
     prune.add_argument("--url", help=url_help)
     prune.add_argument(
@@ -241,6 +246,12 @@ def _parser() -> argparse.ArgumentParser:
         type=_retention,
         help=f"keep events this long: <n>s, <n>m, <n>h or <n>d, at least 1h "
         f"(default: ${ENV_RETENTION}, then {_DEFAULT_RETENTION})",
+    )
+    prune.add_argument(
+        "--notice-retention",
+        type=_retention,
+        help=f"keep notices this long, as --retention (default: ${ENV_NOTICE_RETENTION}, then "
+        f"{_DEFAULT_NOTICE_RETENTION})",
     )
     _plugin_arguments(prune)
     prune.set_defaults(named="events prune")
@@ -400,18 +411,23 @@ def _counted(n: int, thing: str) -> str:
     return f"{n} {thing}" if n == 1 else f"{n} {thing}s"
 
 
-def _prune(url: str, plugins: _Plugins, retention: _Retention) -> int:
+def _prune(url: str, plugins: _Plugins, retention: _Retention, notice_retention: _Retention) -> int:
     from .service import Scheduler
     from .storage import Database
 
     database = Database(url)  # SQLite's foreign keys on, as for the API
     try:
         scheduler = Scheduler(
-            database, plugins=plugins.given, disabled_plugins=plugins.disabled, event_retention=retention.delta
+            database,
+            plugins=plugins.given,
+            disabled_plugins=plugins.disabled,
+            event_retention=retention.delta,
+            notice_retention=notice_retention.delta,
         )
         if not _up_to_date(database.engine, scheduler.plugins):
             return 1
         done = scheduler.prune_events()
+        notices = scheduler.prune_notices()
     finally:
         database.engine.dispose()
     if done.deleted:
@@ -419,11 +435,16 @@ def _prune(url: str, plugins: _Plugins, retention: _Retention) -> int:
         print(f"deleted {deleted} older than {retention.text} in {tenants}")
     else:
         print(f"no events older than {retention.text}")
+    if notices:
+        print(f"deleted {_counted(notices, 'notice')} older than {notice_retention.text}")
+    else:
+        print(f"no notices older than {notice_retention.text}")
     return 0
 
 
 class _WorkerSettings(NamedTuple):
     retention: _Retention
+    notice_retention: _Retention
     timeout: _Timeout
     allow_private: bool
 
@@ -439,13 +460,18 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             plugins=plugins.given,
             disabled_plugins=plugins.disabled,
             event_retention=settings.retention.delta,
+            notice_retention=settings.notice_retention.delta,
             webhook_timeout=settings.timeout.delta,
             webhooks_allow_private_networks=settings.allow_private,
         )
         if not _up_to_date(database.engine, scheduler.plugins):
             return 1
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-        notes = [f"events kept {settings.retention.text}", f"webhook timeout {settings.timeout.text}"]
+        notes = [
+            f"events kept {settings.retention.text}",
+            f"notices kept {settings.notice_retention.text}",
+            f"webhook timeout {settings.timeout.text}",
+        ]
         if scheduler.plugins.names:
             notes.insert(0, f"plugins {', '.join(scheduler.plugins.names)}")
         if settings.allow_private:
@@ -542,9 +568,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             retention: _Retention | None = args.retention
             if retention is None:
                 retention = _from_environment(parser, ENV_RETENTION, _DEFAULT_RETENTION, _retention)
-            return _prune(url, plugins, retention)
+            notice_retention: _Retention | None = args.notice_retention
+            if notice_retention is None:
+                notice_retention = _from_environment(
+                    parser, ENV_NOTICE_RETENTION, _DEFAULT_NOTICE_RETENTION, _retention
+                )
+            return _prune(url, plugins, retention, notice_retention)
         settings = _WorkerSettings(
             retention=_from_environment(parser, ENV_RETENTION, _DEFAULT_RETENTION, _retention),
+            notice_retention=_from_environment(parser, ENV_NOTICE_RETENTION, _DEFAULT_NOTICE_RETENTION, _retention),
             timeout=_from_environment(parser, ENV_WEBHOOK_TIMEOUT, _DEFAULT_WEBHOOK_TIMEOUT, _webhook_timeout),
             allow_private=_from_environment(parser, ENV_ALLOW_PRIVATE, "false", _flag),
         )

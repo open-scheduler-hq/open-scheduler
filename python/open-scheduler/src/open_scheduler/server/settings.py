@@ -54,6 +54,7 @@ _NAMES: Final = (
     "PLUGINS",
     "DISABLED_PLUGINS",
     "EVENT_RETENTION",
+    "NOTICE_RETENTION",
     "WEBHOOK_TIMEOUT",
     "WEBHOOKS_ALLOW_PRIVATE_NETWORKS",
     "STREAM_MAX_AGE",
@@ -113,6 +114,7 @@ _PARAMETER: Final = re.compile(r"(?<!\ba )\b(" + "|".join(_PARAMETERS) + r")\b(?
 
 T = TypeVar("T")
 _RETENTION: Final = Retention("30d", timedelta(days=30))  # as for `worker` (M3 spec §7.7)
+_NOTICE_RETENTION: Final = Retention("90d", timedelta(days=90))  # M7 spec §2.6
 _TIMEOUT: Final = Timeout("15s", timedelta(seconds=15))
 
 
@@ -146,6 +148,7 @@ class EngineSettings:
     plugins: tuple[str, ...] = ()
     disabled_plugins: tuple[str, ...] = ()
     event_retention: Retention = _RETENTION
+    notice_retention: Retention = _NOTICE_RETENTION
     webhook_timeout: Timeout = _TIMEOUT
     webhooks_allow_private_networks: bool = False
     stream_max_age: timedelta = timedelta(minutes=15)
@@ -439,6 +442,7 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False, own_hoo
         plugins=read.items("PLUGINS"),
         disabled_plugins=read.items("DISABLED_PLUGINS"),
         event_retention=read.parsed("EVENT_RETENTION", retention, _RETENTION),
+        notice_retention=read.parsed("NOTICE_RETENTION", retention, _NOTICE_RETENTION),
         webhook_timeout=read.parsed("WEBHOOK_TIMEOUT", parse_webhook_timeout, _TIMEOUT),
         webhooks_allow_private_networks=read.flag("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", False),
         stream_max_age=read.parsed("STREAM_MAX_AGE", lambda t: duration(t, units="smh"), timedelta(minutes=15)),
@@ -619,6 +623,7 @@ def _engine_lines(settings: EngineSettings) -> list[tuple[str, str]]:
         ("PLUGINS", _listed(settings.plugins)),
         ("DISABLED_PLUGINS", _listed(settings.disabled_plugins)),
         ("EVENT_RETENTION", settings.event_retention.text),
+        ("NOTICE_RETENTION", settings.notice_retention.text),
         ("WEBHOOK_TIMEOUT", settings.webhook_timeout.text),
         ("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", _flagged(settings.webhooks_allow_private_networks)),
         ("STREAM_MAX_AGE", _span(settings.stream_max_age)),

@@ -75,6 +75,7 @@ def test_every_setting_is_read(minimal: dict[str, str], tmp_path: Path) -> None:
         PLUGINS="my_host.plugins:plugin",
         DISABLED_PLUGINS="csv",
         EVENT_RETENTION="7d",
+        NOTICE_RETENTION="30d",
         WEBHOOK_TIMEOUT="2.5",
         WEBHOOKS_ALLOW_PRIVATE_NETWORKS="true",
         STREAM_MAX_AGE="5m",
@@ -97,6 +98,7 @@ def test_every_setting_is_read(minimal: dict[str, str], tmp_path: Path) -> None:
     assert (found.cors_headers, found.max_body_bytes, found.log_level) == (("X-Tickets-Token",), 2048, "warning")
     assert (found.plugins, found.disabled_plugins) == (("my_host.plugins:plugin",), ("csv",))
     assert found.event_retention.delta == timedelta(days=7)
+    assert (found.notice_retention.text, found.notice_retention.delta) == ("30d", timedelta(days=30))
     assert found.webhook_timeout.delta == timedelta(seconds=2.5)
     assert (found.webhooks_allow_private_networks, found.stream_max_age) == (True, timedelta(minutes=5))
     jwt = token_settings(found)
@@ -290,6 +292,16 @@ def test_the_root_path_follows_the_public_url(minimal: dict[str, str]) -> None:
     assert problems(minimal, PUBLIC_URL="https://s.example.com/api", ROOT_PATH="/other") == [
         "OPEN_SCHEDULER_ROOT_PATH: with OPEN_SCHEDULER_PUBLIC_URL, leave it out or give the URL's path, /api"
     ]
+
+
+@pytest.mark.parametrize("value", ["30m", "90", "forever", "-1d"])
+def test_a_notice_retention_that_cant_be_one_is_a_problem(minimal: dict[str, str], value: str) -> None:
+    [problem] = problems(minimal, NOTICE_RETENTION=value)
+    assert problem.startswith("OPEN_SCHEDULER_NOTICE_RETENTION: ")
+
+
+def test_notices_are_kept_90_days_by_default(minimal: dict[str, str]) -> None:
+    assert settings(minimal).notice_retention.delta == timedelta(days=90)
 
 
 @pytest.mark.parametrize(
