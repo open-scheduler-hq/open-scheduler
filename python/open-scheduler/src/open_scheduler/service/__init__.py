@@ -25,7 +25,7 @@ from ..i18n import pick
 from ..plugins import Plugins
 from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, TimelineOut, UtilizationOut
 from ..storage import Database, OSSession
-from . import events, holders, jobs
+from . import events, holders, jobs, notices
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
@@ -267,6 +267,9 @@ class Scheduler:
         self.webhooks_allow_private_networks = webhooks_allow_private_networks
         self.webhook_timeout = webhook_timeout
         self.hub = Hub(self.db, max_age=stream_max_age)  # the streams; its timings are knobs for tests
+        self.notices = notices.notices_on(hooks)
+        """Whether this scheduler makes and delivers notices: its hooks have `get_user` (M7 spec §2.6)."""
+        self._notice_kinds = notices.kinds_for(self)
         self._worker: Worker | None = None
         self._worker_lock = threading.Lock()
 
@@ -294,7 +297,8 @@ class Scheduler:
         self.db.session(tenant_id).close()  # validates the tenant id
         if reserved_user_id(user.id):
             raise ValueError(f"the user id {user.id!r} is reserved for the library")
-        yield SchedulerSession(Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock), self.hub)
+        ctx = Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock, notices=self.notices)
+        yield SchedulerSession(ctx, self.hub)
 
     def holders(self, tenant_id: str, workspace_id: uuid.UUID, permission: str) -> set[str]:
         """The users who hold `permission` in the workspace (M7 spec §2.4): named in role assignments of roles holding
@@ -335,9 +339,10 @@ class Scheduler:
 
     @property
     def kinds(self) -> Mapping[str, jobs.Kind]:
-        """The job kinds this scheduler runs: the core's (`jobs.KINDS`) and its plugins' (M4 spec §4.1). Its worker
-        and `run_due_jobs` claim only these; another process's scheduler, with other plugins, runs its own."""
-        return ChainMap(self.plugins.job_kinds, jobs.KINDS)
+        """The job kinds this scheduler runs: the core's (`jobs.KINDS`), its plugins' (M4 spec §4.1), and, when its
+        hooks have `get_user`, the notices' (M7 spec §2.6). Its worker and `run_due_jobs` claim only these; another
+        process's scheduler, with other plugins or hooks, runs its own."""
+        return ChainMap(self._notice_kinds, self.plugins.job_kinds, jobs.KINDS)
 
     @property
     def worker_running(self) -> bool:

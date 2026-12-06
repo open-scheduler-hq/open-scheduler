@@ -27,6 +27,7 @@ from ..storage.tenant import OSSession
 from . import webhook_rules
 
 if TYPE_CHECKING:
+    from ..plugins.declarations import NoticeKind
     from ..plugins.manager import ActiveHandler
 
 __all__ = [
@@ -154,11 +155,16 @@ def deleted(
 
 
 def append_pending(
-    s: OSSession, tenant_id: str, actor: str, now: datetime, handlers: Sequence["ActiveHandler"] = ()
+    s: OSSession,
+    tenant_id: str,
+    actor: str,
+    now: datetime,
+    handlers: Sequence["ActiveHandler"] = (),
+    notice_kinds: "Mapping[str, NoticeKind] | None" = None,
 ) -> int:
     """Number the write's recorded events and add them to the log, right before the commit, queuing the webhook
-    deliveries and the jobs of the plugins' event `handlers` they make; returns the log's last seq, or 0 when the write
-    recorded none.
+    deliveries and the jobs of the plugins' event `handlers` they make, and, with `notice_kinds` (notices are on), the
+    job that makes their notices; returns the log's last seq, or 0 when the write recorded none.
 
     Everything else the write does is flushed first. Then one statement raises the tenant's `last_seq` by the number
     of events (`INSERT … ON CONFLICT DO UPDATE`), taking the counter's row until the commit. PostgreSQL answers the new
@@ -196,6 +202,10 @@ def append_pending(
         from .plugin_jobs import queue_handlers  # it imports the context, which imports this module
 
         queue_handlers(s, rows, actor, now, handlers)  # as deliveries are (M4 spec §4.2)
+    if notice_kinds:
+        from .notices import queue_notices  # it imports the context, which imports this module
+
+        queue_notices(s, rows, now, notice_kinds)  # M7 spec §2.2
     return last
 
 

@@ -599,6 +599,48 @@ class Webhook(MainEntity, Base):
     secret_rotated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
+class Notice(Record, Base):
+    """Something people should hear about (M7 spec §2.2), made from one event by one notice kind: at most one per
+    event and kind. It holds ids, never a copy of the booking; `values` are its kind's own values for its texts.
+    `event_seq` orders the inbox; `created_at` is when it was made, which retention counts from."""
+
+    __tablename__ = "os_notice"
+    __table_args__ = (
+        *_keys(main=False),
+        UniqueConstraint("tenant_id", "event_id", "kind"),
+        Index("ix_os_notice_created_at", "tenant_id", "created_at"),
+    )
+
+    kind: Mapped[str] = mapped_column(String(64))
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # no foreign key: it may be gone
+    subject_kind: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid)  # no foreign key: events are pruned on their own schedule
+    event_seq: Mapped[int] = mapped_column(BigInteger)
+    write_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    actor: Mapped[str] = mapped_column(String(255))
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    values: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class NoticeRecipient(Record, Base):
+    """One recipient of a notice (M7 spec §2.6): `inbox`, whether it's in their inbox (their preferences may leave it
+    out); `read_at`, when they marked it read. Deleted with its notice."""
+
+    __tablename__ = "os_notice_recipient"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("notice_id", "os_notice"),
+        UniqueConstraint("tenant_id", "notice_id", "user_id"),
+        Index("ix_os_notice_recipient_user", "tenant_id", "user_id", "read_at"),
+    )
+
+    notice_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    user_id: Mapped[str] = mapped_column(String(255))
+    inbox: Mapped[bool] = mapped_column(Boolean, default=True)
+    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
 class WebhookAttempt(Record, Base):
     """One try at delivering a message to a webhook (M3 spec §7.5): its time and duration, the status code or the error,
     and the first 1 KiB of the answer. Kept 30 days; deleted with its webhook."""

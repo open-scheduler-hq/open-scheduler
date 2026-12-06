@@ -1,0 +1,321 @@
+"""Notices (M7 spec §2): who should hear about what, made by the core's job `notices.make`, one per write whose events
+a notice kind hears, and delivered by one job per recipient and channel, of the kind `notices.<channel>`.
+
+Making runs in two phases. The first reads the write's events and asks the notice kinds and the host (the recipients'
+users, their permissions, the directory, the preferences) with no write open; the second stores every notice, its
+recipients and their deliveries in one write. A failure in the first stores nothing, and the job runs again; the second
+is all or nothing; a job that runs again for a write whose notices are stored adds nothing.
+
+**Fail closed:** recipients are checked through the host's `get_user` and `authorize`. A scheduler whose hooks have no
+`get_user` (a bare worker, the CLI) neither queues nor runs these jobs: their kinds aren't among its kinds, so it never
+claims them, and a run that finds no `get_user` anyway raises `Retry`."""
+
+import logging
+import uuid
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Final, cast
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..hooks import NotificationPreferences, User, UserLookup, reserved_user_id
+from ..plugins.declarations import AUDIENCES, NoticeContext, NoticeDraft, NoticeKind
+from ..retries import WEBHOOK_RETRIES
+from ..schemas import BookingOut, EventOut, SeriesOut, event_patterns_match
+from ..storage.models import Event, Notice, NoticeRecipient
+from . import jobs
+from .context import Context
+from .event_facts import asked
+from .event_reads import event_out
+from .holders import may_as
+from .users import lookup_user
+
+if TYPE_CHECKING:
+    from . import Scheduler
+
+__all__ = [
+    "CORE_JOB_KINDS",
+    "INBOX",
+    "MAKE",
+    "MAX_RECIPIENTS",
+    "delivery_kind",
+    "kinds_for",
+    "notices_on",
+    "queue_notices",
+]
+
+_log = logging.getLogger(__name__)
+
+MAKE: Final = "notices.make"
+"""The core's job that makes a write's notices."""
+
+INBOX: Final = "inbox"
+"""The core's own channel: a recipient's row says whether the notice is in their inbox."""
+
+MAX_RECIPIENTS: Final = 1000
+"""The most candidates a notice is checked for and goes to (M7 spec §2.4): the first, by id."""
+
+CORE_JOB_KINDS: Final = frozenset({MAKE})
+"""Job kinds no plugin may declare: a plugin named `notices` could otherwise shadow the core's."""
+
+_VIEW: Final = "booking.view"
+_APPROVE: Final = "booking.approve"
+_SELF_APPROVE: Final = "booking.self_approve"
+
+
+def notices_on(hooks: object | None) -> bool:
+    """Whether a scheduler with `hooks` makes and delivers notices: only when they have `get_user` (M7 spec §2.6)."""
+    return isinstance(hooks, UserLookup)
+
+
+def delivery_kind(channel: str) -> str:
+    """The job kind of a channel's deliveries."""
+    return f"notices.{channel}"
+
+
+def _lane(name: str) -> Callable[[dict[str, Any]], str]:
+    return lambda payload: name
+
+
+def kinds_for(scheduler: "Scheduler") -> dict[str, jobs.Kind]:
+    """The notice job kinds a scheduler runs: `notices.make` and one per channel, or none without `get_user`."""
+    if not notices_on(scheduler.hooks):
+        return {}
+    found = {MAKE: jobs.Kind(run=_make, retries=WEBHOOK_RETRIES, jitter=0.1, lane=_lane(MAKE))}
+    for name, channel in scheduler.plugins.channels.items():
+        kind = delivery_kind(name)
+        found[kind] = jobs.Kind(
+            run=_deliverer(name), retries=tuple(channel.retries), jitter=channel.jitter, lane=_lane(kind)
+        )
+    return found
+
+
+def queue_notices(s: Session, rows: Sequence[Event], now: datetime, kinds: Mapping[str, NoticeKind]) -> int:
+    """Queue `notices.make` for the write whose events are `rows` when a notice kind hears one of them, in that write
+    (M7 spec §2.2); returns how many jobs it queued, 0 or 1."""
+    if not any(event_patterns_match(kind.events, row.type) for row in rows for kind in kinds.values()):
+        return 0
+    write_id = rows[0].write_id
+    assert write_id is not None, "the events are appended with their write"
+    make = jobs.Kind(run=_make, lane=_lane(MAKE))
+    jobs.queue_known(s, MAKE, make, {"write_id": str(write_id)}, now=now)
+    return 1
+
+
+# --- making ---------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Recipient:
+    user_id: str
+    inbox: bool
+    channels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Planned:
+    kind: str
+    event: EventOut
+    draft: NoticeDraft
+    recipients: tuple[_Recipient, ...]
+
+
+def _make(running: jobs.Running) -> None:
+    scheduler = running.scheduler
+    if not notices_on(scheduler.hooks):
+        raise jobs.Retry("notices need the host's get_user, which this process's hooks don't have")
+    write_id = uuid.UUID(running.job.payload["write_id"])
+    with running.ctx.read() as s:
+        rows = list(s.scalars(select(Event).where(Event.write_id == write_id).order_by(Event.seq)))
+        if not rows:
+            raise jobs.GiveUp(f"the events of write {write_id} were pruned from the log before their notices were made")
+        made = {(event_id, kind) for event_id, kind in s.execute(
+            select(Notice.event_id, Notice.kind).where(Notice.event_id.in_([row.id for row in rows]))
+        )}  # fmt: skip
+        write = [event_out(row, row.data, row.changes, row.comment) for row in rows]
+        facts: dict[uuid.UUID, dict[str, Any]] = {row.id: dict(row.facts) for row in rows}
+    planned = _plan(running, write, facts, made)
+    now = running.ctx.now()
+    with running.ctx.write() as s:
+        for plan in planned:
+            _store(s, scheduler, plan, now)
+
+
+def _plan(
+    running: jobs.Running,
+    write: Sequence[EventOut],
+    facts: Mapping[uuid.UUID, Mapping[str, Any]],
+    made: Collection[tuple[uuid.UUID, str]],
+) -> list[_Planned]:
+    """Phase 1: each kind's drafts for each event of the write, with their checked recipients. Asks the kinds and the
+    host; writes nothing."""
+    scheduler = running.scheduler
+    registry = scheduler.plugins
+    planned: list[_Planned] = []
+    for event in write:
+        for name, kind in registry.notice_kinds.items():
+            if (event.id, name) in made or not event_patterns_match(kind.events, event.type):
+                continue
+            plugin = registry.notice_kind_plugins[name]
+            drafts = list(kind.make(NoticeContext(event, write, _plugin_session(running, plugin), scheduler)))
+            if not drafts:
+                continue
+            if len(drafts) > 1:
+                _log.warning(
+                    "notice kind %r made %d notices from event %d of tenant %r: one per event is kept, the first",
+                    name, len(drafts), event.seq, running.job.tenant_id,
+                )  # fmt: skip
+            draft = drafts[0]
+            recipients = _recipients(running, name, event, draft, write, facts)
+            if recipients:
+                planned.append(_Planned(name, event, draft, tuple(recipients)))
+    return planned
+
+
+def _plugin_session(running: jobs.Running, plugin: str) -> "Any":
+    """A session of the job's tenant acting as the kind's plugin, without the host's hooks (as event handlers get)."""
+    from . import SchedulerSession  # the package imports this module
+
+    scheduler = running.scheduler
+    ctx = Context(scheduler.db, running.job.tenant_id, User(id=f"plugin:{plugin}"), None, scheduler.plugins,
+                  scheduler.clock)  # fmt: skip
+    return SchedulerSession(ctx, scheduler.hub)
+
+
+def _subject(
+    draft: NoticeDraft, write: Sequence[EventOut], facts: Mapping[uuid.UUID, Mapping[str, Any]]
+) -> tuple[EventOut, BookingOut | SeriesOut, Mapping[str, Any]] | None:
+    """The draft's subject as the write's last event about it shows it, with its facts then."""
+    for event in reversed(write):
+        if event.subject_kind == draft.subject_kind and event.subject_id == draft.subject_id:
+            model = BookingOut if draft.subject_kind == "booking" else SeriesOut
+            known = facts[event.id]
+            then = known.get("after") or known.get("before")
+            return (event, model.model_validate(event.data), then) if then is not None else None
+    return None
+
+
+def _people(target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> set[str]:
+    """The booking's people (M7 spec §2.3): its creator, the person it's for, and the users its resources are."""
+    users: Mapping[str, str] = known.get("users", {})
+    found = {users[id] for id in known.get("resources", []) if id in users}
+    found.update(user for user in (target.created_by, target.booked_for) if user)
+    return found
+
+
+def _recipients(
+    running: jobs.Running,
+    kind: str,
+    event: EventOut,
+    draft: NoticeDraft,
+    write: Sequence[EventOut],
+    facts: Mapping[uuid.UUID, Mapping[str, Any]],
+) -> list[_Recipient]:
+    """The draft's audiences as users, each checked as the API would check them (M7 spec §2.3, §2.4): the people may
+    view it, the approvers may approve it, the users named may view it. Never the actor, never the library's ids."""
+    scheduler = running.scheduler
+    tenant = running.job.tenant_id
+    found = _subject(draft, write, facts)
+    if found is None:
+        _log.warning(
+            "notice kind %r drafted a notice about %s %s, which no event of its write is about: left out",
+            kind, draft.subject_kind, draft.subject_id,
+        )  # fmt: skip
+        return []
+    about, target, known = found
+    people = _people(target, known)
+    asked_for: dict[str, set[str]] = {}
+    for audience in draft.audiences:
+        if audience == "people":
+            for user in people:
+                asked_for.setdefault(user, set()).add(_VIEW)
+        elif audience == "approvers":
+            workspace = target.workspace_id
+            approvers = scheduler.holders(tenant, workspace, _APPROVE)
+            approvers |= people & scheduler.holders(tenant, workspace, _SELF_APPROVE)
+            for user in approvers:
+                asked_for.setdefault(user, set()).add(_APPROVE)
+        elif audience not in AUDIENCES:
+            asked_for.setdefault(audience, set()).add(_VIEW)
+    candidates = sorted(
+        user
+        for user in asked_for
+        if isinstance(cast(object, user), str) and user and user != event.actor and not reserved_user_id(user)
+    )  # an untyped kind may draft anything
+    if len(candidates) > MAX_RECIPIENTS:
+        _log.warning(
+            "a %s notice of event %d in tenant %r has %d candidates: it goes to the first %d, by id",
+            kind, event.seq, tenant, len(candidates), MAX_RECIPIENTS,
+        )  # fmt: skip
+        candidates = candidates[:MAX_RECIPIENTS]
+    gone = about.type.endswith(".deleted")
+    recipients: list[_Recipient] = []
+    for user_id in candidates:
+        user = lookup_user(scheduler.hooks, tenant, user_id)
+        if user is None:
+            continue
+        ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
+        then = asked(user.id, target, known) if gone else None
+        if not any(may_as(ctx, action, target, facts=then) for action in sorted(asked_for[user_id], reverse=True)):
+            continue
+        inbox, channels = _channels(scheduler, tenant, user_id, kind)
+        recipients.append(_Recipient(user_id, inbox, channels))
+    return recipients
+
+
+def _channels(scheduler: "Scheduler", tenant: str, user_id: str, kind: str) -> tuple[bool, tuple[str, ...]]:
+    """Whether the notice goes to the user's inbox, and through which of the plugins' channels (M7 spec §2.7)."""
+    available = list(scheduler.plugins.channels)
+    hooks = scheduler.hooks
+    wanted = hooks.notice_channels(tenant, user_id, kind) if isinstance(hooks, NotificationPreferences) else None
+    if wanted is None:
+        return True, tuple(available)
+    chosen = {name for name in cast(Collection[object], wanted) if isinstance(name, str)}  # as the host answered
+    unknown = chosen - {*available, INBOX}
+    if unknown:
+        _log.debug("the preferences of %r in tenant %r name unknown channels %s", user_id, tenant, sorted(unknown))
+    return INBOX in chosen, tuple(name for name in available if name in chosen)
+
+
+def _store(s: Session, scheduler: "Scheduler", plan: _Planned, now: datetime) -> None:
+    """Phase 2: the notice, its recipients and their deliveries, in the job's write."""
+    event, draft = plan.event, plan.draft
+    notice = Notice(
+        kind=plan.kind,
+        workspace_id=event.workspace_id,
+        subject_kind=draft.subject_kind,
+        subject_id=draft.subject_id,
+        event_id=event.id,
+        event_seq=event.seq,
+        write_id=event.write,
+        actor=event.actor,
+        comment=draft.comment,
+        values={str(key): str(value) for key, value in draft.values.items()},
+        created_at=now,
+        updated_at=now,
+    )
+    s.add(notice)
+    s.flush()
+    kinds = scheduler.kinds
+    for recipient in plan.recipients:
+        s.add(
+            NoticeRecipient(
+                notice_id=notice.id, user_id=recipient.user_id, inbox=recipient.inbox, created_at=now, updated_at=now
+            )
+        )
+        for channel in recipient.channels:
+            name = delivery_kind(channel)
+            payload = {"notice_id": str(notice.id), "user_id": recipient.user_id}
+            jobs.queue_known(s, name, kinds[name], payload, now=now)
+
+
+# --- delivering -----------------------------------------------------------------------------------------------------
+
+
+def _deliverer(channel: str) -> Callable[[jobs.Running], None]:
+    def run(running: jobs.Running) -> None:
+        raise NotImplementedError(f"delivering through {channel!r} comes with M7 part A's delivery task")
+
+    return run

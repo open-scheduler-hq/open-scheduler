@@ -63,6 +63,8 @@ __all__ = ["ENTRY_POINT_GROUP", "ActiveHandler", "ActivePlugin", "IncompatiblePl
 ENTRY_POINT_GROUP = "open_scheduler.plugins"
 NOTICES: Final = "notices"
 """The built-in plugin of the core's notice kinds (M7 spec §2.2), which alone names kinds `booking.*` and `series.*`."""
+_CORE_JOB_KINDS: Final = frozenset({"notices.make"})
+"""Job kinds of the core's that a plugin named `notices` could otherwise declare (`service.notices.CORE_JOB_KINDS`)."""
 _CORE_NOTICE_KIND: Final = re.compile(r"(?:booking|series)\.[a-z][a-z0-9_]*")
 NAME_ATTRIBUTE = "OPEN_SCHEDULER_NAME"
 REQUIRES_ATTRIBUTE = "OPEN_SCHEDULER_REQUIRES"
@@ -500,6 +502,9 @@ class Plugins:
             _check_schedule(plugin, handler)
             _check_hearing(plugin, handler)
         _check_unique([*self.job_kind_declarations, *self.handler_declarations], "job kind or event handler")
+        for plugin, declared in [*self.job_kind_declarations, *self.handler_declarations]:
+            if declared.name in _CORE_JOB_KINDS:
+                raise PluginError(f"plugin {plugin!r}: the job kind {declared.name!r} is the core's (M7 spec §2.6)")
         from ..service.plugin_jobs import handler_kinds_of, kinds_of  # the service package imports this one
 
         self.job_kinds: dict[str, Kind] = {

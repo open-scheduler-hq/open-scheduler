@@ -115,6 +115,9 @@ class Context:
     hooks: Hooks | None
     plugins: Plugins
     clock: Callable[[], datetime] = field(default=system_clock)
+    notices: bool = False
+    """Whether this context's writes queue notices (M7 spec §2.2): set by schedulers whose hooks have `get_user`, for
+    their sessions and their jobs alike."""
 
     def now(self) -> datetime:
         """The current time in UTC, from the scheduler's clock (fixed in tests)."""
@@ -190,7 +193,10 @@ class Context:
                 s.rollback()
                 last_seq = 0
             else:
-                last_seq = events.append_pending(s, self.tenant_id, self.user.id, self.now(), self.plugins.handlers)
+                notice_kinds = self.plugins.notice_kinds if self.notices else None
+                last_seq = events.append_pending(
+                    s, self.tenant_id, self.user.id, self.now(), self.plugins.handlers, notice_kinds
+                )
                 queued = jobs.queued(s)
                 s.commit()
         except IntegrityError as error:

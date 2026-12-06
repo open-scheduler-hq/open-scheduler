@@ -75,4 +75,4 @@ def may_as(ctx: Context, action: str, target: BookingOut | SeriesOut, *, facts: 
 
 def user_context(ctx: Context, user: User) -> Context:
     """`ctx` for another user."""
-    return Context(ctx.db, ctx.tenant_id, user, ctx.hooks, ctx.plugins, ctx.clock)
+    return Context(ctx.db, ctx.tenant_id, user, ctx.hooks, ctx.plugins, ctx.clock, notices=ctx.notices)

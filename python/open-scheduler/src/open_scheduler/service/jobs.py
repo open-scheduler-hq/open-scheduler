@@ -170,13 +170,21 @@ def queue(s: Session, kind: str, payload: dict[str, Any], *, now: datetime, run_
         found = ctx.plugins.job_kinds.get(kind)
     if found is None:
         raise ValueError(f"unknown job kind {kind!r}")
-    lane = found.lane(payload) if found.lane is not None else None
+    return queue_known(s, kind, found, payload, now=now, run_at=run_at)
+
+
+def queue_known(
+    s: Session, name: str, kind: Kind, payload: dict[str, Any], *, now: datetime, run_at: datetime | None = None
+) -> Job:
+    """`queue` with the kind given: the library's notice jobs (M7 spec §2.6), whose kinds only schedulers with the
+    host's `get_user` have."""
+    lane = kind.lane(payload) if kind.lane is not None else None
     if lane is not None and not 1 <= len(lane) <= _MAX_LANE:
         raise ValueError(f"a job's lane is 1 to {_MAX_LANE} characters, not {len(lane)}")
     job = Job(
         id=uuid7(),
         tenant_id=session_tenant(s),
-        kind=kind,
+        kind=name,
         lane=lane,
         payload=payload,
         run_at=run_at or now,
@@ -351,7 +359,7 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     db = scheduler.db
     kind = scheduler.kinds.get(job.kind)
     user = SYSTEM_USER if kind is None or kind.plugin is None else User(id=f"plugin:{kind.plugin}")
-    ctx = Context(db, job.tenant_id, user, None, scheduler.plugins, scheduler.clock)
+    ctx = Context(db, job.tenant_id, user, None, scheduler.plugins, scheduler.clock, notices=scheduler.notices)
     if kind is None:
         _log.error("job %s of tenant %r has an unknown kind %r", job.id, job.tenant_id, job.kind)
         return _failed(db, job, f"unknown job kind {job.kind!r}", ctx.now())
