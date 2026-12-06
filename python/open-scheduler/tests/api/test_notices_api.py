@@ -1,0 +1,189 @@
+"""The inbox API (M7 spec §2.6): `GET /v1/notices`, `GET /v1/notices/count` and `POST /v1/notices/read`, for the
+caller only, each notice as they may see it now (§2.5)."""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+from starlette.requests import Request
+
+from open_scheduler.api import create_app, scheduler_of
+from open_scheduler.hooks import User
+from open_scheduler.schemas import BookingTypePatch
+from open_scheduler.service import Scheduler
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import NoticeRecipient
+
+from ..service import notice_build as nb
+from ..service.notice_build import Office, as_user, book
+
+NOW = datetime(2026, 12, 7, tzinfo=UTC)
+
+
+class ApiHost(nb.Host):
+    """`decide()` as the rule; the caller from `X-User`, the tenant from `X-Tenant` (default acme)."""
+
+    def get_tenant_id(self, request: Request) -> str:
+        return request.headers.get("X-Tenant", nb.TENANT)
+
+    def get_current_user(self, request: Request) -> User | None:
+        user = request.headers.get("X-User")
+        return User(id=user, display_name=user.title()) if user else None
+
+
+@pytest.fixture
+def app(db: Database) -> Any:
+    return create_app(db, ApiHost(), load_entry_points=False, run_jobs=False, clock=lambda: NOW)
+
+
+@pytest.fixture
+def office(db: Database) -> Office:
+    return nb.make_office(db)
+
+
+@pytest.fixture
+def host(app: Any) -> Scheduler:
+    return scheduler_of(app)
+
+
+def client(app: Any, user: str | None, tenant: str = nb.TENANT) -> TestClient:
+    headers = {"X-Tenant": tenant} | ({"X-User": user} if user else {})
+    return TestClient(app, headers=headers)
+
+
+@pytest.fixture
+def bob(app: Any) -> Iterator[TestClient]:
+    with client(app, "bob") as c:
+        yield c
+
+
+def inbox(c: TestClient, **params: Any) -> dict[str, Any]:
+    response = c.get("/v1/notices", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def unread(c: TestClient) -> int:
+    response = c.get("/v1/notices/count")
+    assert response.status_code == 200, response.text
+    return response.json()["unread"]
+
+
+def mark(c: TestClient, body: dict[str, Any]) -> None:
+    response = c.post("/v1/notices/read", json=body)
+    assert response.status_code == 204, response.text
+
+
+def booked_for_bob(host: Scheduler, office: Office, count: int = 1) -> list[Any]:
+    with as_user(host, "dana") as dana:
+        made = [book(dana, office.meeting, office.bob, booked_for="bob", day=n) for n in range(count)]
+    host.run_due_jobs()
+    return made
+
+
+def test_each_user_sees_their_own_notices_only(app: Any, host: Scheduler, office: Office, bob: TestClient) -> None:
+    (made,) = booked_for_bob(host, office)
+    (item,) = inbox(bob)["items"]
+    assert (item["kind"], item["subject_kind"], item["subject_id"], item["level"]) == (
+        "booking.booked_for_you", "booking", str(made.id), "full"
+    )  # fmt: skip
+    assert (item["title"], item["actor_name"], item["read_at"]) == ("A booking was made for you", "Dana", None)
+    assert item["subject"]["id"] == str(made.id)
+    assert unread(bob) == 1
+    with client(app, "eve") as eve, client(app, "bob", "globex") as other:
+        assert inbox(eve)["items"] == [] and unread(eve) == 0
+        assert inbox(other)["items"] == [] and unread(other) == 0
+
+
+def test_newest_first_in_pages(host: Scheduler, office: Office, bob: TestClient) -> None:
+    made = booked_for_bob(host, office, 3)
+    first = inbox(bob, limit=2)
+    assert [i["subject_id"] for i in first["items"]] == [str(made[2].id), str(made[1].id)]
+    second = inbox(bob, limit=2, after=first["next_cursor"])
+    assert [i["subject_id"] for i in second["items"]] == [str(made[0].id)]
+    assert second["next_cursor"] is None
+
+
+def test_reading_marks_only_the_callers_notices(app: Any, host: Scheduler, office: Office, bob: TestClient) -> None:
+    booked_for_bob(host, office, 3)
+    ids = [i["id"] for i in inbox(bob)["items"]]
+    with client(app, "eve") as eve:
+        mark(eve, {"ids": ids})  # not hers: ignored
+        mark(eve, {"all": True})
+    assert unread(bob) == 3
+    mark(bob, {"ids": [ids[0]]})
+    assert unread(bob) == 2
+    assert [i["id"] for i in inbox(bob, unread=True)["items"]] == ids[1:]
+    assert inbox(bob)["items"][0]["read_at"] == NOW.isoformat().replace("+00:00", "Z")
+    mark(bob, {"all": True})
+    assert unread(bob) == 0 and inbox(bob, unread=True)["items"] == []
+    mark(bob, {})
+
+
+def test_a_notice_with_the_inbox_switched_off_isnt_listed(
+    db: Database, host: Scheduler, office: Office, bob: TestClient
+) -> None:
+    booked_for_bob(host, office)
+    with db.session(nb.TENANT) as s:
+        s.execute(update(NoticeRecipient).values(inbox=False))
+        s.commit()
+    assert inbox(bob)["items"] == [] and unread(bob) == 0
+
+
+def test_texts_in_the_callers_locale_and_zone(host: Scheduler, office: Office, bob: TestClient) -> None:
+    booked_for_bob(host, office)
+    (item,) = inbox(bob, locale="de", time_zone="Europe/Berlin")["items"]
+    assert item["title"] == "Für Sie wurde eine Buchung angelegt"
+    assert item["lines"][0] == "Wann: Montag, 14. Dezember 2026, 10:00 – Montag, 14. Dezember 2026, 11:00"
+
+
+def test_each_notice_is_shown_at_the_callers_level_now(app: Any, host: Scheduler, office: Office) -> None:
+    with as_user(host, "bob") as b:
+        made = book(b, office.leave, office.bob, booked_for="bob", description="M-desc")
+    with as_user(host, "chris") as chris:
+        chris.bookings.approve(made.id, "M-comment")
+    host.run_due_jobs()
+    with client(app, "bob") as bob, client(app, "chris") as chris_client:
+        (approved,) = inbox(bob)["items"]
+        assert approved["level"] == "full" and approved["comment"] == "M-comment"
+        assert approved["subject"]["description"] == "M-desc"
+        assert "Comment: M-comment" in approved["lines"]
+        (requested,) = inbox(chris_client)["items"]
+        assert requested["level"] == "full"
+        with as_user(host, "alice") as alice:
+            alice.booking_types.update(office.leave.id, BookingTypePatch(privacy="private", private_label="Away"))
+        (requested,) = inbox(chris_client)["items"]
+        assert requested["level"] == "private" and requested["subject"]["label"] == "Away"
+        response = chris_client.get("/v1/notices")
+        assert "M-desc" not in response.text and "M-comment" not in response.text and "Leave" not in response.text
+        with as_user(host, "alice") as alice:
+            alice.bookings.delete(made.id)
+        (gone,) = inbox(bob)["items"]
+        assert (gone["level"], gone["subject"], gone["comment"]) == ("ids", None, None)
+        assert "M-desc" not in bob.get("/v1/notices").text
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"limit": 0}, {"limit": 101}, {"after": "!!"}, {"after": "eA"}, {"time_zone": "Mars/Base"}, {"locale": "x"}],
+)
+def test_bad_parameters_are_refused(bob: TestClient, params: dict[str, Any]) -> None:
+    assert bob.get("/v1/notices", params=params).status_code == 422
+
+
+def test_ids_or_all_only(bob: TestClient) -> None:
+    assert bob.post("/v1/notices/read", json={"ids": ["nope"]}).status_code == 422
+    assert bob.post("/v1/notices/read", json={"every": True}).status_code == 422
+
+
+def test_a_caller_is_needed(app: Any) -> None:
+    with client(app, None) as anonymous:
+        for response in (
+            anonymous.get("/v1/notices"),
+            anonymous.get("/v1/notices/count"),
+            anonymous.post("/v1/notices/read", json={"all": True}),
+        ):
+            assert response.status_code == 401

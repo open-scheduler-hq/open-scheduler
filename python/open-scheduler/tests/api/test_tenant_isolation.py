@@ -197,6 +197,8 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "attempts": get(f"/webhooks/{a.webhook}/attempts"),
         "feeds": get("/plugins/ics/feeds", all="true"),
         "feed": get(f"/plugins/ics/feeds/{a.feed}"),
+        "notices": get("/notices"),
+        "unread": get("/notices/count"),
     }
 
 
@@ -237,6 +239,22 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/me")
 def _(b: TestClient, a: Seed) -> None:
     assert call(b, "GET", "/me", status=200)["user"]["id"] == "bob"  # the caller, nothing of acme's
+
+
+@check("GET", "/notices")
+def _(b: TestClient, a: Seed) -> None:
+    assert ids(b.get("/v1/notices")) == set()  # test_notices_api.py: acme's notices for a bob of its own
+
+
+@check("GET", "/notices/count")
+def _(b: TestClient, a: Seed) -> None:
+    assert call(b, "GET", "/notices/count", status=200) == {"unread": 0}
+
+
+@check("POST", "/notices/read")
+def _(b: TestClient, a: Seed) -> None:
+    assert b.post("/v1/notices/read", json={"all": True}).status_code == 204
+    assert b.post("/v1/notices/read", json={"ids": list(vars(a).values())[:3]}).status_code == 204
 
 
 @check("DELETE", "/users")

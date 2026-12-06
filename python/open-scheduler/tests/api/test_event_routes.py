@@ -501,6 +501,14 @@ def _(c: TestClient, a: Seed) -> Act:
     return lambda: call(c, "DELETE", "/users", status=404, params={"id": "bob"})
 
 
+# --- the inbox: marking notices read changes nothing the log records (M7 spec §2.6) ----------------------------------
+
+
+@route("POST", "/notices/read")  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    return lambda: call(c, "POST", "/notices/read", {"all": True}, status=204)
+
+
 # --- built-in plugins: their own data, which the event log doesn't record (M4 spec §12) ------------------------------
 
 FEEDS = "/plugins/ics/feeds"

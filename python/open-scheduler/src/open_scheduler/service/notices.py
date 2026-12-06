@@ -30,7 +30,7 @@ from .context import Context
 from .event_facts import asked
 from .event_reads import event_out
 from .holders import may_as
-from .notice_views import read_notice, seen
+from .notice_views import read_notice, seen, user_context
 from .users import lookup_user
 
 if TYPE_CHECKING:
@@ -341,7 +341,7 @@ def _deliverer(channel: str) -> Callable[[jobs.Running], None]:
         user = lookup_user(scheduler.hooks, tenant, user_id)
         if user is None:
             raise jobs.GiveUp(f"the host no longer knows the user {user_id!r}")
-        view = seen(scheduler, tenant, notice, user)
+        view = seen(user_context(scheduler, tenant, user), notice)
         found.deliver(
             Delivery(
                 notice_id=notice.id,

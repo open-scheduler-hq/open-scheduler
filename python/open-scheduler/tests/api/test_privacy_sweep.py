@@ -351,6 +351,42 @@ def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", "/me", status=200)["user"]["id"] == "frank"  # only who they are
 
 
+def readers(frank: TestClient, s: Seed) -> list[TestClient]:
+    """Frank, and Ann, who is told of the clinic's requests: Alice asks for a meeting with a private agenda for Bob,
+    then for Bob's sick leave, of which Ann is told nothing; Frank books a meeting for Bob, whom Alice approves with a
+    comment, and Frank is told."""
+    alice = TestClient(frank.app, headers={"X-User": "alice"})
+    agenda = {"agenda": MARKER, "room": "1"}
+    call(alice, "POST", "/bookings", booking(s.meeting, s.bob, at(8, day=20), at(9, day=20), booked_for="bob",
+         fields=agenda), status=201)  # fmt: skip
+    made = ask(frank, "POST", "/bookings", booking(s.meeting, s.locum, at(10, day=20), at(11, day=20),
+               booked_for="bob"), status=201)  # fmt: skip
+    call(alice, "POST", f"/bookings/{made['id']}/approve", {"comment": "fine"}, status=200)
+    deliver(frank)  # makes the notices
+    return [frank, approver(frank)]
+
+
+@probe("GET", "/notices")
+def _(frank: TestClient, s: Seed) -> None:
+    told = 0
+    for reader in readers(frank, s):
+        for locale in ("en", "de"):
+            told += len(ask(reader, "GET", "/notices", status=200, params={"limit": 100, "locale": locale})["items"])
+    assert told > 0  # so the probe reaches what it looks for
+
+
+@probe("GET", "/notices/count")
+def _(frank: TestClient, s: Seed) -> None:
+    assert sum(ask(reader, "GET", "/notices/count", status=200)["unread"] for reader in readers(frank, s)) > 0
+
+
+@probe("POST", "/notices/read")
+def _(frank: TestClient, s: Seed) -> None:
+    for reader in readers(frank, s):
+        ask(reader, "POST", "/notices/read", {"ids": [str(uuid.uuid4())]}, status=204)
+        ask(reader, "POST", "/notices/read", {"all": True}, status=204)
+
+
 @probe("DELETE", "/users")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", "/users?id=bob", status=403)  # tenant admins only

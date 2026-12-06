@@ -34,6 +34,7 @@ from .context import BookingTarget, Context, check_filters, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
+from .inbox import Inbox
 from .jobs import JobsRun
 from .live import Live
 from .nodes import Nodes
@@ -78,6 +79,7 @@ class SchedulerSession:
         self.events = Events(ctx)
         self.live = Live(ctx)
         self.webhooks = Webhooks(ctx)
+        self.notices = Inbox(ctx)
         self.templates = Templates(ctx, self)
 
     @property

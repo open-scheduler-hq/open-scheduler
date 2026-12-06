@@ -90,7 +90,12 @@ __all__ = [
     "NodeOut",
     "NodePatch",
     "NonWorkingOut",
+    "NoticeCountOut",
+    "NoticeItem",
+    "NoticeLevel",
+    "NoticePage",
     "NoticeRuleIn",
+    "NoticesReadIn",
     "OccurrenceIssue",
     "OccurrenceProblem",
     "OtherBookingTypeOut",
@@ -1923,3 +1928,49 @@ class TemplateAppliedOut(_Out):
     refs: dict[str, uuid.UUID]
     warnings: list[TemplateWarningOut]
     dry_run: bool
+
+
+# --- notices (M7 spec §2.6) -------------------------------------------------------------------------------------------
+
+NoticeLevel = Literal["full", "private", "ids"]
+
+
+class NoticeItem(_Out):
+    """A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking
+    or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
+    no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
+    are `actor_name` and `comment`. `read_at`: when they marked it read."""
+
+    id: uuid.UUID
+    kind: str
+    created_at: datetime
+    read_at: datetime | None
+    workspace_id: uuid.UUID | None
+    subject_kind: Literal["booking", "series"]
+    subject_id: uuid.UUID
+    level: NoticeLevel
+    subject: BookingOut | SeriesOut | PrivateBookingOut | None
+    title: str
+    lines: list[str]
+    actor_name: str | None
+    comment: str | None
+
+
+class NoticePage(_Out):
+    """The caller's notices, newest first; `next_cursor`, the next page's `after`, or null at the end."""
+
+    items: list[NoticeItem]
+    next_cursor: str | None
+
+
+class NoticeCountOut(_Out):
+    """How many of the caller's notices are unread."""
+
+    unread: int
+
+
+class NoticesReadIn(_In):
+    """Which notices to mark read: `ids` (others' and unknown ids are ignored), or `all`."""
+
+    ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=1000)
+    all: bool = False

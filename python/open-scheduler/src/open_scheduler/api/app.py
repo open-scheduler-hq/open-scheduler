@@ -36,6 +36,7 @@ from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
 from .routes.me import me
+from .routes.notices import notices
 from .routes.plugins import plugins as plugins_router
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
@@ -133,6 +134,7 @@ def create_app(
         role_assignments,
         events,
         webhooks,
+        notices,
         plugins_router,  # `plugins` is the parameter
         templates,
     )

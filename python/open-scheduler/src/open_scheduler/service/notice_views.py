@@ -28,7 +28,7 @@ from .visibility import Visibility, private_block_id
 if TYPE_CHECKING:
     from . import Scheduler
 
-__all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "seen"]
+__all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "read_notice", "seen", "user_context"]
 
 LIBRARY_NAME = "Open Scheduler"
 """The actor's name when the library did it (a job, a plugin)."""
@@ -83,12 +83,17 @@ class Seen:
     texts: Callable[[str, str], RenderedTexts]
 
 
-def seen(scheduler: "Scheduler", tenant: str, notice: NoticeRef, user: User) -> Seen:
-    """Read the notice's subject as `user`, through the host's hooks, and cut what it holds to their level. Raises
-    what `get_user` raises for the actor's name (the job then runs again)."""
+def user_context(scheduler: "Scheduler", tenant: str, user: User) -> Context:
+    """A context of `user` in `tenant` with the scheduler's hooks: how a delivery reads as its recipient."""
+    return Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
+
+
+def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -> Seen:
+    """Read the notice's subject as the context's user, through its hooks, and cut what it holds to their level.
+    `names`: the actors' names looked up so far, filled as it goes. Raises what `get_user` raises for the actor's
+    name (a delivery then runs again)."""
     from ..notices.texts import render  # the notices package imports the plugins, which import the services
 
-    ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
     level: Level = "ids"
     subject: BookingOut | SeriesOut | PrivateBookingOut | None = None
     type_name: str | None = None
@@ -116,22 +121,27 @@ def seen(scheduler: "Scheduler", tenant: str, notice: NoticeRef, user: User) -> 
                     end=shown.end,
                     label=row.booking_type.private_label,
                 )
-    actor_name = _actor_name(scheduler, tenant, notice.actor) if sees_workspace else None
+    actor_name = None
+    if sees_workspace:
+        found = names if names is not None else {}
+        if notice.actor not in found:
+            found[notice.actor] = _actor_name(ctx.hooks, ctx.tenant_id, notice.actor)
+        actor_name = found[notice.actor]
     if not sees_workspace:
         workspace_name = None
     values: dict[str, str] = dict(notice.values) if level == "full" else {}
     values.update(actor=actor_name or "", workspace=workspace_name or "", type=type_name or "", comment=comment or "")
     when = (subject.start, subject.end) if subject is not None else None
-    plugin = scheduler.plugins.notice_kind_plugins.get(notice.kind)
-    messages = scheduler.plugins.messages.get(plugin, {}) if plugin is not None else {}
+    plugin = ctx.plugins.notice_kind_plugins.get(notice.kind)
+    messages = ctx.plugins.messages.get(plugin, {}) if plugin is not None else {}
     key = notice_text_key(plugin, notice.kind) if plugin is not None else notice.kind
     texts = partial(render, key, messages, values, when)
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
 
 
-def _actor_name(scheduler: "Scheduler", tenant: str, actor: str) -> str:
+def _actor_name(hooks: object | None, tenant: str, actor: str) -> str:
     """The actor's display name: the library's for its own ids, the host's for its users, else the id."""
     if actor == SYSTEM_USER_ID or reserved_user_id(actor):
         return LIBRARY_NAME
-    user = lookup_user(scheduler.hooks, tenant, actor)
+    user = lookup_user(hooks, tenant, actor)
     return (user.display_name or actor) if user is not None else actor

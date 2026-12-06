@@ -1167,6 +1167,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notices
+         * @description The caller's notices in this tenant, newest first, each as they may see it now: the subject as its `GET` gives
+         *     it to them, its private block, or ids only, and the texts cut to match (M7 spec §2.5).
+         */
+        get: operations["list_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notices/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Notices
+         * @description How many of the caller's notices are unread.
+         */
+        get: operations["count_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notices/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Notices
+         * @description Mark the caller's notices `ids` read, or `all` of them. Others' and unknown ids are ignored.
+         */
+        post: operations["read_notices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plugins": {
         parameters: {
             query?: never;
@@ -2699,6 +2760,64 @@ export interface components {
             name: string;
         };
         /**
+         * NoticeCountOut
+         * @description How many of the caller's notices are unread.
+         */
+        NoticeCountOut: {
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * NoticeItem
+         * @description A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking
+         *     or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
+         *     no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
+         *     are `actor_name` and `comment`. `read_at`: when they marked it read.
+         */
+        NoticeItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Read At */
+            read_at: string | null;
+            /** Workspace Id */
+            workspace_id: string | null;
+            /**
+             * Subject Kind
+             * @enum {string}
+             */
+            subject_kind: "booking" | "series";
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "full" | "private" | "ids";
+            /** Subject */
+            subject: components["schemas"]["BookingOut"] | components["schemas"]["SeriesOut"] | components["schemas"]["PrivateBookingOut"] | null;
+            /** Title */
+            title: string;
+            /** Lines */
+            lines: string[];
+            /** Actor Name */
+            actor_name: string | null;
+            /** Comment */
+            comment: string | null;
+        };
+        /**
          * NoticeKindOut
          * @description A plugin's kind of notice: its name, and whether hosts should email it unless a user says otherwise.
          */
@@ -2707,6 +2826,16 @@ export interface components {
             name: string;
             /** Email Default */
             email_default: boolean;
+        };
+        /**
+         * NoticePage
+         * @description The caller's notices, newest first; `next_cursor`, the next page's `after`, or null at the end.
+         */
+        NoticePage: {
+            /** Items */
+            items: components["schemas"]["NoticeItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /**
          * NoticeRuleIn
@@ -2728,6 +2857,19 @@ export interface components {
              * @enum {string}
              */
             on_violation?: "reject" | "warn";
+        };
+        /**
+         * NoticesReadIn
+         * @description Which notices to mark read: `ids` (others' and unknown ids are ignored), or `all`.
+         */
+        NoticesReadIn: {
+            /** Ids */
+            ids?: string[];
+            /**
+             * All
+             * @default false
+             */
+            all?: boolean;
         };
         /** OccurrenceIssue */
         OccurrenceIssue: {
@@ -11114,6 +11256,187 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Page_WebhookAttemptOut_"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_notices: {
+        parameters: {
+            query?: {
+                /** @description Only the notices not marked read. */
+                unread?: boolean;
+                /** @description `next_cursor` of the previous page. */
+                after?: string | null;
+                /** @description Page size (1–100). */
+                limit?: number;
+                /** @description The texts' language, as `en` or `de-AT`; English by default. */
+                locale?: string;
+                /** @description The zone the texts give times in; UTC by default. */
+                time_zone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticePage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    count_notices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeCountOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_notices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticesReadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {
