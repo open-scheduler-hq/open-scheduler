@@ -2,6 +2,7 @@
 counted by the throttle before it's checked, in a write of its own (decision 9); a password is verified outside any
 transaction; emails go out only once the request's write committed."""
 
+import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
@@ -255,13 +256,17 @@ def _sign_up_invited(
         raise AppError(400, "invitation.invalid")
     state.throttle.succeeded(keys, attempted_at)
     address = check_email(body.email)
-    if email_key(address) != invitation.email_key:
-        raise AppError(403, "invitation.email_mismatch")
+    with reading(state.database) as s:
+        found = invitations.grants(s, code, address, clock=state.clock)
     check_name(body.name)
     password = new_password(body.password, address)
+    invitations.check_grants(state, found)  # as the inviter, before the account is made (decision 19)
+    user_id = uuid.uuid4()
+    if found.owner:  # as setup does: the library's owner first, the app's write after (decision 20)
+        state.scheduler.bootstrap_owner(str(found.organization_id), str(user_id))
     with writing(state.database) as s:
-        user = create_user(s, email=address, name=body.name, password=password, email_verified=True, clock=state.clock)
-        membership = invitations.accept(s, code, user, clock=state.clock)
+        user = create_user(s, email=address, name=body.name, password=password, user_id=user_id, clock=state.clock)
+        membership = invitations.accept(s, code, user, clock=state.clock)  # verifies the email, unless handed
         started = start_session(
             s,
             user.id,
@@ -273,6 +278,7 @@ def _sign_up_invited(
             settings=state.settings,
             clock=state.clock,
         )
+    invitations.assign(state, found, user_id)
     response.status_code = 200
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
 

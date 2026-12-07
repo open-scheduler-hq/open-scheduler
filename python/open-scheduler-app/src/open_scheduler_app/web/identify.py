@@ -8,10 +8,15 @@ in which organization, before any route runs, and enforces what no route may for
   `token.session_required`), and any other organization (403 `token.other_organization`);
 - a write to the app's API without a session (sign-in, setup, …) comes from the app's own origin;
 - a caller names an organization they're a member of in `X-Open-Scheduler-Organization`, and a cookie write to the
-  library's API names one; a reader without it uses the session's current organization.
+  library's API, or to the app's `/organization` routes (part D plan, decision 15), names one; a reader without it
+  uses the session's current organization;
+- a caller whose organization asks them to set up a second factor first (`require_2fa`, decision 14) is refused the
+  library's API (403 `second_factor.setup_required`); the app's organization routes refuse them in their
+  dependencies, and `/session` says so.
 
 It reads the database only for requests under `/api/` and for writes, in a worker thread."""
 
+import dataclasses
 import hmac
 import re
 import uuid
@@ -28,15 +33,17 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from open_scheduler.api.problems import problem_response
 from open_scheduler.server import origin_of
+from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
 from ..clock import Clock
 from ..errors import CODES
+from ..org_settings import organization_settings
 from ..organizations import group_ids, memberships
 from ..second_factor import has_second_factor
 from ..sessions import cookie_name, end_session, ended, lookup, seen
 from ..settings import AppSettings
-from ..storage import MembershipRow, SessionRow, UserRow, reading, writing
+from ..storage import MembershipRow, OrganizationRow, SessionRow, UserRow, reading, writing
 from ..tokens import TOKEN_ROUTES, find_token, token_used
 
 __all__ = ["ORGANIZATION_HEADER", "Caller", "Identify", "caller_of", "remember_caller"]
@@ -44,6 +51,7 @@ __all__ = ["ORGANIZATION_HEADER", "Caller", "Identify", "caller_of", "remember_c
 ORGANIZATION_HEADER: Final = "X-Open-Scheduler-Organization"
 _STATE: Final = "open_scheduler_app_caller"
 _SAFE: Final = frozenset({"GET", "HEAD", "OPTIONS"})
+_ORGANIZATION_ROUTES: Final = "/api/app/v1/organization"
 _BEARER: Final = re.compile(r"bearer(?:[ \t]+(.*))?", re.IGNORECASE | re.DOTALL)
 
 
@@ -98,6 +106,22 @@ class _Found:
     not_member: bool  # the header names an organization the user isn't a member of
 
 
+def _admin_of(caller: Caller, scheduler: Scheduler) -> bool:
+    """Whether the organization's tenant-wide assignments give the caller `tenant.admin`, as themselves, through one
+    of their groups or as everyone (the caller is an active member: `Identify` checked)."""
+    assert caller.organization_id is not None
+    principals = scheduler.principals(str(caller.organization_id), "tenant.admin")
+    return (
+        principals.everyone
+        or str(caller.user_id) in principals.users
+        or not principals.groups.isdisjoint(caller.groups)
+    )
+
+
+def _organization_route(path: str) -> bool:
+    return path == _ORGANIZATION_ROUTES or path.startswith(_ORGANIZATION_ROUTES + "/")
+
+
 class Identify:
     def __init__(
         self,
@@ -107,12 +131,14 @@ class Identify:
         database: Database,
         clock: Clock,
         needs_organization: Callable[[str], bool] = library_paths,
+        scheduler: Scheduler | None = None,
     ) -> None:
         self.app = app
         self.settings = settings
         self.database = database
         self.clock = clock
         self.needs_organization = needs_organization
+        self.scheduler = scheduler  # for `require_2fa: admins`; without it, nobody counts as an admin
         self.cookie = cookie_name(settings)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -161,6 +187,12 @@ class Identify:
             if unsafe and named is None:
                 await self._refuse(scope, receive, send, 403, "organization.required")
                 return
+            if caller.second_factor_required:
+                await self._refuse(scope, receive, send, 403, "second_factor.setup_required")
+                return
+        if unsafe and named is None and _organization_route(path):
+            await self._refuse(scope, receive, send, 403, "organization.required")
+            return
         remember_caller(scope, caller)
         await self.app(scope, receive, send)
 
@@ -181,6 +213,9 @@ class Identify:
         if named is not None and _uuid(named) != caller.organization_id:
             await self._refuse(scope, receive, send, 403, "token.other_organization")
             return
+        if caller.second_factor_required and self.needs_organization(scope["path"]):
+            await self._refuse(scope, receive, send, 403, "second_factor.setup_required")
+            return
         remember_caller(scope, caller)
         await self.app(scope, receive, send)
 
@@ -197,6 +232,7 @@ class Identify:
                 return None
             if s.get(MembershipRow, (row.organization_id, user.id)) is None:
                 return None
+            asked = self._asked(s, row.organization_id, user)
             caller = Caller(
                 user_id=user.id,
                 display_name=user.display_name,
@@ -212,7 +248,7 @@ class Identify:
                 address=address,
             )
         token_used(self.database, row, clock=self.clock)
-        return caller
+        return self._marked(caller, asked)
 
     def _find(self, value: str, named: str | None, address: str) -> _Found | None:
         """The caller of a session cookie; None for no session, an ended one or a disabled user's (which ends)."""
@@ -223,14 +259,38 @@ class Identify:
                 return None
             user = s.get(UserRow, row.user_id)
             found = None
+            asked = None
             if user is not None and user.disabled_at is None and not ended(row, self.settings, now):
                 found = self._caller(s, row, user, named, address)
+                if found.caller.organization_id is not None:
+                    asked = self._asked(s, found.caller.organization_id, user)
         if found is None:
             with writing(self.database) as s:
                 end_session(s, row.id)
             return None
         seen(self.database, row, clock=self.clock)
-        return found
+        caller = self._marked(found.caller, asked)
+        return dataclasses.replace(found, caller=caller) if caller is not found.caller else found
+
+    def _asked(self, s: Session, organization_id: uuid.UUID, user: UserRow) -> str | None:
+        """Whom the organization asks to set up a second factor first, if `user` has none: `everyone`, `admins`, or
+        None (it asks nobody, or the user has one)."""
+        if has_second_factor(user):
+            return None
+        organization = s.get(OrganizationRow, organization_id)
+        if organization is None:
+            return None
+        asked = organization_settings(organization).require_2fa
+        return None if asked == "off" else asked
+
+    def _marked(self, caller: Caller, asked: str | None) -> Caller:
+        """The caller, marked when their organization asks them to set up a second factor first: it asks everyone,
+        or its admins and they're one (asked of the library after the app's read closed)."""
+        if asked is None or caller.organization_id is None:
+            return caller
+        if asked == "admins" and (self.scheduler is None or not _admin_of(caller, self.scheduler)):
+            return caller
+        return dataclasses.replace(caller, second_factor_required=True)
 
     def _caller(self, s: Session, row: SessionRow, user: UserRow, named: str | None, address: str) -> _Found:
         organizations = tuple(organization.id for organization in memberships(s, user.id))

@@ -2,6 +2,7 @@
 
 import logging
 import threading
+import uuid
 from datetime import timedelta
 
 import pytest
@@ -11,10 +12,10 @@ from open_scheduler.storage import Database
 from open_scheduler_app.accounts import create_user
 from open_scheduler_app.codes import consume, digest, find, invalidate, issue, link, take_attempt
 from open_scheduler_app.errors import AppError
-from open_scheduler_app.invitations import accept, create, inspect
-from open_scheduler_app.organizations import member
+from open_scheduler_app.invitations import accept, create, inspect, renew
+from open_scheduler_app.organizations import group_ids, member
 from open_scheduler_app.outbox import LoggingOutbox, OutgoingEmail, outgoing
-from open_scheduler_app.storage import OneTimeCodeRow, UserRow, reading, writing
+from open_scheduler_app.storage import GroupRow, OneTimeCodeRow, UserRow, reading, writing
 
 from .conftest import FakeClock, Secrets
 from .helpers import RecordingOutbox, make_organization, make_user
@@ -133,25 +134,37 @@ def test_an_invitation_is_for_its_email_only(database: Database, clock: FakeCloc
         assert member(s, acme.id, carol.id) is None
 
 
-def test_an_invitation_with_groups_or_roles_waits_for_part_d(database: Database, clock: FakeClock) -> None:
+def test_accepting_adds_the_groups_left_and_a_handed_code_verifies_nothing(
+    database: Database, clock: FakeClock
+) -> None:
     alice = make_user(database, clock, "alice@x.example")
     acme = make_organization(database, clock, "Acme", alice)
-    bob = make_user(database, clock, "bob@x.example")
-    for groups, roles in ((["g"], []), ([], [{"role": "workspace.viewer"}])):
-        with writing(database) as s:
-            _, code = create(
-                s,
-                organization_id=acme.id,
-                email="bob@x.example",
-                invited_by=alice.id,
-                groups=groups,
-                roles=roles,
-                lifetime=HOUR,
-                clock=clock,
-            )
-        with pytest.raises(AppError) as raised, writing(database) as s:
-            accept(s, code, bob, clock=clock)
-        assert (raised.value.status, raised.value.code) == (409, "invitation.needs_part_d")
+    bob = make_user(database, clock, "bob@x.example", verified=False)
+    with writing(database) as s:
+        team, gone = (
+            GroupRow(id=uuid.uuid4(), organization_id=acme.id, name=name, created_at=clock.now()) for name in "TG"
+        )
+        s.add_all([team, gone])
+        s.flush()
+        groups = [team.id, gone.id]
+        invitation, _ = create(
+            s,
+            organization_id=acme.id,
+            email="bob@x.example",
+            invited_by=alice.id,
+            groups=groups,
+            lifetime=HOUR,
+            clock=clock,
+        )
+        _, code = renew(s, invitation.id, acme.id, inviter=alice.id, lifetime=HOUR, clock=clock)
+        s.delete(gone)
+    with writing(database) as s:
+        accept(s, code, bob, clock=clock)
+    with reading(database) as s:
+        assert member(s, acme.id, bob.id) is not None
+        assert group_ids(s, acme.id, bob.id) == (str(team.id),)
+        stored = s.get(UserRow, bob.id)
+        assert stored is not None and stored.email_verified_at is None
 
 
 def test_an_ended_or_wrong_invitation_code_is_invalid(database: Database, clock: FakeClock) -> None:

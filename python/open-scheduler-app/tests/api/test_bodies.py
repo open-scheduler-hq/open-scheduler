@@ -14,7 +14,7 @@ from .conftest import World, problem
 
 SECRET = "s3cret-value-1234"
 SECRET_FIELDS = frozenset({"password", "code", "invitation", "current", "new", "totp_code", "recovery_code"})
-SECRET_ANSWERS = frozenset({"secret", "uri", "qr_svg", "recovery_codes", "token"})
+SECRET_ANSWERS = frozenset({"secret", "uri", "qr_svg", "recovery_codes", "token", "link"})
 
 
 def models(suffix: str, fields: frozenset[str]) -> list[type[BaseModel]]:
@@ -38,6 +38,7 @@ def test_the_bodies_with_a_password_or_a_code() -> None:
         "EnrollmentOut",
         "RecoveryCodesOut",
         "TokenCreatedOut",
+        "LinkOut",
     }
 
 

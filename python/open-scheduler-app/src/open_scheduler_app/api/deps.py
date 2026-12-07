@@ -9,6 +9,7 @@ from fastapi import Depends, Request
 
 from ..clock import Clock
 from ..errors import AppError
+from ..giving import library_user
 from ..sessions import cookie_name
 from ..state import AppState, state_of
 from ..throttle import Key
@@ -18,6 +19,8 @@ __all__ = [
     "REAUTH_FOR",
     "Authenticated",
     "CallerDep",
+    "OrgAdmin",
+    "OrgMember",
     "Reauthenticated",
     "SignedIn",
     "State",
@@ -73,6 +76,31 @@ State = Annotated[AppState, Depends(_state)]
 CallerDep = Annotated[Caller, Depends(_caller)]
 SignedIn = Annotated[Caller, Depends(_signed_in)]
 Authenticated = Annotated[Caller, Depends(_authenticated)]
+
+
+def _org_member(request: Request) -> Caller:
+    """The caller, signed in or with a token, acting in an organization: 403 `organization.none` without one, and
+    403 `second_factor.setup_required` while the organization asks them to set up a second factor first (part D
+    plan, decision 14)."""
+    caller = _authenticated(request)
+    if caller.organization_id is None:
+        raise AppError(403, "organization.none")
+    if caller.second_factor_required:
+        raise AppError(403, "second_factor.setup_required")
+    return caller
+
+
+def _org_admin(request: Request) -> Caller:
+    """An organization member the library allows `tenant.admin` there (part D plan, decision 15); its 403
+    otherwise."""
+    caller = _org_member(request)
+    with state_of(request).scheduler.session(str(caller.organization_id), library_user(caller)) as ss:
+        ss.authorize("tenant.admin")
+    return caller
+
+
+OrgMember = Annotated[Caller, Depends(_org_member)]
+OrgAdmin = Annotated[Caller, Depends(_org_admin)]
 Reauthenticated = Annotated[Caller, Depends(_reauthenticated)]
 
 

@@ -467,7 +467,7 @@
     "/v1/invitations/accept": {
       "post": {
         "summary": "Accept Invitation",
-        "description": "Join the organization an invitation is for, when this account's email is the invited one (which it verifies).",
+        "description": "Join the organization an invitation is for, when this account's email is the invited one (which an emailed\ncode verifies), with its groups and roles; 403 `invitation.not_allowed` when its inviter can't give them any\nmore (part D plan, decision 19), nothing joined and the code unused.",
         "operationId": "accept_invitation",
         "requestBody": {
           "content": {
@@ -964,6 +964,585 @@
           }
         }
       }
+    },
+    "/v1/organization": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get Organization",
+        "description": "The organization's name and settings.",
+        "operationId": "get_organization",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationAdminOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Patch Organization",
+        "description": "Change the organization's name or settings; a field left out stays. `default_groups` are manual groups of the\norganization (422 `group.not_found`, `group.synced`), and the admin can give those they add (the library's 403):\npeople who join by their email's domain get them.",
+        "operationId": "patch_organization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationAdminOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/members": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "List Members",
+        "description": "The organization's members by id, disabled ones flagged, those whose name or email contains `q` (any case):\ntheir emails, groups, whether they have a second factor, and when and how they last signed in.",
+        "operationId": "list_members",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/members/{user_id}": {
+      "patch": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Set Member Groups",
+        "description": "Set the member's groups: those left out are left. The admin can give and take each group joined or left (the\nlibrary's 403); synced groups are their provider's (409 `group.synced`); 409 `member.last_admin` when it would\nleave the organization without an admin.",
+        "operationId": "set_member_groups",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove Member",
+        "description": "Remove the member, also oneself: their membership, groups and API tokens here go, their sessions here act in\nno organization, and after that the library forgets their roles here (their bookings stay). The admin must be\nable to take their groups' roles and their own (the library's 403); 409 `member.last_admin` for the last admin.",
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/groups": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "List Groups",
+        "description": "The organization's groups by name, with their members' ids.",
+        "operationId": "list_groups",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Create Group",
+        "description": "A new, empty, manual group; its name isn't another group's in any case (409 `group.name_taken`). It gives\nnothing until roles are assigned to it, in the library.",
+        "operationId": "create_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/groups/{group_id}": {
+      "patch": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Patch Group",
+        "description": "Rename a group or change its description: that gives nothing, so `tenant.admin` is enough.",
+        "operationId": "patch_group",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Delete Group",
+        "description": "Delete a group and, after it, its role assignments. The admin must be able to take what it gives (the\nlibrary's 403); 409 `member.last_admin` when it holds the last admin's role.",
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/groups/{group_id}/members": {
+      "put": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Set Group Members",
+        "description": "Set a manual group's members, all of them: active members of the organization, each once (422). The admin can\ngive and take what it gives when someone joins or leaves it (the library's 403); 409 `group.synced` for a synced\ngroup, 409 `member.last_admin` when it would leave the organization without an admin.",
+        "operationId": "set_group_members",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/invitations": {
+      "get": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "List Invitations",
+        "description": "The organization's invitations not yet accepted, ended ones flagged, oldest first; never their codes.",
+        "operationId": "list_invitations",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Create Invitation",
+        "description": "Invite someone by email, into manual groups of the organization (422 `group.not_found`, `group.synced`) and\nwith roles (422 for a role or workspace that doesn't exist), each of which the admin can give (the library's\n403). Not to an address with an invitation here already (409 `invitation.pending`: renew it with `/link`) or a\nmember's (409 `member.exists`); 429 `invitation.limit` past the organization's invitations an hour. It lasts the\norganization's `invitation_days`, and its link is emailed; the answer never holds its code.",
+        "operationId": "create_invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationAdminOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/invitations/{invitation_id}": {
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Withdraw Invitation",
+        "description": "Withdraw an invitation: its code stops.",
+        "operationId": "withdraw_invitation",
+        "parameters": [
+          {
+            "name": "invitation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invitation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organization/invitations/{invitation_id}/link": {
+      "post": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Invitation Link",
+        "description": "A new code for the invitation and its link, for the admin to pass on (with no email to send it, or when it\nended): the old code stops, the end is renewed, and the admin, who must be able to give what it gives (the\nlibrary's 403), becomes its inviter. A code handed this way never verifies the address.",
+        "operationId": "invitation_link",
+        "parameters": [
+          {
+            "name": "invitation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invitation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1122,6 +1701,132 @@
         "title": "EnrollmentOut",
         "description": "A pending second factor, shown once: its secret, its `otpauth://` URI and that as a QR code (an `<svg>`)."
       },
+      "GroupIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "GroupIn"
+      },
+      "GroupMembersIn": {
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "title": "User Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_ids"
+        ],
+        "title": "GroupMembersIn",
+        "description": "A group's members, all of them: active members of the organization, each once."
+      },
+      "GroupOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "member_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Member Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "source",
+          "member_ids"
+        ],
+        "title": "GroupOut"
+      },
+      "GroupPatchIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "GroupPatchIn"
+      },
+      "GroupsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GroupOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "GroupsOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1134,6 +1839,107 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InvitationAdminOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleGrantOut"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "ended": {
+            "type": "boolean",
+            "title": "Ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "groups",
+          "roles",
+          "invited_by",
+          "created_at",
+          "ends_at",
+          "ended"
+        ],
+        "title": "InvitationAdminOut",
+        "description": "An invitation, as the organization's admins see it: never its code."
+      },
+      "InvitationIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email"
+          },
+          "groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Groups"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleGrantIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Roles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "InvitationIn",
+        "description": "An invitation to the organization: the groups (manual ones of the organization) the person joins, and the\nroles they're assigned, each once; the admin must be able to give every one."
       },
       "InvitationOut": {
         "properties": {
@@ -1164,6 +1970,36 @@
           "invited_by"
         ],
         "title": "InvitationOut"
+      },
+      "InvitationsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InvitationAdminOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "InvitationsOut"
+      },
+      "LinkOut": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "link"
+        ],
+        "title": "LinkOut",
+        "description": "An invitation's new link, for an admin to pass on: the code is in its fragment."
       },
       "LoginIn": {
         "properties": {
@@ -1319,6 +2155,184 @@
         "title": "MePatchIn",
         "description": "What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email\nneeds re-authentication, and changes only with the code sent to it (part D plan, decision 9)."
       },
+      "MemberOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "totp": {
+            "type": "boolean",
+            "title": "Totp"
+          },
+          "disabled": {
+            "type": "boolean",
+            "title": "Disabled"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          },
+          "last_sign_in_how": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In How"
+          },
+          "joined_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Joined At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "groups",
+          "totp",
+          "disabled",
+          "last_sign_in_at",
+          "last_sign_in_how",
+          "joined_at"
+        ],
+        "title": "MemberOut"
+      },
+      "MemberPatchIn": {
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Groups"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "title": "MemberPatchIn",
+        "description": "The member's groups, all of them: those left out are left."
+      },
+      "MembersOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "MembersOut"
+      },
+      "OrganizationAdminOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "require_2fa": {
+            "type": "string",
+            "enum": [
+              "off",
+              "admins",
+              "everyone"
+            ],
+            "title": "Require 2Fa"
+          },
+          "default_groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Default Groups"
+          },
+          "invitation_days": {
+            "type": "integer",
+            "title": "Invitation Days"
+          },
+          "token_max_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Max Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "require_2fa",
+          "default_groups",
+          "invitation_days",
+          "token_max_days"
+        ],
+        "title": "OrganizationAdminOut",
+        "description": "`GET /v1/organization`: the organization's name and settings."
+      },
       "OrganizationOut": {
         "properties": {
           "id": {
@@ -1337,6 +2351,84 @@
           "name"
         ],
         "title": "OrganizationOut"
+      },
+      "OrganizationPatchIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "require_2fa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "admins",
+                  "everyone"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require 2Fa"
+          },
+          "default_groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Groups"
+          },
+          "invitation_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 30.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invitation Days"
+          },
+          "token_max_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Max Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OrganizationPatchIn",
+        "description": "Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit."
       },
       "PasswordChangeIn": {
         "properties": {
@@ -1492,6 +2584,61 @@
         ],
         "title": "ResetIn",
         "description": "A reset code and the new password; for an account with a second factor, its code or a recovery code in the\nsame request (part D plan, decision 7)."
+      },
+      "RoleGrantIn": {
+        "properties": {
+          "role_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Role Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role_id"
+        ],
+        "title": "RoleGrantIn",
+        "description": "A role an invitation gives: tenant-wide, or in one workspace."
+      },
+      "RoleGrantOut": {
+        "properties": {
+          "role_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Role Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role_id",
+          "workspace_id"
+        ],
+        "title": "RoleGrantOut"
       },
       "SecondFactorIn": {
         "properties": {

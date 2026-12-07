@@ -296,6 +296,10 @@ class Throttle:
         """Count an email to this address: False past the limit (the caller answers as if it was sent)."""
         return self._allow(email_keys(email_key)[0])
 
+    def allow_invitation(self, organization_id: uuid.UUID) -> bool:
+        """Count an invitation emailed by this organization: False past the limit (part C's `invitations`)."""
+        return self._allow(Key("inv", str(organization_id)))
+
     def allow_sign_up(self, address: str | None) -> bool:
         """Count an account made from this address without an invitation: False past the limit, in a fixed window."""
         return self._allow(sign_up_keys(address)[0])

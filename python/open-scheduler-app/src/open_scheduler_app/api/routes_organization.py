@@ -1,0 +1,562 @@
+"""The organization admin's routes (M7 spec §6.4; part D plan, decisions 13 to 19): the organization's settings, its
+members, its groups and its invitations, for the people the library allows `tenant.admin` in it. A cookie write names
+the organization in its header (`Identify`). Every change that gives or takes a group's roles is checked as the admin
+gives them (`giving`); every change that could leave the organization without an admin runs in decision 17's order:
+the library's check without effect, then the app's write, which locks the organization and counts its admins again,
+then the library's effect after the commit."""
+
+import dataclasses
+import logging
+import uuid
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from typing import Annotated, Final
+
+from fastapi import APIRouter, Query
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from open_scheduler.errors import LastAdmin, SchedulerError, ValidationFailed
+from open_scheduler.schemas import RoleAssignmentOut
+from open_scheduler.service import SchedulerSession
+
+from .. import invitations
+from ..accounts import check_email, check_name, email_key
+from ..admins import admin_people, admin_principals, keep_an_admin, lock_organization
+from ..codes import link
+from ..errors import AppError
+from ..giving import RoleGrant, check_groups, check_roles, group_assignments, library_user
+from ..org_settings import OrganizationSettings, organization_settings, store_settings
+from ..organizations import (
+    MANUAL,
+    Member,
+    active_members,
+    at,
+    check_group_ids,
+    check_group_name,
+    find_group,
+    group_member_ids,
+    member,
+    member_groups,
+    members,
+    remove_membership,
+)
+from ..outbox import OutgoingEmail, outgoing
+from ..state import AppState
+from ..storage import GroupMemberRow, GroupRow, InvitationRow, OrganizationRow, UserRow, reading, writing
+from ..web import Caller
+from .deps import OrgAdmin, State
+from .schemas import (
+    GroupIn,
+    GroupMembersIn,
+    GroupOut,
+    GroupPatchIn,
+    GroupsOut,
+    InvitationAdminOut,
+    InvitationIn,
+    InvitationsOut,
+    LinkOut,
+    MemberOut,
+    MemberPatchIn,
+    MembersOut,
+    OrganizationAdminOut,
+    OrganizationPatchIn,
+    QueryText,
+    RoleGrantIn,
+    RoleGrantOut,
+)
+
+__all__ = ["organization_routes"]
+
+_log: Final = logging.getLogger("open_scheduler_app")
+
+organization_routes = APIRouter(prefix="/v1", tags=["organization"])
+
+
+def _organization(caller: Caller) -> uuid.UUID:
+    assert caller.organization_id is not None  # OrgAdmin
+    return caller.organization_id
+
+
+@contextmanager
+def _library(state: AppState, caller: Caller) -> Generator[SchedulerSession]:
+    """The library, as the caller in their organization."""
+    with state.scheduler.session(str(_organization(caller)), library_user(caller)) as ss:
+        yield ss
+
+
+# --- settings ---------------------------------------------------------------------------------------------------------
+
+
+def _settings_out(row: OrganizationRow) -> OrganizationAdminOut:
+    settings = organization_settings(row)
+    return OrganizationAdminOut(
+        id=row.id,
+        name=row.name,
+        require_2fa=settings.require_2fa,
+        default_groups=list(settings.default_groups),
+        invitation_days=settings.invitation_days,
+        token_max_days=settings.token_max_days,
+    )
+
+
+@organization_routes.get("/organization")
+def get_organization(state: State, caller: OrgAdmin) -> OrganizationAdminOut:
+    """The organization's name and settings."""
+    with reading(state.database) as s:
+        row = s.get(OrganizationRow, _organization(caller))
+        if row is None:
+            raise AppError(404, "organization.not_found")
+        return _settings_out(row)
+
+
+@organization_routes.patch("/organization")
+def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin) -> OrganizationAdminOut:
+    """Change the organization's name or settings; a field left out stays. `default_groups` are manual groups of the
+    organization (422 `group.not_found`, `group.synced`), and the admin can give those they add (the library's 403):
+    people who join by their email's domain get them."""
+    organization = _organization(caller)
+    given = body.model_fields_set
+    for field in ("name", "require_2fa", "default_groups", "invitation_days"):
+        if field in given and getattr(body, field) is None:
+            raise AppError(
+                422, "value.required", errors=[{"code": "value.required", "path": ["body", field], "params": {}}]
+            )
+    name = check_name(body.name) if body.name is not None else None
+    added: set[uuid.UUID] = set()
+    if body.default_groups is not None:
+        with reading(state.database) as s:
+            row = s.get(OrganizationRow, organization)
+            current: set[uuid.UUID] = set(organization_settings(row).default_groups) if row is not None else set()
+            for position, group in enumerate(check_group_ids(s, organization, body.default_groups, "default_groups")):
+                if group.source != MANUAL:
+                    raise AppError(422, "group.synced", errors=at("group.synced", "default_groups", position))
+        added = set(body.default_groups) - current
+        if added:
+            with _library(state, caller) as ss:
+                check_groups(ss, sorted(added))
+    with writing(state.database) as s:
+        row = lock_organization(s, organization)
+        settings = organization_settings(row)
+        store_settings(
+            row,
+            OrganizationSettings(
+                require_2fa=body.require_2fa if body.require_2fa is not None else settings.require_2fa,
+                default_groups=tuple(body.default_groups)
+                if body.default_groups is not None
+                else settings.default_groups,
+                invitation_days=body.invitation_days if body.invitation_days is not None else settings.invitation_days,
+                token_max_days=body.token_max_days if "token_max_days" in given else settings.token_max_days,
+            ),
+        )
+        if name is not None:
+            row.name = name
+        s.flush()
+        return _settings_out(row)
+
+
+# --- members ----------------------------------------------------------------------------------------------------------
+
+
+def _member_out(found: Member) -> MemberOut:
+    return MemberOut(
+        id=found.id,
+        email=found.email,
+        display_name=found.display_name,
+        groups=list(found.groups),
+        totp=found.totp,
+        disabled=found.disabled,
+        last_sign_in_at=found.last_sign_in_at,
+        last_sign_in_how=found.last_sign_in_how,
+        joined_at=found.joined_at,
+    )
+
+
+def _one_member(state: AppState, organization: uuid.UUID, user_id: uuid.UUID) -> MemberOut:
+    with reading(state.database) as s:
+        found, _ = members(s, organization, user_id=user_id, limit=1)
+    if not found:
+        raise AppError(404, "member.not_found")
+    return _member_out(found[0])
+
+
+@organization_routes.get("/organization/members")
+def list_members(
+    state: State,
+    caller: OrgAdmin,
+    q: Annotated[QueryText | None, Query()] = None,
+    cursor: Annotated[QueryText | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> MembersOut:
+    """The organization's members by id, disabled ones flagged, those whose name or email contains `q` (any case):
+    their emails, groups, whether they have a second factor, and when and how they last signed in."""
+    with reading(state.database) as s:
+        found, following = members(s, _organization(caller), q=q, cursor=cursor, limit=limit)
+    return MembersOut(items=[_member_out(item) for item in found], next_cursor=following)
+
+
+@organization_routes.patch("/organization/members/{user_id}")
+def set_member_groups(user_id: uuid.UUID, body: MemberPatchIn, state: State, caller: OrgAdmin) -> MemberOut:
+    """Set the member's groups: those left out are left. The admin can give and take each group joined or left (the
+    library's 403); synced groups are their provider's (409 `group.synced`); 409 `member.last_admin` when it would
+    leave the organization without an admin."""
+    organization = _organization(caller)
+    with reading(state.database) as s:
+        if member(s, organization, user_id) is None:
+            raise AppError(404, "member.not_found")
+        wanted = {group.id: group for group in check_group_ids(s, organization, body.groups, "groups")}
+        current = set(member_groups(s, organization, [user_id])[user_id])
+        changed = set(wanted) ^ current
+        if any(find_group(s, organization, group_id).source != MANUAL for group_id in changed):
+            raise AppError(409, "group.synced")
+    added, removed = set(wanted) - current, current - set(wanted)
+    if changed:
+        with _library(state, caller) as ss:
+            check_groups(ss, sorted(changed))
+    principals = admin_principals(state.scheduler, organization)
+    with writing(state.database) as s:
+        lock_organization(s, organization)
+        before = admin_people(s, organization, principals)
+        if member(s, organization, user_id) is None:
+            raise AppError(404, "member.not_found")
+        now = set(member_groups(s, organization, [user_id])[user_id])
+        for group_id in removed & now:  # only what was checked: a change made meanwhile is left as it is
+            row = s.get(GroupMemberRow, (group_id, user_id))
+            if row is not None:
+                s.delete(row)
+        for group_id in added - now:
+            if s.get(GroupRow, group_id) is not None:
+                s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
+        keep_an_admin(s, organization, principals, before)
+    return _one_member(state, organization, user_id)
+
+
+@organization_routes.delete("/organization/members/{user_id}", status_code=204)
+def remove_member(user_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
+    """Remove the member, also oneself: their membership, groups and API tokens here go, their sessions here act in
+    no organization, and after that the library forgets their roles here (their bookings stay). The admin must be
+    able to take their groups' roles and their own (the library's 403); 409 `member.last_admin` for the last admin."""
+    organization = _organization(caller)
+    with reading(state.database) as s:
+        if member(s, organization, user_id) is None:
+            raise AppError(404, "member.not_found")
+        groups = member_groups(s, organization, [user_id])[user_id]
+    with _library(state, caller) as ss:
+        check_groups(ss, groups)
+        try:
+            with ss.write(dry_run=True):
+                ss.purge_user(str(user_id))
+        except LastAdmin:
+            raise AppError(409, "member.last_admin") from None
+    principals = admin_principals(state.scheduler, organization)
+    with writing(state.database) as s:
+        lock_organization(s, organization)
+        before = admin_people(s, organization, principals)
+        if member(s, organization, user_id) is None:
+            raise AppError(404, "member.not_found")
+        remove_membership(s, organization, user_id)
+        keep_an_admin(s, organization, principals, before)
+    try:
+        state.scheduler.purge_user(str(organization), str(user_id))
+    except SchedulerError:  # nothing they're left with grants anything: the hooks know members only
+        _log.warning("the library kept the roles of a member removed from an organization", exc_info=True)
+
+
+# --- groups -----------------------------------------------------------------------------------------------------------
+
+
+def _group_out(s: Session, group: GroupRow) -> GroupOut:
+    return GroupOut(
+        id=group.id,
+        name=group.name,
+        description=group.description,
+        source=group.source,
+        member_ids=group_member_ids(s, group.id),
+    )
+
+
+@organization_routes.get("/organization/groups")
+def list_groups(state: State, caller: OrgAdmin) -> GroupsOut:
+    """The organization's groups by name, with their members' ids."""
+    with reading(state.database) as s:
+        rows = list(s.scalars(select(GroupRow).where(GroupRow.organization_id == _organization(caller))))
+        rows.sort(key=lambda group: (group.name.lower(), group.name, group.id))
+        return GroupsOut(items=[_group_out(s, group) for group in rows])
+
+
+@organization_routes.post("/organization/groups", status_code=201)
+def create_group(body: GroupIn, state: State, caller: OrgAdmin) -> GroupOut:
+    """A new, empty, manual group; its name isn't another group's in any case (409 `group.name_taken`). It gives
+    nothing until roles are assigned to it, in the library."""
+    organization = _organization(caller)
+    with writing(state.database) as s:
+        lock_organization(s, organization)
+        name = check_group_name(s, organization, body.name)
+        group = GroupRow(
+            id=uuid.uuid4(),
+            organization_id=organization,
+            name=name,
+            description=body.description.strip(),
+            source=MANUAL,
+            created_at=state.clock.now(),
+        )
+        s.add(group)
+        s.flush()
+        return _group_out(s, group)
+
+
+@organization_routes.patch("/organization/groups/{group_id}")
+def patch_group(group_id: uuid.UUID, body: GroupPatchIn, state: State, caller: OrgAdmin) -> GroupOut:
+    """Rename a group or change its description: that gives nothing, so `tenant.admin` is enough."""
+    organization = _organization(caller)
+    with writing(state.database) as s:
+        lock_organization(s, organization)
+        group = find_group(s, organization, group_id)
+        if body.name is not None:
+            group.name = check_group_name(s, organization, body.name, other_than=group.id)
+        if body.description is not None:
+            group.description = body.description.strip()
+        s.flush()
+        return _group_out(s, group)
+
+
+def _admins_last(assignments: list[RoleAssignmentOut]) -> list[RoleAssignmentOut]:
+    """The assignments, those giving `tenant.admin` last: an admin whose admin role comes through the group keeps it
+    until the last of them goes."""
+    return sorted(assignments, key=lambda assignment: "tenant.admin" in assignment.role.permissions)
+
+
+@organization_routes.delete("/organization/groups/{group_id}", status_code=204)
+def delete_group(group_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
+    """Delete a group and, after it, its role assignments. The admin must be able to take what it gives (the
+    library's 403); 409 `member.last_admin` when it holds the last admin's role."""
+    organization = _organization(caller)
+    with reading(state.database) as s:
+        find_group(s, organization, group_id)
+    with _library(state, caller) as ss:
+        assignments = _admins_last(group_assignments(ss, group_id))
+        try:
+            with ss.write(dry_run=True):
+                for assignment in assignments:
+                    ss.role_assignments.delete(assignment.id)
+        except LastAdmin:
+            raise AppError(409, "member.last_admin") from None
+    principals = admin_principals(state.scheduler, organization)
+    with writing(state.database) as s:
+        row = lock_organization(s, organization)
+        before = admin_people(s, organization, principals)
+        group = find_group(s, organization, group_id)
+        settings = organization_settings(row)
+        if group_id in settings.default_groups:
+            kept = tuple(found for found in settings.default_groups if found != group_id)
+            store_settings(row, dataclasses.replace(settings, default_groups=kept))
+        s.execute(
+            delete(GroupMemberRow)
+            .where(GroupMemberRow.group_id == group_id)
+            .execution_options(synchronize_session=False)
+        )
+        s.delete(group)
+        keep_an_admin(s, organization, principals, before)
+    with _library(state, caller) as ss:
+        for assignment in assignments:
+            try:
+                ss.role_assignments.delete(assignment.id)
+            except SchedulerError:  # it names a group nobody is in: it grants nothing
+                _log.warning("a deleted group's role assignment %s was left", assignment.id, exc_info=True)
+
+
+@organization_routes.put("/organization/groups/{group_id}/members")
+def set_group_members(group_id: uuid.UUID, body: GroupMembersIn, state: State, caller: OrgAdmin) -> GroupOut:
+    """Set a manual group's members, all of them: active members of the organization, each once (422). The admin can
+    give and take what it gives when someone joins or leaves it (the library's 403); 409 `group.synced` for a synced
+    group, 409 `member.last_admin` when it would leave the organization without an admin."""
+    organization = _organization(caller)
+    wanted = _member_ids(state, organization, body.user_ids)
+    with reading(state.database) as s:
+        group = find_group(s, organization, group_id)
+        if group.source != MANUAL:
+            raise AppError(409, "group.synced")
+        current = set(group_member_ids(s, group_id))
+    if wanted != current:
+        with _library(state, caller) as ss:
+            check_groups(ss, [group_id])
+    principals = admin_principals(state.scheduler, organization)
+    with writing(state.database) as s:
+        lock_organization(s, organization)
+        before = admin_people(s, organization, principals)
+        group = find_group(s, organization, group_id)
+        still = active_members(s, organization, wanted)
+        if still != wanted:
+            missing = sorted(wanted - still)[0]
+            position = body.user_ids.index(missing)
+            raise _user_error("member.not_found", position)
+        now = set(group_member_ids(s, group_id))
+        s.execute(
+            delete(GroupMemberRow)
+            .where(GroupMemberRow.group_id == group_id, GroupMemberRow.user_id.in_(sorted(now - wanted)))
+            .execution_options(synchronize_session=False)
+        )
+        for user_id in sorted(wanted - now):
+            s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
+        keep_an_admin(s, organization, principals, before)
+        return _group_out(s, group)
+
+
+def _user_error(code: str, position: int) -> AppError:
+    return AppError(422, code, errors=at(code, "user_ids", position))
+
+
+def _member_ids(state: AppState, organization: uuid.UUID, given: list[uuid.UUID]) -> set[uuid.UUID]:
+    """`user_ids`, each once and an active member: 422 at the first that isn't."""
+    seen: set[uuid.UUID] = set()
+    for position, user_id in enumerate(given):
+        if user_id in seen:
+            raise AppError(422, "value.duplicate", errors=at("value.duplicate", "user_ids", position))
+        seen.add(user_id)
+    with reading(state.database) as s:
+        active = active_members(s, organization, seen)
+    for position, user_id in enumerate(given):
+        if user_id not in active:
+            raise _user_error("member.not_found", position)
+    return seen
+
+
+# --- invitations (decision 19) ----------------------------------------------------------------------------------------
+
+
+def _invitation_out(invitation: InvitationRow, now: datetime) -> InvitationAdminOut:
+    return InvitationAdminOut(
+        id=invitation.id,
+        email=invitation.email,
+        groups=list(invitations.stored_groups(invitation)),
+        roles=[
+            RoleGrantOut(role_id=grant.role_id, workspace_id=grant.workspace_id)
+            for grant in invitations.stored_roles(invitation)
+        ],
+        invited_by=invitation.invited_by,
+        created_at=invitation.created_at,
+        ends_at=invitation.ends_at,
+        ended=invitation.ends_at <= now,
+    )
+
+
+def _role_grants(given: list[RoleGrantIn]) -> list[RoleGrant]:
+    """The body's roles, each once: 422 `value.duplicate` at the second."""
+    found: list[RoleGrant] = []
+    for position, item in enumerate(given):
+        grant = RoleGrant(item.role_id, item.workspace_id)
+        if grant in found:
+            raise AppError(422, "value.duplicate", errors=at("value.duplicate", "roles", position))
+        found.append(grant)
+    return found
+
+
+def _check_grant(
+    ss: SchedulerSession, groups: Sequence[uuid.UUID], roles: Sequence[RoleGrant], *, strict: bool
+) -> None:
+    """The session's user can give the groups and the roles (the library's 403). A role or workspace that doesn't
+    exist is 422 at its place in the body when `strict`, else left for accepting to skip."""
+    check_groups(ss, groups)
+    for position, grant in enumerate(roles):
+        try:
+            check_roles(ss, [grant], placeholder=f"invitation-{uuid.uuid4()}")
+        except ValidationFailed as failed:
+            if not strict:
+                continue
+            errors = [
+                {"code": issue.code, "path": ["body", "roles", position, *issue.path], "params": dict(issue.params)}
+                for issue in failed.issues
+            ]
+            raise AppError(422, "validation_failed", errors=errors) from None
+
+
+def _lifetime(row: OrganizationRow) -> timedelta:
+    return timedelta(days=organization_settings(row).invitation_days)
+
+
+@organization_routes.get("/organization/invitations")
+def list_invitations(state: State, caller: OrgAdmin) -> InvitationsOut:
+    """The organization's invitations not yet accepted, ended ones flagged, oldest first; never their codes."""
+    now = state.clock.now()
+    with reading(state.database) as s:
+        found = invitations.listed(s, _organization(caller))
+        return InvitationsOut(items=[_invitation_out(invitation, now) for invitation in found])
+
+
+@organization_routes.post("/organization/invitations", status_code=201)
+def create_invitation(body: InvitationIn, state: State, caller: OrgAdmin) -> InvitationAdminOut:
+    """Invite someone by email, into manual groups of the organization (422 `group.not_found`, `group.synced`) and
+    with roles (422 for a role or workspace that doesn't exist), each of which the admin can give (the library's
+    403). Not to an address with an invitation here already (409 `invitation.pending`: renew it with `/link`) or a
+    member's (409 `member.exists`); 429 `invitation.limit` past the organization's invitations an hour. It lasts the
+    organization's `invitation_days`, and its link is emailed; the answer never holds its code."""
+    organization = _organization(caller)
+    address = check_email(body.email)
+    roles = _role_grants(body.roles)
+    with reading(state.database) as s:
+        for position, group in enumerate(check_group_ids(s, organization, body.groups, "groups")):
+            if group.source != MANUAL:
+                raise AppError(422, "group.synced", errors=at("group.synced", "groups", position))
+        _not_invited_yet(s, organization, address, state)
+    with _library(state, caller) as ss:
+        _check_grant(ss, body.groups, roles, strict=True)
+    if not state.throttle.allow_invitation(organization):
+        raise AppError(429, "invitation.limit")
+    with outgoing(state.outbox) as mail, writing(state.database) as s:
+        row = lock_organization(s, organization)
+        invitation, code = invitations.create(
+            s,
+            organization_id=organization,
+            email=address,
+            invited_by=caller.user_id,
+            groups=body.groups,
+            roles=roles,
+            lifetime=_lifetime(row),
+            clock=state.clock,
+        )
+        inviter = s.get(UserRow, caller.user_id)
+        values = {
+            "link": link(state.settings.public_url, "invitation", code),
+            "organization": row.name,
+            "invited_by": caller.display_name,
+        }
+        locale = inviter.locale if inviter is not None else None
+        mail.queue(OutgoingEmail("invitation", invitation.email, values, locale))
+        return _invitation_out(invitation, state.clock.now())
+
+
+def _not_invited_yet(s: Session, organization: uuid.UUID, address: str, state: AppState) -> None:
+    """As `invitations.create` refuses, before the organization's invitations are counted."""
+    if invitations.pending(s, organization, address, clock=state.clock) is not None:
+        raise AppError(409, "invitation.pending")
+    existing = s.scalar(select(UserRow.id).where(UserRow.email_key == email_key(address)))
+    if existing is not None and member(s, organization, existing) is not None:
+        raise AppError(409, "member.exists")
+
+
+@organization_routes.delete("/organization/invitations/{invitation_id}", status_code=204)
+def withdraw_invitation(invitation_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
+    """Withdraw an invitation: its code stops."""
+    with writing(state.database) as s:
+        invitations.withdraw(s, invitation_id, _organization(caller))
+
+
+@organization_routes.post("/organization/invitations/{invitation_id}/link")
+def invitation_link(invitation_id: uuid.UUID, state: State, caller: OrgAdmin) -> LinkOut:
+    """A new code for the invitation and its link, for the admin to pass on (with no email to send it, or when it
+    ended): the old code stops, the end is renewed, and the admin, who must be able to give what it gives (the
+    library's 403), becomes its inviter. A code handed this way never verifies the address."""
+    organization = _organization(caller)
+    with reading(state.database) as s:
+        found = invitations.find_admins(s, invitation_id, organization)
+        groups, roles = invitations.stored_groups(found), invitations.stored_roles(found)
+    with _library(state, caller) as ss:
+        _check_grant(ss, groups, roles, strict=False)
+    assert caller.user_id is not None
+    with writing(state.database) as s:
+        row = lock_organization(s, organization)
+        _, code = invitations.renew(
+            s, invitation_id, organization, inviter=caller.user_id, lifetime=_lifetime(row), clock=state.clock
+        )
+    return LinkOut(link=link(state.settings.public_url, "invitation", code))

@@ -4,7 +4,16 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
 from open_scheduler.schemas import TimeZoneName
 
@@ -17,11 +26,25 @@ __all__ = [
     "CreateOrganizationIn",
     "EmailIn",
     "EnrollmentOut",
+    "GroupIn",
+    "GroupMembersIn",
+    "GroupOut",
+    "GroupPatchIn",
+    "GroupsOut",
+    "InvitationAdminOut",
+    "InvitationIn",
     "InvitationOut",
+    "InvitationsOut",
+    "LinkOut",
     "LoginIn",
     "MeOut",
     "MePatchIn",
+    "MemberOut",
+    "MemberPatchIn",
+    "MembersOut",
+    "OrganizationAdminOut",
     "OrganizationOut",
+    "OrganizationPatchIn",
     "PasswordChangeIn",
     "PeopleOut",
     "PersonOut",
@@ -29,6 +52,8 @@ __all__ = [
     "QueryText",
     "RecoveryCodesOut",
     "ResetIn",
+    "RoleGrantIn",
+    "RoleGrantOut",
     "SecondFactorIn",
     "SessionItemOut",
     "SessionOut",
@@ -70,6 +95,8 @@ DisplayName = Annotated[str, StringConstraints(max_length=200), NoNul]  # 1 to 1
 Locale = Annotated[str, StringConstraints(max_length=35, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]  # BCP 47
 Zone = Annotated[TimeZoneName, NoNul]
 QueryText = Annotated[str, StringConstraints(max_length=100), NoNul]  # a query's text: `q`, `cursor`
+Description = Annotated[str, StringConstraints(max_length=500), NoNul]
+Require2fa = Literal["off", "admins", "everyone"]
 
 
 class _In(BaseModel):
@@ -325,3 +352,122 @@ class TokenCreatedOut(TokenOut):
 
 class TokensOut(_Out):
     items: list[TokenOut]
+
+
+# --- the organization's admin (part D plan, decisions 13 to 18) -------------------------------------------------------
+
+
+class OrganizationAdminOut(_Out):
+    """`GET /v1/organization`: the organization's name and settings."""
+
+    id: uuid.UUID
+    name: str
+    require_2fa: Require2fa
+    default_groups: list[uuid.UUID]  # the groups people who join by an email domain get (part D's auto-join)
+    invitation_days: int  # how long an invitation lasts
+    token_max_days: int | None  # the longest an API token may last; None: no limit
+
+
+class OrganizationPatchIn(_In):
+    """Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit."""
+
+    name: DisplayName | None = None
+    require_2fa: Require2fa | None = None
+    default_groups: list[uuid.UUID] | None = Field(default=None, max_length=100)
+    invitation_days: Annotated[StrictInt, Field(ge=1, le=30)] | None = None
+    token_max_days: Annotated[StrictInt, Field(ge=1, le=3650)] | None = None
+
+
+class MemberOut(_Out):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    groups: list[uuid.UUID]
+    totp: bool
+    disabled: bool
+    last_sign_in_at: datetime | None
+    last_sign_in_how: str | None
+    joined_at: datetime
+
+
+class MembersOut(_Out):
+    items: list[MemberOut]
+    next_cursor: str | None
+
+
+class MemberPatchIn(_In):
+    """The member's groups, all of them: those left out are left."""
+
+    groups: list[uuid.UUID] = Field(max_length=200)
+
+
+class GroupOut(_Out):
+    id: uuid.UUID
+    name: str
+    description: str
+    source: str  # `manual`, or the identity provider that syncs it
+    member_ids: list[uuid.UUID]
+
+
+class GroupsOut(_Out):
+    items: list[GroupOut]
+
+
+class GroupIn(_In):
+    name: DisplayName
+    description: Description = ""
+
+
+class GroupPatchIn(_In):
+    name: DisplayName | None = None
+    description: Description | None = None
+
+
+class GroupMembersIn(_In):
+    """A group's members, all of them: active members of the organization, each once."""
+
+    user_ids: list[uuid.UUID] = Field(max_length=10000)
+
+
+class RoleGrantIn(_In):
+    """A role an invitation gives: tenant-wide, or in one workspace."""
+
+    role_id: uuid.UUID
+    workspace_id: uuid.UUID | None = None
+
+
+class RoleGrantOut(_Out):
+    role_id: uuid.UUID
+    workspace_id: uuid.UUID | None
+
+
+class InvitationIn(_In):
+    """An invitation to the organization: the groups (manual ones of the organization) the person joins, and the
+    roles they're assigned, each once; the admin must be able to give every one."""
+
+    email: Email
+    groups: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=100)
+    roles: list[RoleGrantIn] = Field(default_factory=list[RoleGrantIn], max_length=50)
+
+
+class InvitationAdminOut(_Out):
+    """An invitation, as the organization's admins see it: never its code."""
+
+    id: uuid.UUID
+    email: str
+    groups: list[uuid.UUID]
+    roles: list[RoleGrantOut]
+    invited_by: uuid.UUID | None  # the member who sent or last renewed it; null once their account is gone
+    created_at: datetime
+    ends_at: datetime
+    ended: bool
+
+
+class InvitationsOut(_Out):
+    items: list[InvitationAdminOut]
+
+
+class LinkOut(_Out):
+    """An invitation's new link, for an admin to pass on: the code is in its fragment."""
+
+    link: str = Field(repr=False)

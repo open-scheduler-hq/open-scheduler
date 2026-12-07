@@ -176,6 +176,9 @@ def test_emails_go_out_only_after_the_request_succeeded(world: World, monkeypatc
 
 
 def invite(world: World, organization: Any, email: str, by: Any) -> str:
+    """An invitation by `by`, the organization's owner in the library: accepting checks the inviter may still give
+    it (part D)."""
+    world.state.scheduler.bootstrap_owner(str(organization), str(by))
     with writing(world.database) as s:
         return invitations.create(s, organization_id=organization, email=email, invited_by=by, clock=world.clock)[1]
 

@@ -12,6 +12,7 @@ from open_scheduler.api.problems import install_problem_handlers, problem_respon
 from .. import __version__
 from ..errors import CODES, AppError
 from ..state import STATE_KEY, AppState
+from .routes_organization import organization_routes
 from .routes_public import public
 from .routes_session import signed_in_routes
 
@@ -45,6 +46,7 @@ def create_app_api(state: AppState | None) -> FastAPI:
     app.add_exception_handler(AppError, _app_error)
     app.include_router(public)
     app.include_router(signed_in_routes)
+    app.include_router(organization_routes)
     return app
 
 

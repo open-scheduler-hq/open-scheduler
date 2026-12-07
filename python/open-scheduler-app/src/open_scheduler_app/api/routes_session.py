@@ -27,6 +27,7 @@ from ..web import Caller
 from .deps import (
     REAUTH_FOR,
     Authenticated,
+    OrgMember,
     Reauthenticated,
     SignedIn,
     State,
@@ -185,12 +186,22 @@ def confirm(body: ConfirmIn, state: State, caller: SignedIn) -> ConfirmedOut:
 
 @signed_in_routes.post("/invitations/accept")
 def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedOut:
-    """Join the organization an invitation is for, when this account's email is the invited one (which it verifies)."""
+    """Join the organization an invitation is for, when this account's email is the invited one (which an emailed
+    code verifies), with its groups and roles; 403 `invitation.not_allowed` when its inviter can't give them any
+    more (part D plan, decision 19), nothing joined and the code unused."""
     keys = code_keys("invitation", caller.address)
     attempted_at = throttled(state, keys)
+    with reading(state.database) as s:
+        user = _user(s, caller)
+        found = invitations.grants(s, body.code, user.email, clock=state.clock)
+    invitations.check_grants(state, found)
+    invitations.forget_leftovers(state, found.organization_id, user.id)
+    if found.owner:
+        state.scheduler.bootstrap_owner(str(found.organization_id), str(user.id))
     with writing(state.database) as s:
         membership = invitations.accept(s, body.code, _user(s, caller), clock=state.clock)
         joined = membership.organization_id
+    invitations.assign(state, found, user.id)
     state.throttle.succeeded(keys, attempted_at)
     return AcceptedOut(organization_id=joined)
 
@@ -455,7 +466,7 @@ def create_my_organization(body: CreateOrganizationIn, state: State, caller: Sig
 @signed_in_routes.get("/organization/people")
 def list_people(
     state: State,
-    caller: Authenticated,
+    caller: OrgMember,
     q: Annotated[QueryText | None, Query()] = None,
     cursor: Annotated[QueryText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,

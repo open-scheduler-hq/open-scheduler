@@ -160,7 +160,12 @@ def create_app(
         Middleware(BodyLimit, limit=engine.max_body_bytes),
         Middleware(_Ready, state=state, probe=probe),
         Middleware(
-            Identify, settings=settings, database=database, clock=clock, needs_organization=_needs_organization(api)
+            Identify,
+            settings=settings,
+            database=database,
+            clock=clock,
+            needs_organization=_needs_organization(api),
+            scheduler=state.scheduler,
         ),
     ]
 

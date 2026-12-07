@@ -17,7 +17,18 @@ from open_scheduler_app import invitations
 from open_scheduler_app.api import render_app_openapi
 from open_scheduler_app.org_settings import OrganizationSettings
 from open_scheduler_app.sessions import SessionStarted
-from open_scheduler_app.storage import ApiTokenRow, MembershipRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.storage import (
+    ApiTokenRow,
+    GroupMemberRow,
+    GroupRow,
+    InvitationRow,
+    MembershipRow,
+    OrganizationRow,
+    SessionRow,
+    UserRow,
+    reading,
+    writing,
+)
 from open_scheduler_app.tokens import create_token
 
 from ..helpers import PASSWORD
@@ -363,6 +374,154 @@ def _people(two: Two) -> None:
         assert response.status_code in (200, 422), response.text
         if response.status_code == 200:
             assert {item["id"] for item in response.json()["items"]} <= {str(two.alice.id)}
+
+
+# --- the organization's admin (part D) -----------------------------------------------------------------------------
+
+
+def globex_group(two: Two) -> uuid.UUID:
+    with writing(two.world.database) as s:
+        group = GroupRow(
+            id=uuid.uuid4(), organization_id=two.globex, name="Globex team", created_at=two.world.clock.now()
+        )
+        s.add(group)
+        s.flush()
+        s.add(GroupMemberRow(group_id=group.id, user_id=two.bob.id))
+        return group.id
+
+
+@probe("GET", "/v1/organization")
+def _organization(two: Two) -> None:
+    not_member(two, "GET", "/v1/organization")
+    assert two.call("GET", "/v1/organization").json()["id"] == str(two.acme)
+
+
+@probe("PATCH", "/v1/organization")
+def _patch_organization(two: Two) -> None:
+    not_member(two, "PATCH", "/v1/organization", {"name": "Mine"})
+    group = globex_group(two)
+    answer = problem(two.call("PATCH", "/v1/organization", {"default_groups": [str(group)]}), 422, "validation_failed")
+    assert answer["errors"][0]["code"] == "group.not_found"
+    with reading(two.world.database) as s:
+        assert s.scalar(select(OrganizationRow.name).where(OrganizationRow.id == two.globex)) == "Globex"
+
+
+@probe("GET", "/v1/organization/members")
+def _members(two: Two) -> None:
+    not_member(two, "GET", "/v1/organization/members")
+    for query in ("", "?q=Globex", "?q=bob", f"?cursor={two.bob.id}"):
+        listed = two.call("GET", f"/v1/organization/members{query}").json()["items"]
+        assert {item["id"] for item in listed} <= {str(two.alice.id)}
+
+
+@probe("PATCH", "/v1/organization/members/{user_id}")
+def _patch_member(two: Two) -> None:
+    not_member(two, "PATCH", f"/v1/organization/members/{two.bob.id}", {"groups": []})
+    problem(two.call("PATCH", f"/v1/organization/members/{two.bob.id}", {"groups": []}), 404, "member.not_found")
+    group = globex_group(two)
+    answer = problem(
+        two.call("PATCH", f"/v1/organization/members/{two.alice.id}", {"groups": [str(group)]}),
+        422,
+        "validation_failed",
+    )
+    assert answer["errors"][0]["code"] == "group.not_found"
+    assert two.alice.id not in two.globex_members()
+
+
+@probe("DELETE", "/v1/organization/members/{user_id}")
+def _remove_member(two: Two) -> None:
+    not_member(two, "DELETE", f"/v1/organization/members/{two.bob.id}")
+    problem(two.call("DELETE", f"/v1/organization/members/{two.bob.id}"), 404, "member.not_found")
+    assert two.bob.id in two.globex_members()
+    two.bob_still_signed_in()
+
+
+@probe("GET", "/v1/organization/groups")
+def _groups(two: Two) -> None:
+    globex_group(two)
+    not_member(two, "GET", "/v1/organization/groups")
+    assert two.call("GET", "/v1/organization/groups").json() == {"items": []}
+
+
+@probe("POST", "/v1/organization/groups")
+def _create_group(two: Two) -> None:
+    not_member(two, "POST", "/v1/organization/groups", {"name": "Team"})
+    assert two.call("POST", "/v1/organization/groups", {"name": "Team"}).status_code == 201  # Acme's own
+    with reading(two.world.database) as s:
+        assert s.scalars(select(GroupRow).where(GroupRow.organization_id == two.globex)).all() == []
+
+
+@probe("PATCH", "/v1/organization/groups/{group_id}")
+def _patch_group(two: Two) -> None:
+    group = globex_group(two)
+    not_member(two, "PATCH", f"/v1/organization/groups/{group}", {"name": "Mine"})
+    problem(two.call("PATCH", f"/v1/organization/groups/{group}", {"name": "Mine"}), 404, "group.not_found")
+
+
+@probe("DELETE", "/v1/organization/groups/{group_id}")
+def _delete_group(two: Two) -> None:
+    group = globex_group(two)
+    not_member(two, "DELETE", f"/v1/organization/groups/{group}")
+    problem(two.call("DELETE", f"/v1/organization/groups/{group}"), 404, "group.not_found")
+    with reading(two.world.database) as s:
+        assert s.get(GroupRow, group) is not None
+
+
+@probe("PUT", "/v1/organization/groups/{group_id}/members")
+def _set_group_members(two: Two) -> None:
+    group = globex_group(two)
+    body = {"user_ids": [str(two.alice.id)]}
+    not_member(two, "PUT", f"/v1/organization/groups/{group}/members", body)
+    problem(two.call("PUT", f"/v1/organization/groups/{group}/members", body), 404, "group.not_found")
+    mine = two.call("POST", "/v1/organization/groups", {"name": "Mine"}).json()["id"]
+    answer = problem(
+        two.call("PUT", f"/v1/organization/groups/{mine}/members", {"user_ids": [str(two.bob.id)]}),
+        422,
+        "validation_failed",
+    )
+    assert answer["errors"][0]["code"] == "member.not_found"
+
+
+def globex_invitation(two: Two) -> uuid.UUID:
+    with reading(two.world.database) as s:
+        found = s.scalar(select(InvitationRow.id).where(InvitationRow.organization_id == two.globex))
+    assert found is not None
+    return found
+
+
+@probe("GET", "/v1/organization/invitations")
+def _invitations(two: Two) -> None:
+    not_member(two, "GET", "/v1/organization/invitations")
+    assert two.call("GET", "/v1/organization/invitations").json() == {"items": []}
+
+
+@probe("POST", "/v1/organization/invitations")
+def _invite(two: Two) -> None:
+    body = {"email": "dave@x.example", "groups": [str(globex_group(two))]}
+    not_member(two, "POST", "/v1/organization/invitations", body)
+    answer = problem(two.call("POST", "/v1/organization/invitations", body), 422, "validation_failed")
+    assert answer["errors"][0]["code"] == "group.not_found"
+    with reading(two.world.database) as s:
+        assert (
+            s.scalar(select(func.count()).select_from(InvitationRow).where(InvitationRow.organization_id == two.globex))
+            == 1
+        )
+
+
+@probe("DELETE", "/v1/organization/invitations/{invitation_id}")
+def _withdraw(two: Two) -> None:
+    invitation = globex_invitation(two)
+    not_member(two, "DELETE", f"/v1/organization/invitations/{invitation}")
+    problem(two.call("DELETE", f"/v1/organization/invitations/{invitation}"), 404, "invitation.not_found")
+    assert two.world.call("POST", "/api/app/v1/invitations/inspect", {"code": two.invitation}).status_code == 200
+
+
+@probe("POST", "/v1/organization/invitations/{invitation_id}/link")
+def _link(two: Two) -> None:
+    invitation = globex_invitation(two)
+    not_member(two, "POST", f"/v1/organization/invitations/{invitation}/link")
+    problem(two.call("POST", f"/v1/organization/invitations/{invitation}/link"), 404, "invitation.not_found")
+    assert two.world.call("POST", "/api/app/v1/invitations/inspect", {"code": two.invitation}).status_code == 200
 
 
 # --- the registry ---------------------------------------------------------------------------------------------------
