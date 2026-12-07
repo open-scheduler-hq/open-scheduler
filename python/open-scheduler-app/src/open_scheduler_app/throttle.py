@@ -50,9 +50,10 @@ __all__ = [
     "on_attempt",
     "on_email",
     "on_success",
+    "sign_up_keys",
 ]
 
-KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code"]
+KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su"]
 _log: Final = logging.getLogger("open_scheduler_app.throttle")
 _HOUR: Final = timedelta(hours=1)
 _REMEMBERED: Final = timedelta(days=30)  # how long a pair's success skips the account's key
@@ -105,6 +106,11 @@ def email_keys(email_key: str) -> list[Key]:
     return [Key("mail", email_key)]
 
 
+def sign_up_keys(address: str | None) -> list[Key]:
+    """The key of an account made without an invitation (part D plan, decision 23): its address."""
+    return [Key("su", address_key(address))]
+
+
 # --- the rule ---------------------------------------------------------------------------------------------------------
 
 
@@ -139,6 +145,7 @@ RULES: Final[dict[str, Callable[[ThrottleLimits], Rule]]] = {
     "ip": lambda limits: Rule("ip", limits.address, _fixed(timedelta(minutes=15))),
     "mail": lambda limits: Rule("mail", limits.emails, None),
     "inv": lambda limits: Rule("inv", limits.invitations, None),
+    "su": lambda limits: Rule("su", limits.sign_ups, None),
 }
 
 
@@ -278,11 +285,17 @@ class Throttle:
 
     def allow_email(self, email_key: str) -> bool:
         """Count an email to this address: False past the limit (the caller answers as if it was sent)."""
+        return self._allow(email_keys(email_key)[0])
+
+    def allow_sign_up(self, address: str | None) -> bool:
+        """Count an account made from this address without an invitation: False past the limit, in a fixed window."""
+        return self._allow(sign_up_keys(address)[0])
+
+    def _allow(self, key: Key) -> bool:
         now = self._clock.now()
-        (key,) = email_keys(email_key)
         with writing(self._database) as s:
             row = self._locked(s, [key], now)[key.hashed]
-            state, allowed = on_email(_state(row), self._rules["mail"], now)
+            state, allowed = on_email(_state(row), self._rules[key.kind], now)
             _store(row, state)
         return allowed
 

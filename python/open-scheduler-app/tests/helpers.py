@@ -70,6 +70,7 @@ def raw_session(database: Database, clock: FakeClock, user: UserRow) -> uuid.UUI
                 created_at=clock.now(),
                 last_seen_at=clock.now(),
                 ends_at=clock.now() + timedelta(days=30),
+                reauthenticated_at=clock.now(),
             )
         )
     return row_id

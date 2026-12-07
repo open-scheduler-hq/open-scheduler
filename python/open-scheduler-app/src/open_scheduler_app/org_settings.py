@@ -1,0 +1,74 @@
+"""An organization's settings (M7 spec §6.4; part D plan, decision 13), kept as JSON in `osa_organization.settings`.
+An odd stored value reads as its default, so a hand-edited row never breaks a request."""
+
+import uuid
+from dataclasses import dataclass
+from typing import Final, Literal, cast
+
+from .storage import OrganizationRow
+
+__all__ = [
+    "MAX_INVITATION_DAYS",
+    "MAX_TOKEN_DAYS",
+    "OrganizationSettings",
+    "Require2fa",
+    "organization_settings",
+    "store_settings",
+]
+
+Require2fa = Literal["off", "admins", "everyone"]
+REQUIRE_2FA: Final[tuple[Require2fa, ...]] = ("off", "admins", "everyone")
+MAX_INVITATION_DAYS: Final = 30
+MAX_TOKEN_DAYS: Final = 3650
+
+
+@dataclass(frozen=True)
+class OrganizationSettings:
+    require_2fa: Require2fa = "off"
+    default_groups: tuple[uuid.UUID, ...] = ()
+    invitation_days: int = 7
+    token_max_days: int | None = None
+
+
+def _days(value: object, most: int) -> int | None:
+    """A whole number of days from 1 to `most`, else None (`True` isn't one)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= most else None
+
+
+def _groups(value: object) -> tuple[uuid.UUID, ...] | None:
+    if not isinstance(value, list):
+        return None
+    found: list[uuid.UUID] = []
+    for item in cast("list[object]", value):
+        if not isinstance(item, str):
+            return None
+        try:
+            found.append(uuid.UUID(item))
+        except ValueError:
+            return None
+    return tuple(found)
+
+
+def organization_settings(row: OrganizationRow) -> OrganizationSettings:
+    stored: object = row.settings
+    value = cast("dict[str, object]", stored) if isinstance(stored, dict) else {}
+    defaults = OrganizationSettings()
+    require = value.get("require_2fa")
+    groups = _groups(value.get("default_groups"))
+    invitation_days = _days(value.get("invitation_days"), MAX_INVITATION_DAYS)
+    token_days = _days(value.get("token_max_days"), MAX_TOKEN_DAYS)
+    return OrganizationSettings(
+        require_2fa=require if require in REQUIRE_2FA else defaults.require_2fa,
+        default_groups=groups if groups is not None else defaults.default_groups,
+        invitation_days=invitation_days if invitation_days is not None else defaults.invitation_days,
+        token_max_days=token_days,
+    )
+
+
+def store_settings(row: OrganizationRow, settings: OrganizationSettings) -> None:
+    row.settings = {
+        "require_2fa": settings.require_2fa,
+        "default_groups": [str(group) for group in settings.default_groups],
+        "invitation_days": settings.invitation_days,
+        "token_max_days": settings.token_max_days,
+    }

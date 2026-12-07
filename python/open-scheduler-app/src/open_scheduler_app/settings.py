@@ -35,6 +35,7 @@ _THROTTLES: Final = {
     "THROTTLE_ADDRESS": "address",
     "THROTTLE_EMAILS": "emails",
     "THROTTLE_INVITATIONS": "invitations",
+    "THROTTLE_SIGN_UPS": "sign_ups",
 }
 _NAMES: Final = ("DATA_DIR", *_SECRETS, "SESSION_IDLE", "SESSION_MAX", *_THROTTLES)
 APP_NAMES: Final = frozenset({PREFIX + name for name in _NAMES} | {f"{PREFIX}{name}_FILE" for name in _SECRETS})
@@ -88,6 +89,7 @@ class ThrottleLimits:
     address: Limit = Limit(100, timedelta(minutes=15))
     emails: Limit = Limit(3, timedelta(hours=1))
     invitations: Limit = Limit(100, timedelta(hours=1))
+    sign_ups: Limit = Limit(20, timedelta(hours=1))  # accounts made without an invitation, per address (part D)
 
 
 @dataclass(frozen=True)

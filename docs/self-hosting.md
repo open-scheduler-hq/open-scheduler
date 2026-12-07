@@ -66,7 +66,8 @@ probably meant.
 | `OPEN_SCHEDULER_THROTTLE_ACCOUNT` | `50/1h` | wrong passwords for one account from any address |
 | `OPEN_SCHEDULER_THROTTLE_ADDRESS` | `100/15m` | failed sign-ins from one address, for any accounts |
 | `OPEN_SCHEDULER_THROTTLE_EMAILS` | `3/1h` | emails to one address (verification, reset) |
-| `OPEN_SCHEDULER_THROTTLE_INVITATIONS` | `100/1h` | invitations an organization sends (used from part D) |
+| `OPEN_SCHEDULER_THROTTLE_INVITATIONS` | `100/1h` | invitations an organization sends |
+| `OPEN_SCHEDULER_THROTTLE_SIGN_UPS` | `20/1h` | accounts made from one address without an invitation |
 
 The app refuses `OPEN_SCHEDULER_ROOT_PATH`, `OPEN_SCHEDULER_SERVE_OPENAPI` and `OPEN_SCHEDULER_CORS_HEADERS`, which
 only the bare engine uses, and the engine's token settings, such as `OPEN_SCHEDULER_JWT_ISSUER`: the app signs people

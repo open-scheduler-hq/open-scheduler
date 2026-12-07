@@ -6,7 +6,20 @@ import uuid
 from datetime import datetime
 from typing import Any, Final
 
-from sqlalchemy import Boolean, ForeignKey, Integer, MetaData, String, UniqueConstraint, Uuid
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    false,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from open_scheduler.ids import uuid7
@@ -14,6 +27,7 @@ from open_scheduler.storage import JSONType, UTCDateTime
 
 __all__ = [
     "SEED_SETTINGS",
+    "ApiTokenRow",
     "Base",
     "GroupMemberRow",
     "GroupRow",
@@ -21,6 +35,7 @@ __all__ = [
     "MembershipRow",
     "OneTimeCodeRow",
     "OrganizationRow",
+    "RecoveryCodeRow",
     "SessionRow",
     "SettingRow",
     "ThrottleRow",
@@ -67,6 +82,25 @@ class UserRow(Base):
     disabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     password_changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    # The second factor (part D): the secret sealed with the secret key; with `totp_enabled_at` null it's a pending
+    # one, being set up. `totp_last_step` is the last step a code was accepted for (no replay).
+    totp_secret: Mapped[str | None] = mapped_column(Text)
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    last_sign_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_sign_in_how: Mapped[str | None] = mapped_column(String(32))
+
+
+class RecoveryCodeRow(Base):
+    """One of a user's recovery codes (part D), as its SHA-256 hash; each works once."""
+
+    __tablename__ = "osa_recovery_code"
+    __table_args__ = (UniqueConstraint("user_id", "code_hash"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("osa_user.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(HASH))
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class OrganizationRow(Base):
@@ -77,6 +111,8 @@ class OrganizationRow(Base):
     id: Mapped[uuid.UUID] = _id()
     name: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    settings: Mapped[Any] = mapped_column(JSONType, default=dict, server_default=text("'{}'"))  # part D's settings
+    auto_join_domains: Mapped[Any] = mapped_column(JSONType, default=list, server_default=text("'[]'"))
 
 
 class MembershipRow(Base):
@@ -135,6 +171,7 @@ class SessionRow(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)  # the absolute end; the idle end is last_seen_at's
+    reauthenticated_at: Mapped[datetime] = mapped_column(UTCDateTime)  # when the user last proved it's them
 
     def __repr__(self) -> str:
         return f"SessionRow(id={self.id}, user_id={self.user_id})"
@@ -157,6 +194,7 @@ class OneTimeCodeRow(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))  # slots taken (part D)
 
     def __repr__(self) -> str:
         return f"OneTimeCodeRow(id={self.id}, kind={self.kind!r})"
@@ -178,6 +216,37 @@ class InvitationRow(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)
     accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    owner: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # an instance admin's (part D)
+
+
+class ApiTokenRow(Base):
+    """An API token (part D): its SHA-256 hash and a hint, the 8 characters after `osat_`. It belongs to one
+    membership: removing the member deletes it."""
+
+    __tablename__ = "osa_api_token"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            ["osa_membership.organization_id", "osa_membership.user_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("osa_user.id", ondelete="CASCADE"), index=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("osa_organization.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    token_hash: Mapped[str] = mapped_column(String(HASH), unique=True)
+    hint: Mapped[str] = mapped_column(String(8))
+    read_only: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    ends_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    def __repr__(self) -> str:
+        return f"ApiTokenRow(id={self.id}, user_id={self.user_id})"
 
 
 class ThrottleRow(Base):

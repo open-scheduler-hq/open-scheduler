@@ -189,3 +189,10 @@ def test_no_secret_is_shown(tmp_path: Path) -> None:
     for secret in ("the-secret-key-", "ABCDEFGHJKMNPQRS", "ABCD-EFGH", "dbpassword"):
         assert secret not in shown
     assert str(settings.data_dir) in shown
+
+
+def test_the_sign_up_limit_is_read(tmp_path: Path) -> None:
+    settings, _ = read_app_settings(env(tmp_path))
+    assert settings.throttle.sign_ups == Limit(20, timedelta(hours=1))
+    settings, _ = read_app_settings(env(tmp_path, THROTTLE_SIGN_UPS="5/10m"))
+    assert settings.throttle.sign_ups == Limit(5, timedelta(minutes=10))

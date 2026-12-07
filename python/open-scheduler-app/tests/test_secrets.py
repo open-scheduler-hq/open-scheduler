@@ -241,3 +241,7 @@ def test_rotating_stops_and_changes_nothing_on_a_value_of_an_unknown_key(
         rotate_secrets(database, SecretBox(NEW, OLD))
     assert values(database) == before
     assert stored(database) == old.fingerprint
+
+
+def test_totp_secrets_are_sealed_columns() -> None:
+    assert EncryptedColumn("osa_user", "totp_secret") in ENCRYPTED

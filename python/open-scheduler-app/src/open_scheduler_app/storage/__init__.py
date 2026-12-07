@@ -12,6 +12,7 @@ from open_scheduler.storage import Database
 from .history import APP_HISTORY, VERSION_TABLE, schema_diff
 from .models import (
     SEED_SETTINGS,
+    ApiTokenRow,
     Base,
     GroupMemberRow,
     GroupRow,
@@ -19,6 +20,7 @@ from .models import (
     MembershipRow,
     OneTimeCodeRow,
     OrganizationRow,
+    RecoveryCodeRow,
     SessionRow,
     SettingRow,
     ThrottleRow,
@@ -29,6 +31,7 @@ __all__ = [
     "APP_HISTORY",
     "SEED_SETTINGS",
     "VERSION_TABLE",
+    "ApiTokenRow",
     "Base",
     "GroupMemberRow",
     "GroupRow",
@@ -36,6 +39,7 @@ __all__ = [
     "MembershipRow",
     "OneTimeCodeRow",
     "OrganizationRow",
+    "RecoveryCodeRow",
     "SessionRow",
     "SettingRow",
     "ThrottleRow",

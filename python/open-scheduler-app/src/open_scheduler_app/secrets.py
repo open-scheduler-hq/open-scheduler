@@ -58,8 +58,8 @@ class EncryptedColumn:
     column: str
 
 
-# Every encrypted column, which `rotate-secrets` re-seals. Part C seals none yet; parts D and E append theirs.
-ENCRYPTED: list[EncryptedColumn] = []
+# Every encrypted column, which `rotate-secrets` re-seals: part D's TOTP secrets; part E appends its own.
+ENCRYPTED: list[EncryptedColumn] = [EncryptedColumn("osa_user", "totp_secret")]
 
 
 def _derive(key: bytes, info: bytes, length: int) -> bytes:

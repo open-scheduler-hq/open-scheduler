@@ -17,6 +17,8 @@ dependencies = [
     "argon2-cffi>=23.1",
     # AES-GCM and HKDF for the secrets the app keeps (spec §5.7). Apache-2.0 or BSD; also what PyJWT's crypto uses.
     "cryptography>=44",
+    # QR codes as SVG for setting up a second factor (spec §5.3, part D). BSD-3-Clause.
+    "segno>=1.6",
 ]
 
 # `open-scheduler app …` and `open-scheduler admin …`, through the library's command-line extension point (M7 spec §3.3).

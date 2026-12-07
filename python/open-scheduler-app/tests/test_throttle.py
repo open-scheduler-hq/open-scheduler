@@ -232,7 +232,11 @@ def test_a_right_guess_takes_back_the_block_it_set_and_no_other(
         between, _ = on_attempt(counted, rule, now + timedelta(seconds=other))  # someone else's wrong guess
     after = on_success(between, rule, now + timedelta(seconds=took), attempted_at=now)
     assert after.failures == max(0, between.failures - 1)
-    if between.blocked_until != counted.blocked_until:
+    if after.failures < rule.limit.count:
+        # Below the limit once the right guess is taken back: no block, not even one the other guess set (it was
+        # counted after the right one, so without it, it wouldn't have reached the limit). Part D found this case.
+        assert after.blocked_until is None
+    elif between.blocked_until != counted.blocked_until:
         assert after.blocked_until == between.blocked_until  # the other guess's block stays
     else:
         assert after.blocked_until is None or after.blocked_until <= now
@@ -251,3 +255,13 @@ def test_a_right_sign_in_on_a_busy_address_doesnt_block_the_next_person(database
     gate.succeeded(bob, attempted_at)
     clock.advance(timedelta(seconds=5))
     assert gate.attempt(account_keys("carol@x.example", "203.0.113.9")) is None
+
+
+def test_twenty_sign_ups_an_hour_from_an_address(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    assert all(gate.allow_sign_up("203.0.113.5") for _ in range(20))
+    assert not gate.allow_sign_up("203.0.113.5")
+    assert not gate.allow_sign_up("203.0.113.5")  # a fixed window: no longer the more one tries
+    assert gate.allow_sign_up("203.0.113.6")
+    clock.advance(timedelta(hours=1))
+    assert gate.allow_sign_up("203.0.113.5")

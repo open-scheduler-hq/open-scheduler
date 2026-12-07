@@ -108,10 +108,12 @@ def create_user(
     password: NewPassword | None,
     instance_admin: bool = False,
     email_verified: bool = False,
+    user_id: uuid.UUID | None = None,
     clock: Clock,
 ) -> UserRow:
     """A new account, with a password `new_password` made before the transaction; 409 `email.taken` when the email
-    has one, also when another request made it at the same time (PostgreSQL's unique key then refuses the insert)."""
+    has one, also when another request made it at the same time (PostgreSQL's unique key then refuses the insert).
+    `user_id`, when the caller needed the id before (an owner invitation's `bootstrap_owner`), else a new one."""
     address = check_email(email)
     display_name = check_name(name)
     if password is not None and password.email_key != email_key(address):
@@ -120,7 +122,7 @@ def create_user(
         raise AppError(409, "email.taken")
     now = clock.now()
     user = UserRow(
-        id=uuid.uuid4(),
+        id=user_id or uuid.uuid4(),
         email=address,
         email_key=email_key(address),
         email_verified_at=now if email_verified else None,

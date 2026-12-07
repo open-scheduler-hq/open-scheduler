@@ -99,6 +99,7 @@ def start_session(
         created_at=now,
         last_seen_at=now,
         ends_at=now + settings.session_max,
+        reauthenticated_at=now,
     )
     s.add(row)
     s.flush()

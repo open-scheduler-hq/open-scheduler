@@ -325,3 +325,10 @@ def test_people_are_the_organizations_members_only(database: Database, clock: Fa
     with pytest.raises(AppError) as raised, reading(database) as s:
         people(s, acme.id, q=None, cursor="not-a-cursor", limit=50)
     assert (raised.value.status, raised.value.code) == (422, "cursor.invalid")
+
+
+def test_a_new_account_may_be_given_its_id(database: Database, clock: FakeClock) -> None:
+    wanted = uuid.uuid4()
+    with writing(database) as s:
+        user = create_user(s, email="ida@x.example", name="Ida", password=None, user_id=wanted, clock=clock)
+    assert user.id == wanted
