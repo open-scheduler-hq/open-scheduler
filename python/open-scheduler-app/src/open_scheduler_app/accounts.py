@@ -4,25 +4,33 @@ passwords set, changed and reset, and email addresses verified."""
 import re
 import unicodedata
 import uuid
+from dataclasses import dataclass
 from typing import Final
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from open_scheduler.storage import Database
 
 from . import codes
 from .clock import Clock
 from .errors import AppError, field_error
 from .passwords import MAX_LENGTH, MIN_LENGTH, hash_password, normalized, verify_password
 from .sessions import end_sessions
-from .storage import UserRow
+from .storage import UserRow, reading
 
 __all__ = [
+    "NewPassword",
     "change_password",
     "check_email",
     "check_name",
     "check_new_password",
     "create_user",
     "email_key",
+    "new_password",
+    "prepare_change",
+    "prepare_reset",
     "reset_password",
     "set_password",
     "user_by_email",
@@ -40,9 +48,10 @@ def email_key(email: str) -> str:
 
 
 def check_email(email: str) -> str:
-    """The address, trimmed; 422 `email.invalid` when it isn't one."""
+    """The address, trimmed; 422 `email.invalid` when it isn't one, or when it or its key is longer than the column
+    (casefolding lengthens some: `ß` becomes `ss`)."""
     trimmed = email.strip()
-    if len(trimmed) > _MAX_EMAIL or not _EMAIL.fullmatch(trimmed):
+    if max(len(trimmed), len(email_key(trimmed))) > _MAX_EMAIL or not _EMAIL.fullmatch(trimmed):
         raise field_error("email.invalid", "email")
     return trimmed
 
@@ -66,6 +75,27 @@ def check_new_password(password: str, email: str) -> None:
         raise field_error("password.is_email", "password")
 
 
+@dataclass(frozen=True, repr=False)
+class NewPassword:
+    """A new password, its rules checked and its hash made before any transaction opens (review I3): hashing takes
+    a tenth of a second and may wait for one of the slots, and SQLite has one writer. `email_key` is the email its
+    rules were checked against; `replaces`, the hash the current password was verified against."""
+
+    hash: str
+    email_key: str
+    replaces: str | None = None
+
+    def __repr__(self) -> str:
+        return "NewPassword(...)"
+
+
+def new_password(password: str, email: str, *, replaces: str | None = None) -> NewPassword:
+    """A new password for the account with `email`: its rules checked (422), its hash made. Call it with no
+    transaction open."""
+    check_new_password(password, email)
+    return NewPassword(hash=hash_password(password), email_key=email_key(email), replaces=replaces)
+
+
 def user_by_email(s: Session, email: str) -> UserRow | None:
     return s.scalar(select(UserRow).where(UserRow.email_key == email_key(email)))
 
@@ -75,16 +105,17 @@ def create_user(
     *,
     email: str,
     name: str,
-    password: str | None,
+    password: NewPassword | None,
     instance_admin: bool = False,
     email_verified: bool = False,
     clock: Clock,
 ) -> UserRow:
-    """A new account; 409 `email.taken` when the email has one."""
+    """A new account, with a password `new_password` made before the transaction; 409 `email.taken` when the email
+    has one, also when another request made it at the same time (PostgreSQL's unique key then refuses the insert)."""
     address = check_email(email)
     display_name = check_name(name)
-    if password is not None:
-        check_new_password(password, address)
+    if password is not None and password.email_key != email_key(address):
+        raise ValueError("the new password's rules were checked against another email")
     if user_by_email(s, address) is not None:
         raise AppError(409, "email.taken")
     now = clock.now()
@@ -94,55 +125,75 @@ def create_user(
         email_key=email_key(address),
         email_verified_at=now if email_verified else None,
         display_name=display_name,
-        password_hash=hash_password(password) if password is not None else None,
+        password_hash=password.hash if password is not None else None,
         password_changed_at=now if password is not None else None,
         instance_admin=instance_admin,
         created_at=now,
     )
     s.add(user)
-    s.flush()
+    try:
+        s.flush()
+    except IntegrityError:
+        raise AppError(409, "email.taken") from None
     return user
 
 
-def _store_password(s: Session, user: UserRow, new: str, clock: Clock) -> None:
-    check_new_password(new, user.email)
-    user.password_hash = hash_password(new)
+def _store_password(s: Session, user: UserRow, new: NewPassword, clock: Clock) -> None:
+    user.password_hash = new.hash
     user.password_changed_at = clock.now()
     codes.invalidate(s, user.id, "reset_password", clock=clock)
     s.flush()
 
 
-def change_password(
-    s: Session, user: UserRow, current: str, new: str, *, keep_session_id: uuid.UUID | None, clock: Clock
-) -> None:
-    """The user's new password, given the current one (403 `password.wrong`); ends their other sessions and makes
-    their reset codes unusable."""
-    stored = s.get(UserRow, user.id)
+def prepare_change(database: Database, user_id: uuid.UUID, current: str, new: str) -> NewPassword:
+    """The user's new password, once the current one is verified (403 `password.wrong`), with no transaction open."""
+    with reading(database) as s:
+        stored = s.get(UserRow, user_id)
     if stored is None or not verify_password(stored.password_hash, current)[0]:
+        raise AppError(403, "password.wrong")
+    return new_password(new, stored.email, replaces=stored.password_hash)
+
+
+def change_password(
+    s: Session, user_id: uuid.UUID, new: NewPassword, *, keep_session_id: uuid.UUID | None, clock: Clock
+) -> None:
+    """Store a password `prepare_change` made: ends the user's other sessions and makes their reset codes unusable.
+    403 `password.wrong` when the password, or the email, changed since it was verified."""
+    stored = s.get(UserRow, user_id)
+    if stored is None or stored.password_hash != new.replaces or stored.email_key != new.email_key:
         raise AppError(403, "password.wrong")
     _store_password(s, stored, new, clock)
     end_sessions(s, stored.id, except_id=keep_session_id)
 
 
-def set_password(s: Session, user: UserRow, new: str, *, clock: Clock) -> None:
+def set_password(s: Session, user: UserRow, new: NewPassword, *, clock: Clock) -> None:
     """The user's new password, without the current one (a reset): ends every session and reset code. (Part D:
     revokes the API tokens too.)"""
     stored = s.get(UserRow, user.id)
-    if stored is None:
+    if stored is None or stored.email_key != new.email_key:
         raise AppError(400, "code.invalid")
     _store_password(s, stored, new, clock)
     end_sessions(s, stored.id)
 
 
-def reset_password(s: Session, code: str, new: str, *, clock: Clock) -> UserRow:
-    """Set a password by a reset code; 400 `code.invalid` for a code that isn't, or a disabled account's. The
-    password's rules are checked before the code is used, so a too-short password doesn't spend it."""
-    found = codes.find(s, "reset_password", code, clock=clock)
-    user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
+def prepare_reset(database: Database, code: str, new: str, *, clock: Clock) -> NewPassword:
+    """The new password for a reset code's account, with no transaction open: 400 `code.invalid` for a code that
+    isn't, or a disabled account's. Its rules are checked before the code is used, so a too-short password doesn't
+    spend it."""
+    with reading(database) as s:
+        found = codes.find(s, "reset_password", code, clock=clock)
+        user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
     if user is None or user.disabled_at is not None:
         raise AppError(400, "code.invalid")
-    check_new_password(new, user.email)
-    if codes.consume(s, "reset_password", code, clock=clock) is None:
+    return new_password(new, user.email)
+
+
+def reset_password(s: Session, code: str, new: NewPassword, *, clock: Clock) -> UserRow:
+    """Use a reset code and store the password `prepare_reset` made for it; 400 `code.invalid` for a code that isn't
+    (used meanwhile, or the account disabled)."""
+    used = codes.consume(s, "reset_password", code, clock=clock)
+    user = s.get(UserRow, used.user_id) if used is not None and used.user_id is not None else None
+    if user is None or user.disabled_at is not None:
         raise AppError(400, "code.invalid")
     set_password(s, user, new, clock=clock)
     return user

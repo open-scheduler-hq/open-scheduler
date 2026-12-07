@@ -57,6 +57,7 @@ _log: Final = logging.getLogger("open_scheduler_app.throttle")
 _HOUR: Final = timedelta(hours=1)
 _REMEMBERED: Final = timedelta(days=30)  # how long a pair's success skips the account's key
 _UNKNOWN: Final = "unknown"
+_SAME_INSTANT: Final = timedelta(milliseconds=1)  # what a stored time may lose
 
 
 # --- keys -------------------------------------------------------------------------------------------------------------
@@ -166,13 +167,21 @@ def on_attempt(state: State | None, rule: Rule, now: datetime) -> tuple[State, t
     return replace(current, failures=failures, blocked_until=blocked), None
 
 
-def on_success(state: State, rule: Rule, now: datetime) -> State:
-    """The guess was right: a pair (or a code's key) starts over and remembers the success; an account's or an
-    address's count takes back the guess, and a block it set in advance."""
+def on_success(state: State, rule: Rule, now: datetime, *, attempted_at: datetime) -> State:
+    """The guess counted at `attempted_at` was right: a pair (or a code's key) starts over and remembers the success;
+    an account's or an address's count takes back the guess, and the block it set in advance, if no wrong guess has
+    set a later one since: that block then ends where the guess began, which keeps the count from starting over
+    sooner than it would have (review I2)."""
     if rule.kind in ("aa", "code"):
         return State(window_start=now, failures=0, blocked_until=None, succeeded_at=now)
     failures = max(0, state.failures - 1)
-    blocked = state.blocked_until if failures >= rule.limit.count else None
+    blocked = state.blocked_until
+    if failures < rule.limit.count:
+        blocked = None
+    elif blocked is not None and rule.block is not None:
+        own = attempted_at + rule.block(state.failures, rule.limit.count)
+        if abs(blocked - own) <= _SAME_INSTANT:
+            blocked = attempted_at
     return replace(state, failures=failures, blocked_until=blocked)
 
 
@@ -232,7 +241,9 @@ class Throttle:
 
     def attempt(self, keys: Sequence[Key]) -> timedelta | None:
         """Count a guess before checking it: None to go ahead, or the longest wait among the keys (nothing counted)."""
-        now = self._clock.now()
+        return self._attempt(keys, self._clock.now())
+
+    def _attempt(self, keys: Sequence[Key], now: datetime) -> timedelta | None:
         with writing(self._database) as s:
             rows = self._locked(s, keys, now)
             counted = self._counted(keys, rows, now)
@@ -246,21 +257,24 @@ class Throttle:
                 _store(rows[key.hashed], state)
         return None
 
-    def check(self, keys: Sequence[Key]) -> None:
-        """`attempt`, refusing with 429 `throttle.wait` and `Retry-After` while a key waits."""
-        wait = self.attempt(keys)
+    def check(self, keys: Sequence[Key]) -> datetime:
+        """`attempt`, refusing with 429 `throttle.wait` and `Retry-After` while a key waits; the time the guess was
+        counted at, for `succeeded`."""
+        attempted_at = self._clock.now()
+        wait = self._attempt(keys, attempted_at)
         if wait is not None:
             seconds = max(1, math.ceil(wait.total_seconds()))
             raise AppError(429, "throttle.wait", params={"seconds": seconds}, headers={"Retry-After": str(seconds)})
+        return attempted_at
 
-    def succeeded(self, keys: Sequence[Key]) -> None:
-        """The guess `attempt` let through was right: take it back."""
+    def succeeded(self, keys: Sequence[Key], attempted_at: datetime) -> None:
+        """The guess counted at `attempted_at` was right: take it back."""
         now = self._clock.now()
         with writing(self._database) as s:
             rows = self._locked(s, keys, now)
             for key in self._counted(keys, rows, now):
                 row = rows[key.hashed]
-                _store(row, on_success(_state(row), self._rules[key.kind], now))
+                _store(row, on_success(_state(row), self._rules[key.kind], now, attempted_at=attempted_at))
 
     def allow_email(self, email_key: str) -> bool:
         """Count an email to this address: False past the limit (the caller answers as if it was sent)."""

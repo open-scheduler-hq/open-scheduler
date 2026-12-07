@@ -29,7 +29,6 @@ from open_scheduler.api import scheduler_of
 from open_scheduler.api.plugin_routes import PublicRoute
 from open_scheduler.api.problems import problem_response
 from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware
-from open_scheduler.storage import Database
 
 from .api import create_app_api
 from .clock import SYSTEM_CLOCK, Clock
@@ -40,7 +39,7 @@ from .outbox import LoggingOutbox, Outbox
 from .settings import AppSettings
 from .start import ensure_started, finish_start, load_plugins, migrate_app, migrations
 from .state import STATE_KEY, AppState, app_state
-from .storage import APP_HISTORY
+from .storage import APP_HISTORY, open_database
 from .throttle import Throttle
 from .web import Identify, SecurityHeaders
 
@@ -100,7 +99,7 @@ def create_app(
     clock = clock or SYSTEM_CLOCK
     engine = settings.engine
     given = [*plugins, *load_plugins(settings)]
-    database = Database(engine.database_url)
+    database = open_database(engine.database_url)
     try:
         api = create_library_app(
             database,

@@ -4,6 +4,7 @@ helpers that make users and sign them in through the routes."""
 
 import json
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from sqlalchemy import Engine, event
 from starlette.testclient import TestClient
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -86,19 +88,39 @@ def addressed(app: ASGIApp, secrets: Secrets | None = None) -> ASGIApp:
 
 
 class CountingHasher:
-    """The test's fast hasher, counting what it's asked."""
+    """The test's fast hasher, counting what it's asked, and noting each call made while its thread held one of the
+    watched engine's connections: a password is hashed or verified with no transaction open, so SQLite's one write
+    lock isn't held through argon2's work and the wait for a slot (review I3)."""
 
     def __init__(self, hasher: passwords.Hasher) -> None:
         self.hasher = hasher
         self.hashed = 0
         self.verified = 0
+        self.in_transaction: list[str] = []
+        self._held = threading.local()
+
+    def watch(self, engine: Engine) -> None:
+        def checkout(*_: object) -> None:
+            self._held.count = getattr(self._held, "count", 0) + 1
+
+        def checkin(*_: object) -> None:
+            self._held.count = getattr(self._held, "count", 0) - 1
+
+        event.listen(engine, "checkout", checkout)
+        event.listen(engine, "checkin", checkin)
+
+    def _note(self, what: str) -> None:
+        if getattr(self._held, "count", 0) > 0:
+            self.in_transaction.append(what)
 
     def hash(self, password: str) -> str:
         self.hashed += 1
+        self._note("hash")
         return self.hasher.hash(password)
 
     def verify(self, hash: str, password: str) -> bool:
         self.verified += 1
+        self._note("verify")
         return self.hasher.verify(hash, password)
 
     def check_needs_rehash(self, hash: str) -> bool:
@@ -186,8 +208,10 @@ def world(
     outbox = RecordingOutbox(on_code=secrets.secret)
     app = create_app(settings, clock=clock, outbox=outbox)
     state = app_state(app)
+    hasher.watch(state.database.engine)
     with TestClient(addressed(app, secrets), base_url=LOCAL, headers={"Origin": LOCAL}) as client:
         yield World(client, database, clock, state, outbox, hasher, secrets)
+    assert hasher.in_transaction == [], "a password was hashed or verified inside a transaction"
 
 
 def problem(response: Any, status: int, code: str) -> dict[str, Any]:

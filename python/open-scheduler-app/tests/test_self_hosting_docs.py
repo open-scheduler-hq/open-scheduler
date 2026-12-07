@@ -43,3 +43,12 @@ def test_every_command_on_the_page_is_registered() -> None:
     given = set(COMMAND.findall(PAGE.read_text(encoding="utf-8")))
     assert given and given <= registered, given - registered
     assert registered <= given, registered - given  # and the page shows them all
+
+
+def test_the_proxy_must_set_the_forwarded_header_itself() -> None:
+    """Review M12: a proxy that passes on a client's own `X-Forwarded-For` lets the client choose its address, and
+    with it the throttling keys its guesses count against. The page says to set the header in the proxy."""
+    page = PAGE.read_text(encoding="utf-8")
+    section = page.split("## Throttling", 1)[1].split("\n## ", 1)[0]
+    assert "proxy_set_header X-Forwarded-For $remote_addr" in section
+    assert all(len(line) <= 120 for line in section.splitlines())

@@ -49,13 +49,17 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object
 
 
 class Database:
-    """Our handle on a database. Pass a URL (we create and own the engine) or the host's engine (left untouched)."""
+    """Our handle on a database. Pass a URL (we create and own the engine) or the host's engine (left untouched).
+    `hide_parameters` (for an engine we create) keeps the values a failed statement was given out of its error's text
+    and the engine's log, for a host that stores secrets' hashes."""
 
-    def __init__(self, url_or_engine: str | URL | Engine) -> None:
+    def __init__(self, url_or_engine: str | URL | Engine, *, hide_parameters: bool = False) -> None:
         if isinstance(url_or_engine, Engine):
+            if hide_parameters:
+                raise ValueError("hide_parameters is for an engine Database creates: pass it to your create_engine")
             self.engine = url_or_engine
         else:
-            self.engine = create_engine(url_or_engine)
+            self.engine = create_engine(url_or_engine, hide_parameters=hide_parameters)
             if self.engine.dialect.name == "sqlite":
                 # Our own engine: turn on foreign keys, which back the tenant guard (spec §2.1).
                 event.listen(self.engine, "connect", _enable_sqlite_foreign_keys)

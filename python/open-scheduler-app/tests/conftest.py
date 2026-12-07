@@ -165,6 +165,22 @@ class Secrets:
             and any(value in line for value in self.values)
         ]
 
+    def leaks_in(self, records: list[logging.LogRecord]) -> list[str]:
+        """The log records that hold a recorded secret, in their message, exception or stack (a failed statement's
+        values would be in its exception's text: review I4)."""
+        formatter = logging.Formatter()
+        texts = []
+        for record in records:
+            parts = [record.getMessage()]
+            if record.exc_info:
+                parts.append(formatter.formatException(record.exc_info))
+            elif record.exc_text:
+                parts.append(record.exc_text)
+            if record.stack_info:
+                parts.append(formatter.formatStack(record.stack_info))
+            texts.append("\n".join(parts))
+        return self.leaks(texts)
+
 
 @pytest.fixture(autouse=True)
 def secrets(caplog: pytest.LogCaptureFixture) -> Iterator[Secrets]:
@@ -173,5 +189,5 @@ def secrets(caplog: pytest.LogCaptureFixture) -> Iterator[Secrets]:
     yield recorded
     # Every phase's records: in a fixture's teardown, `caplog.records` holds only the teardown's.
     records = [record for phase in ("setup", "call", "teardown") for record in caplog.get_records(phase)]
-    leaked = recorded.leaks([record.getMessage() for record in records])
+    leaked = recorded.leaks_in(records)
     assert not leaked, f"a secret reached the log: {leaked}"

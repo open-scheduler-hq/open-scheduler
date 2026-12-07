@@ -2,15 +2,16 @@
 counted by the throttle before it's checked, in a write of its own (decision 9); a password is verified outside any
 transaction; emails go out only once the request's write committed."""
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from .. import invitations
 from ..accounts import (
     check_email,
     check_name,
-    check_new_password,
     create_user,
     email_key,
+    new_password,
+    prepare_reset,
     reset_password,
     user_by_email,
     verify_email,
@@ -20,9 +21,10 @@ from ..errors import AppError
 from ..instance import instance, setup_step
 from ..organizations import memberships
 from ..outbox import OutgoingEmail, outgoing
-from ..passwords import hash_password, verify_password
+from ..passwords import verify_password
 from ..sessions import signed_in, start_session
 from ..setup import run_setup
+from ..state import AppState
 from ..storage import OrganizationRow, UserRow, reading, writing
 from ..throttle import account_keys, code_keys
 from .deps import CallerDep, State, cookie_of, throttled
@@ -103,14 +105,14 @@ def login(body: LoginIn, request: Request, response: Response, state: State, cal
     """Sign in with an email and a password. An unknown email, a wrong password and a disabled account answer alike
     (401 `auth.invalid`), after the same work; guesses past the limits wait (429 `throttle.wait`)."""
     keys = account_keys(email_key(body.email), caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
     with reading(state.database) as s:
         user = user_by_email(s, body.email)
     usable = user is not None and user.disabled_at is None
     ok, rehash = verify_password(user.password_hash if user is not None and usable else None, body.password)
     if not ok or user is None:
         raise AppError(401, "auth.invalid")
-    state.throttle.succeeded(keys)
+    state.throttle.succeeded(keys, attempted_at)
     with writing(state.database) as s:
         if rehash is not None:
             stored = s.get(UserRow, user.id)
@@ -150,7 +152,7 @@ def sign_up(
             raise AppError(403, "sign_up.closed")
     address = check_email(body.email)
     check_name(body.name)
-    check_new_password(body.password, address)
+    password = new_password(body.password, address)  # the hash every answer waits for, made outside a transaction
     public_url = state.settings.public_url
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
@@ -159,7 +161,7 @@ def sign_up(
             allowed = state.throttle.allow_email(email_key(address))
             try:
                 with writing(state.database) as s:
-                    user = create_user(s, email=address, name=body.name, password=body.password, clock=state.clock)
+                    user = create_user(s, email=address, name=body.name, password=password, clock=state.clock)
                     code = issue(
                         s,
                         "verify_email",
@@ -176,9 +178,7 @@ def sign_up(
                     values = {"link": link(public_url, "verify-email", code)}
                     mail.queue(OutgoingEmail("verify_email", user.email, values, user.locale))
                 return CheckEmailOut()
-            hash_password(body.password)
         else:
-            hash_password(body.password)  # the work a new account's hash takes, so the answers take alike
             if existing.disabled_at is None and state.throttle.allow_email(existing.email_key):
                 values = {"link": f"{public_url}/sign-in"}
                 mail.queue(OutgoingEmail("sign_up_existing", existing.email, values, existing.locale))
@@ -189,19 +189,19 @@ def _sign_up_invited(
     body: SignUpIn, code: str, request: Request, response: Response, state: State, caller: CallerDep
 ) -> SignedInOut:
     keys = code_keys("invitation", caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
     with reading(state.database) as s:
         invitation = invitations.inspect(s, code, clock=state.clock)
     if invitation is None:
         raise AppError(400, "invitation.invalid")
-    state.throttle.succeeded(keys)
+    state.throttle.succeeded(keys, attempted_at)
     address = check_email(body.email)
     if email_key(address) != invitation.email_key:
         raise AppError(403, "invitation.email_mismatch")
+    check_name(body.name)
+    password = new_password(body.password, address)
     with writing(state.database) as s:
-        user = create_user(
-            s, email=address, name=body.name, password=body.password, email_verified=True, clock=state.clock
-        )
+        user = create_user(s, email=address, name=body.name, password=password, email_verified=True, clock=state.clock)
         membership = invitations.accept(s, code, user, clock=state.clock)
         started = start_session(
             s,
@@ -222,19 +222,25 @@ def _sign_up_invited(
 def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended)."""
     keys = code_keys("verify_email", caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
     with writing(state.database) as s:
         verify_email(s, body.code, clock=state.clock)
-    state.throttle.succeeded(keys)
+    state.throttle.succeeded(keys, attempted_at)
     return VerifiedOut()
 
 
 @public.post("/auth/forgot-password", status_code=202)
-def forgot_password(body: EmailIn, state: State) -> CheckEmailOut:
-    """Email a reset link (valid an hour) to the account's stored address, if there's an account: 202 either way."""
+def forgot_password(body: EmailIn, state: State, background: BackgroundTasks) -> CheckEmailOut:
+    """Email a reset link (valid an hour) to the account's stored address, if there's an account: 202 either way.
+    The answer comes first and the work after it, so its time can't tell whether the email has an account."""
+    background.add_task(_send_reset_link, state, body.email)
+    return CheckEmailOut()
+
+
+def _send_reset_link(state: AppState, email: str) -> None:
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
-            user = user_by_email(s, body.email)
+            user = user_by_email(s, email)
         if user is not None and user.disabled_at is None and state.throttle.allow_email(user.email_key):
             with writing(state.database) as s:
                 code = issue(
@@ -242,16 +248,16 @@ def forgot_password(body: EmailIn, state: State) -> CheckEmailOut:
                 )
             values = {"link": link(state.settings.public_url, "reset-password", code)}
             mail.queue(OutgoingEmail("reset_password", user.email, values, user.locale))
-    return CheckEmailOut()
 
 
 @public.post("/auth/reset-password", response_model_exclude_none=True)
 def reset(body: ResetIn, request: Request, response: Response, state: State, caller: CallerDep) -> SignedInOut:
     """Set the password with a reset code: every session of the account ends, and this one begins."""
     keys = code_keys("reset_password", caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
+    password = prepare_reset(state.database, body.code, body.password, clock=state.clock)
     with writing(state.database) as s:
-        user = reset_password(s, body.code, body.password, clock=state.clock)
+        user = reset_password(s, body.code, password, clock=state.clock)
         started = start_session(
             s,
             user.id,
@@ -263,7 +269,7 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
             settings=state.settings,
             clock=state.clock,
         )
-    state.throttle.succeeded(keys)
+    state.throttle.succeeded(keys, attempted_at)
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
 
 
@@ -271,7 +277,7 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
 def inspect_invitation(body: CodeIn, state: State, caller: CallerDep) -> InvitationOut:
     """What an invitation is for, without using it: the organization's name, the invited email, who invited."""
     keys = code_keys("invitation", caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
     with reading(state.database) as s:
         invitation = invitations.inspect(s, body.code, clock=state.clock)
         if invitation is None:
@@ -283,5 +289,5 @@ def inspect_invitation(body: CodeIn, state: State, caller: CallerDep) -> Invitat
             email=invitation.email,
             invited_by=inviter.display_name if inviter is not None else None,
         )
-    state.throttle.succeeded(keys)
+    state.throttle.succeeded(keys, attempted_at)
     return found

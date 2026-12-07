@@ -202,7 +202,7 @@
     "/v1/auth/forgot-password": {
       "post": {
         "summary": "Forgot Password",
-        "description": "Email a reset link (valid an hour) to the account's stored address, if there's an account: 202 either way.",
+        "description": "Email a reset link (valid an hour) to the account's stored address, if there's an account: 202 either way.\nThe answer comes first and the work after it, so its time can't tell whether the email has an account.",
         "operationId": "forgot_password",
         "requestBody": {
           "content": {

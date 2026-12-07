@@ -21,7 +21,7 @@ from .secrets import SecretBox, SecretError, check_fingerprint, load_secret_key
 from .settings import AppSettings
 from .setup import log_setup_code, prepare_setup
 from .state import AppState
-from .storage import APP_HISTORY
+from .storage import APP_HISTORY, open_database
 
 __all__ = [
     "NotInstalled",
@@ -87,7 +87,7 @@ def open_installation(settings: AppSettings, *, fingerprint: bool = True) -> tup
     if missing is not None:
         raise NotInstalled(missing)
     box = _box(settings, create=False)
-    database = Database(settings.engine.database_url)
+    database = open_database(settings.engine.database_url)
     try:
         reason = readiness(database, migrations(settings, ()), extra=[APP_HISTORY])
         if reason is not None:
@@ -109,7 +109,7 @@ def migrate_app(settings: AppSettings, *, plugins: Sequence[object] = ()) -> lis
     the secret key made if missing and its fingerprint stored. It makes no setup code: the serving process logs the
     one that works. Returns warnings; raises `DatabaseNotReady` or `SecretError` with what to do."""
     _data_dir(settings)
-    database = Database(settings.engine.database_url)
+    database = open_database(settings.engine.database_url)
     try:
         prepare_database(database, migrations(settings, plugins), migrate=True, extra=[APP_HISTORY])
         warning = check_fingerprint(database, _box(settings, create=True))

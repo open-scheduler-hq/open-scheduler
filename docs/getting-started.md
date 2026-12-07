@@ -3019,6 +3019,11 @@ An app that adds routes of its own can answer the same way with `open_scheduler.
 "params"}`), and `install_problem_handlers(app)` makes a FastAPI app of yours answer the library's errors and its own
 invalid bodies as the library's API does. The Open Scheduler app answers its own routes this way.
 
+**Values in errors.** `Database(url, hide_parameters=True)` keeps the values a failed statement was given out of its
+error's text and the engine's log, for an app whose tables hold secrets' hashes: a failed insert of an account then
+can't carry its password's hash into a log through the error. It applies to the engine `Database` makes from a URL; a
+host passing its own engine sets `hide_parameters` on it.
+
 `MigrationHistory`'s `config(connection)` answers the history's Alembic `Config`, with the connection (None to read
 its scripts only) in `config.attributes["connection"]` for its `env.py`. Here is an app's own server around the API,
 with its readiness check and the worker:

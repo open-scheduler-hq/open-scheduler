@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 from sqlalchemy import func, select
 
@@ -66,7 +66,7 @@ def test_five_guesses_then_doubling_waits_up_to_an_hour(database: Database, cloc
         clock.advance(wait)
         assert gate.attempt(keys) is None  # the next guess, once the block ended
     assert waits == [MINUTE * n for n in (1, 2, 4, 8, 16, 32, 60, 60)]
-    gate.succeeded(keys)
+    gate.succeeded(keys, clock.now())
     for _ in range(5):
         assert gate.attempt(keys) is None
 
@@ -103,7 +103,7 @@ def test_the_owner_signs_in_from_her_address_during_an_attack(database: Database
     gate = throttle(database, clock)
     home = account_keys("alice@x.example", "198.51.100.1")
     assert gate.attempt(home) is None
-    gate.succeeded(home)
+    gate.succeeded(home, clock.now())
     counted = refused = 0
     for n in range(200):  # one guess every 36 seconds for two hours, each from a new address
         clock.advance(timedelta(seconds=36))
@@ -115,7 +115,7 @@ def test_the_owner_signs_in_from_her_address_during_an_attack(database: Database
             assert wait <= MINUTE
         if n % 10 == 0:
             assert gate.attempt(home) is None  # Alice, with the right password
-            gate.succeeded(home)
+            gate.succeeded(home, clock.now())
     assert refused > 0 and counted <= 50 + 2 * 60 + 2
 
 
@@ -163,7 +163,7 @@ def test_prune_keeps_what_still_counts(database: Database, clock: FakeClock) -> 
     gate = throttle(database, clock)
     home = account_keys("alice@x.example", "198.51.100.1")
     gate.attempt(home)
-    gate.succeeded(home)
+    gate.succeeded(home, clock.now())
     for _ in range(6):
         gate.attempt(account_keys("bob@x.example", "192.0.2.7"))
     assert gate.prune() == 0
@@ -195,7 +195,7 @@ def test_a_block_never_moves_earlier_and_never_lasts_more_than_an_hour(
     for seconds, success in events:
         now += timedelta(seconds=seconds)
         if success and state is not None:
-            state = on_success(state, rule, now)
+            state = on_success(state, rule, now, attempted_at=now)
             continue
         before = state
         state, wait = on_attempt(state, rule, now)
@@ -206,3 +206,48 @@ def test_a_block_never_moves_earlier_and_never_lasts_more_than_an_hour(
             assert state.blocked_until >= before.blocked_until
         if state.blocked_until is not None:
             assert state.blocked_until - now <= timedelta(hours=1)
+
+
+@given(
+    kind=st.sampled_from(["a", "ip"]),
+    failures=st.integers(0, 300),
+    expired=st.none() | st.integers(0, 7200),
+    started=st.integers(0, 7200),
+    took=st.integers(0, 120),
+    other=st.none() | st.integers(1, 120),
+)
+def test_a_right_guess_takes_back_the_block_it_set_and_no_other(
+    kind: str, failures: int, expired: int | None, started: int, took: int, other: int | None
+) -> None:
+    """Review I2: at or past the limit, each guess sets a block in advance; a right one now takes back its own (it
+    ends where the guess began), but not a block a wrong guess in between set."""
+    rule = RULES[kind](ThrottleLimits())
+    now = START + timedelta(hours=3)
+    blocked = None if expired is None else now - timedelta(seconds=expired)
+    before = State(window_start=now - timedelta(seconds=started), failures=failures, blocked_until=blocked)
+    counted, wait = on_attempt(before, rule, now)
+    assume(wait is None)
+    between = counted
+    if other is not None and other <= took:
+        between, _ = on_attempt(counted, rule, now + timedelta(seconds=other))  # someone else's wrong guess
+    after = on_success(between, rule, now + timedelta(seconds=took), attempted_at=now)
+    assert after.failures == max(0, between.failures - 1)
+    if between.blocked_until != counted.blocked_until:
+        assert after.blocked_until == between.blocked_until  # the other guess's block stays
+    else:
+        assert after.blocked_until is None or after.blocked_until <= now
+
+
+def test_a_right_sign_in_on_a_busy_address_doesnt_block_the_next_person(database: Database, clock: FakeClock) -> None:
+    """Review I2: after 100 wrong sign-ins from an office's address and the quarter hour they cost, Bob signs in, and
+    Carol, right after him, isn't refused for the quarter hour Bob's guess had set in advance."""
+    gate = throttle(database, clock)
+    for n in range(100):
+        assert gate.attempt(account_keys(f"user{n}@x.example", "203.0.113.9")) is None
+    clock.advance(timedelta(minutes=15))
+    bob = account_keys("bob@x.example", "203.0.113.9")
+    attempted_at = gate.check(bob)
+    clock.advance(timedelta(milliseconds=120))  # his password's check
+    gate.succeeded(bob, attempted_at)
+    clock.advance(timedelta(seconds=5))
+    assert gate.attempt(account_keys("carol@x.example", "203.0.113.9")) is None

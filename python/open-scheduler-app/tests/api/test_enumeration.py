@@ -6,9 +6,13 @@ import threading
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import event
+from starlette.testclient import TestClient
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
 from open_scheduler_app.storage import UserRow, writing
 
-from ..helpers import PASSWORD
+from ..helpers import LOCAL, PASSWORD
 from .conftest import World, problem
 
 
@@ -105,3 +109,34 @@ def test_codes_are_throttled_per_address(world: World) -> None:
         for _ in range(5):
             assert world.call("POST", f"/api/app/v1{path}", body).status_code == 400
         problem(world.call("POST", f"/api/app/v1{path}", body), 429, "throttle.wait")
+
+
+def watched(app: ASGIApp, events: list[str]) -> ASGIApp:
+    """The app, noting in `events` when its answer starts."""
+
+    async def wrapper(scope: Scope, receive: Receive, send: Send) -> None:
+        async def sending(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                events.append("answer")
+            await send(message)
+
+        await app(scope, receive, sending)
+
+    return wrapper
+
+
+def test_forgot_password_answers_before_it_looks_the_email_up(world: World) -> None:
+    """Review I1: a known email made the answer wait for two writes, an unknown one for none, so the time told
+    whether an account exists. The answer now comes first, the same for both; the work follows it."""
+    world.user("alice@x.example")
+    events: list[str] = []
+    event.listen(world.state.database.engine, "before_cursor_execute", lambda *_: events.append("sql"))
+    client = TestClient(watched(world.client.app, events), base_url=LOCAL, headers={"Origin": LOCAL})
+    before_answer: dict[str, list[str]] = {}
+    for email in ("alice@x.example", "nobody@x.example"):
+        events.clear()
+        response = client.post("/api/app/v1/auth/forgot-password", json={"email": email})
+        assert response.status_code == 202 and response.json() == {"status": "check_email"}
+        before_answer[email] = events[: events.index("answer")]
+    assert before_answer["alice@x.example"] == before_answer["nobody@x.example"]
+    assert [email.kind for email in world.outbox.sent] == ["reset_password"]  # Alice's link still went

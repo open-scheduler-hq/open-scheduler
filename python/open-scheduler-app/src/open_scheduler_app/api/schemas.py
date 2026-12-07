@@ -37,8 +37,10 @@ __all__ = [
 ]
 
 Email = Annotated[str, Field(min_length=1, max_length=320)]
-Password = Annotated[str, Field(min_length=1, max_length=1024)]  # the rules (10 to 256 after NFKC) are the service's
-Code = Annotated[str, Field(min_length=1, max_length=200)]
+# A password's rules (10 to 256 characters after NFKC) are the service's. Passwords and codes stay out of a body's
+# `repr`, so an error report or a debug log printing a route's locals shows none of them (decision 6).
+Password = Annotated[str, Field(min_length=1, max_length=1024, repr=False)]
+Code = Annotated[str, Field(min_length=1, max_length=200, repr=False)]
 DisplayName = Annotated[str, Field(max_length=200)]  # 1 to 100 after trimming, checked by the service
 Locale = Annotated[str, Field(max_length=35, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]  # BCP 47
 
@@ -97,7 +99,7 @@ class SignUpIn(_In):
     email: Email
     password: Password
     name: DisplayName
-    invitation: Code | None = None
+    invitation: Code | None = Field(default=None, repr=False)
 
 
 class CheckEmailOut(_Out):

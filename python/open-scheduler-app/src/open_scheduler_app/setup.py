@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
-from .accounts import check_email, check_name, check_new_password, create_user
+from .accounts import check_email, check_name, check_new_password, create_user, new_password
 from .api.schemas import SetupIn
 from .clock import Clock
 from .errors import AppError, field_error
@@ -124,7 +124,7 @@ def run_setup(
     `setup.done` once done, 403 `setup.code_invalid` for a wrong code (guesses are throttled), 422 for the body.
     A retry resumes after the last recorded step, with the recorded user and organization."""
     keys = code_keys("setup", address)
-    throttle.check(keys)
+    attempted_at = throttle.check(keys)
     with reading(database) as s:
         step = setup_step(s)
         stored = s.get(SettingRow, _CODE)
@@ -134,7 +134,7 @@ def run_setup(
         raise AppError(409, "setup.done")
     if not isinstance(hashed, str) or not hmac.compare_digest(hashed, _hashed(body.code)):
         raise AppError(403, "setup.code_invalid")
-    throttle.succeeded(keys)
+    throttle.succeeded(keys, attempted_at)
     email = check_email(body.email)
     name = check_name(body.name)
     check_new_password(body.password, email)
@@ -142,6 +142,7 @@ def run_setup(
         organization = check_name(body.organization)
     except AppError:
         raise field_error("name.invalid", "organization", max=100) from None
+    password = new_password(body.password, email)  # hashed before the write: SQLite has one writer
 
     with writing(database) as s:  # step 1: the user, the organization, the membership
         record = _locked(s)
@@ -149,7 +150,7 @@ def run_setup(
             raise AppError(409, "setup.done")
         if record.get("step") in (None, "none"):
             user = create_user(
-                s, email=email, name=name, password=body.password, instance_admin=True, email_verified=True, clock=clock
+                s, email=email, name=name, password=password, instance_admin=True, email_verified=True, clock=clock
             )
             organization_id = uuid.uuid4()
             create_organization(s, organization_id=organization_id, name=organization, owner=user, clock=clock)

@@ -13,7 +13,7 @@ from sqlalchemy import insert
 from starlette.testclient import TestClient
 
 from open_scheduler.storage import Database
-from open_scheduler_app.accounts import create_user
+from open_scheduler_app.accounts import create_user, new_password
 from open_scheduler_app.organizations import create_organization
 from open_scheduler_app.outbox import OutgoingEmail
 from open_scheduler_app.sessions import SessionStarted, cookie_name, start_session
@@ -35,12 +35,13 @@ def make_user(
     verified: bool = True,
     instance_admin: bool = False,
 ) -> UserRow:
+    prepared = new_password(password, email) if password is not None else None
     with writing(database) as s:
         return create_user(
             s,
             email=email,
             name=name or email.split("@")[0].title(),
-            password=password,
+            password=prepared,
             email_verified=verified,
             instance_admin=instance_admin,
             clock=clock,

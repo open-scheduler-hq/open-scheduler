@@ -376,6 +376,7 @@ def test_the_guide_tells_hosts_and_plugin_authors_what_the_m7_spec_asks_of_part_
         "`problem_response(status, code, detail, params=None, *, errors=None, headers=None)`",
         "`validation_problem(items, detail)`",
         "`install_problem_handlers(app)`",
+        "`Database(url, hide_parameters=True)`",  # M7 part C review I4
         "`Scheduler.purge_user(tenant_id, user_id)`",  # §3.6
         "`purge_user(context, user_id)`",
         "deleted, not paused",  # plan Task 9: the engine's offboarding

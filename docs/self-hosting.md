@@ -139,13 +139,23 @@ until then, setup and `open-scheduler admin create` make the accounts.
 
 Guessing is slowed down before a password or a code is even checked. After the limits above, the answer is 429
 `throttle.wait` with `Retry-After`. For an account from one address the wait doubles with each further failure, from
-one minute up to an hour; for an account from anywhere it's a minute; for an address, 15 minutes. Someone who signed in successfully from an address in the
-last 30 days keeps signing in from it while their account is under attack from elsewhere. Codes (email verification,
-reset, invitations, setup) are limited per address the same way.
+one minute up to an hour; for an account from anywhere it's a minute; for an address, 15 minutes. Someone who signed
+in successfully from an address in the last 30 days keeps signing in from it while their account is under attack from
+elsewhere. Codes (email verification, reset, invitations, setup) are limited per address the same way.
 
 The address is the client's: behind a reverse proxy, set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` to the proxy's address
 (or addresses), so the app reads `X-Forwarded-For`. Otherwise every request seems to come from the proxy, and the
 address limit soon makes everyone wait; the first time that happens the app logs a warning naming the setting.
+
+The proxy must set `X-Forwarded-For` itself, replacing any the client sent. One that passes a client's own header on
+lets the client choose its address, and with it the limits its guesses count against. With nginx:
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+Without a proxy, leave the setting as it is: it trusts only `127.0.0.1`.
 
 ## The secret key
 

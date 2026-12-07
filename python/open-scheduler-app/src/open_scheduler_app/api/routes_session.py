@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import invitations
-from ..accounts import change_password, check_name
+from ..accounts import change_password, check_name, prepare_change
 from ..codes import VERIFY_LIFETIME, issue, link
 from ..errors import AppError, field_error
 from ..instance import instance
@@ -125,11 +125,11 @@ def logout(response: Response, state: State, caller: SignedIn) -> None:
 def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedOut:
     """Join the organization an invitation is for, when this account's email is the invited one (which it verifies)."""
     keys = code_keys("invitation", caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
     with writing(state.database) as s:
         membership = invitations.accept(s, body.code, _user(s, caller), clock=state.clock)
         joined = membership.organization_id
-    state.throttle.succeeded(keys)
+    state.throttle.succeeded(keys, attempted_at)
     return AcceptedOut(organization_id=joined)
 
 
@@ -167,12 +167,11 @@ def change_my_password(body: PasswordChangeIn, state: State, caller: SignedIn) -
     with reading(state.database) as s:
         key = _user(s, caller).email_key
     keys = account_keys(key, caller.address)
-    throttled(state, keys)
+    attempted_at = throttled(state, keys)
+    password = prepare_change(state.database, user_id(caller), body.current, body.new)
     with writing(state.database) as s:
-        change_password(
-            s, _user(s, caller), body.current, body.new, keep_session_id=caller.session_id, clock=state.clock
-        )
-    state.throttle.succeeded(keys)
+        change_password(s, user_id(caller), password, keep_session_id=caller.session_id, clock=state.clock)
+    state.throttle.succeeded(keys, attempted_at)
 
 
 @signed_in_routes.post("/me/verify-email", status_code=202)

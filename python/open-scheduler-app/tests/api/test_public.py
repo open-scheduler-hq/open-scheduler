@@ -1,11 +1,13 @@
 """The routes without a session (M7 spec §6.1; part C plan, decision 15): sign-up, email verification, the password
 reset, invitations, and the Origin every write without a session must come from."""
 
+import threading
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from open_scheduler_app import invitations
 from open_scheduler_app.api import render_app_openapi
@@ -254,3 +256,56 @@ def test_every_write_without_a_session_comes_from_the_apps_origin(
 def test_sign_up_with_an_invitation_is_not_counted_against_a_closed_sign_up(world: World) -> None:
     world.clock.advance(timedelta(seconds=1))
     problem(sign_up(world, "x@x.example", invitation="not-a-code"), 400, "invitation.invalid")
+
+
+def test_sign_ups_racing_for_one_new_email_all_answer_alike(world: World) -> None:
+    """Review I4: on PostgreSQL the losers of the race hit the unique email and answered 500, with the new
+    password's hash in the error's text."""
+    world.settings("instance", {"sign_up": True})
+    for round_ in range(3):
+        email = f"race{round_}@x.example"
+        barrier = threading.Barrier(6)
+        answers: list[object] = []
+        lock = threading.Lock()
+
+        def attempt(
+            email: str = email,
+            barrier: threading.Barrier = barrier,
+            answers: list[object] = answers,
+            lock: threading.Lock = lock,
+        ) -> None:
+            barrier.wait()
+            try:
+                found: object = sign_up(world, email).status_code
+            except Exception as error:
+                found = repr(error)
+            with lock:
+                answers.append(found)
+
+        threads = [threading.Thread(target=attempt) for _ in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert answers == [202] * 6
+    assert users(world) == 3
+
+
+def test_a_failed_statement_shows_none_of_its_values(world: World) -> None:
+    """Review I4: the app's database leaves the values out of an error's text, so a password's hash in an insert
+    that fails can't reach a log through the error."""
+    alice = world.user("alice@x.example")
+    marker = "$argon2id$v=19$m=65536,t=3,p=4$MARKERMARKER"
+    with pytest.raises(IntegrityError) as raised, writing(world.state.database) as s:
+        s.add(
+            UserRow(
+                email="twin@x.example",
+                email_key=alice.email_key,
+                display_name="Twin",
+                password_hash=marker,
+                created_at=world.clock.now(),
+            )
+        )
+        s.flush()
+    assert "MARKERMARKER" not in str(raised.value)
+    assert "twin@x.example" not in str(raised.value)

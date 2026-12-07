@@ -17,6 +17,9 @@ from open_scheduler_app.accounts import (
     check_new_password,
     create_user,
     email_key,
+    new_password,
+    prepare_change,
+    prepare_reset,
     reset_password,
     set_password,
     user_by_email,
@@ -149,7 +152,10 @@ def test_display_names_are_checked(database: Database, clock: FakeClock, name: s
     assert raised.value.code == "name.invalid"
 
 
-@pytest.mark.parametrize("email", ["", "no-at-sign", "two@@x.example", "@x.example", "bob@", "b ob@x.example"])
+@pytest.mark.parametrize(
+    "email",
+    ["", "no-at-sign", "two@@x.example", "@x.example", "bob@", "b ob@x.example", "ß" * 200 + "@x.example"],
+)
 def test_emails_are_checked(database: Database, clock: FakeClock, email: str) -> None:
     with pytest.raises(AppError) as raised, writing(database) as s:
         create_user(s, email=email, name="Bob", password=None, clock=clock)
@@ -171,12 +177,13 @@ def test_changing_the_password_ends_the_other_sessions_and_reset_codes(database:
     here, there = raw_session(database, clock, alice), raw_session(database, clock, alice)
     with writing(database) as s:
         code = issue(s, "reset_password", user_id=alice.id, lifetime=passwords_lifetime(), clock=clock)
-    with pytest.raises(AppError) as raised, writing(database) as s:
-        change_password(s, alice, "wrong password", "a new password", keep_session_id=here, clock=clock)
+    with pytest.raises(AppError) as raised:
+        prepare_change(database, alice.id, "wrong password", "a new password")
     assert raised.value.code == "password.wrong"
     assert sessions_of(database, alice.id) == {here, there}
+    new = prepare_change(database, alice.id, PASSWORD, "a new password")
     with writing(database) as s:
-        change_password(s, alice, PASSWORD, "a new password", keep_session_id=here, clock=clock)
+        change_password(s, alice.id, new, keep_session_id=here, clock=clock)
     assert sessions_of(database, alice.id) == {here}
     with writing(database) as s:
         assert consume(s, "reset_password", code, clock=clock) is None
@@ -194,12 +201,13 @@ def test_setting_the_password_ends_every_session_and_reset_code(database: Databa
     with writing(database) as s:
         first = issue(s, "reset_password", user_id=alice.id, lifetime=passwords_lifetime(), clock=clock)
         second = issue(s, "reset_password", user_id=alice.id, lifetime=passwords_lifetime(), clock=clock)
+    new = prepare_reset(database, first, "another password", clock=clock)
     with writing(database) as s:
-        user = reset_password(s, first, "another password", clock=clock)
+        user = reset_password(s, first, new, clock=clock)
     assert user.id == alice.id
     assert sessions_of(database, alice.id) == set()
-    with pytest.raises(AppError) as raised, writing(database) as s:
-        reset_password(s, second, "yet another one", clock=clock)
+    with pytest.raises(AppError) as raised:
+        prepare_reset(database, second, "yet another one", clock=clock)
     assert raised.value.code == "code.invalid"
     with reading(database) as s:
         stored = s.get(UserRow, alice.id)
@@ -213,19 +221,36 @@ def test_a_disabled_users_reset_code_does_nothing(database: Database, clock: Fak
         stored = s.get(UserRow, alice.id)
         assert stored is not None
         stored.disabled_at = clock.now()
-    with pytest.raises(AppError) as raised, writing(database) as s:
-        reset_password(s, code, "another password", clock=clock)
+    with pytest.raises(AppError) as raised:
+        prepare_reset(database, code, "another password", clock=clock)
     assert raised.value.code == "code.invalid"
     with reading(database) as s:
         stored = s.get(UserRow, alice.id)
         assert stored is not None and verify_password(stored.password_hash, PASSWORD)[0]
 
 
-def test_set_password_checks_the_rules(database: Database, clock: FakeClock) -> None:
+def test_a_new_password_is_checked_before_it_is_hashed(database: Database, clock: FakeClock) -> None:
     alice = make_user(database, clock, "alice@x.example")
-    with pytest.raises(AppError) as raised, writing(database) as s:
-        set_password(s, alice, "short", clock=clock)
+    with pytest.raises(AppError) as raised:
+        new_password("short", alice.email)
     assert raised.value.code == "password.too_short"
+    with pytest.raises(AppError) as raised:
+        prepare_change(database, alice.id, PASSWORD, "short")
+    assert raised.value.code == "password.too_short"
+
+
+def test_a_password_changed_meanwhile_isnt_overwritten(database: Database, clock: FakeClock) -> None:
+    """The current password is verified before the write (review I3): a change that lands in between wins."""
+    alice = make_user(database, clock, "alice@x.example")
+    first = prepare_change(database, alice.id, PASSWORD, "the first new one")
+    second = prepare_change(database, alice.id, PASSWORD, "the second new one")
+    with writing(database) as s:
+        change_password(s, alice.id, first, keep_session_id=None, clock=clock)
+    with pytest.raises(AppError) as raised, writing(database) as s:
+        change_password(s, alice.id, second, keep_session_id=None, clock=clock)
+    assert raised.value.code == "password.wrong"
+    with writing(database) as s, pytest.raises(AppError):
+        set_password(s, alice, new_password("for someone else", "bob@x.example"), clock=clock)
 
 
 def test_a_verification_code_verifies_only_the_address_it_was_sent_to(database: Database, clock: FakeClock) -> None:
