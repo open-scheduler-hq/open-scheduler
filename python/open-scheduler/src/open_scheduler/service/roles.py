@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import Issue
@@ -36,7 +36,7 @@ from ..schemas import (
 )
 from ..storage.base import utcnow
 from ..storage.models import Role, RoleAssignment, Workspace
-from ..storage.tenant import OSSession
+from ..storage.tenant import TENANT_KEY, OSSession
 from . import events
 from .context import (
     Context,
@@ -97,7 +97,13 @@ def _flush_role(s: OSSession, name: str) -> None:
 
 
 def _lock_roles(s: OSSession) -> list[Role]:
-    """Lock every role row in id order, and read them again: role writes take turns (the first lock of the order)."""
+    """Lock every role row in id order, and read them again: role writes take turns (the first lock of the order). On
+    PostgreSQL a transaction lock of the tenant's own comes first, so writes to a tenant without roles yet (its first
+    owner, its presets) take turns too: with no row to lock, both would create the presets. SQLite's writes take turns
+    anyway."""
+    if s.get_bind().dialect.name == "postgresql":
+        key = f"open_scheduler.roles:{s.info[TENANT_KEY]}"
+        s.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
     statement = select(Role).order_by(Role.id).with_for_update().execution_options(populate_existing=True)
     return list(s.scalars(statement))
 

@@ -1,6 +1,7 @@
 """Roles and role assignments (M3 spec §3.2, §3.4, §3.6): their reads and writes, the checks they ask, the presets,
 and the guard that keeps a tenant's last admin."""
 
+import threading
 from collections.abc import Iterator
 from typing import Any, get_args
 
@@ -8,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from open_scheduler.errors import Forbidden, NotFound, SchedulerError, ValidationFailed
+from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS, PRESET_NAMES, PRESETS
 from open_scheduler.schemas import (
     PresetName,
@@ -440,3 +442,36 @@ def test_bootstrap_changes_nothing_when_a_missing_presets_name_is_taken(db: Data
 def test_bootstrap_checks_the_tenant_and_the_user(db: Database, tenant: str, user: str) -> None:
     with pytest.raises(ValueError):  # pydantic's ValidationError is one
         Scheduler(db, load_entry_points=False).bootstrap_owner(tenant, user)
+
+
+def test_owners_bootstrapped_at_once_in_a_new_tenant_take_turns(db: Database) -> None:
+    """Two processes bootstrapping owners of a tenant that has no roles yet (an app's first-run setup, retried while
+    the first try runs) both succeed, with one set of presets: on PostgreSQL there's no role row to lock yet, so the
+    role writes take a lock of the tenant's own first (found by the M7 part C setup test)."""
+    for round_ in range(3):
+        tenant = f"fresh-{round_}"
+        barrier = threading.Barrier(4)
+        failures: list[BaseException] = []
+
+        def bootstrap(
+            user: str,
+            tenant: str = tenant,
+            barrier: threading.Barrier = barrier,
+            failures: list[BaseException] = failures,
+        ) -> None:
+            scheduler = Scheduler(db, load_entry_points=False)
+            barrier.wait()
+            try:
+                scheduler.bootstrap_owner(tenant, user)
+            except BaseException as error:
+                failures.append(error)
+
+        threads = [threading.Thread(target=bootstrap, args=(f"user-{n}",)) for n in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert failures == []
+        with Scheduler(db, load_entry_points=False).session(tenant, User(id="user-0")) as s:
+            presets = [role.preset for role in s.roles.list().items if role.preset is not None]
+            assert sorted(map(str, presets)) == sorted(PRESETS)

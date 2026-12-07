@@ -270,3 +270,40 @@ def test_the_worker_lifespan_starts_and_stops_the_worker(tmp_path: Path) -> None
     with TestClient(idle):
         assert not scheduler.worker_running
     database.engine.dispose()
+
+
+# --- what an app built on the library reads of the engine's settings (M7 part C plan, decision 2) -----------------
+
+
+def test_the_settings_helpers_are_public() -> None:
+    from open_scheduler.api import problems
+
+    assert "validation_problem" in problems.__all__
+    for name in ("read_settings", "EngineSettings", "SettingsError", "SettingsRead", "masked_url"):
+        assert name in server.__all__ and hasattr(server, name), name
+    assert server.masked_url("postgresql://u:secret@db/os") == "postgresql://u:***@db/os"
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        ("HTTPS://Example.test:443/x?y#z", "https://example.test"),
+        ("http://example.test:8080", "http://example.test:8080"),
+        ("http://[::1]:8080/setup", "http://[::1]:8080"),
+        ("https://user:pw@example.test/", "https://example.test"),
+    ],
+)
+def test_origin_of_gives_a_urls_origin(url: str, origin: str) -> None:
+    assert server.origin_of(url) == origin
+
+
+@pytest.mark.parametrize("url", ["null", "ftp://example.test", "https://", "https://example.test:99999", ""])
+def test_origin_of_refuses_what_has_no_origin(url: str) -> None:
+    with pytest.raises(ValueError):
+        server.origin_of(url)
+
+
+def test_database_problems_is_public(tmp_path: Path) -> None:
+    assert server.database_problems(f"sqlite:///{tmp_path / 'os.db'}") == []
+    assert "doesn't exist" in server.database_problems(f"sqlite:///{tmp_path / 'missing' / 'os.db'}")[0]
+    assert "isn't supported" in server.database_problems("nonsense://x")[0]

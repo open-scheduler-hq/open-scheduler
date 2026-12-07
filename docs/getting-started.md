@@ -3006,6 +3006,18 @@ that builds its own server. None of it needs uvicorn.
 | `prepare_database(database, plugins, *, migrate, extra=())` | migrates the database, or checks that it's up to date, under the engine's PostgreSQL advisory lock (`MIGRATION_LOCK`); `DatabaseNotReady` says why it can't start |
 | `readiness(database, plugins, extra=())` | the probe's answer, without the thread |
 | `MigrationHistory(name, version_table, config)` | an Alembic history of the app's own, with a version table of its own: `extra` migrates it after the library's and the plugins', under the same lock, and the probe checks it |
+| `read_settings(environ, *, own_keys=False, own_hooks=False)` | the engine's settings (`EngineSettings`) from the `OPEN_SCHEDULER_*` variables, with warnings about names it doesn't know; `SettingsError` lists every problem at once. `own_hooks`: your hooks check the users, so the token settings are refused |
+| `origin_of(url)` | the origin a browser sends for an http(s) URL (`scheme://host[:port]`, lowercased, no default port), as the engine's CORS compares them; `ValueError` for anything else, `null` included |
+| `database_problems(url)` | what `serve --check` reports about a database URL: a driver that isn't installed, a URL SQLAlchemy can't read |
+| `masked_url(url)` | the URL with its password as `***`, for a log line |
+
+**Problems.** The library answers every error as `application/problem+json` (RFC 9457) with a `code` and `params`.
+An app that adds routes of its own can answer the same way with `open_scheduler.api.problems`:
+`problem_response(status, code, detail, params=None, *, errors=None, headers=None)` builds one (it also takes the
+`conflicts` and `occurrences` of the library's own 409s),
+`validation_problem(items, detail)` is the 422 `validation_failed` with its `errors` items (`{"code", "path",
+"params"}`), and `install_problem_handlers(app)` makes a FastAPI app of yours answer the library's errors and its own
+invalid bodies as the library's API does. The Open Scheduler app answers its own routes this way.
 
 `MigrationHistory`'s `config(connection)` answers the history's Alembic `Config`, with the connection (None to read
 its scripts only) in `config.attributes["connection"]` for its `env.py`. Here is an app's own server around the API,

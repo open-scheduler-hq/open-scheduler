@@ -278,23 +278,35 @@ def _addresses(text: str) -> tuple[str, ...]:
     return found
 
 
-def _origin(text: str) -> str:
-    """An origin as a browser sends it: `scheme://host[:port]`, lowercased, without a default port or a slash."""
-    if text == "*":
-        return text
-    parts = urlsplit(text)
+def origin_of(url: str) -> str:
+    """The origin of an http(s) URL as a browser sends it: `scheme://host[:port]`, lowercased, without a default port,
+    whatever path, query or user the URL has (a `Referer`'s origin, say). `ValueError` for anything else, `null`
+    included."""
+    parts = urlsplit(url)
     if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
-        raise ValueError(f"write http(s)://host[:port], such as https://app.example.com, not {text!r}")
-    if parts.path not in ("", "/") or parts.query or parts.fragment or parts.username or parts.password:
-        raise ValueError(f"an origin has no path, query or user: write {parts.scheme}://{parts.netloc}, not {text!r}")
+        raise ValueError(f"write http(s)://host[:port], such as https://app.example.com, not {url!r}")
     scheme, host = parts.scheme.lower(), parts.hostname.lower()
     try:
         port = parts.port
     except ValueError:
-        raise ValueError(f"the port in {text!r} isn't one") from None
+        raise ValueError(f"the port in {url!r} isn't one") from None
     shown = f"[{host}]" if ":" in host else host
     default = {"http": 80, "https": 443}[scheme]
     return f"{scheme}://{shown}" if port in (None, default) else f"{scheme}://{shown}:{port}"
+
+
+def _origin(text: str) -> str:
+    """An origin as a setting gives it: `origin_of`, refusing a path, query or user."""
+    if text == "*":
+        return text
+    parts = urlsplit(text)
+    if (
+        parts.scheme.lower() in ("http", "https")
+        and parts.hostname
+        and (parts.path not in ("", "/") or parts.query or parts.fragment or parts.username or parts.password)
+    ):
+        raise ValueError(f"an origin has no path, query or user: write {parts.scheme}://{parts.netloc}, not {text!r}")
+    return origin_of(text)
 
 
 def _origins(text: str) -> tuple[str, ...]:

@@ -369,6 +369,13 @@ def test_the_guide_tells_hosts_and_plugin_authors_what_the_m7_spec_asks_of_part_
         "so import lightly",  # plan Task 9
         "`open_scheduler.server`",  # §3.4
         "`MigrationHistory(name, version_table, config)`",
+        "`read_settings(environ, *, own_keys=False, own_hooks=False)`",  # M7 part C plan, decision 2
+        "`origin_of(url)`",
+        "`database_problems(url)`",
+        "`masked_url(url)`",
+        "`problem_response(status, code, detail, params=None, *, errors=None, headers=None)`",
+        "`validation_problem(items, detail)`",
+        "`install_problem_handlers(app)`",
         "`Scheduler.purge_user(tenant_id, user_id)`",  # §3.6
         "`purge_user(context, user_id)`",
         "deleted, not paused",  # plan Task 9: the engine's offboarding

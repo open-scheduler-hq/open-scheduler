@@ -14,10 +14,8 @@ connections to close."""
 
 import contextlib
 import logging
-import os
 from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from fastapi import FastAPI
@@ -34,7 +32,7 @@ from ..plugins import Plugins
 from ..service import Scheduler
 from ..storage import Database
 from .blocks import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, worker_lifespan
-from .database import prepare_database
+from .database import database_problems, prepare_database
 from .settings import PREFIX, EngineSettings
 
 if TYPE_CHECKING:
@@ -60,7 +58,6 @@ _ALLOW: Final = "GET, HEAD"
 _METHODS: Final = ("GET", "POST", "PUT", "PATCH", "DELETE")
 _HEADERS: Final = ("Authorization", "Content-Type", "If-Match", "Last-Event-ID")  # spec §3.4, the stream's included
 _EXPOSED: Final = ("ETag", "Content-Disposition", "WWW-Authenticate", "Retry-After", "Location")
-_IMAGE_UID: Final = 10001  # the user the image runs as (deploy/engine/Dockerfile)
 
 
 @dataclass(frozen=True)
@@ -235,7 +232,7 @@ def checked_server(
     plugins: Sequence[object] = (),
 ) -> tuple[Starlette | None, list[str]]:
     """The engine's app, or None and what keeps it from being built (`check_server`'s problems), as `serve` starts."""
-    problems = _database_problems(settings.database_url)
+    problems = database_problems(settings.database_url)
     try:
         _loaded_plugins(settings)
     except ValueError as error:
@@ -246,52 +243,3 @@ def checked_server(
         return create_server(settings, hooks=hooks, keys=keys, plugins=plugins), []
     except (ValueError, TypeError, ImportError) as error:  # a PluginError is a ValueError
         return None, [str(error)]
-
-
-def _database_problems(url: str) -> list[str]:
-    from sqlalchemy.engine import make_url
-    from sqlalchemy.exc import ArgumentError, NoSuchModuleError
-
-    name = env.DATABASE_URL
-    try:
-        parsed = make_url(url)
-    except (ArgumentError, ValueError):
-        return [f"{name}: this isn't a database URL (dialect+driver://user:password@host/db)"]
-    backend = parsed.get_backend_name()
-    if backend == "postgres":
-        return [f"{name}: write postgresql+psycopg://…, not postgres://…, which SQLAlchemy doesn't know"]
-    if backend not in ("postgresql", "sqlite"):
-        return [
-            f"{name}: {backend} isn't supported: use PostgreSQL (postgresql+psycopg://user:password@host/db) or "
-            "SQLite (sqlite:////data/engine.db)"
-        ]
-    try:
-        parsed.get_dialect().import_dbapi()
-    except NoSuchModuleError:
-        return [f"{name}: SQLAlchemy has no driver {parsed.drivername!r}: write postgresql+psycopg://… or sqlite:///…"]
-    except ImportError:
-        if parsed.get_driver_name() == "psycopg":  # postgresql://… too: SQLAlchemy 2.1's default driver
-            return [
-                f"{name}: PostgreSQL needs psycopg: pip install 'open-scheduler[postgres]', or build the engine's "
-                "image with --build-arg EXTRAS=jwt,server,postgres"
-            ]
-        return [f"{name}: the driver {parsed.get_driver_name()!r} isn't installed"]
-    if backend == "sqlite":
-        return _sqlite_problems(name, parsed.database)
-    return []
-
-
-def _sqlite_problems(name: str, database: str | None) -> list[str]:
-    if not database or database == ":memory:" or database.startswith("file:"):
-        return []
-    path = Path(database)
-    directory = path.parent if str(path.parent) else Path(".")
-    if not directory.is_dir():
-        return [f"{name}: the directory {directory} doesn't exist: create it, or mount a volume there"]
-    if not os.access(directory, os.W_OK | os.X_OK) or (path.exists() and not os.access(path, os.R_OK | os.W_OK)):
-        uid = getattr(os, "getuid", lambda: "?")()
-        return [
-            f"{name}: {directory} isn't writable by this process (uid {uid}): SQLite writes its file and journal "
-            f"there. The image runs the engine as uid {_IMAGE_UID}: give that user the volume (chown {_IMAGE_UID})"
-        ]
-    return []

@@ -22,7 +22,14 @@ from ..errors import Conflict, SchedulerError, SeriesRejected, ValidationFailed
 from ..schemas import RejectedOccurrence, to_json_value
 from ..validation import body_path, pydantic_issue
 
-__all__ = ["PROBLEM_JSON", "Problem", "ProblemItem", "install_problem_handlers", "problem_response"]
+__all__ = [
+    "PROBLEM_JSON",
+    "Problem",
+    "ProblemItem",
+    "install_problem_handlers",
+    "problem_response",
+    "validation_problem",
+]
 
 PROBLEM_JSON = "application/problem+json"
 
