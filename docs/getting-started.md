@@ -3103,6 +3103,13 @@ it, and then your hooks' `forget_user`, when they have one. A plugin removes wha
 filter is on; flush, never commit) and `now`. It answers how many rows went, or None for none. Raising rolls the whole
 purge back, and the error reaches the caller.
 
+**Who is given a permission.** `Scheduler.principals(tenant_id, permission, workspace_id=None)` answers the
+principals (`users`, `groups`, and whether `everyone`) of the assignments of roles holding `permission`: tenant-wide
+ones, and with a workspace that workspace's too. It asks no hook and never names the library's own ids, so your code
+can count people with its own directory, for example to refuse a change that would leave nobody holding
+`tenant.admin` (the library's `LastAdmin` counts assignments, not people). `Scheduler.holders` gives the people of a
+workspace, through your hooks.
+
 ## The REST API
 
 - [`openapi.json`](../openapi.json) is the contract, and CI checks that it matches the code. `@open-scheduler/core`

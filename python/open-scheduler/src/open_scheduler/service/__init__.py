@@ -34,6 +34,7 @@ from .context import BookingTarget, Context, check_filters, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
+from .holders import Principals
 from .inbox import Inbox
 from .jobs import JobsRun
 from .live import Live
@@ -54,7 +55,7 @@ from .webhooks import Webhooks
 from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
 
-__all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "PruneResult", "Scheduler", "SchedulerSession"]
+__all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "Principals", "PruneResult", "Scheduler", "SchedulerSession"]
 
 
 def _ui_address(plugin: str, module: UiModule | None) -> str | None:
@@ -345,6 +346,13 @@ class Scheduler:
         with self.db.session(tenant_id) as s:
             found = holders.assigned(s, workspace_id, [permission])
         return holders.expand(self.hooks, tenant_id, workspace_id, [permission], found)
+
+    def principals(self, tenant_id: str, permission: str, *, workspace_id: uuid.UUID | None = None) -> Principals:
+        """Whom role assignments give `permission` (M7 part D): the users, groups and whether everyone named in the
+        tenant-wide assignments of roles holding it, and with `workspace_id` that workspace's too. Never the library's
+        own ids. It asks no hook, for a host's own checks, such as counting the people who hold `tenant.admin`."""
+        with self.db.session(tenant_id) as s:
+            return holders.assigned(s, workspace_id, [permission])
 
     @contextmanager
     def system_read(self) -> Generator[OSSession]:

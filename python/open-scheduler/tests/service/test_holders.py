@@ -12,7 +12,7 @@ from starlette.requests import Request
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.permissions import decide
 from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn, RoleOut, WorkspaceOut
-from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.service import Principals, Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 
 from .build import workspace
@@ -123,3 +123,46 @@ def test_another_tenants_assignments_count_not(db: Database, setup: SchedulerSes
     assert scheduler.holders("acme", ws.id, APPROVE) == set()
     assert scheduler.holders("acme", their_ws.id, APPROVE) == set()
     assert scheduler.holders("other", their_ws.id, APPROVE) == {"spy"}
+
+
+# --- principals (M7 part D plan, decision 2) ------------------------------------------------------------------------
+
+
+def test_principals_without_a_workspace_are_the_tenant_wide_ones(db: Database, setup: SchedulerSession) -> None:
+    ws = workspace(setup, "Team")
+    admins = role(setup, "Admins", "tenant.admin")
+    viewers = role(setup, "Viewers", "workspace.view")
+    give(setup, admins, "user", "ann")
+    give(setup, admins, "group", "leads")
+    give(setup, admins, "user", "ben", ws)  # in a workspace: not tenant-wide
+    give(setup, viewers, "user", "cid")  # without the permission
+    found = Scheduler(db, Host(), load_entry_points=False).principals("acme", "tenant.admin")
+    assert found == Principals(users=frozenset({"ann"}), groups=frozenset({"leads"}), everyone=False)
+
+
+def test_principals_of_a_workspace_add_its_own(db: Database, setup: SchedulerSession) -> None:
+    ws, other = workspace(setup, "Team"), workspace(setup, "Other")
+    approvers = role(setup, "Approvers", "workspace.view", APPROVE)
+    give(setup, approvers, "user", "ann")
+    give(setup, approvers, "user", "ben", ws)
+    give(setup, approvers, "group", "outsiders", other)
+    give(setup, approvers, "everyone", "", ws)
+    scheduler = Scheduler(db, Host(), load_entry_points=False)
+    assert scheduler.principals("acme", APPROVE, workspace_id=ws.id) == Principals(
+        users=frozenset({"ann", "ben"}), groups=frozenset(), everyone=True
+    )
+    assert scheduler.principals("acme", APPROVE) == Principals(
+        users=frozenset({"ann"}), groups=frozenset(), everyone=False
+    )
+
+
+def test_principals_name_no_library_id_and_no_other_tenants(db: Database, setup: SchedulerSession) -> None:
+    admins = role(setup, "Admins", "tenant.admin")
+    give(setup, admins, "user", "open-scheduler")
+    give(setup, admins, "user", "plugin:x")
+    give(setup, admins, "user", "ann")
+    with Scheduler(db, load_entry_points=False).session("other", User(id="setup")) as there:
+        give(there, role(there, "Admins", "tenant.admin"), "user", "spy")
+    scheduler = Scheduler(db, Host(), load_entry_points=False)
+    assert scheduler.principals("acme", "tenant.admin").users == frozenset({"ann"})
+    assert scheduler.principals("other", "tenant.admin").users == frozenset({"spy"})

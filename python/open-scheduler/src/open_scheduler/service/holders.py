@@ -15,37 +15,39 @@ from ..storage.tenant import OSSession
 from .context import Context
 from .visibility import Visibility
 
-__all__ = ["Assigned", "assigned", "expand", "may_as", "user_context"]
+__all__ = ["Principals", "assigned", "expand", "may_as", "user_context"]
 
 
 @dataclass(frozen=True)
-class Assigned:
-    """The principals role assignments give some permissions to in one workspace: users, groups, and whether
-    everyone."""
+class Principals:
+    """The principals role assignments give some permissions to: users, groups, and whether everyone."""
 
     users: frozenset[str]
     groups: frozenset[str]
     everyone: bool
 
 
-def assigned(s: OSSession, workspace_id: uuid.UUID, permissions: Collection[str]) -> Assigned:
-    """The principals of the assignments, tenant-wide or in the workspace, of the roles holding any of `permissions`."""
+def assigned(s: OSSession, workspace_id: uuid.UUID | None, permissions: Collection[str]) -> Principals:
+    """The principals of the assignments of the roles holding any of `permissions`: tenant-wide ones, and those in
+    the workspace when `workspace_id` is given. Users never include the library's own ids."""
     roles = [id for id, held in s.execute(select(Role.id, Role.permissions)) if set(held) & set(permissions)]
     if not roles:
-        return Assigned(frozenset(), frozenset(), everyone=False)
+        return Principals(frozenset(), frozenset(), everyone=False)
+    scope = RoleAssignment.workspace_id.is_(None)
+    if workspace_id is not None:
+        scope = or_(scope, RoleAssignment.workspace_id == workspace_id)
     rows = s.execute(
         select(RoleAssignment.principal_kind, RoleAssignment.principal_id).where(
-            RoleAssignment.role_id.in_(roles),
-            or_(RoleAssignment.workspace_id.is_(None), RoleAssignment.workspace_id == workspace_id),
+            RoleAssignment.role_id.in_(roles), scope
         )
     ).all()
-    users = frozenset(id for kind, id in rows if kind == "user")
+    users = frozenset(id for kind, id in rows if kind == "user" and not reserved_user_id(id))
     groups = frozenset(id for kind, id in rows if kind == "group")
-    return Assigned(users, groups, everyone=any(kind == "everyone" for kind, _ in rows))
+    return Principals(users, groups, everyone=any(kind == "everyone" for kind, _ in rows))
 
 
 def expand(
-    hooks: object | None, tenant_id: str, workspace_id: uuid.UUID, permissions: Collection[str], found: Assigned
+    hooks: object | None, tenant_id: str, workspace_id: uuid.UUID, permissions: Collection[str], found: Principals
 ) -> set[str]:
     """The users `found` names, with the members of its groups and everyone through the host's `UserDirectory`, and
     whom `PermissionHolders` adds for each permission; never the library's own ids. Asks the host: call it with no
