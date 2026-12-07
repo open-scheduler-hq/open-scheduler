@@ -29,6 +29,7 @@ from open_scheduler.storage import Database
 from ..clock import Clock
 from ..errors import CODES
 from ..organizations import group_ids, memberships
+from ..second_factor import has_second_factor
 from ..sessions import cookie_name, end_session, ended, lookup, seen
 from ..settings import AppSettings
 from ..storage import SessionRow, UserRow, reading, writing
@@ -49,6 +50,10 @@ class Caller:
     instance_admin: bool = False
     session_id: uuid.UUID | None = None  # the session row's id, not the cookie's value
     session_ends_at: datetime | None = None
+    reauthenticated_at: datetime | None = None  # when the session's user last proved it's them (part D)
+    how: str = ""  # how the session began: password, reset, setup, invitation, …
+    totp: bool = False  # the user has a second factor
+    second_factor_required: bool = False  # their organization asks them to set one up first (part D, Task 7)
     organization_id: uuid.UUID | None = None
     organization_ids: tuple[uuid.UUID, ...] = ()
     groups: tuple[str, ...] = ()  # the user's group ids in `organization_id`
@@ -187,6 +192,9 @@ class Identify:
             instance_admin=user.instance_admin,
             session_id=row.id,
             session_ends_at=min(row.ends_at, row.last_seen_at + self.settings.session_idle),
+            reauthenticated_at=row.reauthenticated_at,
+            how=row.how,
+            totp=has_second_factor(user),
             organization_id=None if not_member else chosen,
             organization_ids=organizations,
             groups=groups,

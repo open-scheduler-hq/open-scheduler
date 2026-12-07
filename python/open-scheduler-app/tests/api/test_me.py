@@ -34,7 +34,7 @@ def test_reading_and_changing_the_account(world: World) -> None:
 def test_what_the_account_refuses(world: World) -> None:
     session = world.sign_in(world.user("alice@x.example"))
     for body in (
-        {"email": "other@x.example"},  # a new email needs re-authentication (part D)
+        {"email": "not an address"},  # a new email is part D's (test_email_change.py)
         {"display_name": ""},
         {"display_name": "a\nb"},
         {"locale": "not a locale"},

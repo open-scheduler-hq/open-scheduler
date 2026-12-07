@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from open_scheduler.schemas import TimeZoneName
 
@@ -12,8 +12,11 @@ __all__ = [
     "AcceptedOut",
     "CheckEmailOut",
     "CodeIn",
+    "ConfirmIn",
+    "ConfirmedOut",
     "CreateOrganizationIn",
     "EmailIn",
+    "EnrollmentOut",
     "InvitationOut",
     "LoginIn",
     "MeOut",
@@ -23,7 +26,10 @@ __all__ = [
     "PeopleOut",
     "PersonOut",
     "ProviderOut",
+    "QueryText",
+    "RecoveryCodesOut",
     "ResetIn",
+    "SecondFactorIn",
     "SessionItemOut",
     "SessionOut",
     "SessionsOut",
@@ -32,17 +38,34 @@ __all__ = [
     "SignedInOut",
     "StatusOut",
     "SwitchOrganizationIn",
+    "TotpCodeIn",
     "UserOut",
     "VerifiedOut",
 ]
 
-Email = Annotated[str, Field(min_length=1, max_length=320)]
+
+def no_nul(value: str) -> str:
+    """No text a request carries holds a NUL: PostgreSQL refuses one in a string, which would be a 500 (part C's M2,
+    part D plan, decision 24)."""
+    if "\x00" in value:
+        raise ValueError("a NUL character")
+    return value
+
+
+NoNul = AfterValidator(no_nul)
+Email = Annotated[str, StringConstraints(min_length=1, max_length=320), NoNul]
 # A password's rules (10 to 256 characters after NFKC) are the service's. Passwords and codes stay out of a body's
-# `repr`, so an error report or a debug log printing a route's locals shows none of them (decision 6).
-Password = Annotated[str, Field(min_length=1, max_length=1024, repr=False)]
-Code = Annotated[str, Field(min_length=1, max_length=200, repr=False)]
-DisplayName = Annotated[str, Field(max_length=200)]  # 1 to 100 after trimming, checked by the service
-Locale = Annotated[str, Field(max_length=35, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]  # BCP 47
+# `repr`, so an error report or a debug log printing a route's locals shows none of them (decision 6): `repr=False`
+# goes on the field itself (`Secret` / `optional_secret`), since pydantic ignores it on one member of a union.
+_PasswordText = Annotated[str, StringConstraints(min_length=1, max_length=1024), NoNul]
+_CodeText = Annotated[str, StringConstraints(min_length=1, max_length=200), NoNul]
+Password = Annotated[_PasswordText, Field(repr=False)]
+Code = Annotated[_CodeText, Field(repr=False)]
+OptionalCode = Annotated[_CodeText | None, Field(repr=False)]
+DisplayName = Annotated[str, StringConstraints(max_length=200), NoNul]  # 1 to 100 after trimming, by the service
+Locale = Annotated[str, StringConstraints(max_length=35, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]  # BCP 47
+Zone = Annotated[TimeZoneName, NoNul]
+QueryText = Annotated[str, StringConstraints(max_length=100), NoNul]  # a query's text: `q`, `cursor`
 
 
 class _In(BaseModel):
@@ -99,7 +122,7 @@ class SignUpIn(_In):
     email: Email
     password: Password
     name: DisplayName
-    invitation: Code | None = Field(default=None, repr=False)
+    invitation: OptionalCode = None
 
 
 class CheckEmailOut(_Out):
@@ -119,8 +142,26 @@ class EmailIn(_In):
 
 
 class ResetIn(_In):
+    """A reset code and the new password; for an account with a second factor, its code or a recovery code in the
+    same request (part D plan, decision 7)."""
+
     code: Code
     password: Password
+    totp_code: OptionalCode = None
+    recovery_code: OptionalCode = None
+
+
+class SecondFactorIn(_In):
+    """`POST /v1/auth/login/second-factor`: the code the authenticator app shows, or a recovery code; exactly one."""
+
+    code: OptionalCode = None
+    recovery_code: OptionalCode = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "SecondFactorIn":
+        if (self.code is None) == (self.recovery_code is None):
+            raise ValueError("give `code` or `recovery_code`, one of them")
+        return self
 
 
 class InvitationOut(_Out):
@@ -148,14 +189,15 @@ class OrganizationOut(_Out):
 
 class SessionOut(_Out):
     """`GET /v1/session`: the user, their organizations (oldest membership first), the current one, the CSRF token for
-    every write, whether they are an instance admin, and whether their organization asks them for a second factor
-    (part D)."""
+    every write, whether they are an instance admin, whether they have a second factor, and whether their
+    organization asks them to set one up first (part D)."""
 
     user: UserOut
     organizations: list[OrganizationOut]
     current_organization: uuid.UUID | None
     csrf_token: str
     instance_admin: bool
+    totp: bool
     second_factor_required: bool
 
 
@@ -169,20 +211,53 @@ class AcceptedOut(_Out):
 
 class MeOut(UserOut):
     created_at: datetime
+    totp: bool  # a second factor is on
+    has_password: bool  # without one, the account signs in through a provider (part E)
 
 
 class MePatchIn(_In):
     """What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email
-    needs re-authentication (part D)."""
+    needs re-authentication, and changes only with the code sent to it (part D plan, decision 9)."""
 
     display_name: DisplayName | None = None
     locale: Locale | None = None
-    time_zone: TimeZoneName | None = None
+    time_zone: Zone | None = None
+    email: Email | None = None
 
 
 class PasswordChangeIn(_In):
     current: Password
     new: Password
+
+
+class ConfirmIn(_In):
+    """`POST /v1/auth/confirm`: the password again, and with a second factor its code or a recovery code."""
+
+    password: Password
+    code: OptionalCode = None
+    recovery_code: OptionalCode = None
+
+
+class ConfirmedOut(_Out):
+    until: datetime  # the routes that need a recent proof take this session's until then
+
+
+class EnrollmentOut(_Out):
+    """A pending second factor, shown once: its secret, its `otpauth://` URI and that as a QR code (an `<svg>`)."""
+
+    secret: str = Field(repr=False)
+    uri: str = Field(repr=False)
+    qr_svg: str = Field(repr=False)
+
+
+class TotpCodeIn(_In):
+    code: Code
+
+
+class RecoveryCodesOut(_Out):
+    """Ten recovery codes, shown once; each works once."""
+
+    recovery_codes: list[str] = Field(repr=False)
 
 
 class SessionItemOut(_Out):

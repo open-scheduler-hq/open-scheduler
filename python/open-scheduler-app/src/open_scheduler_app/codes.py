@@ -13,9 +13,10 @@ from sqlalchemy.orm import Session
 from .clock import Clock
 from .storage import OneTimeCodeRow
 
-__all__ = ["Kind", "consume", "digest", "find", "invalidate", "issue", "link"]
+__all__ = ["Kind", "consume", "data_text", "digest", "find", "invalidate", "issue", "link", "take_attempt"]
 
-Kind = Literal["verify_email", "reset_password", "invitation"]  # parts D and E add theirs
+# Part D adds a pending sign-in (`second_factor`) and a change of email; part E adds its own.
+Kind = Literal["verify_email", "reset_password", "invitation", "second_factor", "change_email"]
 RESET_LIFETIME: Final = timedelta(hours=1)
 VERIFY_LIFETIME: Final = timedelta(days=1)
 INVITATION_LIFETIME: Final = timedelta(days=7)
@@ -94,14 +95,50 @@ def consume(s: Session, kind: Kind, code: str, *, clock: Clock) -> OneTimeCodeRo
     return row
 
 
-def invalidate(s: Session, user_id: uuid.UUID, kind: Kind, *, clock: Clock) -> None:
-    """Mark the user's unused codes of `kind` used."""
+def take_attempt(s: Session, kind: Kind, code: str, *, clock: Clock, tries: int = 5) -> OneTimeCodeRow | None:
+    """Take one of the code's `tries` slots before a guess made with it is checked (part D plan, decision 6): the
+    row, its `failures` counting the slots taken, or None when it's unknown, of another kind, used, ended or out of
+    slots. One update decides, so ten requests at once take five slots, not more."""
+    now = clock.now()
+    hashed = digest(code)
+    result = cast(
+        "CursorResult[Any]",
+        s.execute(
+            update(OneTimeCodeRow)
+            .where(
+                OneTimeCodeRow.code_hash == hashed,
+                OneTimeCodeRow.kind == kind,
+                OneTimeCodeRow.used_at.is_(None),
+                OneTimeCodeRow.ends_at > now,
+                OneTimeCodeRow.failures < tries,
+            )
+            .values(failures=OneTimeCodeRow.failures + 1)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    if result.rowcount != 1:
+        return None
+    row = s.scalar(select(OneTimeCodeRow).where(OneTimeCodeRow.code_hash == hashed))
+    if row is not None:
+        s.refresh(row)
+    return row
+
+
+def invalidate(s: Session, user_id: uuid.UUID, *kinds: Kind, clock: Clock) -> None:
+    """Mark the user's unused codes of these kinds used."""
     s.execute(
         update(OneTimeCodeRow)
-        .where(OneTimeCodeRow.user_id == user_id, OneTimeCodeRow.kind == kind, OneTimeCodeRow.used_at.is_(None))
+        .where(OneTimeCodeRow.user_id == user_id, OneTimeCodeRow.kind.in_(kinds), OneTimeCodeRow.used_at.is_(None))
         .values(used_at=clock.now())
         .execution_options(synchronize_session=False)
     )
+
+
+def data_text(row: OneTimeCodeRow, key: str) -> str | None:
+    """A text value of the code's `data`, or None when it holds none under `key`."""
+    data: object = row.data
+    value = cast("dict[str, object]", data).get(key) if isinstance(data, dict) else None
+    return value if isinstance(value, str) else None
 
 
 def link(public_url: str, page: str, code: str) -> str:

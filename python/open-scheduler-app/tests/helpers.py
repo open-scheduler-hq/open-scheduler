@@ -16,6 +16,7 @@ from open_scheduler.storage import Database
 from open_scheduler_app.accounts import create_user, new_password
 from open_scheduler_app.organizations import create_organization
 from open_scheduler_app.outbox import OutgoingEmail
+from open_scheduler_app.second_factor import Checked
 from open_scheduler_app.sessions import SessionStarted, cookie_name, start_session
 from open_scheduler_app.settings import AppSettings
 from open_scheduler_app.storage import OrganizationRow, SessionRow, UserRow, writing
@@ -125,8 +126,11 @@ def signed_in_client(
     clock: FakeClock,
     user: UserRow,
     organization: uuid.UUID | None = None,
+    *,
+    proof: Checked | None = None,
 ) -> SessionStarted:
-    """Sign `user` in (as the routes do, through `start_session`) and give `client` the cookie."""
+    """Sign `user` in (as the routes do, through `start_session`, with `proof` past a second factor) and give
+    `client` the cookie."""
     with writing(database) as s:
         started = start_session(
             s,
@@ -137,6 +141,7 @@ def signed_in_client(
             user_agent="test",
             settings=settings,
             clock=clock,
+            proof=proof,
         )
     assert isinstance(started, SessionStarted)
     client.cookies.set(cookie_name(settings), started.session_id)

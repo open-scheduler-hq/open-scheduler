@@ -6,14 +6,16 @@ reach a log line (Review Focus 5)."""
 import logging
 import os
 import shutil
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from argon2 import PasswordHasher
-from sqlalchemy import JSON, String, column, create_engine, insert, inspect, null, table, text
+from sqlalchemy import JSON, Engine, String, column, create_engine, event, insert, inspect, null, table, text
 from sqlalchemy.engine import make_url
 
 from open_scheduler.plugins import Plugins
@@ -72,16 +74,73 @@ def postgres_url() -> Iterator[str]:
     admin.dispose()
 
 
+class WriterWatch:
+    """Notes, per thread, the connections of a SQLite engine the thread holds and which of them write, and records a
+    violation when a thread opens a write while it holds another connection, or a connection while it holds a write
+    (part D plan, Task 4): SQLite has one writer, so the inner one would wait on the outer, its own thread, until the
+    busy timeout. Reads outside a transaction (Python's sqlite3 opens none for a SELECT) are no writes; a connection
+    writes once it's in a transaction (`BEGIN IMMEDIATE`) or runs an INSERT, UPDATE or DELETE."""
+
+    def __init__(self) -> None:
+        self.violations: list[str] = []
+        self._local = threading.local()
+
+    def _held(self) -> dict[int, bool]:
+        held: dict[int, bool] | None = getattr(self._local, "held", None)
+        if held is None:
+            held = {}
+            self._local.held = held
+        return held
+
+    def holding(self) -> bool:
+        """Whether this thread holds a connection of the watched engine now."""
+        return bool(self._held())
+
+    def watch(self, engine: Engine) -> None:
+        if engine.dialect.name != "sqlite":
+            return
+
+        def checkout(dbapi: Any, record: Any, proxy: Any) -> None:
+            held = self._held()
+            if any(held.values()):
+                self.violations.append("a connection was opened while this thread held a write")
+            held[id(dbapi)] = False
+
+        def checkin(dbapi: Any, record: Any) -> None:
+            self._held().pop(id(dbapi), None)
+
+        def before_cursor_execute(
+            connection: Any, cursor: Any, statement: str, parameters: Any, context: Any, executemany: bool
+        ) -> None:
+            dbapi = connection.connection.dbapi_connection
+            held = self._held()
+            key = id(dbapi)
+            if held.get(key, False):
+                return
+            verb = statement.lstrip()[:6].upper()
+            if dbapi.in_transaction or verb in ("INSERT", "UPDATE", "DELETE"):
+                if any(other != key for other in held):
+                    self.violations.append(f"a write began while this thread held another connection: {statement[:80]}")
+                held[key] = True
+
+        event.listen(engine, "checkout", checkout)
+        event.listen(engine, "checkin", checkin)
+        event.listen(engine, "before_cursor_execute", before_cursor_execute)
+
+
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
 def database(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
-    """A migrated database, the same for every test."""
+    """A migrated database, the same for every test. On SQLite, a test that nests a writer fails (`WriterWatch`)."""
     if request.param == "sqlite":
         template: Path = request.getfixturevalue("sqlite_template")
         path = tmp_path / "app.db"
         shutil.copy(template, path)
         database = Database(f"sqlite:///{path}")
+        watch = WriterWatch()
+        watch.watch(database.engine)
         yield database
         database.engine.dispose()
+        assert watch.violations == [], "a writer was nested in another connection of the same thread"
         return
     database = Database(request.getfixturevalue("postgres_url"))
     yield database

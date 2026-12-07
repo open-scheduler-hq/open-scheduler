@@ -5,37 +5,45 @@ session."""
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import invitations
-from ..accounts import change_password, check_name, prepare_change
+from ..accounts import change_password, check_email, check_name, prepare_change, request_email_change
 from ..codes import VERIFY_LIFETIME, issue, link
 from ..errors import AppError, field_error
 from ..instance import instance
 from ..organizations import create_organization, member, memberships, people
 from ..outbox import OutgoingEmail, outgoing
+from ..passwords import verify_password
+from ..second_factor import Proof, begin, check, claim, disable, finish, has_second_factor, regenerate
 from ..sessions import clear_cookie, end_session, end_sessions, ended
 from ..storage import SessionRow, UserRow, reading, writing
-from ..throttle import account_keys, code_keys
+from ..throttle import account_keys, code_keys, second_factor_keys
 from ..web import Caller
-from .deps import SignedIn, State, throttled, user_id
+from .deps import REAUTH_FOR, Reauthenticated, SignedIn, State, recently_confirmed, throttled, user_id
 from .schemas import (
     AcceptedOut,
     CheckEmailOut,
     CodeIn,
+    ConfirmedOut,
+    ConfirmIn,
     CreateOrganizationIn,
+    EnrollmentOut,
     MeOut,
     MePatchIn,
     OrganizationOut,
     PasswordChangeIn,
     PeopleOut,
     PersonOut,
+    QueryText,
+    RecoveryCodesOut,
     SessionItemOut,
     SessionOut,
     SessionsOut,
     SwitchOrganizationIn,
+    TotpCodeIn,
     UserOut,
 )
 
@@ -70,7 +78,12 @@ def _user_out(user: UserRow) -> UserOut:
 
 
 def _me_out(user: UserRow) -> MeOut:
-    return MeOut(**_user_out(user).model_dump(), created_at=user.created_at)
+    return MeOut(
+        **_user_out(user).model_dump(),
+        created_at=user.created_at,
+        totp=has_second_factor(user),
+        has_password=user.password_hash is not None,
+    )
 
 
 def _session_out(s: Session, caller: Caller) -> SessionOut:
@@ -85,7 +98,8 @@ def _session_out(s: Session, caller: Caller) -> SessionOut:
         current_organization=current,
         csrf_token=row.csrf_token,
         instance_admin=user.instance_admin,
-        second_factor_required=False,  # part D
+        totp=has_second_factor(user),
+        second_factor_required=caller.second_factor_required,
     )
 
 
@@ -121,6 +135,39 @@ def logout(response: Response, state: State, caller: SignedIn) -> None:
     clear_cookie(response, state.settings)
 
 
+@signed_in_routes.post("/auth/confirm")
+def confirm(body: ConfirmIn, state: State, caller: SignedIn) -> ConfirmedOut:
+    """Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor
+    its code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for
+    ten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`)."""
+    with reading(state.database) as s:
+        user = _user(s, caller)
+    if user.password_hash is None:
+        raise AppError(409, "reauth.needs_provider")
+    keys = account_keys(user.email_key, caller.address)
+    attempted_at = throttled(state, keys)
+    if not verify_password(user.password_hash, body.password)[0]:
+        raise AppError(401, "auth.invalid")
+    state.throttle.succeeded(keys, attempted_at)
+    second = None
+    if has_second_factor(user):
+        proof = Proof(code=body.code, recovery_code=body.recovery_code)
+        if proof.code is None and proof.recovery_code is None:
+            raise AppError(403, "second_factor.required")
+        second_keys = second_factor_keys(user.id, caller.address)
+        second_at = throttled(state, second_keys)
+        second = (check(state.database, user.id, proof, box=state.box, clock=state.clock), second_keys, second_at)
+    now = state.clock.now()
+    with writing(state.database) as s:
+        if second is not None:
+            claim(s, second[0], clock=state.clock)
+        _session_row(s, caller).reauthenticated_at = now
+        s.flush()
+    if second is not None:
+        state.throttle.succeeded(second[1], second[2])
+    return ConfirmedOut(until=now + REAUTH_FOR)
+
+
 @signed_in_routes.post("/invitations/accept")
 def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedOut:
     """Join the organization an invitation is for, when this account's email is the invited one (which it verifies)."""
@@ -143,9 +190,15 @@ def get_me(state: State, caller: SignedIn) -> MeOut:
 
 
 @signed_in_routes.patch("/me")
-def patch_me(body: MePatchIn, state: State, caller: SignedIn) -> MeOut:
-    """Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone."""
+def patch_me(body: MePatchIn, state: State, caller: SignedIn, background: BackgroundTasks) -> MeOut:
+    """Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.
+    A new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it
+    (or a note, when another account has it), so the answer is the same either way (part D plan, decision 9)."""
     given = body.model_fields_set
+    new_email = None
+    if "email" in given and body.email is not None:
+        recently_confirmed(caller, state.clock)
+        new_email = check_email(body.email)
     with writing(state.database) as s:
         user = _user(s, caller)
         if "display_name" in given:
@@ -158,17 +211,32 @@ def patch_me(body: MePatchIn, state: State, caller: SignedIn) -> MeOut:
         if "time_zone" in given:
             user.time_zone = body.time_zone
         s.flush()
-        return _me_out(user)
+        answer = _me_out(user)
+    if new_email is not None:
+        background.add_task(request_email_change, state, user_id(caller), new_email)
+    return answer
 
 
 @signed_in_routes.post("/me/password", status_code=204)
 def change_my_password(body: PasswordChangeIn, state: State, caller: SignedIn) -> None:
-    """Change the password, given the current one: the user's other sessions end, this one stays."""
+    """Change the password, given the current one: the user's other sessions end, this one stays. With a second
+    factor, the session must be re-authenticated too (the password alone would be one factor)."""
+    if caller.totp:
+        recently_confirmed(caller, state.clock)
     with reading(state.database) as s:
         key = _user(s, caller).email_key
     keys = account_keys(key, caller.address)
     attempted_at = throttled(state, keys)
-    password = prepare_change(state.database, user_id(caller), body.current, body.new)
+    try:
+        password = prepare_change(state.database, user_id(caller), body.current, body.new)
+    except AppError as error:  # the rules name the body's field `new` (part C's M3)
+        if error.status != 422:
+            raise
+        renamed = [
+            {**item, "path": ["body", "new"]} if item.get("path") == ["body", "password"] else item
+            for item in error.errors
+        ]
+        raise AppError(error.status, error.code, params=error.params, errors=renamed) from None
     with writing(state.database) as s:
         change_password(s, user_id(caller), password, keep_session_id=caller.session_id, clock=state.clock)
     state.throttle.succeeded(keys, attempted_at)
@@ -190,6 +258,50 @@ def send_verification(state: State, caller: SignedIn) -> CheckEmailOut:
             values = {"link": link(state.settings.public_url, "verify-email", code)}
             mail.queue(OutgoingEmail("verify_email", user.email, values, user.locale))
     return CheckEmailOut()
+
+
+# --- the second factor (part D plan, decision 5) ---------------------------------------------------------------------
+
+
+@signed_in_routes.post("/me/totp")
+def enroll_totp(state: State, caller: Reauthenticated) -> EnrollmentOut:
+    """Set up a second factor, step one: a new secret, shown once as text, an `otpauth://` URI and a QR code; it's
+    pending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on."""
+    with writing(state.database) as s:
+        found = begin(s, user_id(caller), box=state.box, issuer=instance(s).name)
+    return EnrollmentOut(secret=found.secret, uri=found.uri, qr_svg=found.qr_svg)
+
+
+@signed_in_routes.post("/me/totp/confirm")
+def confirm_totp(body: TotpCodeIn, state: State, caller: Reauthenticated) -> RecoveryCodesOut:
+    """Set up a second factor, step two: a code from the app turns it on, the user's other sessions and pending
+    sign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits."""
+    keys = second_factor_keys(user_id(caller), caller.address)
+    attempted_at = throttled(state, keys)
+    codes = finish(
+        state.database,
+        user_id(caller),
+        body.code,
+        box=state.box,
+        keep_session_id=caller.session_id,
+        clock=state.clock,
+    )
+    state.throttle.succeeded(keys, attempted_at)
+    return RecoveryCodesOut(recovery_codes=codes)
+
+
+@signed_in_routes.delete("/me/totp", status_code=204)
+def disable_totp(state: State, caller: Reauthenticated) -> None:
+    """Switch the second factor off: its secret and recovery codes are gone."""
+    with writing(state.database) as s:
+        disable(s, user_id(caller))
+
+
+@signed_in_routes.post("/me/recovery-codes")
+def new_recovery_codes(state: State, caller: Reauthenticated) -> RecoveryCodesOut:
+    """Ten new recovery codes in place of the old ones, shown once. 409 `totp.disabled` without a second factor."""
+    with writing(state.database) as s:
+        return RecoveryCodesOut(recovery_codes=regenerate(s, user_id(caller)))
 
 
 @signed_in_routes.get("/me/sessions")
@@ -234,7 +346,7 @@ def end_one_session(session_id: uuid.UUID, response: Response, state: State, cal
 def end_other_sessions(state: State, caller: SignedIn) -> None:
     """End every session of the user but this one."""
     with writing(state.database) as s:
-        end_sessions(s, user_id(caller), except_id=caller.session_id)
+        end_sessions(s, user_id(caller), except_id=caller.session_id, clock=state.clock)
 
 
 # --- organizations ----------------------------------------------------------------------------------------------------
@@ -267,8 +379,8 @@ def create_my_organization(body: CreateOrganizationIn, state: State, caller: Sig
 def list_people(
     state: State,
     caller: SignedIn,
-    q: Annotated[str | None, Query(max_length=100)] = None,
-    cursor: Annotated[str | None, Query(max_length=100)] = None,
+    q: Annotated[QueryText | None, Query()] = None,
+    cursor: Annotated[QueryText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> PeopleOut:
     """The members of the organization the request acts in, by id: their ids and display names (no emails), those

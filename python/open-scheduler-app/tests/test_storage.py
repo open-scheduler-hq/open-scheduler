@@ -3,6 +3,7 @@ library's in one database, migrated with them."""
 
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -30,7 +31,7 @@ from open_scheduler_app.storage import (
     writing,
 )
 
-from .conftest import FakeClock
+from .conftest import FakeClock, WriterWatch
 
 
 def plugins() -> Plugins:
@@ -193,3 +194,31 @@ def test_a_membership_takes_its_tokens_with_it(database: Database, clock: FakeCl
         s.execute(delete(MembershipRow).where(MembershipRow.user_id == owner.id))
     with reading(database) as s:
         assert s.scalars(select(ApiTokenRow)).all() == []
+
+
+def test_the_watch_notes_a_write_nested_in_a_read(tmp_path: Path) -> None:
+    """The guard every test runs under on SQLite (`WriterWatch`): proven on an engine of its own."""
+    database = Database(f"sqlite:///{tmp_path / 'watched.db'}")
+    prepare_database(database, plugins(), migrate=True, extra=[APP_HISTORY])
+    watch = WriterWatch()
+    watch.watch(database.engine)
+    with reading(database) as s:
+        s.scalars(select(SettingRow)).all()
+        with writing(database) as w:
+            w.scalars(select(SettingRow)).all()
+    assert len(watch.violations) == 1 and "a write began" in watch.violations[0]
+    watch.violations.clear()
+    with writing(database) as w:
+        w.scalars(select(SettingRow)).all()
+        with reading(database) as s:
+            s.scalars(select(SettingRow)).all()
+    assert watch.violations == ["a connection was opened while this thread held a write"]
+    watch.violations.clear()
+    with reading(database) as s:
+        s.scalars(select(SettingRow)).all()
+        with reading(database) as inner:
+            inner.scalars(select(SettingRow)).all()
+    with writing(database) as w:
+        w.scalars(select(SettingRow)).all()
+    assert watch.violations == []
+    database.engine.dispose()

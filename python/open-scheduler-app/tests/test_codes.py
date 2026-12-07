@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from open_scheduler.storage import Database
 from open_scheduler_app.accounts import create_user
-from open_scheduler_app.codes import consume, digest, find, issue, link
+from open_scheduler_app.codes import consume, digest, find, invalidate, issue, link, take_attempt
 from open_scheduler_app.errors import AppError
 from open_scheduler_app.invitations import accept, create, inspect
 from open_scheduler_app.organizations import member
@@ -208,3 +208,64 @@ def test_the_logging_outbox_logs_no_code_and_no_full_address(
     assert "alice.archer@x.example" not in logged and "SECRET-CODE-123" not in logged
     assert "SECRET-CODE-123" not in repr(message())
     assert "alice@x.example" not in repr(message())
+
+
+def test_a_code_has_five_slots(database: Database, clock: FakeClock) -> None:
+    """Part D plan, decision 6: a guess takes a slot before it's checked, so at most five are ever checked."""
+    with writing(database) as s:
+        code = issue(s, "second_factor", email=None, lifetime=timedelta(minutes=5), clock=clock)
+    taken = []
+    for _ in range(6):
+        with writing(database) as s:
+            found = take_attempt(s, "second_factor", code, clock=clock)
+            taken.append(found.failures if found is not None else None)
+    assert taken == [1, 2, 3, 4, 5, None]
+    with writing(database) as s:
+        assert take_attempt(s, "reset_password", code, clock=clock) is None  # of another kind
+
+
+def test_ten_threads_at_once_take_five_slots(database: Database, clock: FakeClock) -> None:
+    with writing(database) as s:
+        code = issue(s, "second_factor", lifetime=timedelta(minutes=5), clock=clock)
+    barrier = threading.Barrier(10)
+    got: list[bool] = []
+
+    def guess() -> None:
+        barrier.wait()
+        with writing(database) as s:
+            got.append(take_attempt(s, "second_factor", code, clock=clock) is not None)
+
+    threads = [threading.Thread(target=guess) for _ in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(got) == [False] * 5 + [True] * 5
+
+
+def test_an_ended_or_used_code_has_no_slot(database: Database, clock: FakeClock) -> None:
+    with writing(database) as s:
+        ending = issue(s, "second_factor", lifetime=timedelta(minutes=5), clock=clock)
+        used = issue(s, "second_factor", lifetime=timedelta(minutes=10), clock=clock)
+        assert consume(s, "second_factor", used, clock=clock) is not None
+    clock.advance(timedelta(minutes=5))
+    with writing(database) as s:
+        assert take_attempt(s, "second_factor", ending, clock=clock) is None
+        assert take_attempt(s, "second_factor", used, clock=clock) is None
+
+
+def test_invalidating_several_kinds(database: Database, clock: FakeClock) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    bob = make_user(database, clock, "bob@x.example")
+    with writing(database) as s:
+        mine = {
+            kind: issue(s, kind, user_id=alice.id, lifetime=HOUR, clock=clock)
+            for kind in ("second_factor", "change_email", "reset_password")
+        }
+        theirs = issue(s, "change_email", user_id=bob.id, lifetime=HOUR, clock=clock)
+        invalidate(s, alice.id, "second_factor", "change_email", clock=clock)
+    with reading(database) as s:
+        assert find(s, "second_factor", mine["second_factor"], clock=clock) is None
+        assert find(s, "change_email", mine["change_email"], clock=clock) is None
+        assert find(s, "reset_password", mine["reset_password"], clock=clock) is not None
+        assert find(s, "change_email", theirs, clock=clock) is not None

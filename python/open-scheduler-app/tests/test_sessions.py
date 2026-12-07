@@ -14,15 +14,17 @@ from open_scheduler_app.sessions import (
     SecondFactorNeeded,
     SessionStarted,
     clear_cookie,
+    clear_pending_cookie,
     cookie_name,
     end_session,
     find_session,
+    pending_cookie_name,
     seen,
     signed_in,
     start_session,
 )
 from open_scheduler_app.settings import AppSettings, read_app_settings
-from open_scheduler_app.storage import SessionRow, reading, writing
+from open_scheduler_app.storage import SessionRow, UserRow, reading, writing
 
 from .conftest import FakeClock, Secrets
 from .helpers import make_user
@@ -168,9 +170,39 @@ def test_the_cookie_over_http_and_https(database: Database, clock: FakeClock, tm
         cleared = Response()
         clear_cookie(cleared, settings)
         assert cookie_of(cleared).startswith(f'{cookie_name(settings)}="";') and "Max-Age=0" in cookie_of(cleared)
-    response = Response()
-    assert signed_in(response, local, SecondFactorNeeded("x"), clock=clock) == {"status": "second_factor"}
-    assert "set-cookie" not in response.headers
+
+
+def test_a_pending_sign_in_sets_only_its_own_cookie(tmp_path: Path, clock: FakeClock) -> None:
+    """Part D plan, decision 6: `__Host-os_pending` / `os_pending`, HttpOnly, SameSite=Strict, five minutes."""
+    local = settings_for(tmp_path)
+    remote = settings_for(tmp_path, "https://scheduler.example.test")
+    assert (pending_cookie_name(local), pending_cookie_name(remote)) == ("os_pending", "__Host-os_pending")
+    for settings in (local, remote):
+        response = Response()
+        assert signed_in(response, settings, SecondFactorNeeded("pending-x"), clock=clock) == {
+            "status": "second_factor"
+        }
+        cookies = response.headers.getlist("set-cookie")
+        assert len(cookies) == 1
+        cookie = cookies[0]
+        assert cookie.startswith(f"{pending_cookie_name(settings)}=pending-x;")
+        assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "Path=/" in cookie and "Max-Age=300" in cookie
+        assert ("Secure" in cookie) == settings.https and "Domain" not in cookie
+        cleared = Response()
+        clear_pending_cookie(cleared, settings)
+        assert cookie_of(cleared).startswith(f'{pending_cookie_name(settings)}="";') and "Max-Age=0" in cookie_of(
+            cleared
+        )
+
+
+def test_every_session_notes_the_sign_in(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    started = start(database, clock, settings_for(tmp_path), alice.id)
+    with reading(database) as s:
+        row = s.get(SessionRow, started.row_id)
+        user = s.get(UserRow, alice.id)
+    assert row is not None and row.reauthenticated_at == clock.now()
+    assert user is not None and (user.last_sign_in_at, user.last_sign_in_how) == (clock.now(), "password")
 
 
 def test_only_the_sessions_module_makes_session_rows_and_sets_the_cookie() -> None:

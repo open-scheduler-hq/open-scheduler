@@ -2,10 +2,13 @@
 counted by the throttle before it's checked, in a write of its own (decision 9); a password is verified outside any
 transaction; emails go out only once the request's write committed."""
 
+from datetime import datetime
+
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from .. import invitations
 from ..accounts import (
+    change_email,
     check_email,
     check_name,
     create_user,
@@ -16,17 +19,25 @@ from ..accounts import (
     user_by_email,
     verify_email,
 )
-from ..codes import RESET_LIFETIME, VERIFY_LIFETIME, issue, link
+from ..codes import RESET_LIFETIME, VERIFY_LIFETIME, consume, data_text, find, issue, link, take_attempt
 from ..errors import AppError
 from ..instance import instance, setup_step
 from ..organizations import memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
-from ..sessions import signed_in, start_session
+from ..second_factor import Checked, Proof, check, has_second_factor
+from ..sessions import (
+    PENDING_TRIES,
+    SecondFactorNeeded,
+    clear_pending_cookie,
+    pending_cookie_name,
+    signed_in,
+    start_session,
+)
 from ..setup import run_setup
 from ..state import AppState
 from ..storage import OrganizationRow, UserRow, reading, writing
-from ..throttle import account_keys, code_keys
+from ..throttle import Key, account_keys, code_keys, second_factor_keys
 from .deps import CallerDep, State, cookie_of, throttled
 from .schemas import (
     CheckEmailOut,
@@ -35,6 +46,7 @@ from .schemas import (
     InvitationOut,
     LoginIn,
     ResetIn,
+    SecondFactorIn,
     SetupIn,
     SignedInOut,
     SignUpIn,
@@ -103,7 +115,9 @@ def first_setup(body: SetupIn, request: Request, response: Response, state: Stat
 @public.post("/auth/login", response_model_exclude_none=True)
 def login(body: LoginIn, request: Request, response: Response, state: State, caller: CallerDep) -> SignedInOut:
     """Sign in with an email and a password. An unknown email, a wrong password and a disabled account answer alike
-    (401 `auth.invalid`), after the same work; guesses past the limits wait (429 `throttle.wait`)."""
+    (401 `auth.invalid`), after the same work; guesses past the limits wait (429 `throttle.wait`). An account with a
+    second factor gets `{"status": "second_factor"}` and a pending sign-in's cookie instead of a session: then
+    `POST /auth/login/second-factor`."""
     keys = account_keys(email_key(body.email), caller.address)
     attempted_at = throttled(state, keys)
     with reading(state.database) as s:
@@ -129,6 +143,51 @@ def login(body: LoginIn, request: Request, response: Response, state: State, cal
             settings=state.settings,
             clock=state.clock,
         )
+    return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
+
+
+@public.post("/auth/login/second-factor", response_model_exclude_none=True)
+def login_second_factor(
+    body: SecondFactorIn, request: Request, response: Response, state: State, caller: CallerDep
+) -> SignedInOut:
+    """Finish a pending sign-in with the code the authenticator app shows, or a recovery code (part D plan, decision
+    6). Each guess takes one of the pending sign-in's five slots first, then counts on the user's and the address's
+    limits; no pending sign-in, an ended or spent one, or a user disabled or without a second factor since, is 401
+    `second_factor.expired`; a wrong code, 403 `second_factor.invalid`."""
+    pending = request.cookies.get(pending_cookie_name(state.settings))
+    if not pending:
+        raise AppError(401, "second_factor.expired")
+    with writing(state.database) as s:
+        slot = take_attempt(s, "second_factor", pending, clock=state.clock, tries=PENDING_TRIES)
+        found = (
+            (slot.user_id, slot.organization_id, data_text(slot, "how"))
+            if slot is not None and slot.user_id is not None
+            else None
+        )
+    if found is None:
+        raise AppError(401, "second_factor.expired")
+    user_id, organization_id, how = found
+    keys = second_factor_keys(user_id, caller.address)
+    attempted_at = throttled(state, keys)
+    proof = Proof(code=body.code, recovery_code=body.recovery_code)
+    checked = check(state.database, user_id, proof, box=state.box, clock=state.clock)
+    with writing(state.database) as s:
+        if consume(s, "second_factor", pending, clock=state.clock) is None:
+            raise AppError(401, "second_factor.expired")
+        started = start_session(
+            s,
+            user_id,
+            how=how or "password",
+            organization_id=organization_id,
+            address=caller.address,
+            user_agent=_user_agent(request),
+            previous=cookie_of(request, state),
+            settings=state.settings,
+            clock=state.clock,
+            proof=checked,
+        )
+    state.throttle.succeeded(keys, attempted_at)
+    clear_pending_cookie(response, state.settings)
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
 
 
@@ -220,11 +279,21 @@ def _sign_up_invited(
 
 @public.post("/auth/verify-email")
 def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
-    """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended)."""
+    """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
+    new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
+    tells the old address."""
     keys = code_keys("verify_email", caller.address)
     attempted_at = throttled(state, keys)
-    with writing(state.database) as s:
-        verify_email(s, body.code, clock=state.clock)
+    with outgoing(state.outbox) as mail:
+        with reading(state.database) as s:
+            changing = find(s, "change_email", body.code, clock=state.clock) is not None
+        with writing(state.database) as s:
+            if changing:
+                user, old = change_email(s, body.code, clock=state.clock)
+                values = {"link": f"{state.settings.public_url}/sign-in"}
+                mail.queue(OutgoingEmail("email_changed", old, values, user.locale))
+            else:
+                verify_email(s, body.code, clock=state.clock)
     state.throttle.succeeded(keys, attempted_at)
     return VerifiedOut()
 
@@ -252,10 +321,14 @@ def _send_reset_link(state: AppState, email: str) -> None:
 
 @public.post("/auth/reset-password", response_model_exclude_none=True)
 def reset(body: ResetIn, request: Request, response: Response, state: State, caller: CallerDep) -> SignedInOut:
-    """Set the password with a reset code: every session of the account ends, and this one begins."""
+    """Set the password with a reset code: every session and API token of the account ends, and this session begins.
+    An account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):
+    without, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five
+    slots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`."""
     keys = code_keys("reset_password", caller.address)
     attempted_at = throttled(state, keys)
     password = prepare_reset(state.database, body.code, body.password, clock=state.clock)
+    checked = _reset_proof(state, body, caller.address)
     with writing(state.database) as s:
         user = reset_password(s, body.code, password, clock=state.clock)
         started = start_session(
@@ -268,9 +341,34 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
             previous=cookie_of(request, state),
             settings=state.settings,
             clock=state.clock,
+            proof=checked[0] if checked is not None else None,
         )
+        if isinstance(started, SecondFactorNeeded):  # a second factor set up since it was read: no reset without it
+            raise AppError(403, "second_factor.required")
     state.throttle.succeeded(keys, attempted_at)
+    if checked is not None:
+        state.throttle.succeeded(checked[1], checked[2])
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
+
+
+def _reset_proof(state: AppState, body: ResetIn, address: str) -> tuple[Checked, list[Key], datetime] | None:
+    """The second factor a reset needs, checked (with its throttle keys and when they were counted); None for an
+    account without one."""
+    with reading(state.database) as s:
+        found = find(s, "reset_password", body.code, clock=state.clock)
+        user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
+    if user is None or not has_second_factor(user):
+        return None
+    proof = Proof(code=body.totp_code, recovery_code=body.recovery_code)
+    if proof.code is None and proof.recovery_code is None:
+        raise AppError(403, "second_factor.required")
+    with writing(state.database) as s:
+        slot = take_attempt(s, "reset_password", body.code, clock=state.clock, tries=PENDING_TRIES)
+    if slot is None:
+        raise AppError(400, "code.invalid")
+    keys = second_factor_keys(user.id, address)
+    attempted_at = throttled(state, keys)
+    return check(state.database, user.id, proof, box=state.box, clock=state.clock), keys, attempted_at
 
 
 @public.post("/invitations/inspect")

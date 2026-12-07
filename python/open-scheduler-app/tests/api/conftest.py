@@ -2,12 +2,14 @@
 the test clock, a client whose requests come from the app's own origin and from an address each test may change, and
 helpers that make users and sign them in through the routes."""
 
+import base64
 import json
 import re
 import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,11 +20,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from open_scheduler.storage import Database
 from open_scheduler_app import create_app, passwords, read_app_settings
+from open_scheduler_app.second_factor import Proof, check
 from open_scheduler_app.sessions import SessionStarted
 from open_scheduler_app.state import AppState, app_state
 from open_scheduler_app.storage import SettingRow, UserRow, writing
+from open_scheduler_app.totp import STEP, code_at, step_at
 
-from ..conftest import FakeClock, Secrets
+from ..conftest import FakeClock, Secrets, WriterWatch
 from ..helpers import (
     LOCAL,
     PASSWORD,
@@ -38,7 +42,7 @@ ORG = "X-Open-Scheduler-Organization"
 ADDRESS = "X-Test-Address"
 
 
-SECRET_FIELDS = ("password", "current", "new", "code", "invitation")
+SECRET_FIELDS = ("password", "current", "new", "code", "invitation", "totp_code", "recovery_code")
 
 
 def addressed(app: ASGIApp, secrets: Secrets | None = None) -> ASGIApp:
@@ -83,6 +87,20 @@ def addressed(app: ASGIApp, secrets: Secrets | None = None) -> ASGIApp:
             await send(message)
 
         await app(scope, reading, sending)
+
+    return wrapper
+
+
+def watched(app: ASGIApp, events: list[str]) -> ASGIApp:
+    """The app, noting in `events` when its answer starts."""
+
+    async def wrapper(scope: Scope, receive: Receive, send: Send) -> None:
+        async def sending(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                events.append("answer")
+            await send(message)
+
+        await app(scope, receive, sending)
 
     return wrapper
 
@@ -137,6 +155,7 @@ class World:
     hasher: CountingHasher
     secrets: Secrets
     sessions: dict[uuid.UUID, SessionStarted] = field(default_factory=dict[uuid.UUID, SessionStarted])
+    totp: dict[uuid.UUID, bytes] = field(default_factory=dict[uuid.UUID, bytes])  # the secrets `totp_for` set up
 
     def user(self, email: str, name: str = "", **options: Any) -> UserRow:
         return make_user(self.database, self.clock, email, name, **options)
@@ -145,12 +164,59 @@ class World:
         return make_organization(self.database, self.clock, name, owner).id
 
     def sign_in(self, user: UserRow, organization: uuid.UUID | None = None) -> SessionStarted:
-        """Signed in directly (`start_session`), the cookie in the client."""
-        started = signed_in_client(self.client, self.database, self.state.settings, self.clock, user, organization)
+        """Signed in directly (`start_session`), the cookie in the client; past the second factor `totp_for` set up,
+        with its next code."""
+        proof = None
+        if user.id in self.totp:
+            proof = check(
+                self.database, user.id, Proof(code=self.next_code(user)), box=self.state.box, clock=self.clock
+            )
+        started = signed_in_client(
+            self.client, self.database, self.state.settings, self.clock, user, organization, proof=proof
+        )
         self.secrets.secret(started.session_id)
         self.secrets.secret(started.csrf_token)
         self.sessions[user.id] = started
         return started
+
+    def next_code(self, user: UserRow) -> str:
+        """The code of `user`'s second factor for the next step: the clock moves 30 seconds on first, so no code of
+        a step used already comes back."""
+        self.clock.advance(timedelta(seconds=STEP))
+        code = code_at(self.totp[user.id], step_at(self.clock.now()))
+        self.secrets.secret(code)
+        return code
+
+    def totp_for(self, user: UserRow) -> list[str]:
+        """Set a second factor up for `user` through the API (signed in for it; that session stays theirs), keeping
+        its secret for `next_code`; the recovery codes."""
+        session = self.sign_in(user)
+        enrolled = self.call("POST", "/api/app/v1/me/totp", session=session)
+        assert enrolled.status_code == 200, enrolled.text
+        body = enrolled.json()
+        for value in body.values():
+            self.secrets.secret(value)
+        secret = base64.b32decode(body["secret"] + "=" * (-len(body["secret"]) % 8))
+        code = code_at(secret, step_at(self.clock.now()))
+        self.secrets.secret(code)
+        confirmed = self.call("POST", "/api/app/v1/me/totp/confirm", {"code": code}, session=session)
+        assert confirmed.status_code == 200, confirmed.text
+        codes: list[str] = confirmed.json()["recovery_codes"]
+        for recovery in codes:
+            self.secrets.secret(recovery)
+        self.totp[user.id] = secret
+        return codes
+
+    def second_factor(
+        self, pending: str | None, body: Any, *, address: str = "192.0.2.7", headers: dict[str, str] | None = None
+    ) -> Any:
+        """`POST /auth/login/second-factor` with this pending sign-in's cookie (none with None) and no other."""
+        self.client.cookies.clear()
+        if pending is not None:
+            self.client.cookies.set("os_pending", pending)
+        return self.client.post(
+            "/api/app/v1/auth/login/second-factor", json=body, headers={ADDRESS: address, **(headers or {})}
+        )
 
     def use_cookie(self, session_id: str) -> None:
         """Send this session cookie from now on, and no other."""
@@ -209,9 +275,14 @@ def world(
     app = create_app(settings, clock=clock, outbox=outbox)
     state = app_state(app)
     hasher.watch(state.database.engine)
+    writers = WriterWatch()
+    writers.watch(state.database.engine)
     with TestClient(addressed(app, secrets), base_url=LOCAL, headers={"Origin": LOCAL}) as client:
         yield World(client, database, clock, state, outbox, hasher, secrets)
     assert hasher.in_transaction == [], "a password was hashed or verified inside a transaction"
+    assert writers.violations == [], (
+        f"a writer was nested in another connection of the same thread: {writers.violations}"
+    )
 
 
 def problem(response: Any, status: int, code: str) -> dict[str, Any]:
@@ -220,6 +291,14 @@ def problem(response: Any, status: int, code: str) -> dict[str, Any]:
     body = response.json()
     assert body["code"] == code, body
     return body
+
+
+def pending_of(response: Any) -> str:
+    """The pending sign-in's cookie a sign-in answered with (`os_pending`, over http)."""
+    assert response.status_code == 200 and response.json() == {"status": "second_factor"}, response.text
+    found = response.cookies.get("os_pending")
+    assert found, response.headers
+    return found
 
 
 def fragment_code(link: str) -> str:

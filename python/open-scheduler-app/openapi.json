@@ -67,13 +67,52 @@
     "/v1/auth/login": {
       "post": {
         "summary": "Login",
-        "description": "Sign in with an email and a password. An unknown email, a wrong password and a disabled account answer alike\n(401 `auth.invalid`), after the same work; guesses past the limits wait (429 `throttle.wait`).",
+        "description": "Sign in with an email and a password. An unknown email, a wrong password and a disabled account answer alike\n(401 `auth.invalid`), after the same work; guesses past the limits wait (429 `throttle.wait`). An account with a\nsecond factor gets `{\"status\": \"second_factor\"}` and a pending sign-in's cookie instead of a session: then\n`POST /auth/login/second-factor`.",
         "operationId": "login",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedInOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login/second-factor": {
+      "post": {
+        "summary": "Login Second Factor",
+        "description": "Finish a pending sign-in with the code the authenticator app shows, or a recovery code (part D plan, decision\n6). Each guess takes one of the pending sign-in's five slots first, then counts on the user's and the address's\nlimits; no pending sign-in, an ended or spent one, or a user disabled or without a second factor since, is 401\n`second_factor.expired`; a wrong code, 403 `second_factor.invalid`.",
+        "operationId": "login_second_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorIn"
               }
             }
           },
@@ -163,7 +202,7 @@
     "/v1/auth/verify-email": {
       "post": {
         "summary": "Verify",
-        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended).",
+        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address.",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -241,7 +280,7 @@
     "/v1/auth/reset-password": {
       "post": {
         "summary": "Reset",
-        "description": "Set the password with a reset code: every session of the account ends, and this one begins.",
+        "description": "Set the password with a reset code: every session and API token of the account ends, and this session begins.\nAn account with a second factor gives its code or a recovery code in the same request (part D plan, decision 7):\nwithout, 403 `second_factor.required`, the reset code left alone; each guess takes one of the reset code's five\nslots and counts on the user's limits, and a wrong one is 403 `second_factor.invalid`.",
         "operationId": "reset",
         "requestBody": {
           "content": {
@@ -386,6 +425,45 @@
         }
       }
     },
+    "/v1/auth/confirm": {
+      "post": {
+        "summary": "Confirm",
+        "description": "Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor\nits code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for\nten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`).",
+        "operationId": "confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/invitations/accept": {
       "post": {
         "summary": "Accept Invitation",
@@ -444,7 +522,7 @@
       },
       "patch": {
         "summary": "Patch Me",
-        "description": "Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.",
+        "description": "Change the name, the locale or the time zone; a field left out stays, `null` clears the locale or the zone.\nA new `email` (re-authenticated) changes nothing yet: after the answer, the address gets a code that changes it\n(or a note, when another account has it), so the answer is the same either way (part D plan, decision 9).",
         "operationId": "patch_me",
         "requestBody": {
           "content": {
@@ -483,7 +561,7 @@
     "/v1/me/password": {
       "post": {
         "summary": "Change My Password",
-        "description": "Change the password, given the current one: the user's other sessions end, this one stays.",
+        "description": "Change the password, given the current one: the user's other sessions end, this one stays. With a second\nfactor, the session must be re-authenticated too (the password alone would be one factor).",
         "operationId": "change_my_password",
         "requestBody": {
           "content": {
@@ -524,6 +602,93 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CheckEmailOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/totp": {
+      "post": {
+        "summary": "Enroll Totp",
+        "description": "Set up a second factor, step one: a new secret, shown once as text, an `otpauth://` URI and a QR code; it's\npending until `POST /me/totp/confirm`. A second call replaces it. 409 `totp.enabled` when one is on.",
+        "operationId": "enroll_totp",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Disable Totp",
+        "description": "Switch the second factor off: its secret and recovery codes are gone.",
+        "operationId": "disable_totp",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/me/totp/confirm": {
+      "post": {
+        "summary": "Confirm Totp",
+        "description": "Set up a second factor, step two: a code from the app turns it on, the user's other sessions and pending\nsign-ins end, and the ten recovery codes are shown, once. Wrong codes are counted on the user's limits.",
+        "operationId": "confirm_totp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/recovery-codes": {
+      "post": {
+        "summary": "New Recovery Codes",
+        "description": "Ten new recovery codes in place of the old ones, shown once. 409 `totp.disabled` without a second factor.",
+        "operationId": "new_recovery_codes",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesOut"
                 }
               }
             }
@@ -755,6 +920,63 @@
         ],
         "title": "CodeIn"
       },
+      "ConfirmIn": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "ConfirmIn",
+        "description": "`POST /v1/auth/confirm`: the password again, and with a second factor its code or a recovery code."
+      },
+      "ConfirmedOut": {
+        "properties": {
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "until"
+        ],
+        "title": "ConfirmedOut"
+      },
       "CreateOrganizationIn": {
         "properties": {
           "name": {
@@ -785,6 +1007,30 @@
           "email"
         ],
         "title": "EmailIn"
+      },
+      "EnrollmentOut": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          },
+          "uri": {
+            "type": "string",
+            "title": "Uri"
+          },
+          "qr_svg": {
+            "type": "string",
+            "title": "Qr Svg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "secret",
+          "uri",
+          "qr_svg"
+        ],
+        "title": "EnrollmentOut",
+        "description": "A pending second factor, shown once: its secret, its `otpauth://` URI and that as a QR code (an `<svg>`)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -897,6 +1143,14 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "totp": {
+            "type": "boolean",
+            "title": "Totp"
+          },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password"
           }
         },
         "type": "object",
@@ -907,7 +1161,9 @@
           "locale",
           "time_zone",
           "email_verified",
-          "created_at"
+          "created_at",
+          "totp",
+          "has_password"
         ],
         "title": "MeOut"
       },
@@ -953,12 +1209,25 @@
               }
             ],
             "title": "Time Zone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 320,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "MePatchIn",
-        "description": "What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email\nneeds re-authentication (part D)."
+        "description": "What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email\nneeds re-authentication, and changes only with the code sent to it (part D plan, decision 9)."
       },
       "OrganizationOut": {
         "properties": {
@@ -1067,6 +1336,23 @@
         ],
         "title": "ProviderOut"
       },
+      "RecoveryCodesOut": {
+        "properties": {
+          "recovery_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recovery Codes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recovery_codes"
+        ],
+        "title": "RecoveryCodesOut",
+        "description": "Ten recovery codes, shown once; each works once."
+      },
       "ResetIn": {
         "properties": {
           "code": {
@@ -1080,6 +1366,32 @@
             "maxLength": 1024,
             "minLength": 1,
             "title": "Password"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
           }
         },
         "additionalProperties": false,
@@ -1088,7 +1400,42 @@
           "code",
           "password"
         ],
-        "title": "ResetIn"
+        "title": "ResetIn",
+        "description": "A reset code and the new password; for an account with a second factor, its code or a recovery code in the\nsame request (part D plan, decision 7)."
+      },
+      "SecondFactorIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SecondFactorIn",
+        "description": "`POST /v1/auth/login/second-factor`: the code the authenticator app shows, or a recovery code; exactly one."
       },
       "SessionItemOut": {
         "properties": {
@@ -1168,6 +1515,10 @@
             "type": "boolean",
             "title": "Instance Admin"
           },
+          "totp": {
+            "type": "boolean",
+            "title": "Totp"
+          },
           "second_factor_required": {
             "type": "boolean",
             "title": "Second Factor Required"
@@ -1180,10 +1531,11 @@
           "current_organization",
           "csrf_token",
           "instance_admin",
+          "totp",
           "second_factor_required"
         ],
         "title": "SessionOut",
-        "description": "`GET /v1/session`: the user, their organizations (oldest membership first), the current one, the CSRF token for\nevery write, whether they are an instance admin, and whether their organization asks them for a second factor\n(part D)."
+        "description": "`GET /v1/session`: the user, their organizations (oldest membership first), the current one, the CSRF token for\nevery write, whether they are an instance admin, whether they have a second factor, and whether their\norganization asks them to set one up first (part D)."
       },
       "SessionsOut": {
         "properties": {
@@ -1374,6 +1726,22 @@
           "organization_id"
         ],
         "title": "SwitchOrganizationIn"
+      },
+      "TotpCodeIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "TotpCodeIn"
       },
       "UserOut": {
         "properties": {

@@ -1,13 +1,14 @@
-"""Accounts (M7 spec §4.5; part C plan, decisions 5, 8 and 11): emails compared by their key, display names checked,
-passwords set, changed and reset, and email addresses verified."""
+"""Accounts (M7 spec §4.5; part C plan, decisions 5, 8 and 11; part D plan, decision 9): emails compared by their
+key, display names checked, passwords set, changed and reset, email addresses verified and changed."""
 
 import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
-from typing import Final
+from datetime import timedelta
+from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,12 +17,18 @@ from open_scheduler.storage import Database
 from . import codes
 from .clock import Clock
 from .errors import AppError, field_error
+from .outbox import OutgoingEmail, outgoing
 from .passwords import MAX_LENGTH, MIN_LENGTH, hash_password, normalized, verify_password
 from .sessions import end_sessions
-from .storage import UserRow, reading
+from .storage import ApiTokenRow, UserRow, reading, writing
+
+if TYPE_CHECKING:
+    from .state import AppState
 
 __all__ = [
+    "CHANGE_EMAIL_LIFETIME",
     "NewPassword",
+    "change_email",
     "change_password",
     "check_email",
     "check_name",
@@ -31,6 +38,7 @@ __all__ = [
     "new_password",
     "prepare_change",
     "prepare_reset",
+    "request_email_change",
     "reset_password",
     "set_password",
     "user_by_email",
@@ -40,6 +48,7 @@ __all__ = [
 _EMAIL: Final = re.compile(r"[^@\s]+@[^@\s]+")
 _MAX_EMAIL: Final = 320
 _MAX_NAME: Final = 100
+CHANGE_EMAIL_LIFETIME: Final = timedelta(days=1)
 
 
 def email_key(email: str) -> str:
@@ -165,17 +174,18 @@ def change_password(
     if stored is None or stored.password_hash != new.replaces or stored.email_key != new.email_key:
         raise AppError(403, "password.wrong")
     _store_password(s, stored, new, clock)
-    end_sessions(s, stored.id, except_id=keep_session_id)
+    end_sessions(s, stored.id, except_id=keep_session_id, clock=clock)
 
 
 def set_password(s: Session, user: UserRow, new: NewPassword, *, clock: Clock) -> None:
-    """The user's new password, without the current one (a reset): ends every session and reset code. (Part D:
-    revokes the API tokens too.)"""
+    """The user's new password, without the current one (a reset): ends every session and reset code, and deletes
+    every API token of the user (spec §4.5): whoever took the account back holds it alone."""
     stored = s.get(UserRow, user.id)
     if stored is None or stored.email_key != new.email_key:
         raise AppError(400, "code.invalid")
     _store_password(s, stored, new, clock)
-    end_sessions(s, stored.id)
+    end_sessions(s, stored.id, clock=clock)
+    s.execute(delete(ApiTokenRow).where(ApiTokenRow.user_id == stored.id).execution_options(synchronize_session=False))
 
 
 def prepare_reset(database: Database, code: str, new: str, *, clock: Clock) -> NewPassword:
@@ -217,3 +227,57 @@ def verify_email(s: Session, code: str, *, clock: Clock) -> UserRow:
         user.email_verified_at = clock.now()
         s.flush()
     return user
+
+
+def request_email_change(state: "AppState", user_id: uuid.UUID, email: str) -> None:
+    """The work of `PATCH /me {email}`, done after the answer (part D plan, decision 9), so its time tells nothing:
+    the new address gets a code (kind `change_email`, a day), or a note when another account has it. Nothing for the
+    account's own address, nor past the emails' limit."""
+    key = email_key(email)
+    with outgoing(state.outbox) as mail:
+        with reading(state.database) as s:
+            user = s.get(UserRow, user_id)
+            existing = user_by_email(s, email)
+        if user is None or user.disabled_at is not None or key == user.email_key or not state.throttle.allow_email(key):
+            return
+        if existing is not None:
+            values = {"link": f"{state.settings.public_url}/sign-in"}
+            mail.queue(OutgoingEmail("change_email_taken", existing.email, values, existing.locale))
+            return
+        with writing(state.database) as s:
+            code = codes.issue(
+                s,
+                "change_email",
+                user_id=user.id,
+                email=email,
+                data={"email": email},
+                lifetime=CHANGE_EMAIL_LIFETIME,
+                clock=state.clock,
+            )
+        values = {"link": codes.link(state.settings.public_url, "verify-email", code)}
+        mail.queue(OutgoingEmail("change_email", email, values, user.locale))
+
+
+def change_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, str]:
+    """Use a `change_email` code: the account's email becomes the address it was sent to, verified, while that
+    address is free (409 `email.taken` otherwise, the code left unused); the user's other `change_email`,
+    `verify_email` and `reset_password` codes stop. The user and the old address. 400 `code.invalid` for a code that
+    isn't (used, ended, stopped, or the account disabled)."""
+    used = codes.consume(s, "change_email", code, clock=clock)
+    user = s.get(UserRow, used.user_id) if used is not None and used.user_id is not None else None
+    new = codes.data_text(used, "email") if used is not None else None
+    if user is None or user.disabled_at is not None or not isinstance(new, str):
+        raise AppError(400, "code.invalid")
+    other = user_by_email(s, new)
+    if other is not None and other.id != user.id:
+        raise AppError(409, "email.taken")
+    old = user.email
+    user.email = new
+    user.email_key = email_key(new)
+    user.email_verified_at = clock.now()
+    codes.invalidate(s, user.id, "change_email", "verify_email", "reset_password", clock=clock)
+    try:
+        s.flush()
+    except IntegrityError:
+        raise AppError(409, "email.taken") from None
+    return user, old

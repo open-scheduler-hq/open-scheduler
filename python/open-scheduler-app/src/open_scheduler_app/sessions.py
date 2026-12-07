@@ -3,14 +3,18 @@ route that signs someone in calls `start_session`, then `signed_in`.
 
 A session's id is 32 random bytes, base64url in the cookie, stored as its SHA-256 hash. Its CSRF token is stored as
 given: it's no credential alone, and the web app reads it back. A session ends `SESSION_IDLE` after it was last
-seen or `SESSION_MAX` after it began, whichever is first."""
+seen or `SESSION_MAX` after it began, whichever is first.
+
+A user with a second factor (part D) gets no session from a password alone: `start_session` then makes a pending
+sign-in, a one-time code of kind `second_factor` carried in a cookie of its own, and starts the session only when
+it's given a proof checked for that user, which it uses up in the same write."""
 
 import hashlib
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.orm import Session
@@ -18,20 +22,29 @@ from starlette.responses import Response
 
 from open_scheduler.storage import Database
 
+from . import codes
 from .clock import Clock
+from .errors import AppError
 from .settings import AppSettings
-from .storage import SessionRow, writing
+from .storage import SessionRow, UserRow, writing
+
+if TYPE_CHECKING:
+    from .second_factor import Checked
 
 __all__ = [
+    "PENDING_LIFETIME",
+    "PENDING_TRIES",
     "SecondFactorNeeded",
     "SessionStarted",
     "clear_cookie",
+    "clear_pending_cookie",
     "cookie_name",
     "end_session",
     "end_sessions",
     "ended",
     "find_session",
     "lookup",
+    "pending_cookie_name",
     "seen",
     "set_cookie",
     "signed_in",
@@ -39,6 +52,8 @@ __all__ = [
 ]
 
 SEEN_EVERY: Final = timedelta(minutes=1)
+PENDING_LIFETIME: Final = timedelta(minutes=5)  # a pending sign-in waits this long for the second factor
+PENDING_TRIES: Final = 5  # and takes at most this many guesses
 _ADDRESS: Final = 64
 _USER_AGENT: Final = 256
 
@@ -58,7 +73,8 @@ class SessionStarted:
 
 @dataclass(frozen=True, repr=False)
 class SecondFactorNeeded:
-    """The password was right, and the user has a second factor to give first (part D)."""
+    """The password was right, and the user has a second factor to give first (part D): the pending sign-in's code,
+    for its cookie."""
 
     pending_code: str
 
@@ -81,12 +97,43 @@ def start_session(
     settings: AppSettings,
     clock: Clock,
     previous: str | None = None,
+    proof: "Checked | None" = None,
 ) -> SessionStarted | SecondFactorNeeded:
-    """Sign the user in: always a new session (no fixation); `previous`, the cookie the request came with, ends."""
+    """Sign the user in: always a new session (no fixation); `previous`, the cookie the request came with, ends.
+
+    A user with a second factor needs `proof`, checked for them (`second_factor.check`) and claimed here: without one,
+    the answer is a pending sign-in (`SecondFactorNeeded`), and `previous` stays until the second factor passes. A
+    proof claimed meanwhile is 403 `second_factor.invalid`; one for a user who has since lost their second factor or
+    been disabled, 401 `second_factor.expired`. A proof for another user is a programming error (ValueError). Every
+    session counts as a proof of who's there (`reauthenticated_at`), and notes the user's last sign-in."""
+    from .second_factor import claim, has_second_factor  # it ends sessions itself: imported here, not at the top
+
+    if proof is not None and proof.user_id != user_id:
+        raise ValueError("a proof of another user's second factor")
+    user = s.get(UserRow, user_id)
+    if user is None:
+        raise ValueError(f"no user {user_id}")
+    if has_second_factor(user):
+        if proof is None:
+            pending = codes.issue(
+                s,
+                "second_factor",
+                user_id=user_id,
+                organization_id=organization_id,
+                data={"how": how},
+                lifetime=PENDING_LIFETIME,
+                clock=clock,
+            )
+            return SecondFactorNeeded(pending_code=pending)
+        claim(s, proof, clock=clock)
+    elif proof is not None:
+        raise AppError(401, "second_factor.expired")
     if previous:
         s.execute(delete(SessionRow).where(SessionRow.id_hash == _hashed(previous)))
     session_id = secrets.token_urlsafe(32)
     now = clock.now()
+    user.last_sign_in_at = now
+    user.last_sign_in_how = how
     row = SessionRow(
         id=uuid.uuid4(),
         id_hash=_hashed(session_id),
@@ -140,8 +187,11 @@ def end_session(s: Session, row_id: uuid.UUID) -> None:
     s.execute(delete(SessionRow).where(SessionRow.id == row_id).execution_options(synchronize_session=False))
 
 
-def end_sessions(s: Session, user_id: uuid.UUID, *, except_id: uuid.UUID | None = None) -> int:
-    """End the user's sessions, but `except_id`; how many ended."""
+def end_sessions(s: Session, user_id: uuid.UUID, *, except_id: uuid.UUID | None = None, clock: Clock) -> int:
+    """End the user's sessions, but `except_id`; how many ended. Their pending sign-ins and email changes stop too
+    (part D plan, decision 10): one asked by someone who knew the old password can't finish after the owner took the
+    account back."""
+    codes.invalidate(s, user_id, "second_factor", "change_email", clock=clock)
     statement = delete(SessionRow).where(SessionRow.user_id == user_id)
     if except_id is not None:
         statement = statement.where(SessionRow.id != except_id)
@@ -175,12 +225,32 @@ def clear_cookie(response: Response, settings: AppSettings) -> None:
     response.delete_cookie(cookie_name(settings), path="/", secure=settings.https, httponly=True, samesite="lax")
 
 
+def pending_cookie_name(settings: AppSettings) -> str:
+    """The pending sign-in's cookie (part D plan, decision 6): `__Host-os_pending` over https, else `os_pending`."""
+    return "__Host-os_pending" if settings.https else "os_pending"
+
+
+def clear_pending_cookie(response: Response, settings: AppSettings) -> None:
+    response.delete_cookie(
+        pending_cookie_name(settings), path="/", secure=settings.https, httponly=True, samesite="strict"
+    )
+
+
 def signed_in(
     response: Response, settings: AppSettings, result: SessionStarted | SecondFactorNeeded, *, clock: Clock
 ) -> dict[str, str]:
     """The answer of a route that signed someone in: the cookie and the CSRF token, or (part D) the request for the
-    second factor, without a cookie."""
+    second factor, with the pending sign-in's cookie alone: strict, so no other site's page sends it."""
     if isinstance(result, SecondFactorNeeded):
+        response.set_cookie(
+            pending_cookie_name(settings),
+            result.pending_code,
+            max_age=int(PENDING_LIFETIME.total_seconds()),
+            path="/",
+            secure=settings.https,
+            httponly=True,
+            samesite="strict",
+        )
         return {"status": "second_factor"}
     set_cookie(response, settings, result, clock=clock)
     return {"status": "signed_in", "csrf_token": result.csrf_token}

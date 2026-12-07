@@ -178,6 +178,13 @@ def _reset(two: Two) -> None:
     two.bob_still_signed_in()
 
 
+@probe("POST", "/v1/auth/login/second-factor", not_scoped="finishes the pending sign-in its own cookie names")
+def _second_factor(two: Two) -> None:
+    problem(two.world.second_factor(None, {"code": "123456"}), 401, "second_factor.expired")
+    problem(two.world.second_factor("a guessed pending code", {"code": "123456"}), 401, "second_factor.expired")
+    two.bob_still_signed_in()
+
+
 @probe("POST", "/v1/invitations/inspect", not_scoped="the code is the key: its holder may read what it's for")
 def _inspect(two: Two) -> None:
     problem(two.call("POST", "/v1/invitations/inspect", {"code": "a guessed code"}), 400, "invitation.invalid")
@@ -205,6 +212,13 @@ def _logout(two: Two) -> None:
     not_member(two, "POST", "/v1/auth/logout")
     assert two.call("POST", "/v1/auth/logout").status_code == 204
     two.bob_still_signed_in()
+
+
+@probe("POST", "/v1/auth/confirm", not_scoped="re-authenticates the caller's own session")
+def _confirm(two: Two) -> None:
+    not_member(two, "POST", "/v1/auth/confirm", {"password": PASSWORD})
+    assert two.call("POST", "/v1/auth/confirm", {"password": PASSWORD}).status_code == 200
+    problem(two.call("POST", "/v1/auth/confirm", {"password": "Bob's password?"}), 401, "auth.invalid")
 
 
 @probe("POST", "/v1/invitations/accept")
@@ -266,6 +280,33 @@ def _end_one(two: Two) -> None:
     two.bob_still_signed_in()
     with reading(two.world.database) as s:
         assert s.get(SessionRow, two.bobs.row_id) is not None
+
+
+@probe("POST", "/v1/me/totp", not_scoped="the caller's own second factor")
+def _enroll(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/totp")
+    assert two.call("POST", "/v1/me/totp").status_code == 200
+    with reading(two.world.database) as s:
+        assert s.scalar(select(UserRow.totp_secret).where(UserRow.id == two.bob.id)) is None
+
+
+@probe("POST", "/v1/me/totp/confirm", not_scoped="the caller's own second factor")
+def _confirm_totp(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/totp/confirm", {"code": "123456"})
+    problem(two.call("POST", "/v1/me/totp/confirm", {"code": "123456"}), 400, "second_factor.invalid")
+    two.bob_still_signed_in()
+
+
+@probe("DELETE", "/v1/me/totp", not_scoped="the caller's own second factor")
+def _disable_totp(two: Two) -> None:
+    not_member(two, "DELETE", "/v1/me/totp")
+    assert two.call("DELETE", "/v1/me/totp").status_code == 204
+
+
+@probe("POST", "/v1/me/recovery-codes", not_scoped="the caller's own recovery codes")
+def _recovery_codes(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/recovery-codes")
+    problem(two.call("POST", "/v1/me/recovery-codes"), 409, "totp.disabled")
 
 
 # --- organizations --------------------------------------------------------------------------------------------------

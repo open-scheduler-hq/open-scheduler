@@ -5,6 +5,7 @@ attacker rotates theirs."""
 import logging
 import threading
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -17,6 +18,7 @@ from open_scheduler_app.settings import Limit, ThrottleLimits
 from open_scheduler_app.storage import ThrottleRow, reading, writing
 from open_scheduler_app.throttle import (
     RULES,
+    Key,
     State,
     Throttle,
     account_keys,
@@ -24,6 +26,7 @@ from open_scheduler_app.throttle import (
     code_keys,
     on_attempt,
     on_success,
+    second_factor_keys,
 )
 
 from .conftest import FakeClock
@@ -265,3 +268,11 @@ def test_twenty_sign_ups_an_hour_from_an_address(database: Database, clock: Fake
     assert gate.allow_sign_up("203.0.113.6")
     clock.advance(timedelta(hours=1))
     assert gate.allow_sign_up("203.0.113.5")
+
+
+def test_second_factor_keys_are_the_users_not_the_emails() -> None:
+    user = uuid.UUID("01900000-0000-7000-8000-000000000001")
+    keys = second_factor_keys(user, "203.0.113.5")
+    assert [key.kind for key in keys] == ["aa", "a", "ip"]
+    assert keys[1].value == f"2fa|{user}" and keys[0].value == f"2fa|{user}|{keys[2].value}"
+    assert keys[2] == Key("ip", address_key("203.0.113.5"))

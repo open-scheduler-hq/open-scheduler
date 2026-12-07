@@ -19,6 +19,7 @@ import hashlib
 import ipaddress
 import logging
 import math
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -50,6 +51,7 @@ __all__ = [
     "on_attempt",
     "on_email",
     "on_success",
+    "second_factor_keys",
     "sign_up_keys",
 ]
 
@@ -104,6 +106,13 @@ def code_keys(kind: str, address: str | None) -> list[Key]:
 
 def email_keys(email_key: str) -> list[Key]:
     return [Key("mail", email_key)]
+
+
+def second_factor_keys(user_id: uuid.UUID, address: str | None) -> list[Key]:
+    """The keys of a guess at a user's second factor (part D plan, decision 6): the user from this address, the user,
+    the address. By the user's id, not the email: the guess comes after the password, and the email may change."""
+    where = address_key(address)
+    return [Key("aa", f"2fa|{user_id}|{where}"), Key("a", f"2fa|{user_id}"), Key("ip", where)]
 
 
 def sign_up_keys(address: str | None) -> list[Key]:

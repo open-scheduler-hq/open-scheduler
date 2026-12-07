@@ -2,18 +2,30 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
-from typing import Annotated
+from datetime import datetime, timedelta
+from typing import Annotated, Final
 
 from fastapi import Depends, Request
 
+from ..clock import Clock
 from ..errors import AppError
 from ..sessions import cookie_name
 from ..state import AppState, state_of
 from ..throttle import Key
 from ..web import Caller, caller_of
 
-__all__ = ["CallerDep", "SignedIn", "State", "cookie_of", "throttled"]
+__all__ = [
+    "REAUTH_FOR",
+    "CallerDep",
+    "Reauthenticated",
+    "SignedIn",
+    "State",
+    "cookie_of",
+    "recently_confirmed",
+    "throttled",
+]
+
+REAUTH_FOR: Final = timedelta(minutes=10)
 
 
 def _state(request: Request) -> AppState:
@@ -32,9 +44,25 @@ def _signed_in(request: Request) -> Caller:
     return caller
 
 
+def recently_confirmed(caller: Caller, clock: Clock) -> None:
+    """403 `reauth.required` unless the session began, or was confirmed (`POST /auth/confirm`), within REAUTH_FOR
+    (part D plan, decision 8)."""
+    at = caller.reauthenticated_at
+    if at is None or clock.now() - at > REAUTH_FOR:
+        raise AppError(403, "reauth.required")
+
+
+def _reauthenticated(request: Request) -> Caller:
+    """The caller, signed in and recently confirmed."""
+    caller = _signed_in(request)
+    recently_confirmed(caller, state_of(request).clock)
+    return caller
+
+
 State = Annotated[AppState, Depends(_state)]
 CallerDep = Annotated[Caller, Depends(_caller)]
 SignedIn = Annotated[Caller, Depends(_signed_in)]
+Reauthenticated = Annotated[Caller, Depends(_reauthenticated)]
 
 
 def user_id(caller: Caller) -> uuid.UUID:
