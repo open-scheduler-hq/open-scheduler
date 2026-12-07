@@ -52,3 +52,49 @@ def test_the_proxy_must_set_the_forwarded_header_itself() -> None:
     section = page.split("## Throttling", 1)[1].split("\n## ", 1)[0]
     assert "proxy_set_header X-Forwarded-For $remote_addr" in section
     assert all(len(line) <= 120 for line in section.splitlines())
+
+
+PART_D = {
+    "## Second factor": (
+        "POST /api/app/v1/me/totp",
+        "recovery code",
+        "`require_2fa`",
+        "second_factor.setup_required",
+        "`open-scheduler admin disable-2fa --email E`",
+    ),
+    "## API tokens": (
+        "POST /api/app/v1/me/tokens",
+        "Authorization: Bearer",
+        "read-only",
+        "`token_max_days`",
+        "token.session_required",
+        "DELETE /api/app/v1/me/tokens/{id}",
+    ),
+    "## Administering an organization": (
+        "/api/app/v1/organization/members",
+        "/api/app/v1/organization/groups",
+        "/api/app/v1/organization/invitations",
+        "/link",
+        "only what they hold",
+        "member.last_admin",
+        "/api/app/v1/instance/organizations/{id}/owner",
+    ),
+    "## The instance admin": (
+        "PATCH /api/app/v1/instance",
+        "`auto_join_domains`",
+        "/reset-link",
+        "DELETE /api/app/v1/instance/users/{id}",
+        "bookings keep",
+        "reauth.required",
+    ),
+}
+
+
+def test_the_page_explains_the_second_factor_tokens_and_administration() -> None:
+    """Part D plan, Task 11: each of part D's sections is on the page, with what a self-hoster needs from it."""
+    page = PAGE.read_text(encoding="utf-8")
+    for heading, phrases in PART_D.items():
+        assert f"\n{heading}\n" in page, heading
+        section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+        assert [phrase for phrase in phrases if phrase not in section] == [], heading
+        assert all(len(line) <= 120 for line in section.splitlines()), heading

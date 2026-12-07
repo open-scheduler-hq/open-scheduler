@@ -671,12 +671,20 @@ def test_alice_gets_nothing_of_globex(two: Two, route: tuple[str, str]) -> None:
 
 
 def test_an_instance_admin_who_isnt_a_member_gets_nothing_of_globex(two: Two) -> None:
+    """The flag reaches no organization's data: not the library's API, not an organization's own routes. The
+    `/instance` routes are the flag's, by design: they list every organization, its name and member count, and give
+    it an owner, but never its bookings, members or groups."""
     ivan = two.world.user("ivan@x.example", "Ivan Admin", instance_admin=True)
     session = two.world.sign_in(ivan)
     for method, path in (
         ("GET", "/api/v1/workspaces"),
         ("GET", "/api/v1/me"),
         ("GET", f"{APP}/v1/organization/people"),
+        ("GET", f"{APP}/v1/organization"),
+        ("GET", f"{APP}/v1/organization/members"),
+        ("GET", f"{APP}/v1/organization/groups"),
+        ("GET", f"{APP}/v1/organization/invitations"),
+        ("GET", f"{APP}/v1/me/tokens"),
         ("GET", f"{APP}/v1/session"),
         ("PUT", f"{APP}/v1/session/organization"),
     ):
@@ -687,3 +695,5 @@ def test_an_instance_admin_who_isnt_a_member_gets_nothing_of_globex(two: Two) ->
     session_body = two.world.call("GET", f"{APP}/v1/session", session=session).json()
     assert session_body["organizations"] == [] and session_body["instance_admin"] is True
     two.reveals_nothing(two.world.call("GET", "/api/v1/workspaces", session=session))
+    listed = two.world.call("GET", f"{APP}/v1/instance/organizations", session=session)
+    assert listed.status_code == 200 and str(two.globex) in {item["id"] for item in listed.json()["items"]}

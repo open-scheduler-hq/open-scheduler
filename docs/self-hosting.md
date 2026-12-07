@@ -133,8 +133,12 @@ other sessions), or is disabled. `GET /api/app/v1/me/sessions` lists a user's se
   `X-Open-Scheduler-Organization: <id>`; writes must, reads default to the session's current organization. Someone
   who isn't a member of it gets 403 `organization.not_member`, an instance admin too.
 
-Sign-up is closed by default. Part D adds the admin settings that open it and the invitations that let people in;
-until then, setup and `open-scheduler admin create` make the accounts.
+Sign-up is closed by default: people join through invitations, and an instance admin can open it (below).
+
+Changing an account's email or second factor, making an API token, changing the password of an account with a second
+factor, and every instance admin's write need a recent confirmation: `POST /api/app/v1/auth/confirm` with the password
+(and, with a second factor, a code), after which they pass for ten minutes; otherwise they answer 403
+`reauth.required`.
 
 ## Throttling
 
@@ -157,6 +161,85 @@ proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
 Without a proxy, leave the setting as it is: it trusts only `127.0.0.1`.
+
+## Second factor
+
+Anyone can add an authenticator app (TOTP) to their account. `POST /api/app/v1/me/totp` makes a secret and answers it
+as text, an `otpauth://` link and a QR code; `POST /api/app/v1/me/totp/confirm` with a code from the app turns it on,
+ends the account's other sessions, and answers ten recovery codes, shown once. Each recovery code works once, in place
+of a code from the app; `POST /api/app/v1/me/recovery-codes` replaces them all, and `DELETE /api/app/v1/me/totp`
+switches the second factor off.
+
+With a second factor on, `POST /api/app/v1/auth/login` answers `{"status": "second_factor"}` and a short-lived pending
+sign-in instead of a session; `POST /api/app/v1/auth/login/second-factor` with `{"code": …}` or
+`{"recovery_code": …}` finishes it. Wrong codes count on the same limits as wrong passwords.
+
+An organization's admins can ask for a second factor with `require_2fa` (`PATCH /api/app/v1/organization`): `off`,
+`admins` or `everyone`. Someone it asks keeps signing in, but until they set one up the organization's data answers
+403 `second_factor.setup_required`, and `GET /api/app/v1/session` says so.
+
+Someone who lost their authenticator app and their recovery codes asks an instance admin, who switches the second
+factor off (`DELETE /api/app/v1/instance/users/{id}/second-factor`, which emails the account), or someone with shell
+access to the server: `open-scheduler admin disable-2fa --email E`. Either ends the account's sessions.
+
+## API tokens
+
+Integrations and assistants use API tokens instead of a session. `POST /api/app/v1/me/tokens` with a `name` makes one
+for the organization the request acts in (or `organization_id`), `read_only` or not, ending at `ends_at` or never; the
+answer holds the token (`osat_` and 43 characters), which nothing shows again. An organization's `token_max_days`
+(`PATCH /api/app/v1/organization`) caps how long its tokens last. Someone has at most 100.
+
+A request sends it as `Authorization: Bearer osat_…`, without a cookie or a CSRF token. A token is its user in its
+organization: it reaches the library's API there with the user's permissions (a read-only one only reads), and of the
+app's API only `GET /api/app/v1/me` and `GET /api/app/v1/organization/people`; anything else answers 403
+`token.session_required`, and another organization 403 `token.other_organization`.
+
+`GET /api/app/v1/me/tokens` lists someone's tokens by name and hint; `DELETE /api/app/v1/me/tokens/{id}` revokes one at
+once. A token also stops when its user is disabled, leaves the organization or resets their password.
+
+## Administering an organization
+
+An organization's admins (the library's `tenant.admin` permission) manage it through `/api/app/v1/organization`, with
+the organization's `X-Open-Scheduler-Organization` header:
+
+- `GET`/`PATCH /api/app/v1/organization`: its name, `require_2fa`, `default_groups` (the groups new members join),
+  `invitation_days` and `token_max_days`.
+- `/api/app/v1/organization/members`: the members, their groups, second factor and last sign-in; `PATCH …/{id}` sets
+  someone's groups, `DELETE …/{id}` removes them (their roles there go and their tokens there stop).
+- `/api/app/v1/organization/groups`: groups to give roles to; `PUT …/{id}/members` sets who's in one.
+- `/api/app/v1/organization/invitations`: an invitation emails a link that joins the organization with its groups and
+  roles. An admin gives only what they hold: a role they couldn't assign themselves is refused (422), and one they've
+  lost by the time the invitation is accepted is left out. `POST …/{id}/link` answers a new link for the admin to pass
+  on themselves (the emailed one stops); accepting a passed-on link doesn't verify the email address. `DELETE …/{id}`
+  withdraws one. An organization sends at most `OPEN_SCHEDULER_THROTTLE_INVITATIONS`.
+
+An organization always keeps an admin: a change that would remove the last one (removing them, taking them out of the
+group that makes them one) answers 409 `member.last_admin`. If an organization still loses all its admins (their
+accounts disabled, say), an instance admin gives it one: `POST /api/app/v1/instance/organizations/{id}/owner` with a
+`user_id` or an `email` (an owner invitation). Without an instance admin, `open-scheduler admin create` makes one first.
+
+## The instance admin
+
+Instance admins (`instance_admin` on `GET /api/app/v1/session`) run the installation. They see every organization's
+name and size and every account, but none of an organization's data unless they're its member. Their routes need a
+session (never a token), and their writes a recent confirmation (403 `reauth.required`).
+
+- `GET`/`PATCH /api/app/v1/instance`: `instance_name`; `sign_up` (`closed` or `open`: anyone may make an account,
+  at most `OPEN_SCHEDULER_THROTTLE_SIGN_UPS` from one address); `organization_creation` (`instance_admins` or
+  `everyone`).
+- `/api/app/v1/instance/organizations`: lists them (`q`, pages); `POST` makes one with its owner, an account
+  (`user_id`) or an address (`email`, an owner invitation whose link is answered too); `PATCH …/{id}` renames one or
+  sets its `auto_join_domains`: an account that signs up with an address at exactly one of those domains (no
+  subdomains) joins it, with its default groups, once the address is verified. Only instance admins set these, so no
+  organization can claim a mail provider's domain.
+- `/api/app/v1/instance/users`: lists the accounts (`q`, pages); `PATCH …/{id}` sets `disabled` (their sessions end
+  and their tokens stop), `instance_admin` and `email_verified`. The last active instance admin can't be demoted,
+  disabled or deleted (409 `instance.last_admin`).
+- `POST /api/app/v1/instance/users/{id}/reset-link`: a link that sets the account's password, once, within an hour,
+  as `open-scheduler admin reset-password` prints; the second factor is still asked for.
+- `DELETE /api/app/v1/instance/users/{id}`: deletes the account, its memberships, sessions, tokens and roles; its
+  bookings keep its id. Refused while it's an organization's last admin (409 `member.last_admin`, naming the
+  organization).
 
 ## The secret key
 
