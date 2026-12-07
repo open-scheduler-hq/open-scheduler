@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
+from sqlalchemy.orm import Session
 
 from .. import invitations
 from ..accounts import (
@@ -20,10 +21,11 @@ from ..accounts import (
     user_by_email,
     verify_email,
 )
+from ..clock import Clock
 from ..codes import RESET_LIFETIME, VERIFY_LIFETIME, consume, data_text, find, issue, link, take_attempt
 from ..errors import AppError
 from ..instance import instance, setup_step
-from ..organizations import auto_join, memberships
+from ..organizations import auto_join, claiming, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..second_factor import Checked, Proof, check, has_second_factor
@@ -259,29 +261,48 @@ def _sign_up_invited(
     address = check_email(body.email)
     with reading(state.database) as s:
         found = invitations.grants(s, code, address, clock=state.clock)
+        if user_by_email(s, address) is not None:  # before the library makes anyone an owner (review M1)
+            raise AppError(409, "email.taken")
     check_name(body.name)
     password = new_password(body.password, address)
     invitations.check_grants(state, found)  # as the inviter, before the account is made (decision 19)
     user_id = uuid.uuid4()
     if found.owner:  # as setup does: the library's owner first, the app's write after (decision 20)
         state.scheduler.bootstrap_owner(str(found.organization_id), str(user_id))
-    with writing(state.database) as s:
-        user = create_user(s, email=address, name=body.name, password=password, user_id=user_id, clock=state.clock)
-        membership = invitations.accept(s, code, user, clock=state.clock)  # verifies the email, unless handed
-        started = start_session(
-            s,
-            user.id,
-            how="invitation",
-            organization_id=membership.organization_id,
-            address=caller.address,
-            user_agent=_user_agent(request),
-            previous=cookie_of(request, state),
-            settings=state.settings,
-            clock=state.clock,
-        )
+    try:
+        with writing(state.database) as s:
+            user = create_user(s, email=address, name=body.name, password=password, user_id=user_id, clock=state.clock)
+            membership = invitations.accept(s, code, user, clock=state.clock)  # verifies the email, unless handed
+            started = start_session(
+                s,
+                user.id,
+                how="invitation",
+                organization_id=membership.organization_id,
+                address=caller.address,
+                user_agent=_user_agent(request),
+                previous=cookie_of(request, state),
+                settings=state.settings,
+                clock=state.clock,
+            )
+    except AppError:
+        if found.owner:  # the account wasn't made: its owner role names nobody
+            invitations.forget_owner(state, found.organization_id, user_id)
+        raise
     invitations.assign(state, found, user_id)
     response.status_code = 200
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
+
+
+def _joining(s: Session, code: str, clock: Clock) -> uuid.UUID | None:
+    """The account a sign-up's verification code would join to an organization (auto-join): an active, unverified
+    account, the code sent to its address, which some organization claims; None otherwise."""
+    found = find(s, "verify_email", code, clock=clock)
+    user = s.get(UserRow, found.user_id) if found is not None and found.user_id is not None else None
+    if user is None or user.email_verified_at is not None or user.disabled_at is not None:
+        return None
+    if found is None or found.email is None or email_key(found.email) != user.email_key:
+        return None
+    return user.id if claiming(s, user) else None
 
 
 @public.post("/auth/verify-email")
@@ -289,22 +310,27 @@ def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
     tells the old address. The sign-up's verification joins the organizations that claim the address's domain
-    (auto-join, part D plan, decision 22); nothing else does."""
+    (auto-join, part D plan, decision 22); nothing else does. Only the account's holder may: a click on the link
+    proves the mailbox, not the account, so at a claimed domain a request without the account's session is 403
+    `verification.sign_in_required`, and the code stays usable for when they've signed in (review I1)."""
     keys = code_keys("verify_email", caller.address)
     attempted_at = throttled(state, keys)
     first = False
-    with outgoing(state.outbox) as mail:
-        with reading(state.database) as s:
-            changing = find(s, "change_email", body.code, clock=state.clock) is not None
-        with writing(state.database) as s:
-            if changing:
-                user, old = change_email(s, body.code, clock=state.clock)
-                values = {"link": f"{state.settings.public_url}/sign-in"}
-                mail.queue(OutgoingEmail("email_changed", old, values, user.locale))
-            else:
-                user, first = verify_email(s, body.code, clock=state.clock)
+    with reading(state.database) as s:
+        changing = find(s, "change_email", body.code, clock=state.clock) is not None
+        holder = None if changing else _joining(s, body.code, state.clock)
+    if holder is not None and holder != caller.user_id:
+        state.throttle.succeeded(keys, attempted_at)  # the code was right
+        raise AppError(403, "verification.sign_in_required")
+    with outgoing(state.outbox) as mail, writing(state.database) as s:
+        if changing:
+            user, old = change_email(s, body.code, clock=state.clock)
+            values = {"link": f"{state.settings.public_url}/sign-in"}
+            mail.queue(OutgoingEmail("email_changed", old, values, user.locale))
+        else:
+            user, first = verify_email(s, body.code, clock=state.clock)
     state.throttle.succeeded(keys, attempted_at)
-    if first:
+    if first and caller.user_id == user.id:  # the holder: a domain claimed since the check above joins nobody else
         auto_join(state, user.id)
     return VerifiedOut()
 

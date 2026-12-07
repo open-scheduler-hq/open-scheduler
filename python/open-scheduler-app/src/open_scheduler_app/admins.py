@@ -61,7 +61,9 @@ def admin_people(s: Session, organization_id: uuid.UUID, principals: Principals)
 def lock_organization(s: Session, organization_id: uuid.UUID) -> OrganizationRow:
     """The organization's row, locked until the write ends (`FOR UPDATE` on PostgreSQL; SQLite has one writer):
     changes to who its admins are go one at a time. 404 `organization.not_found`."""
-    row = s.scalar(select(OrganizationRow).where(OrganizationRow.id == organization_id).with_for_update())
+    # FOR NO KEY UPDATE (review I3): it serializes the admins' writes, yet lets rows whose keys name the organization
+    # (a token, a membership) be added meanwhile, so neither waits on the other's row.
+    row = s.scalar(select(OrganizationRow).where(OrganizationRow.id == organization_id).with_for_update(key_share=True))
     if row is None:
         raise AppError(404, "organization.not_found")
     return row

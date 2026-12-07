@@ -39,6 +39,7 @@ __all__ = [
     "check_domains",
     "check_group_ids",
     "check_group_name",
+    "claiming",
     "create_organization",
     "email_domain",
     "find_group",
@@ -435,22 +436,46 @@ def add_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID)
         add_member(s, organization_id, user_id, clock=state.clock)
 
 
+def claiming(s: Session, user: UserRow) -> list[uuid.UUID]:
+    """The organizations whose auto-join domains hold the domain of the user's address, exactly, that they aren't a
+    member of, in id order."""
+    domain = email_domain(user.email)
+    if domain is None:
+        return []
+    rows = s.execute(select(OrganizationRow.id, OrganizationRow.auto_join_domains).order_by(OrganizationRow.id))
+    found = [organization for organization, domains in rows if isinstance(domains, list) and domain in domains]
+    return [organization for organization in found if member(s, organization, user.id) is None]
+
+
 def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
-    """The organizations an account joins once its sign-up address is verified the first time (decision 22): those
-    whose auto-join domains hold the address's domain, exactly; it joins their default groups that are left. The
-    organizations it joined. Call it after the verifying write committed."""
+    """The organizations an account joins once its sign-up address is verified the first time, by the account's
+    holder (decision 22; review I1): those `claiming` it, each with its default groups that are left, after what a
+    half-finished removal left of the account there is gone (`forget_leftovers`, review M3). The organizations it
+    joined. Call it after the verifying write committed."""
     with reading(state.database) as s:
         user = s.get(UserRow, user_id)
         if user is None or user.disabled_at is not None or user.email_verified_at is None:
             return []
-        domain = email_domain(user.email)
-        if domain is None:
-            return []
-        rows = s.execute(select(OrganizationRow.id, OrganizationRow.auto_join_domains).order_by(OrganizationRow.id))
-        claiming = [organization for organization, domains in rows if isinstance(domains, list) and domain in domains]
+        found = claiming(s, user)
     joined: list[uuid.UUID] = []
-    if not claiming:
+    if not found:
         return joined
+    for organization_id in found:
+        forget_leftovers(state, organization_id, user_id)
+    with writing(state.database) as s:
+        for organization_id in found:
+            organization = s.get(OrganizationRow, organization_id)
+            if organization is None or member(s, organization_id, user_id) is not None:
+                continue
+            add_member(s, organization_id, user_id, clock=state.clock)
+            for group_id in organization_settings(organization).default_groups:
+                group = s.get(GroupRow, group_id)
+                usable = group is not None and group.organization_id == organization_id and group.source == MANUAL
+                if usable and s.get(GroupMemberRow, (group_id, user_id)) is None:
+                    s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
+            joined.append(organization_id)
+        s.flush()
+    return joined
     with writing(state.database) as s:
         for organization_id in claiming:
             organization = s.get(OrganizationRow, organization_id)

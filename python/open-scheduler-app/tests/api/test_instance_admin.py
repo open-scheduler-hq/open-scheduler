@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from open_scheduler.storage.models import RoleAssignment
+from open_scheduler_app.api import routes_public
 from open_scheduler_app.codes import find, issue
 from open_scheduler_app.org_settings import OrganizationSettings
 from open_scheduler_app.storage import (
@@ -235,6 +236,18 @@ def test_an_organization_for_an_email(inst: Inst) -> None:
     assert str(olga.id) in inst.principals(initech) and inst.member_ids(initech) == {olga.id}
 
 
+def test_an_owner_invitation_signed_up_with_a_taken_address_leaves_no_owner(inst: Inst) -> None:
+    """Review M1: signing up with an owner invitation to an address that has an account is 409 `email.taken`, and
+    leaves the library no owner for an id that is no account."""
+    world = inst.world
+    made = inst.ok("POST", "/instance/organizations", {"name": "Initech", "owner": {"email": "bob@x.example"}}, 201)
+    code = code_in(world, made["link"], "invitation")
+    body = {"email": "bob@x.example", "password": PASSWORD, "name": "Bob", "invitation": code}
+    for _ in range(2):
+        problem(world.call("POST", f"{APP}/auth/sign-up", body), 409, "email.taken")
+    assert inst.principals(uuid.UUID(made["id"])) == frozenset()
+
+
 def test_an_organization_is_checked_as_it_is_made(inst: Inst) -> None:
     world = inst.world
     before = organizations(world)
@@ -390,6 +403,9 @@ def test_disabling_a_user(inst: Inst) -> None:
     problem(world.login("bob@x.example"), 401, "auth.invalid")
     assert inst.ok("PATCH", f"/instance/users/{inst.bob.id}", {"disabled": False})["disabled"] is False
     assert world.login("bob@x.example").status_code == 200
+    world.client.cookies.clear()
+    again = world.call("GET", f"{APP}/me", headers={"Authorization": f"Bearer {token}"})
+    problem(again, 401, "token.invalid")  # review M7: enabling again brings no token back
 
 
 def test_email_verified_is_set_and_cleared(inst: Inst) -> None:
@@ -531,10 +547,13 @@ def claimed(inst: Inst) -> uuid.UUID:
     return team_id
 
 
-def verified(world: World, email: str) -> None:
+def verified(world: World, email: str, user: UserRow | None = None) -> None:
+    """Open the last verification link sent to `email`, signed in as `user` (none: no session)."""
     [mail, *_] = reversed(mailed(world, "verify_email", email))
     code = code_in(world, mail.values["link"], "verify-email")
-    assert world.call("POST", f"{APP}/auth/verify-email", {"code": code}).status_code == 200
+    session = world.sign_in(user) if user is not None else None
+    answer = world.call("POST", f"{APP}/auth/verify-email", {"code": code}, session=session)
+    assert answer.status_code == 200, answer.text
 
 
 def groups_of(world: World, user: UserRow) -> set[uuid.UUID]:
@@ -548,7 +567,7 @@ def test_a_sign_up_at_a_claimed_domain_joins_when_verified(inst: Inst) -> None:
     assert sign_up(world, "dave@Acme.Example").status_code == 202
     dave = user_by(world, "dave@acme.example")
     assert dave is not None and dave.id not in inst.member_ids(inst.acme)  # not before it's verified
-    verified(world, "dave@acme.example")
+    verified(world, "dave@acme.example", dave)
     assert dave.id in inst.member_ids(inst.acme) and groups_of(world, dave) == {team}
     assert inst.principals(inst.acme) == frozenset({str(inst.alice.id)})  # a member, not an admin
 
@@ -561,8 +580,57 @@ def test_a_resent_code_joins_too(inst: Inst) -> None:
     assert dave is not None
     resent = world.call("POST", f"{APP}/me/verify-email", session=world.sign_in(dave))
     assert resent.status_code == 202, resent.text
-    verified(world, "dave@acme.example")
+    verified(world, "dave@acme.example", dave)
     assert dave.id in inst.member_ids(inst.acme)
+
+
+def test_only_the_accounts_holder_verifying_lets_it_join(inst: Inst) -> None:
+    """Review I1: Mallory signs up with an address at a claimed domain that isn't hers, and its owner opens the link.
+    That lets nobody in: at a claimed domain the verification needs the account's own session, and a refused code
+    stays usable. The holder, signed in, finishes with it."""
+    world = inst.world
+    claimed(inst)
+    assert sign_up(world, "victim@acme.example").status_code == 202
+    account = user_by(world, "victim@acme.example")
+    assert account is not None
+    [mail] = mailed(world, "verify_email", "victim@acme.example")
+    code = code_in(world, mail.values["link"], "verify-email")
+    for session in (None, world.sign_in(inst.bob)):  # no session, then someone else's
+        answer = world.call("POST", f"{APP}/auth/verify-email", {"code": code}, session=session)
+        problem(answer, 403, "verification.sign_in_required")
+    stored = user_by(world, "victim@acme.example")
+    assert stored is not None and stored.email_verified_at is None
+    assert account.id not in inst.member_ids(inst.acme)
+    mine = world.call("POST", f"{APP}/auth/verify-email", {"code": code}, session=world.sign_in(account))
+    assert mine.status_code == 200, mine.text
+    assert account.id in inst.member_ids(inst.acme)
+
+
+def test_a_verification_without_the_holder_joins_nothing(inst: Inst, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The join checks who verified too: a domain claimed after the route looked lets nobody in either."""
+    world = inst.world
+    claimed(inst)
+    assert sign_up(world, "dave@acme.example").status_code == 202
+
+    def unclaimed(s: Any, user: Any) -> list[uuid.UUID]:  # as if nothing claimed it when the route looked
+        return []
+
+    monkeypatch.setattr(routes_public, "claiming", unclaimed)
+    verified(world, "dave@acme.example")
+    dave = user_by(world, "dave@acme.example")
+    assert dave is not None and dave.email_verified_at is not None and dave.id not in inst.member_ids(inst.acme)
+
+
+def test_auto_join_forgets_what_a_removal_left(inst: Inst) -> None:
+    """Review M3: a role a half-finished removal left goes before the account joins, as on every other way in."""
+    world = inst.world
+    claimed(inst)
+    assert sign_up(world, "dave@acme.example").status_code == 202
+    dave = user_by(world, "dave@acme.example")
+    assert dave is not None
+    world.state.scheduler.bootstrap_owner(str(inst.acme), str(dave.id))  # a role, no membership
+    verified(world, "dave@acme.example", dave)
+    assert dave.id in inst.member_ids(inst.acme) and str(dave.id) not in inst.principals(inst.acme)
 
 
 def test_what_doesnt_auto_join(inst: Inst) -> None:

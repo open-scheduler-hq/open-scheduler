@@ -68,6 +68,7 @@ CODES: Final[Mapping[str, str]] = {
     "validation_failed": "The request isn't valid.",
     "value.duplicate": "This list names something twice.",
     "value.required": "This field can't be null.",
+    "verification.sign_in_required": "Sign in to this account, then open the link again.",
 }
 
 

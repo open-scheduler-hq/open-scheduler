@@ -202,7 +202,7 @@
     "/v1/auth/verify-email": {
       "post": {
         "summary": "Verify",
-        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join, part D plan, decision 22); nothing else does.",
+        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join, part D plan, decision 22); nothing else does. Only the account's holder may: a click on the link\nproves the mailbox, not the account, so at a claimed domain a request without the account's session is 403\n`verification.sign_in_required`, and the code stays usable for when they've signed in (review I1).",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -1353,7 +1353,7 @@
           "organization"
         ],
         "summary": "Set Group Members",
-        "description": "Set a manual group's members, all of them: active members of the organization, each once (422). The admin can\ngive and take what it gives when someone joins or leaves it (the library's 403); 409 `group.synced` for a synced\ngroup, 409 `member.last_admin` when it would leave the organization without an admin.",
+        "description": "Set a manual group's members, all of them: active members of the organization, each once (422). The admin can\ngive and take what it gives when someone joins or leaves it (the library's 403); 409 `group.synced` for a synced\ngroup, 409 `member.last_admin` when it would leave the organization without an admin. What changes is the\ndifference from the members as the request found them: another admin's change meanwhile stays.",
         "operationId": "set_group_members",
         "parameters": [
           {

@@ -41,6 +41,7 @@ __all__ = [
     "create",
     "find_admins",
     "forget_leftovers",
+    "forget_owner",
     "grants",
     "inspect",
     "listed",
@@ -299,6 +300,15 @@ def check_grants(state: "AppState", grants: Grants) -> None:
         if error.status != 403:
             raise
         raise AppError(403, "invitation.not_allowed") from None
+
+
+def forget_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Take back the owner role the library gave an account the app then didn't make (review M1). The library keeps
+    the last admin's: an organization whose only owner is nobody gets one through the instance admin's `/owner`."""
+    try:
+        state.scheduler.purge_user(str(organization_id), str(user_id))
+    except SchedulerError:
+        _log.warning("the library kept an owner role of an account that wasn't made", exc_info=True)
 
 
 def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipRow:

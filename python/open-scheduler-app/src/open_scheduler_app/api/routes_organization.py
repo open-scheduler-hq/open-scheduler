@@ -139,13 +139,16 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
     with writing(state.database) as s:
         row = lock_organization(s, organization)
         settings = organization_settings(row)
+        defaults = settings.default_groups
+        if body.default_groups is not None:
+            # Only the additions checked above (review I2): a group another admin took out meanwhile stays out.
+            kept = set(settings.default_groups) | added
+            defaults = tuple(group for group in body.default_groups if group in kept)
         store_settings(
             row,
             OrganizationSettings(
                 require_2fa=body.require_2fa if body.require_2fa is not None else settings.require_2fa,
-                default_groups=tuple(body.default_groups)
-                if body.default_groups is not None
-                else settings.default_groups,
+                default_groups=defaults,
                 invitation_days=body.invitation_days if body.invitation_days is not None else settings.invitation_days,
                 token_max_days=body.token_max_days if "token_max_days" in given else settings.token_max_days,
             ),
@@ -370,7 +373,8 @@ def delete_group(group_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
 def set_group_members(group_id: uuid.UUID, body: GroupMembersIn, state: State, caller: OrgAdmin) -> GroupOut:
     """Set a manual group's members, all of them: active members of the organization, each once (422). The admin can
     give and take what it gives when someone joins or leaves it (the library's 403); 409 `group.synced` for a synced
-    group, 409 `member.last_admin` when it would leave the organization without an admin."""
+    group, 409 `member.last_admin` when it would leave the organization without an admin. What changes is the
+    difference from the members as the request found them: another admin's change meanwhile stays."""
     organization = _organization(caller)
     wanted = _member_ids(state, organization, body.user_ids)
     with reading(state.database) as s:
@@ -391,13 +395,17 @@ def set_group_members(group_id: uuid.UUID, body: GroupMembersIn, state: State, c
             missing = sorted(wanted - still)[0]
             position = body.user_ids.index(missing)
             raise _user_error("member.not_found", position)
+        # Only the difference from the members read above, which is what was checked (review I2): a change another
+        # admin made meanwhile stays, and with nothing to change nothing was checked and nothing changes.
         now = set(group_member_ids(s, group_id))
+        leaving = (current - wanted) & now
+        joining = (wanted - current) - now
         s.execute(
             delete(GroupMemberRow)
-            .where(GroupMemberRow.group_id == group_id, GroupMemberRow.user_id.in_(sorted(now - wanted)))
+            .where(GroupMemberRow.group_id == group_id, GroupMemberRow.user_id.in_(sorted(leaving)))
             .execution_options(synchronize_session=False)
         )
-        for user_id in sorted(wanted - now):
+        for user_id in sorted(joining):
             s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
         keep_an_admin(s, organization, principals, before)
         return _group_out(s, group)

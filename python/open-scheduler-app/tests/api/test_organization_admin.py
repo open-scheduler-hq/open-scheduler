@@ -2,15 +2,18 @@
 members, groups, `require_2fa`. Acme's library roles are made through the library in the setup: Alice is its owner
 (the `owner` role), Bob an admin whose role lacks `booking.view_private`, Carol a member without a role."""
 
+import secrets as real_secrets
 import threading
+import time
 import uuid
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from open_scheduler.errors import SchedulerError
 from open_scheduler.hooks import User
@@ -18,9 +21,12 @@ from open_scheduler.permissions import PERMISSIONS
 from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage.models import RoleAssignment
+from open_scheduler_app import tokens
+from open_scheduler_app.admins import admin_people, admin_principals
 from open_scheduler_app.api import routes_organization
-from open_scheduler_app.api.schemas import GroupMembersIn
+from open_scheduler_app.api.schemas import GroupMembersIn, OrganizationPatchIn
 from open_scheduler_app.errors import AppError
+from open_scheduler_app.org_settings import OrganizationSettings, organization_settings, store_settings
 from open_scheduler_app.organizations import group_ids
 from open_scheduler_app.sessions import SessionStarted
 from open_scheduler_app.storage import (
@@ -34,6 +40,7 @@ from open_scheduler_app.storage import (
     reading,
     writing,
 )
+from open_scheduler_app.tokens import create_token
 from open_scheduler_app.web import Caller
 
 from .conftest import World, problem
@@ -287,6 +294,34 @@ def test_default_groups_are_this_organizations_manual_groups_the_admin_can_give(
     assert acme.call(acme.bob, "PATCH", "/organization", {"invitation_days": 9}).status_code == 200  # kept as it was
 
 
+def test_default_groups_set_while_another_admin_changes_them_add_only_what_was_checked(
+    acme: Acme, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review I2: Bob, who can't give Private, sends the default groups as he read them, so nothing needs a check;
+    Alice takes Private out meanwhile. Bob's write keeps her change: it adds only groups it checked."""
+    world = acme.world
+    private = acme.group("Private", role=acme.private_role)
+    assert acme.call(acme.alice, "PATCH", "/organization", {"default_groups": [str(private)]}).status_code == 200
+    real = writing
+    alice_first = [True]
+
+    def meanwhile(database: Any) -> Any:
+        if alice_first.pop():
+            with real(database) as s:
+                row = s.get(OrganizationRow, acme.id)
+                assert row is not None
+                store_settings(row, OrganizationSettings(default_groups=()))
+        return real(database)
+
+    monkeypatch.setattr(routes_organization, "writing", meanwhile)
+    body = OrganizationPatchIn(default_groups=[private])
+    answer = routes_organization.patch_organization(body, world.state, acme.caller(acme.bob))
+    assert answer.default_groups == []
+    with reading(world.database) as s:
+        row = s.get(OrganizationRow, acme.id)
+        assert row is not None and organization_settings(row).default_groups == ()
+
+
 # --- members ---------------------------------------------------------------------------------------------------------
 
 
@@ -474,6 +509,26 @@ def test_a_groups_members_are_active_members(acme: Acme) -> None:
     )
 
 
+def test_a_groups_members_set_while_another_admin_changes_them_change_only_what_was_checked(
+    acme: Acme, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review I2: Bob, who can't give Private, sends its members as he read them, so nothing needs a check; Alice
+    takes Carol out meanwhile. Bob's write keeps her change: it changes only what it checked."""
+    world = acme.world
+    private = acme.group("Private", acme.carol, role=acme.private_role)
+    real = admin_principals
+
+    def meanwhile(scheduler: Any, organization: uuid.UUID) -> Any:  # after Bob's read, before Bob's write
+        with writing(world.database) as s:
+            s.execute(delete(GroupMemberRow).where(GroupMemberRow.group_id == private))
+        return real(scheduler, organization)
+
+    monkeypatch.setattr(routes_organization, "admin_principals", meanwhile)
+    body = GroupMembersIn(user_ids=[acme.carol.id])
+    routes_organization.set_group_members(private, body, world.state, acme.caller(acme.bob))
+    assert acme.members_of(private) == set()
+
+
 def test_giving_only_what_one_holds(acme: Acme) -> None:
     """Review Focus 3: Bob lacks `booking.view_private`, which the Private group's role holds."""
     private = acme.group("Private", role=acme.private_role)
@@ -602,6 +657,64 @@ def test_two_admins_removing_each_other_at_once(acme: Acme) -> None:
     assert len(left) == 1
     (kept,) = left
     assert acme.assignments_of(str(kept)) >= 1  # the losing request purged nobody
+
+
+def test_a_token_made_while_an_admin_adds_its_user_to_a_group(acme: Acme, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review I3: making a token locks the user's row, then inserts a row whose key names the organization; adding
+    someone to a group locks the organization's row, then inserts a row whose key names the user. The locks must let
+    a key's check through (PostgreSQL's `FOR NO KEY UPDATE`), or the two wait on each other: both succeed."""
+    world = acme.world
+    if world.database.dialect_name != "postgresql":
+        pytest.skip("row locks are PostgreSQL's: SQLite has one writer")
+    team = acme.group("Team")
+    holding, go = threading.Event(), threading.Event()
+    errors: dict[str, BaseException] = {}
+
+    def paused(size: int) -> str:  # create_token holds the user's row here, before its insert
+        holding.set()
+        go.wait(10)
+        return real_secrets.token_urlsafe(size)
+
+    monkeypatch.setattr(tokens, "secrets", SimpleNamespace(token_urlsafe=paused))
+
+    def carol_makes_a_token() -> None:
+        try:
+            with writing(world.database) as s:
+                create_token(
+                    s,
+                    user_id=acme.carol.id,
+                    organization_id=acme.id,
+                    name="CI",
+                    read_only=True,
+                    ends_at=None,
+                    settings=OrganizationSettings(),
+                    clock=world.clock,
+                )
+        except BaseException as error:
+            errors["token"] = error
+
+    real_people = admin_people
+    calls: list[int] = []
+
+    def people(s: Any, organization: uuid.UUID, principals: Any) -> Any:  # right after the organization's lock
+        if not calls:
+            calls.append(1)
+            go.set()
+            time.sleep(0.5)  # Carol's insert now checks its key against the organization's locked row
+        return real_people(s, organization, principals)
+
+    monkeypatch.setattr(routes_organization, "admin_people", people)
+    thread = threading.Thread(target=carol_makes_a_token)
+    thread.start()
+    assert holding.wait(10)
+    try:
+        body = GroupMembersIn(user_ids=[acme.carol.id])
+        routes_organization.set_group_members(team, body, world.state, acme.caller(acme.alice))
+    except BaseException as error:
+        errors["admin"] = error
+    thread.join(20)
+    assert errors == {}
+    assert acme.members_of(team) == {acme.carol.id}
 
 
 def test_removing_a_direct_admin_while_the_other_leaves_the_admin_group(acme: Acme) -> None:

@@ -17,6 +17,7 @@ from .errors import AppError
 from .second_factor import disable
 from .sessions import end_sessions
 from .storage import MembershipRow, OrganizationRow, UserRow, reading, writing
+from .tokens import revoke_all
 
 if TYPE_CHECKING:
     from .state import AppState
@@ -50,7 +51,7 @@ def lock_instance_admins(s: Session) -> list[UserRow]:
             select(UserRow)
             .where(UserRow.instance_admin.is_(True), UserRow.disabled_at.is_(None))
             .order_by(UserRow.id)
-            .with_for_update()
+            .with_for_update(key_share=True)  # FOR NO KEY UPDATE: rows whose keys name a user can still be added
         )
     )
 
@@ -72,7 +73,7 @@ def set_flags(
     clock: Clock,
 ) -> UserRow:
     """Change an account's flags; one left None stays. Disabling ends its sessions, pending sign-ins and email
-    changes (decision 10), and its tokens then stop (`Identify`); the last active instance admin can't be demoted or
+    changes (decision 10) and revokes its tokens, for good; the last active instance admin can't be demoted or
     disabled (409 `instance.last_admin`). An organization's last admin may be disabled: a compromised account must be
     stoppable. Setting `email_verified` keeps the time it was first set; it joins nothing (auto-join is a sign-up's)."""
     if disabled is True or instance_admin is False:
@@ -84,6 +85,7 @@ def set_flags(
     if disabled is True and user.disabled_at is None:
         user.disabled_at = now
         end_sessions(s, user.id, clock=clock)
+        revoke_all(s, user.id)  # enabling it again brings none back (review M7)
     elif disabled is False:
         user.disabled_at = None
     if instance_admin is not None:

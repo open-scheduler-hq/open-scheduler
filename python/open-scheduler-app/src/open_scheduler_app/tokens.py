@@ -81,7 +81,8 @@ def create_token(
         raise field_error("token.ends_invalid", "ends_at")
     elif cap is not None and ends_at > cap:
         raise field_error("token.ends_invalid", "ends_at", max_days=settings.token_max_days)
-    s.execute(select(UserRow.id).where(UserRow.id == user_id).with_for_update())  # one count at a time (PostgreSQL)
+    # One count at a time (PostgreSQL); FOR NO KEY UPDATE, so rows whose keys name the user can still be added.
+    s.execute(select(UserRow.id).where(UserRow.id == user_id).with_for_update(key_share=True))
     held = s.scalar(select(func.count()).select_from(ApiTokenRow).where(ApiTokenRow.user_id == user_id)) or 0
     if held >= MAX_TOKENS:
         raise AppError(409, "token.limit", params={"max": MAX_TOKENS})

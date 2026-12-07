@@ -195,7 +195,7 @@ app's API only `GET /api/app/v1/me` and `GET /api/app/v1/organization/people`; a
 `token.session_required`, and another organization 403 `token.other_organization`.
 
 `GET /api/app/v1/me/tokens` lists someone's tokens by name and hint; `DELETE /api/app/v1/me/tokens/{id}` revokes one at
-once. A token also stops when its user is disabled, leaves the organization or resets their password.
+once. A token is also revoked when its user is disabled, leaves the organization or resets their password.
 
 ## Administering an organization
 
@@ -208,10 +208,11 @@ the organization's `X-Open-Scheduler-Organization` header:
   someone's groups, `DELETE …/{id}` removes them (their roles there go and their tokens there stop).
 - `/api/app/v1/organization/groups`: groups to give roles to; `PUT …/{id}/members` sets who's in one.
 - `/api/app/v1/organization/invitations`: an invitation emails a link that joins the organization with its groups and
-  roles. An admin gives only what they hold: a role they couldn't assign themselves is refused (422), and one they've
-  lost by the time the invitation is accepted is left out. `POST …/{id}/link` answers a new link for the admin to pass
-  on themselves (the emailed one stops); accepting a passed-on link doesn't verify the email address. `DELETE …/{id}`
-  withdraws one. An organization sends at most `OPEN_SCHEDULER_THROTTLE_INVITATIONS`.
+  roles. An admin gives only what they hold: a group or role they couldn't give themselves is refused
+  (403 `forbidden`), and an invitation whose inviter can no longer give all of it by the time it's accepted is refused
+  as a whole (403 `invitation.not_allowed`): an admin invites again. `POST …/{id}/link` answers a new link for the
+  admin to pass on themselves (the emailed one stops); accepting a passed-on link doesn't verify the email address.
+  `DELETE …/{id}` withdraws one. An organization sends at most `OPEN_SCHEDULER_THROTTLE_INVITATIONS`.
 
 An organization always keeps an admin: a change that would remove the last one (removing them, taking them out of the
 group that makes them one) answers 409 `member.last_admin`. If an organization still loses all its admins (their
@@ -230,11 +231,13 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
 - `/api/app/v1/instance/organizations`: lists them (`q`, pages); `POST` makes one with its owner, an account
   (`user_id`) or an address (`email`, an owner invitation whose link is answered too); `PATCH …/{id}` renames one or
   sets its `auto_join_domains`: an account that signs up with an address at exactly one of those domains (no
-  subdomains) joins it, with its default groups, once the address is verified. Only instance admins set these, so no
-  organization can claim a mail provider's domain.
+  subdomains) joins it, with its default groups, once the address is verified. The link proves the mailbox, not the
+  account, so the verification must come with that account's session: without it the answer is 403
+  `verification.sign_in_required` and the link keeps working after signing in. Only instance admins set the domains,
+  so no organization can claim a mail provider's domain.
 - `/api/app/v1/instance/users`: lists the accounts (`q`, pages); `PATCH …/{id}` sets `disabled` (their sessions end
-  and their tokens stop), `instance_admin` and `email_verified`. The last active instance admin can't be demoted,
-  disabled or deleted (409 `instance.last_admin`).
+  and their tokens are revoked, for good), `instance_admin` and `email_verified`. The last active instance admin
+  can't be demoted, disabled or deleted (409 `instance.last_admin`).
 - `POST /api/app/v1/instance/users/{id}/reset-link`: a link that sets the account's password, once, within an hour,
   as `open-scheduler admin reset-password` prints; the second factor is still asked for.
 - `DELETE /api/app/v1/instance/users/{id}`: deletes the account, its memberships, sessions, tokens and roles; its
