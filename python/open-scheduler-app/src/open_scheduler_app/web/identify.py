@@ -2,7 +2,10 @@
 in which organization, before any route runs, and enforces what no route may forget:
 
 - a write authenticated by the session cookie carries the session's `X-CSRF-Token`, on every path;
-- a bearer token is judged alone (none is valid until part D: 401 `token.invalid`);
+- a bearer token is judged alone, before any cookie (part D plan, decisions 11 and 12): an invalid one is 401
+  `token.invalid`; a valid one is its user in its organization, needs no CSRF token or origin, is refused every
+  unsafe method when read-only (403 `token.read_only`), every route of the app's API but `TOKEN_ROUTES` (403
+  `token.session_required`), and any other organization (403 `token.other_organization`);
 - a write to the app's API without a session (sign-in, setup, …) comes from the app's own origin;
 - a caller names an organization they're a member of in `X-Open-Scheduler-Organization`, and a cookie write to the
   library's API names one; a reader without it uses the session's current organization.
@@ -10,6 +13,7 @@ in which organization, before any route runs, and enforces what no route may for
 It reads the database only for requests under `/api/` and for writes, in a worker thread."""
 
 import hmac
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -32,13 +36,15 @@ from ..organizations import group_ids, memberships
 from ..second_factor import has_second_factor
 from ..sessions import cookie_name, end_session, ended, lookup, seen
 from ..settings import AppSettings
-from ..storage import SessionRow, UserRow, reading, writing
+from ..storage import MembershipRow, SessionRow, UserRow, reading, writing
+from ..tokens import TOKEN_ROUTES, find_token, token_used
 
 __all__ = ["ORGANIZATION_HEADER", "Caller", "Identify", "caller_of", "remember_caller"]
 
 ORGANIZATION_HEADER: Final = "X-Open-Scheduler-Organization"
 _STATE: Final = "open_scheduler_app_caller"
 _SAFE: Final = frozenset({"GET", "HEAD", "OPTIONS"})
+_BEARER: Final = re.compile(r"bearer(?:[ \t]+(.*))?", re.IGNORECASE | re.DOTALL)
 
 
 @dataclass(frozen=True, repr=False)
@@ -50,6 +56,9 @@ class Caller:
     instance_admin: bool = False
     session_id: uuid.UUID | None = None  # the session row's id, not the cookie's value
     session_ends_at: datetime | None = None
+    token_id: uuid.UUID | None = None  # the API token's row id, for a token's caller (part D)
+    read_only: bool = False  # the token is read-only
+    token_ends_at: datetime | None = None
     reauthenticated_at: datetime | None = None  # when the session's user last proved it's them (part D)
     how: str = ""  # how the session began: password, reset, setup, invitation, …
     totp: bool = False  # the user has a second factor
@@ -124,11 +133,12 @@ class Identify:
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        if headers.get("authorization", "")[:7].lower() == "bearer ":
-            await self._refuse(scope, receive, send, 401, "token.invalid", {"WWW-Authenticate": "Bearer"})
+        named = headers.get(ORGANIZATION_HEADER) or None
+        given = _BEARER.fullmatch(headers.get("authorization", ""))
+        if given is not None:
+            await self._as_token(scope, receive, send, (given.group(1) or "").strip(), named, address)
             return
         value = cookie_parser(headers.get("cookie", "")).get(self.cookie)
-        named = headers.get(ORGANIZATION_HEADER) or None
         found = await anyio.to_thread.run_sync(self._find, value, named, address) if value else None
         if found is None:
             if unsafe and path.startswith("/api/app/") and not self._from_here(headers):
@@ -153,6 +163,56 @@ class Identify:
                 return
         remember_caller(scope, caller)
         await self.app(scope, receive, send)
+
+    async def _as_token(
+        self, scope: Scope, receive: Receive, send: Send, token: str, named: str | None, address: str
+    ) -> None:
+        caller = await anyio.to_thread.run_sync(self._find_token, token, address)
+        method = scope["method"].upper()
+        if caller is None:
+            await self._refuse(scope, receive, send, 401, "token.invalid", {"WWW-Authenticate": "Bearer"})
+            return
+        if caller.read_only and method not in _SAFE:
+            await self._refuse(scope, receive, send, 403, "token.read_only")
+            return
+        if scope["path"].startswith("/api/app/") and (method, scope["path"]) not in TOKEN_ROUTES:
+            await self._refuse(scope, receive, send, 403, "token.session_required")
+            return
+        if named is not None and _uuid(named) != caller.organization_id:
+            await self._refuse(scope, receive, send, 403, "token.other_organization")
+            return
+        remember_caller(scope, caller)
+        await self.app(scope, receive, send)
+
+    def _find_token(self, token: str, address: str) -> Caller | None:
+        """The caller of an API token; None for an unknown or ended one, a disabled user's, or one whose user isn't a
+        member of its organization any more (its foreign key deletes it then; this reads it again)."""
+        now = self.clock.now()
+        with reading(self.database) as s:
+            row = find_token(s, token)
+            if row is None or (row.ends_at is not None and row.ends_at <= now):
+                return None
+            user = s.get(UserRow, row.user_id)
+            if user is None or user.disabled_at is not None:
+                return None
+            if s.get(MembershipRow, (row.organization_id, user.id)) is None:
+                return None
+            caller = Caller(
+                user_id=user.id,
+                display_name=user.display_name,
+                how="token",
+                totp=has_second_factor(user),
+                token_id=row.id,
+                read_only=row.read_only,
+                token_ends_at=row.ends_at,
+                organization_id=row.organization_id,
+                organization_ids=(row.organization_id,),
+                groups=group_ids(s, row.organization_id, user.id),
+                bearer=True,
+                address=address,
+            )
+        token_used(self.database, row, clock=self.clock)
+        return caller
 
     def _find(self, value: str, named: str | None, address: str) -> _Found | None:
         """The caller of a session cookie; None for no session, an ended one or a disabled user's (which ends)."""
@@ -226,6 +286,13 @@ class Identify:
     ) -> None:
         response = problem_response(status, code, CODES[code], headers=headers)
         await response(scope, receive, send)
+
+
+def _uuid(value: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
 
 
 def _raw(scope: Scope, name: bytes) -> bytes | None:

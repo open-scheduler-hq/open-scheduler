@@ -15,8 +15,10 @@ from sqlalchemy import func, select
 
 from open_scheduler_app import invitations
 from open_scheduler_app.api import render_app_openapi
+from open_scheduler_app.org_settings import OrganizationSettings
 from open_scheduler_app.sessions import SessionStarted
-from open_scheduler_app.storage import MembershipRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.storage import ApiTokenRow, MembershipRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.tokens import create_token
 
 from ..helpers import PASSWORD
 from .conftest import World, problem
@@ -307,6 +309,41 @@ def _disable_totp(two: Two) -> None:
 def _recovery_codes(two: Two) -> None:
     not_member(two, "POST", "/v1/me/recovery-codes")
     problem(two.call("POST", "/v1/me/recovery-codes"), 409, "totp.disabled")
+
+
+@probe("GET", "/v1/me/tokens", not_scoped="the caller's own tokens, in their own organizations")
+def _tokens(two: Two) -> None:
+    not_member(two, "GET", "/v1/me/tokens")
+    assert two.call("GET", "/v1/me/tokens").json() == {"items": []}
+
+
+@probe("POST", "/v1/me/tokens")
+def _make_token(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/tokens", {"name": "Mine"})
+    body = {"name": "Mine", "organization_id": str(two.globex)}
+    problem(two.call("POST", "/v1/me/tokens", body), 403, "organization.not_member")
+    with reading(two.world.database) as s:
+        assert s.scalars(select(ApiTokenRow)).all() == []
+
+
+@probe("DELETE", "/v1/me/tokens/{token_id}", not_scoped="revokes one of the caller's own tokens")
+def _revoke_token(two: Two) -> None:
+    with writing(two.world.database) as s:
+        bobs = create_token(
+            s,
+            user_id=two.bob.id,
+            organization_id=two.globex,
+            name="Bob's",
+            read_only=False,
+            ends_at=None,
+            settings=OrganizationSettings(),
+            clock=two.world.clock,
+        )
+    two.world.secrets.secret(bobs.token)
+    not_member(two, "DELETE", f"/v1/me/tokens/{bobs.row.id}")
+    problem(two.call("DELETE", f"/v1/me/tokens/{bobs.row.id}"), 404, "token.not_found")
+    with reading(two.world.database) as s:
+        assert s.get(ApiTokenRow, bobs.row.id) is not None
 
 
 # --- organizations --------------------------------------------------------------------------------------------------

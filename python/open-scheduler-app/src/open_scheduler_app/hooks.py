@@ -62,7 +62,8 @@ class AppHooks:
         return "Bearer" if request.headers.get("authorization", "")[:7].lower() == "bearer " else None
 
     def credentials_expire_at(self, request: Request) -> datetime | None:
-        return caller_of(request).session_ends_at
+        caller = caller_of(request)
+        return caller.token_ends_at if caller.token_id is not None else caller.session_ends_at
 
     # --- lookups ------------------------------------------------------------------------------------------------------
 

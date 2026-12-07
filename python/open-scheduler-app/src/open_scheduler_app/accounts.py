@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from .errors import AppError, field_error
 from .outbox import OutgoingEmail, outgoing
 from .passwords import MAX_LENGTH, MIN_LENGTH, hash_password, normalized, verify_password
 from .sessions import end_sessions
-from .storage import ApiTokenRow, UserRow, reading, writing
+from .storage import UserRow, reading, writing
 
 if TYPE_CHECKING:
     from .state import AppState
@@ -183,9 +183,11 @@ def set_password(s: Session, user: UserRow, new: NewPassword, *, clock: Clock) -
     stored = s.get(UserRow, user.id)
     if stored is None or stored.email_key != new.email_key:
         raise AppError(400, "code.invalid")
+    from .tokens import revoke_all  # tokens check their names here: imported when used, not in a cycle
+
     _store_password(s, stored, new, clock)
     end_sessions(s, stored.id, clock=clock)
-    s.execute(delete(ApiTokenRow).where(ApiTokenRow.user_id == stored.id).execution_options(synchronize_session=False))
+    revoke_all(s, stored.id)
 
 
 def prepare_reset(database: Database, code: str, new: str, *, clock: Clock) -> NewPassword:

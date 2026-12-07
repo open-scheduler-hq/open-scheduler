@@ -19,9 +19,11 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from open_scheduler.storage import Database
+from open_scheduler_app.org_settings import OrganizationSettings
 from open_scheduler_app.sessions import SessionStarted, start_session
 from open_scheduler_app.settings import AppSettings, read_app_settings
-from open_scheduler_app.storage import MembershipRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.storage import ApiTokenRow, MembershipRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.tokens import create_token
 from open_scheduler_app.web import Caller, Identify, SecurityHeaders, caller_of
 
 from ..conftest import FakeClock, Secrets
@@ -41,6 +43,8 @@ async def echo(request: Request) -> Response:
             "organizations": [str(found) for found in caller.organization_ids],
             "groups": list(caller.groups),
             "address": caller.address,
+            "token": str(caller.token_id) if caller.token_id else None,
+            "read_only": caller.read_only,
         }
     )
 
@@ -64,6 +68,7 @@ def needs_organization(path: str) -> bool:
 def small_app(settings: AppSettings, database: Database, clock: FakeClock) -> Starlette:
     routes = [
         Route("/api/app/v1/echo", echo, methods=METHODS),
+        Route("/api/app/v1/me", echo, methods=METHODS),
         Route("/api/v1/things", echo, methods=METHODS),
         Route("/api/v1/plugins/notes/ui.js", module),
         Route("/api/v1/plugins/notes/public", echo, methods=["POST"]),
@@ -319,3 +324,129 @@ def test_a_callers_repr_holds_no_secret(world: World) -> None:
     caller = Caller(user_id=world.alice.id, display_name="Alice", session_id=uuid.uuid4(), address="192.0.2.7")
     assert str(caller.session_id) not in repr(caller)
     assert world.alice_session.session_id not in repr(world.alice_session)
+
+
+# --- API tokens (part D plan, decisions 11 and 12; Review Focus 2) ----------------------------------------------------
+
+
+def token_of(
+    world: World, organization: uuid.UUID | None = None, *, read_only: bool = False, ends_in: timedelta | None = None
+) -> dict[str, str]:
+    """Alice's new token, as the header that carries it."""
+    with writing(world.database) as s:
+        made = create_token(
+            s,
+            user_id=world.alice.id,
+            organization_id=organization or world.acme,
+            name="Test",
+            read_only=read_only,
+            ends_at=world.clock.now() + ends_in if ends_in is not None else None,
+            settings=OrganizationSettings(),
+            clock=world.clock,
+        )
+    return {"Authorization": f"Bearer {made.token}"}
+
+
+def test_a_token_is_its_user_in_its_organization_alone(world: World) -> None:
+    header = token_of(world, world.globex)
+    body = world.call("GET", "/api/v1/things", headers=header).json()
+    assert (body["user"], body["organization"], body["organizations"]) == (
+        str(world.alice.id),
+        str(world.globex),
+        [str(world.globex)],
+    )
+    assert body["token"] is not None and body["read_only"] is False
+    evil = {**header, "Origin": "http://evil.example"}
+    for method in ("POST", "PUT", "PATCH", "DELETE"):  # no CSRF token, no organization header, any origin
+        assert world.call(method, "/api/v1/things", csrf=None, headers=evil).status_code == 200
+    with_cookie = world.call("GET", "/api/v1/things", world.alice_session, headers=header).json()
+    assert with_cookie["organization"] == str(world.globex)  # the token's, not the session's Acme
+
+
+def test_the_apps_api_gives_a_token_only_its_routes(world: World) -> None:
+    header = token_of(world)
+    assert world.call("GET", "/api/app/v1/me", headers=header).status_code == 200
+    for method in METHODS:
+        assert problem(world.call(method, "/api/app/v1/echo", headers=header)) == (403, "token.session_required")
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        assert problem(world.call(method, "/api/app/v1/me", headers=header)) == (403, "token.session_required")
+
+
+@pytest.mark.parametrize("path", ["/api/v1/things", "/api/app/v1/me", "/api/app/v1/echo", "/elsewhere"])
+def test_a_read_only_token_reads_only(world: World, path: str) -> None:
+    header = token_of(world, read_only=True)
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        assert problem(world.call(method, path, headers=header)) == (403, "token.read_only"), method
+    overridden = {**header, "X-HTTP-Method-Override": "GET"}
+    assert problem(world.call("POST", path, headers=overridden)) == (403, "token.read_only")
+    for method in ("HEAD", "OPTIONS"):
+        assert world.call(method, "/api/v1/things", headers=header).status_code in (200, 405)
+
+
+def test_a_header_naming_another_organization(world: World) -> None:
+    header = token_of(world)
+    for named in (str(world.globex), str(world.initech), "nonsense"):
+        refused = world.call("GET", "/api/v1/things", headers={**header, ORG: named})
+        assert problem(refused) == (403, "token.other_organization"), named
+    assert world.call("GET", "/api/v1/things", headers={**header, ORG: str(world.acme)}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "value",
+    [b"Bearer", b"Bearer ", b"bearer  ", b"Bearer osat_", b"Bearer osat_\xc3\xa9", b"Bearer \xff\xfe", b"BEARER a.b.c"],
+)
+def test_a_malformed_bearer_is_401(world: World, value: bytes) -> None:
+    for path in ("/api/v1/things", "/api/app/v1/me", "/elsewhere"):
+        refused = world.call("POST" if path == "/elsewhere" else "GET", path, raw=[(b"authorization", value)])
+        assert problem(refused) == (401, "token.invalid"), (path, value)
+        assert refused.headers["www-authenticate"] == "Bearer"
+
+
+def test_an_ended_token_or_a_disabled_user_is_401(world: World) -> None:
+    ending = token_of(world, ends_in=timedelta(minutes=5))
+    assert world.call("GET", "/api/v1/things", headers=ending).status_code == 200
+    world.clock.advance(timedelta(minutes=5))
+    assert problem(world.call("GET", "/api/v1/things", headers=ending)) == (401, "token.invalid")
+    header = token_of(world)
+    with writing(world.database) as s:
+        user = s.get(UserRow, world.alice.id)
+        assert user is not None
+        user.disabled_at = world.clock.now()
+    assert problem(world.call("GET", "/api/v1/things", headers=header)) == (401, "token.invalid")
+
+
+def test_a_token_whose_membership_is_gone_is_401_even_without_the_foreign_key(world: World) -> None:
+    if world.database.engine.dialect.name != "sqlite":
+        pytest.skip("turning a foreign key off for one connection is SQLite's PRAGMA")
+    header = token_of(world, world.globex)
+    with world.database.engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys = OFF")
+        connection.execute(
+            delete(MembershipRow).where(
+                MembershipRow.user_id == world.alice.id, MembershipRow.organization_id == world.globex
+            )
+        )
+        connection.commit()
+        connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+    with reading(world.database) as s:
+        assert s.scalar(select(func.count()).select_from(ApiTokenRow)) == 1  # the token is still there
+    assert problem(world.call("GET", "/api/v1/things", headers=header)) == (401, "token.invalid")
+
+
+def test_a_tokens_use_is_noted_once_a_minute(world: World) -> None:
+    header = token_of(world)
+    writes: list[str] = []
+
+    def count(*args: Any) -> None:
+        if "osa_api_token" in str(args[2]) and str(args[2]).lstrip().upper().startswith("UPDATE"):
+            writes.append(str(args[2]))
+
+    event.listen(world.database.engine, "before_cursor_execute", count)
+    try:
+        for _ in range(3):
+            world.call("GET", "/api/v1/things", headers=header)
+        world.clock.advance(timedelta(minutes=1))
+        world.call("GET", "/api/v1/things", headers=header)
+    finally:
+        event.remove(world.database.engine, "before_cursor_execute", count)
+    assert len(writes) == 2

@@ -16,6 +16,7 @@ from ..web import Caller, caller_of
 
 __all__ = [
     "REAUTH_FOR",
+    "Authenticated",
     "CallerDep",
     "Reauthenticated",
     "SignedIn",
@@ -44,6 +45,15 @@ def _signed_in(request: Request) -> Caller:
     return caller
 
 
+def _authenticated(request: Request) -> Caller:
+    """The caller, signed in or with an API token (the two routes `TOKEN_ROUTES` names): 401 `auth.required`
+    otherwise."""
+    caller = caller_of(request)
+    if caller.user_id is None or (caller.session_id is None and caller.token_id is None):
+        raise AppError(401, "auth.required")
+    return caller
+
+
 def recently_confirmed(caller: Caller, clock: Clock) -> None:
     """403 `reauth.required` unless the session began, or was confirmed (`POST /auth/confirm`), within REAUTH_FOR
     (part D plan, decision 8)."""
@@ -62,6 +72,7 @@ def _reauthenticated(request: Request) -> Caller:
 State = Annotated[AppState, Depends(_state)]
 CallerDep = Annotated[Caller, Depends(_caller)]
 SignedIn = Annotated[Caller, Depends(_signed_in)]
+Authenticated = Annotated[Caller, Depends(_authenticated)]
 Reauthenticated = Annotated[Caller, Depends(_reauthenticated)]
 
 

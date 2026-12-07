@@ -14,15 +14,26 @@ from ..accounts import change_password, check_email, check_name, prepare_change,
 from ..codes import VERIFY_LIFETIME, issue, link
 from ..errors import AppError, field_error
 from ..instance import instance
+from ..org_settings import organization_settings
 from ..organizations import create_organization, member, memberships, people
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..second_factor import Proof, begin, check, claim, disable, finish, has_second_factor, regenerate
 from ..sessions import clear_cookie, end_session, end_sessions, ended
-from ..storage import SessionRow, UserRow, reading, writing
+from ..storage import ApiTokenRow, OrganizationRow, SessionRow, UserRow, reading, writing
 from ..throttle import account_keys, code_keys, second_factor_keys
+from ..tokens import create_token, revoke
 from ..web import Caller
-from .deps import REAUTH_FOR, Reauthenticated, SignedIn, State, recently_confirmed, throttled, user_id
+from .deps import (
+    REAUTH_FOR,
+    Authenticated,
+    Reauthenticated,
+    SignedIn,
+    State,
+    recently_confirmed,
+    throttled,
+    user_id,
+)
 from .schemas import (
     AcceptedOut,
     CheckEmailOut,
@@ -43,6 +54,10 @@ from .schemas import (
     SessionOut,
     SessionsOut,
     SwitchOrganizationIn,
+    TokenCreatedOut,
+    TokenIn,
+    TokenOut,
+    TokensOut,
     TotpCodeIn,
     UserOut,
 )
@@ -184,7 +199,7 @@ def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedO
 
 
 @signed_in_routes.get("/me")
-def get_me(state: State, caller: SignedIn) -> MeOut:
+def get_me(state: State, caller: Authenticated) -> MeOut:
     with reading(state.database) as s:
         return _me_out(_user(s, caller))
 
@@ -304,6 +319,68 @@ def new_recovery_codes(state: State, caller: Reauthenticated) -> RecoveryCodesOu
         return RecoveryCodesOut(recovery_codes=regenerate(s, user_id(caller)))
 
 
+# --- API tokens (part D plan, decision 11) ---------------------------------------------------------------------------
+
+
+def _token_out(row: ApiTokenRow, organization_name: str) -> TokenOut:
+    return TokenOut(
+        id=row.id,
+        name=row.name,
+        hint=row.hint,
+        organization_id=row.organization_id,
+        organization_name=organization_name,
+        read_only=row.read_only,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        ends_at=row.ends_at,
+    )
+
+
+@signed_in_routes.get("/me/tokens")
+def list_tokens(state: State, caller: SignedIn) -> TokensOut:
+    """The user's API tokens, oldest first: their names, hints, organizations and ends, never the tokens."""
+    with reading(state.database) as s:
+        found = s.execute(
+            select(ApiTokenRow, OrganizationRow.name)
+            .join(OrganizationRow, OrganizationRow.id == ApiTokenRow.organization_id)
+            .where(ApiTokenRow.user_id == user_id(caller))
+            .order_by(ApiTokenRow.created_at, ApiTokenRow.id)
+        ).all()
+        return TokensOut(items=[_token_out(row, name) for row, name in found])
+
+
+@signed_in_routes.post("/me/tokens", status_code=201)
+def make_token(body: TokenIn, state: State, caller: Reauthenticated) -> TokenCreatedOut:
+    """A new API token (re-authenticated), in one of the user's organizations, by default the one the request acts
+    in; the answer holds the token, which nothing shows again. 403 `organization.not_member`, 422
+    `token.ends_invalid` for an end past or beyond the organization's `token_max_days`, 409 `token.limit`."""
+    organization_id = body.organization_id or caller.organization_id
+    if organization_id is None:
+        raise AppError(403, "organization.none")
+    with writing(state.database) as s:
+        organization = s.get(OrganizationRow, organization_id)
+        if organization is None:
+            raise AppError(403, "organization.not_member")
+        made = create_token(
+            s,
+            user_id=user_id(caller),
+            organization_id=organization_id,
+            name=body.name,
+            read_only=body.read_only,
+            ends_at=body.ends_at,
+            settings=organization_settings(organization),
+            clock=state.clock,
+        )
+        return TokenCreatedOut(**_token_out(made.row, organization.name).model_dump(), token=made.token)
+
+
+@signed_in_routes.delete("/me/tokens/{token_id}", status_code=204)
+def revoke_token(token_id: uuid.UUID, state: State, caller: SignedIn) -> None:
+    """Revoke one of the user's API tokens: it stops at once. 404 `token.not_found` for one that isn't theirs."""
+    with writing(state.database) as s:
+        revoke(s, user_id(caller), token_id)
+
+
 @signed_in_routes.get("/me/sessions")
 def list_sessions(state: State, caller: SignedIn) -> SessionsOut:
     """The user's sessions that haven't ended, oldest first: device, address, last seen, and which is this one."""
@@ -378,7 +455,7 @@ def create_my_organization(body: CreateOrganizationIn, state: State, caller: Sig
 @signed_in_routes.get("/organization/people")
 def list_people(
     state: State,
-    caller: SignedIn,
+    caller: Authenticated,
     q: Annotated[QueryText | None, Query()] = None,
     cursor: Annotated[QueryText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,

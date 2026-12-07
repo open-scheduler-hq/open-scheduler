@@ -101,6 +101,31 @@ def test_the_tenant_and_user_are_the_callers(database: Database, clock: FakeCloc
     assert hooks.get_current_user(outside) is None
 
 
+def test_a_tokens_caller_is_its_user_in_its_organization(database: Database, clock: FakeClock) -> None:
+    hooks = AppHooks(database)
+    alice = make_user(database, clock, "alice@x.example", "Alice")
+    acme = make_organization(database, clock, "Acme", alice).id
+    ends = clock.now() + timedelta(days=30)
+    caller = Caller(
+        user_id=alice.id,
+        display_name="Alice",
+        token_id=uuid.uuid4(),
+        read_only=True,
+        token_ends_at=ends,
+        organization_id=acme,
+        organization_ids=(acme,),
+        groups=("g1", "g2"),
+        bearer=True,
+    )
+    request = request_for(caller, {"Authorization": "Bearer osat_x"})
+    assert hooks.get_tenant_id(request) == str(acme)
+    assert hooks.get_current_user(request) == User(id=str(alice.id), display_name="Alice", groups=("g1", "g2"))
+    assert hooks.credentials_expire_at(request) == ends
+    assert hooks.challenge(request) == "Bearer"
+    endless = request_for(Caller(user_id=alice.id, token_id=uuid.uuid4(), organization_id=acme, bearer=True))
+    assert hooks.credentials_expire_at(endless) is None
+
+
 def test_the_challenge_follows_the_credentials_given(database: Database) -> None:
     hooks = AppHooks(database)
     assert hooks.challenge(request_for(Caller(), {"Authorization": "Bearer abc"})) == "Bearer"

@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from open_scheduler.schemas import TimeZoneName
 
@@ -38,6 +38,10 @@ __all__ = [
     "SignedInOut",
     "StatusOut",
     "SwitchOrganizationIn",
+    "TokenCreatedOut",
+    "TokenIn",
+    "TokenOut",
+    "TokensOut",
     "TotpCodeIn",
     "UserOut",
     "VerifiedOut",
@@ -286,3 +290,38 @@ class PersonOut(_Out):
 class PeopleOut(_Out):
     items: list[PersonOut]
     next_cursor: str | None
+
+
+# --- API tokens (part D plan, decision 11) ---------------------------------------------------------------------------
+
+
+class TokenIn(_In):
+    """`POST /v1/me/tokens`: a name, the organization (the session's when left out), read-only or not, and when it
+    ends (none, or the organization's `token_max_days`, when left out)."""
+
+    name: DisplayName
+    organization_id: uuid.UUID | None = None
+    read_only: bool = False
+    ends_at: AwareDatetime | None = None
+
+
+class TokenOut(_Out):
+    id: uuid.UUID
+    name: str
+    hint: str  # the 8 characters after `osat_`
+    organization_id: uuid.UUID
+    organization_name: str
+    read_only: bool
+    created_at: datetime
+    last_used_at: datetime | None
+    ends_at: datetime | None
+
+
+class TokenCreatedOut(TokenOut):
+    """A token just made: the token itself, shown this once."""
+
+    token: str = Field(repr=False)
+
+
+class TokensOut(_Out):
+    items: list[TokenOut]

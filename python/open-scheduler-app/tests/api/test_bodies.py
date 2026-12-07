@@ -14,7 +14,7 @@ from .conftest import World, problem
 
 SECRET = "s3cret-value-1234"
 SECRET_FIELDS = frozenset({"password", "code", "invitation", "current", "new", "totp_code", "recovery_code"})
-SECRET_ANSWERS = frozenset({"secret", "uri", "qr_svg", "recovery_codes"})
+SECRET_ANSWERS = frozenset({"secret", "uri", "qr_svg", "recovery_codes", "token"})
 
 
 def models(suffix: str, fields: frozenset[str]) -> list[type[BaseModel]]:
@@ -34,7 +34,11 @@ def test_the_bodies_with_a_password_or_a_code() -> None:
     names = {model.__name__ for model in models("In", SECRET_FIELDS)}
     assert {"SetupIn", "LoginIn", "SignUpIn", "CodeIn", "ResetIn", "PasswordChangeIn"} <= names
     assert {"SecondFactorIn", "ConfirmIn", "TotpCodeIn"} <= names
-    assert {model.__name__ for model in models("Out", SECRET_ANSWERS)} >= {"EnrollmentOut", "RecoveryCodesOut"}
+    assert {model.__name__ for model in models("Out", SECRET_ANSWERS)} >= {
+        "EnrollmentOut",
+        "RecoveryCodesOut",
+        "TokenCreatedOut",
+    }
 
 
 @pytest.mark.parametrize("model", models("In", SECRET_FIELDS), ids=lambda model: model.__name__)
