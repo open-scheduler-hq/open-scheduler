@@ -187,9 +187,13 @@ Minimal dependencies; nothing cloud-specific is ever required.
 - **Later:** passkeys, magic links, SAML, SCIM.
 - **Sessions:** secure HTTP-only cookies in the browser, API tokens for integrations and MCP. **Never put tokens in
   `localStorage` or in URLs.**
-  - **The one exception: calendar feeds** (the owner's choice, 2026-12-03). Google Calendar and Outlook.com can only
+  - **The first exception: calendar feeds** (the owner's choice, 2026-12-03). Google Calendar and Outlook.com can only
     subscribe to a plain URL, so a feed's URL carries a secret. That secret reads one feed and nothing else, is stored
     hashed, and can be rotated or revoked ([M4 spec §12](docs/specs/2026-12-03-m4-plugins-data-out.md)).
+  - **The second exception: emailed and printed codes, in a link's fragment** (`…/reset-password#code=…`). An email's
+    link must carry something, and a fragment never reaches a server, a log or a `Referer`. The codes are single-use,
+    short-lived and hashed ([M7 spec decision 4](docs/specs/2026-12-06-m7-app.md#15-decisions)). The owner can
+    overturn this; the alternative is typing a code from the email.
 
 ### 4.10 Repository layout and tooling
 

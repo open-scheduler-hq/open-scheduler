@@ -1,0 +1,184 @@
+# Self-hosting Open Scheduler
+
+> **Status:** M7 part C. This page covers the app's accounts, sessions and first-run setup, run from a checkout of
+> the repository. The web app comes with part F; email (SMTP) and sign-in with an OIDC provider with part E; the
+> Docker image, Compose and Helm with part I. Until then the app is an API: `/api/app/v1/…` for accounts and
+> sessions, `/api/v1/…` for scheduling (the library's API, see [getting started](getting-started.md)).
+
+The Open Scheduler app is the library with what a host would otherwise build itself: people sign in with an email
+and a password, belong to organizations (each one a tenant of the library), and use the library's API with their
+session. It keeps its data in the same database as the library, in tables of its own (`osa_…`).
+
+## Installing from source
+
+You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/). From the repository's `python` folder:
+
+```sh
+uv sync
+uv run open-scheduler app serve
+```
+
+That serves the app on `http://localhost:8080`, with a SQLite database and a secret key in the folder `data` (created,
+mode 0700, in the folder you run it from). It migrates the database first; `open-scheduler app migrate` does only
+that, for deployments that migrate as a separate step.
+
+`open-scheduler app serve --check` prints every setting (secrets as `(set)`) and every problem, and exits; it creates
+nothing. Every other command refuses to run when the database or the secret key isn't there, naming the absolute path
+it looked at, so a command run in the wrong folder can't start a second installation by accident.
+
+`/healthz` answers 200 while the process runs; `/readyz` answers 200 once the database is migrated and the app has
+started, else 503 with the reason.
+
+## Settings
+
+Every setting is an environment variable. A setting ending in `_FILE` reads its value from a file instead (a Docker
+or Kubernetes secret): `OPEN_SCHEDULER_DATABASE_URL_FILE`, `OPEN_SCHEDULER_SECRET_KEY_FILE`,
+`OPEN_SCHEDULER_SECRET_KEY_OLD_FILE`, `OPEN_SCHEDULER_SETUP_CODE_FILE`. A misspelt name is an error, with the name it
+probably meant.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `OPEN_SCHEDULER_DATA_DIR` | `data` | the folder for the SQLite database and the secret key, made absolute from where the command runs |
+| `OPEN_SCHEDULER_DATABASE_URL` | SQLite in the data folder | a SQLAlchemy URL; PostgreSQL (`postgresql+psycopg://user:password@host/db`) for production and for several processes. `OPEN_SCHEDULER_DATABASE_URL_DEFAULT` is the fallback an image may set |
+| `OPEN_SCHEDULER_HOST` | `127.0.0.1` | the address to listen on |
+| `OPEN_SCHEDULER_PORT` | `8080` | the port to listen on |
+| `OPEN_SCHEDULER_PUBLIC_URL` | `http://localhost:<PORT>` | the address people open, without a path; required unless the app listens on localhost. Links in emails and printed links use it, and writes without a session must come from its origin. With `https` the session cookie is `__Host-os_session` and `Secure` |
+| `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` | `127.0.0.1` | the proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted (see [Throttling](#throttling)) |
+| `OPEN_SCHEDULER_MIGRATE` | `true` | `app serve` migrates the database first; `false`: it only checks the database is up to date |
+| `OPEN_SCHEDULER_RUN_JOBS` | `true` | the serving process runs the jobs (notices, webhooks); `false` leaves them to `open-scheduler app worker` |
+| `OPEN_SCHEDULER_CORS_ORIGINS` | none | other origins whose pages may call the API with tokens (never with the session cookie) |
+| `OPEN_SCHEDULER_MAX_BODY_BYTES` | `1048576` | the largest request body |
+| `OPEN_SCHEDULER_LOG_LEVEL` | `info` | the log's level: `debug`, `info`, `warning`, … |
+| `OPEN_SCHEDULER_ACCESS_LOG` | `false` | a log line per request |
+| `OPEN_SCHEDULER_PLUGINS` | none | plugins to load besides the installed ones, as `module:attribute`, comma-separated |
+| `OPEN_SCHEDULER_DISABLED_PLUGINS` | none | plugins to switch off, by name |
+| `OPEN_SCHEDULER_EVENT_RETENTION` | `30d` | how long the event log keeps events |
+| `OPEN_SCHEDULER_NOTICE_RETENTION` | `90d` | how long notices stay in the inbox |
+| `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` | `15s` | how long a webhook call may take |
+| `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `false` | whether webhooks may call addresses of private networks |
+| `OPEN_SCHEDULER_STREAM_MAX_AGE` | `15m` | how long a live stream stays open before the client reconnects |
+| `OPEN_SCHEDULER_SECRET_KEY` | kept in the data folder | the key that seals the secrets the app stores; at least 32 bytes (see [The secret key](#the-secret-key)) |
+| `OPEN_SCHEDULER_SECRET_KEY_OLD` | none | the previous key, while rotating |
+| `OPEN_SCHEDULER_SETUP_CODE` | made at the first start | the first-run setup code; required with several processes (see [First run](#first-run)) |
+| `OPEN_SCHEDULER_SESSION_IDLE` | `14d` | a session ends after this long without a request |
+| `OPEN_SCHEDULER_SESSION_MAX` | `30d` | and after this long in any case; at least `SESSION_IDLE` |
+| `OPEN_SCHEDULER_THROTTLE_ACCOUNT_ADDRESS` | `5/15m` | wrong passwords for one account from one address before it waits |
+| `OPEN_SCHEDULER_THROTTLE_ACCOUNT` | `50/1h` | wrong passwords for one account from any address |
+| `OPEN_SCHEDULER_THROTTLE_ADDRESS` | `100/15m` | failed sign-ins from one address, for any accounts |
+| `OPEN_SCHEDULER_THROTTLE_EMAILS` | `3/1h` | emails to one address (verification, reset) |
+| `OPEN_SCHEDULER_THROTTLE_INVITATIONS` | `100/1h` | invitations an organization sends (used from part D) |
+
+The app refuses `OPEN_SCHEDULER_ROOT_PATH`, `OPEN_SCHEDULER_SERVE_OPENAPI` and `OPEN_SCHEDULER_CORS_HEADERS`, which
+only the bare engine uses, and the engine's token settings, such as `OPEN_SCHEDULER_JWT_ISSUER`: the app signs people
+in itself.
+
+## First run
+
+While no one has set the installation up, `app serve` makes a setup code, stores only its hash, and logs it:
+
+```
+Open Scheduler isn't set up yet: open http://localhost:8080/setup and enter the setup code 7KQ2-M9XA-3RTB-VW4P
+```
+
+Until the web app comes (part F), set up through the API. The request needs an `Origin` header with the public URL's
+origin, as every write without a session does:
+
+```sh
+curl -X POST http://localhost:8080/api/app/v1/setup \
+  -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' \
+  -d '{"code": "7KQ2-M9XA-3RTB-VW4P", "name": "Ada Admin", "email": "ada@example.com",
+       "password": "a long passphrase", "organization": "Acme"}'
+```
+
+That makes the instance admin (email verified) and the first organization, with the admin as its member and the owner
+of its tenant, and signs them in. Setup happens once; afterwards the code is gone, and the request answers 409
+`setup.done`. Wrong codes are throttled per address. If the request fails halfway (the database went away), the same
+request again finishes what was recorded, with the user and organization of the first try.
+
+The code is typed as it's shown, or in lower case, without the hyphens, or with `O` for `0` and `I` or `L` for `1`. A
+restart makes a new code, and the old one stops working. To choose the code yourself, give `OPEN_SCHEDULER_SETUP_CODE`:
+at least 16 characters of digits and letters but `I`, `L`, `O` and `U` (hyphens and spaces are ignored); it's never
+logged. One way to make one:
+
+```sh
+python -c "import secrets; print(secrets.token_hex(10).upper())"
+```
+
+## Several processes
+
+Behind a load balancer, every process must share:
+
+- the database: PostgreSQL. Migrations run under an advisory lock, so processes starting together migrate once.
+- the secret key: `OPEN_SCHEDULER_SECRET_KEY`, or the same data folder.
+- the setup code, until setup is done: `OPEN_SCHEDULER_SETUP_CODE`. Without it each process makes its own code, and
+  each start replaces the last one.
+
+The jobs can run in the web processes (`RUN_JOBS=true`, the default; they share the work) or in a process of their
+own: `OPEN_SCHEDULER_RUN_JOBS=false` for the web processes, and `open-scheduler app worker` with the same settings. A
+worker also runs the housekeeping (ended sessions and used codes deleted) and never makes a setup code.
+
+## Sessions
+
+People sign in at `POST /api/app/v1/auth/login` and get a session cookie: `os_session`, or `__Host-os_session` over
+https; `HttpOnly`, `SameSite=Lax`. A session ends after `OPEN_SCHEDULER_SESSION_IDLE` without a request, after
+`OPEN_SCHEDULER_SESSION_MAX` in any case, and when its user signs out, resets their password or changes it (their
+other sessions), or is disabled. `GET /api/app/v1/me/sessions` lists a user's sessions, and they can end each one.
+
+- Every write with a session carries the session's CSRF token in `X-CSRF-Token`; the sign-in's answer and `GET
+  /api/app/v1/session` give it.
+- Every write without a session (sign-in, sign-up, password reset, setup) must come from the public URL's origin: its
+  `Origin` header, or else its `Referer`.
+- A request to the library's API (`/api/v1/…`) names the organization it acts in with
+  `X-Open-Scheduler-Organization: <id>`; writes must, reads default to the session's current organization. Someone
+  who isn't a member of it gets 403 `organization.not_member`, an instance admin too.
+
+Sign-up is closed by default. Part D adds the admin settings that open it and the invitations that let people in;
+until then, setup and `open-scheduler admin create` make the accounts.
+
+## Throttling
+
+Guessing is slowed down before a password or a code is even checked. After the limits above, the answer is 429
+`throttle.wait` with `Retry-After`. For an account from one address the wait doubles with each further failure, from
+one minute up to an hour; for an account from anywhere it's a minute; for an address, 15 minutes. Someone who signed in successfully from an address in the
+last 30 days keeps signing in from it while their account is under attack from elsewhere. Codes (email verification,
+reset, invitations, setup) are limited per address the same way.
+
+The address is the client's: behind a reverse proxy, set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` to the proxy's address
+(or addresses), so the app reads `X-Forwarded-For`. Otherwise every request seems to come from the proxy, and the
+address limit soon makes everyone wait; the first time that happens the app logs a warning naming the setting.
+
+## The secret key
+
+The app seals the secrets it stores (from part D: second-factor secrets; from part E: sign-in data) with a key. Unless
+you give `OPEN_SCHEDULER_SECRET_KEY`, `app serve` or `app migrate` makes one at the first start and keeps it in the data
+folder as `secret-key` (mode 0600). The database records the key's fingerprint, and the app refuses to start with
+another key ("the database was set up with another secret key"), so a wrong folder or a lost key is noticed at once.
+
+- **Back it up** with the database: a restored database needs its key.
+- **To rotate:** move the key to `OPEN_SCHEDULER_SECRET_KEY_OLD`, set a new `OPEN_SCHEDULER_SECRET_KEY`, and run
+  `open-scheduler app rotate-secrets`, which seals everything with the new key in one transaction. The app runs
+  meanwhile (it warns that the database still uses the old key); afterwards the old key can go.
+
+## When you're locked out
+
+These commands act on the database directly, for someone with shell access to the server, with the app's settings in
+the environment:
+
+| Command | Does |
+|---|---|
+| `open-scheduler admin list` | lists the instance admins |
+| `open-scheduler admin create --email E --name N` | makes an instance admin and prints a link to set their password |
+| `open-scheduler admin reset-password --email E` | prints a link to set a new password |
+
+A printed link works once, within an hour, and its code is in the part after `#`, which browsers never send to a
+server. Without email (until part E) the app logs `email not sent (no SMTP)` where it would send one, without the
+link: use these commands to give people links.
+
+The other commands: `open-scheduler app serve`, `open-scheduler app migrate`, `open-scheduler app worker` and
+`open-scheduler app rotate-secrets`, above.
+
+## Memory
+
+Passwords are hashed with argon2id, which uses 64 MiB for each hash or check, by design: that's what makes guessing
+slow. The app runs at most four at once and makes further sign-ins wait their turn, so hashing needs up to 256 MiB on
+top of the rest. Give the app at least 512 MiB.
