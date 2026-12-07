@@ -202,7 +202,7 @@
     "/v1/auth/verify-email": {
       "post": {
         "summary": "Verify",
-        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address.",
+        "description": "Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a\nnew address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and\ntells the old address. The sign-up's verification joins the organizations that claim the address's domain\n(auto-join, part D plan, decision 22); nothing else does.",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -1543,6 +1543,546 @@
           }
         }
       }
+    },
+    "/v1/instance": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Get Instance",
+        "description": "The installation's name, whether anyone may sign up, and who may create organizations.",
+        "operationId": "get_instance",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Patch Instance",
+        "description": "Change the installation's settings; one left out stays. Open sign-up lets anyone make an account (counted per\naddress); `organization_creation: everyone` lets every signed-in user create organizations.",
+        "operationId": "patch_instance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstancePatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/organizations": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "List Organizations",
+        "description": "Every organization by id, those whose name contains `q` (any case), with its member count.",
+        "operationId": "list_organizations",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceOrganizationsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Create Organization For",
+        "description": "Create an organization with its first owner: an account (who becomes its member and the owner of its tenant)\nor an address (an owner invitation: emailed, and its link answered).",
+        "operationId": "create_organization_for",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceOrganizationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceOrganizationCreatedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/organizations/{organization_id}": {
+      "patch": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Patch Organization For",
+        "description": "Rename an organization, or set its auto-join domains: verified addresses at exactly these domains join it as\nmembers when they sign up, with its default groups. Only instance admins set them: an organization claiming a\nmail provider's domain would otherwise pull in people who never chose it.",
+        "operationId": "patch_organization_for",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceOrganizationPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceOrganizationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/organizations/{organization_id}/owner": {
+      "post": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Give Owner",
+        "description": "Give the organization an owner: an account (its leftovers there go, it becomes the tenant's owner and a\nmember), or an address, whose owner invitation replaces any pending one. How an organization whose admins are\ngone gets one back.",
+        "operationId": "give_owner",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/users": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "List Users",
+        "description": "Every account by id, those whose name or email contains `q` (any case), with its organizations.",
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceUsersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/users/{user_id}": {
+      "patch": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Patch User",
+        "description": "Disable or enable an account (disabling ends its sessions, and its tokens stop), make it an instance admin or\nnot (the last active one stays: 409 `instance.last_admin`), or set its email verified or not (for an\ninstallation without email; it joins nothing).",
+        "operationId": "patch_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceUserPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceUserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Delete Account",
+        "description": "Delete an account (GDPR): its memberships, groups, sessions, tokens and codes, and the library's roles of it\nin each organization; its bookings keep its id. Refused for the last instance admin (409\n`instance.last_admin`) and an organization's last admin (409 `member.last_admin`, naming the organization).",
+        "operationId": "delete_account",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/users/{user_id}/reset-link": {
+      "post": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Reset Link",
+        "description": "A link that sets the account's password once, within an hour, for an installation without email: as the\nCLI's. Its holder still needs the account's second factor, and it verifies nothing. 409 `user.disabled`.",
+        "operationId": "reset_link",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/users/{user_id}/second-factor": {
+      "delete": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Remove Users Second Factor",
+        "description": "Switch off the second factor of an account whose owner lost it (spec §5.3): its secret and recovery codes go,\nits sessions end, and, when one was on, the owner is told by email.",
+        "operationId": "remove_users_second_factor",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1839,6 +2379,394 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InstanceOrganizationCreatedOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "members": {
+            "type": "integer",
+            "title": "Members"
+          },
+          "auto_join_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Auto Join Domains"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "members",
+          "auto_join_domains",
+          "created_at"
+        ],
+        "title": "InstanceOrganizationCreatedOut"
+      },
+      "InstanceOrganizationIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OwnerIn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "owner"
+        ],
+        "title": "InstanceOrganizationIn"
+      },
+      "InstanceOrganizationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "members": {
+            "type": "integer",
+            "title": "Members"
+          },
+          "auto_join_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Auto Join Domains"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "members",
+          "auto_join_domains",
+          "created_at"
+        ],
+        "title": "InstanceOrganizationOut"
+      },
+      "InstanceOrganizationPatchIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "auto_join_domains": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 253
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Join Domains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InstanceOrganizationPatchIn"
+      },
+      "InstanceOrganizationsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InstanceOrganizationOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "InstanceOrganizationsOut"
+      },
+      "InstanceOut": {
+        "properties": {
+          "instance_name": {
+            "type": "string",
+            "title": "Instance Name"
+          },
+          "sign_up": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "open"
+            ],
+            "title": "Sign Up"
+          },
+          "organization_creation": {
+            "type": "string",
+            "enum": [
+              "instance_admins",
+              "everyone"
+            ],
+            "title": "Organization Creation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance_name",
+          "sign_up",
+          "organization_creation"
+        ],
+        "title": "InstanceOut"
+      },
+      "InstancePatchIn": {
+        "properties": {
+          "instance_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance Name"
+          },
+          "sign_up": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "closed",
+                  "open"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign Up"
+          },
+          "organization_creation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "instance_admins",
+                  "everyone"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Creation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InstancePatchIn"
+      },
+      "InstanceUserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "email_verified": {
+            "type": "boolean",
+            "title": "Email Verified"
+          },
+          "instance_admin": {
+            "type": "boolean",
+            "title": "Instance Admin"
+          },
+          "disabled": {
+            "type": "boolean",
+            "title": "Disabled"
+          },
+          "totp": {
+            "type": "boolean",
+            "title": "Totp"
+          },
+          "organizations": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationOut"
+            },
+            "type": "array",
+            "title": "Organizations"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "email_verified",
+          "instance_admin",
+          "disabled",
+          "totp",
+          "organizations",
+          "created_at",
+          "last_sign_in_at"
+        ],
+        "title": "InstanceUserOut"
+      },
+      "InstanceUserPatchIn": {
+        "properties": {
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled"
+          },
+          "instance_admin": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance Admin"
+          },
+          "email_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Verified"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InstanceUserPatchIn"
+      },
+      "InstanceUsersOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InstanceUserOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "InstanceUsersOut"
       },
       "InvitationAdminOut": {
         "properties": {
@@ -2429,6 +3357,57 @@
         "type": "object",
         "title": "OrganizationPatchIn",
         "description": "Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit."
+      },
+      "OwnerIn": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 320,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OwnerIn",
+        "description": "An organization's owner: an account, or an address an owner invitation goes to; exactly one."
+      },
+      "OwnerOut": {
+        "properties": {
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "title": "OwnerOut",
+        "description": "When an owner invitation was made: its link, for the instance admin to pass on (it's emailed too)."
       },
       "PasswordChangeIn": {
         "properties": {

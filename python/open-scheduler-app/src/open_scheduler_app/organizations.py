@@ -3,43 +3,63 @@ tenant id the hooks give the library. Every query here names the organization, s
 doesn't cover the app's tables. The admin's changes (part D) go through `api.routes_organization`, which checks them
 with the library first and counts the admins (`admins`)."""
 
+import logging
+import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from open_scheduler.errors import LastAdmin
+
 from .accounts import check_name
 from .clock import Clock
 from .errors import AppError
+from .org_settings import organization_settings
 from .second_factor import has_second_factor
-from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, SessionRow, UserRow
+from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, SessionRow, UserRow, reading, writing
+
+if TYPE_CHECKING:
+    from .state import AppState
 
 __all__ = [
     "MANUAL",
+    "MAX_DOMAINS",
     "Member",
     "Person",
     "active_members",
     "add_member",
+    "add_owner",
     "at",
+    "auto_join",
+    "check_domains",
     "check_group_ids",
     "check_group_name",
     "create_organization",
+    "email_domain",
     "find_group",
+    "forget_leftovers",
     "group_ids",
     "group_member_ids",
     "member",
+    "member_count",
     "member_groups",
     "members",
     "memberships",
+    "organizations_page",
     "people",
     "remove_membership",
 ]
 
 MANUAL: Final = "manual"
+MAX_DOMAINS: Final = 50
+
+_log: Final = logging.getLogger("open_scheduler_app")
+_LABEL: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 MAX_PAGE: Final = 200
 
@@ -320,3 +340,128 @@ def check_group_ids(s: Session, organization_id: uuid.UUID, given: list[uuid.UUI
 def at(code: str, field: str, position: int) -> list[dict[str, object]]:
     """A 422's item about the entry at `position` of the body's list `field`."""
     return [{"code": code, "path": ["body", field, position], "params": {}}]
+
+
+# --- the instance admin's: organizations, owners, auto-join (part D plan, decisions 21 and 22) ------------------------
+
+
+def organizations_page(
+    s: Session, *, q: str | None, cursor: str | None, limit: int
+) -> tuple[list[tuple[OrganizationRow, int]], str | None]:
+    """A page of the installation's organizations by id, with their member counts, those whose name contains `q`
+    (any case); the cursor of the next page (None at the end); 422 `cursor.invalid`."""
+    counts = (
+        select(MembershipRow.organization_id, func.count().label("members"))
+        .group_by(MembershipRow.organization_id)
+        .subquery()
+    )
+    statement = select(OrganizationRow, func.coalesce(counts.c.members, 0)).outerjoin(
+        counts, counts.c.organization_id == OrganizationRow.id
+    )
+    if q:
+        statement = statement.where(func.lower(OrganizationRow.name).like(f"%{_escaped(q.lower())}%", escape="\\"))
+    after = _after(cursor)
+    if after is not None:
+        statement = statement.where(OrganizationRow.id > after)
+    size = max(1, min(limit, MAX_PAGE))
+    rows = [(row, int(members)) for row, members in s.execute(statement.order_by(OrganizationRow.id).limit(size + 1))]
+    return rows[:size], str(rows[size - 1][0].id) if len(rows) > size else None
+
+
+def member_count(s: Session, organization_id: uuid.UUID) -> int:
+    return (
+        s.scalar(
+            select(func.count()).select_from(MembershipRow).where(MembershipRow.organization_id == organization_id)
+        )
+        or 0
+    )
+
+
+def _domain(value: str) -> str | None:
+    """A domain name as auto-join compares it: lowercase, IDNA-encoded, labels of letters, digits and hyphens, at
+    least one dot; None for anything else."""
+    if not value or value != value.strip():
+        return None
+    try:
+        encoded = value.lower().encode("idna").decode("ascii")
+    except UnicodeError:
+        return None
+    labels = encoded.split(".")
+    if len(labels) < 2 or len(encoded) > 253 or not all(_LABEL.fullmatch(label) for label in labels):
+        return None
+    return encoded
+
+
+def check_domains(domains: Sequence[str]) -> list[str]:
+    """An organization's auto-join domains as stored: each one's form for comparing, each once, in the order given;
+    422 `domain.invalid` at the first that isn't a domain name (a URL, an address, a single label, a wildcard)."""
+    found: list[str] = []
+    for position, value in enumerate(domains):
+        domain = _domain(value)
+        if domain is None:
+            raise AppError(422, "domain.invalid", errors=at("domain.invalid", "auto_join_domains", position))
+        if domain not in found:
+            found.append(domain)
+    return found
+
+
+def email_domain(email: str) -> str | None:
+    """The domain of an address as auto-join matches it; None when there's none or it can't be IDNA-encoded (it
+    then matches nothing)."""
+    _, at_sign, domain = email.rpartition("@")
+    return _domain(domain) if at_sign else None
+
+
+def forget_leftovers(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """A user who isn't a member of the organization loses whatever the library still assigns them there (decision
+    17: a removal that stopped half way), so joining can't bring it back. The last admin's assignment stays: it
+    grants nothing to one who isn't a member, and only an owner invitation or an instance admin can then make them
+    one. Asks the library: call it with no write open."""
+    with reading(state.database) as s:
+        if member(s, organization_id, user_id) is not None:
+            return
+    try:
+        state.scheduler.purge_user(str(organization_id), str(user_id))
+    except LastAdmin:
+        _log.warning("a former member about to rejoin an organization kept its last admin's role")
+
+
+def add_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Make an account an owner of the organization (an instance admin's): its leftovers there go, then the library
+    makes it the tenant's owner, then the app makes it a member (as setup does: the library's role first)."""
+    forget_leftovers(state, organization_id, user_id)
+    state.scheduler.bootstrap_owner(str(organization_id), str(user_id))
+    with writing(state.database) as s:
+        add_member(s, organization_id, user_id, clock=state.clock)
+
+
+def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
+    """The organizations an account joins once its sign-up address is verified the first time (decision 22): those
+    whose auto-join domains hold the address's domain, exactly; it joins their default groups that are left. The
+    organizations it joined. Call it after the verifying write committed."""
+    with reading(state.database) as s:
+        user = s.get(UserRow, user_id)
+        if user is None or user.disabled_at is not None or user.email_verified_at is None:
+            return []
+        domain = email_domain(user.email)
+        if domain is None:
+            return []
+        rows = s.execute(select(OrganizationRow.id, OrganizationRow.auto_join_domains).order_by(OrganizationRow.id))
+        claiming = [organization for organization, domains in rows if isinstance(domains, list) and domain in domains]
+    joined: list[uuid.UUID] = []
+    if not claiming:
+        return joined
+    with writing(state.database) as s:
+        for organization_id in claiming:
+            organization = s.get(OrganizationRow, organization_id)
+            if organization is None or member(s, organization_id, user_id) is not None:
+                continue
+            add_member(s, organization_id, user_id, clock=state.clock)
+            for group_id in organization_settings(organization).default_groups:
+                group = s.get(GroupRow, group_id)
+                usable = group is not None and group.organization_id == organization_id and group.source == MANUAL
+                if usable and s.get(GroupMemberRow, (group_id, user_id)) is None:
+                    s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
+            joined.append(organization_id)
+        s.flush()
+    return joined

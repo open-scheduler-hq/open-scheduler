@@ -38,12 +38,23 @@ from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 from open_scheduler_app import create_app, read_app_settings
 from open_scheduler_app.hooks import AppHooks
+from open_scheduler_app.second_factor import TOTP_SECRET, begin
+from open_scheduler_app.secrets import SecretBox
 from open_scheduler_app.start import migrations
 from open_scheduler_app.state import app_state
-from open_scheduler_app.storage import APP_HISTORY, MembershipRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.storage import (
+    APP_HISTORY,
+    MembershipRow,
+    RecoveryCodeRow,
+    SessionRow,
+    UserRow,
+    reading,
+    writing,
+)
+from open_scheduler_app.totp import STEP, code_at, step_at
 
 from .conftest import FakeClock
-from .helpers import LOCAL, SECRET_KEY, app_environ, make_organization, make_user, raw_session
+from .helpers import LOCAL, PASSWORD, SECRET_KEY, app_environ, make_organization, make_user, raw_session
 
 OTHER_KEY = "another secret key, at least 32 bytes long"
 
@@ -81,7 +92,10 @@ def test_the_help_lists_the_apps_commands(capsys: pytest.CaptureFixture[str]) ->
     assert done.value.code == 0
     out = capsys.readouterr().out
     assert re.search(r"^\s+app\b", out, re.M) and re.search(r"^\s+admin\b", out, re.M)
-    for group, commands in (("app", ("serve", "migrate", "worker", "rotate-secrets")), ("admin", ("create", "list"))):
+    for group, commands in (
+        ("app", ("serve", "migrate", "worker", "rotate-secrets")),
+        ("admin", ("create", "list", "reset-password", "disable-2fa")),
+    ):
         with pytest.raises(SystemExit):
             run(group, "--help")
         listed = capsys.readouterr().out
@@ -140,6 +154,7 @@ def test_migrate_on_an_empty_database(
         ("admin", "list"),
         ("admin", "create", "--email", "ada@x.example", "--name", "Ada"),
         ("admin", "reset-password", "--email", "ada@x.example"),
+        ("admin", "disable-2fa", "--email", "ada@x.example"),
         ("app", "worker"),
         ("app", "rotate-secrets"),
     ],
@@ -221,6 +236,70 @@ def test_rotate_secrets_moves_the_database_to_the_new_key(
     settings = read_app_settings(dict(os.environ))[0]
     with TestClient(create_app(settings)) as client:
         assert client.get("/readyz").status_code == 200
+
+
+def with_totp(database: Database, clock: FakeClock, user: UserRow, key: str) -> bytes:
+    """Turn `user`'s second factor on, its secret sealed with `key`, with a recovery code; the plain secret."""
+    with writing(database) as s:
+        begin(s, user.id, box=SecretBox(key.encode()), issuer="Open Scheduler")
+        stored = s.get(UserRow, user.id)
+        assert stored is not None and stored.totp_secret is not None
+        secret = SecretBox(key.encode()).open(stored.totp_secret, where=TOTP_SECRET, row_id=user.id)
+        stored.totp_enabled_at = clock.now()
+        s.add(RecoveryCodeRow(user_id=user.id, code_hash="0" * 64))
+    return secret
+
+
+def test_admin_disable_2fa(
+    database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], clock: FakeClock
+) -> None:
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    bob = make_user(database, clock, "bob@x.example", "Bob")
+    with_totp(database, clock, bob, SECRET_KEY)
+    raw_session(database, clock, bob)
+    capsys.readouterr()
+    assert run("admin", "disable-2fa", "--email", "BOB@x.example") == 0
+    assert "switched off" in capsys.readouterr().out.lower()
+    with reading(database) as s:
+        stored = s.get(UserRow, bob.id)
+        assert stored is not None and (stored.totp_secret, stored.totp_enabled_at, stored.totp_last_step) == (
+            None,
+            None,
+            None,
+        )
+        assert s.scalars(select(RecoveryCodeRow).where(RecoveryCodeRow.user_id == bob.id)).all() == []
+        assert s.scalars(select(SessionRow).where(SessionRow.user_id == bob.id)).all() == []
+    assert run("admin", "disable-2fa", "--email", "bob@x.example") == 0
+    assert "had no second factor" in capsys.readouterr().out
+    assert run("admin", "disable-2fa", "--email", "nobody@x.example") == 1
+    captured = capsys.readouterr()
+    assert "nobody@x.example" in captured.err and "bob@x.example" not in captured.err + captured.out
+
+
+def test_rotate_secrets_reseals_a_second_factor(
+    database: Database, tmp_path: Path, environ: Any, clock: FakeClock
+) -> None:
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    bob = make_user(database, clock, "bob@x.example", "Bob")
+    secret = with_totp(database, clock, bob, SECRET_KEY)
+    environ(app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY, SECRET_KEY_OLD=SECRET_KEY))
+    assert run("app", "rotate-secrets") == 0
+    with reading(database) as s:
+        stored = s.get(UserRow, bob.id)
+        assert stored is not None and stored.totp_secret is not None
+        resealed = SecretBox(OTHER_KEY.encode()).open(stored.totp_secret, where=TOTP_SECRET, row_id=bob.id)
+        assert resealed == secret
+    environ(app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY))
+    settings = read_app_settings(dict(os.environ))[0]
+    with TestClient(create_app(settings, clock=clock), base_url=LOCAL, headers={"Origin": LOCAL}) as client:
+        login = client.post("/api/app/v1/auth/login", json={"email": "bob@x.example", "password": PASSWORD})
+        assert login.status_code == 200 and login.json()["status"] == "second_factor", login.text
+        clock.advance(timedelta(seconds=STEP))
+        code = code_at(secret, step_at(clock.now()))
+        passed = client.post("/api/app/v1/auth/login/second-factor", json={"code": code})
+        assert passed.status_code == 200, passed.text
 
 
 def office(database: Database, scheduler: Scheduler, clock: FakeClock) -> tuple[UserRow, str]:

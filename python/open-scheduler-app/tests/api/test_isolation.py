@@ -524,6 +524,131 @@ def _link(two: Two) -> None:
     assert two.world.call("POST", "/api/app/v1/invitations/inspect", {"code": two.invitation}).status_code == 200
 
 
+# --- the instance admin's (part D): every organization by design, nothing for anyone without the flag ----------------
+
+
+def instance_path(two: Two, path: str) -> str:
+    return path.replace("{organization_id}", str(two.globex)).replace("{user_id}", str(two.bob.id))
+
+
+@probe("GET", "/v1/instance", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_0(two: Two) -> None:
+    problem(two.call("GET", instance_path(two, "/v1/instance"), None), 403, "instance.admin_required")
+    assert two.bob.id in two.globex_members()
+
+
+@probe("PATCH", "/v1/instance", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_1(two: Two) -> None:
+    problem(two.call("PATCH", instance_path(two, "/v1/instance"), {"sign_up": "open"}), 403, "instance.admin_required")
+    assert two.bob.id in two.globex_members()
+
+
+@probe("GET", "/v1/instance/organizations", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_2(two: Two) -> None:
+    problem(two.call("GET", instance_path(two, "/v1/instance/organizations"), None), 403, "instance.admin_required")
+    assert two.bob.id in two.globex_members()
+
+
+@probe("POST", "/v1/instance/organizations", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_3(two: Two) -> None:
+    problem(
+        two.call(
+            "POST",
+            instance_path(two, "/v1/instance/organizations"),
+            {"name": "Mine", "owner": {"email": "x@x.example"}},
+        ),
+        403,
+        "instance.admin_required",
+    )
+    assert two.bob.id in two.globex_members()
+
+
+@probe(
+    "PATCH",
+    "/v1/instance/organizations/{organization_id}",
+    not_scoped="an instance admin's: Alice, without the flag, is refused",
+)
+def _instance_4(two: Two) -> None:
+    problem(
+        two.call(
+            "PATCH",
+            instance_path(two, "/v1/instance/organizations/{organization_id}"),
+            {"auto_join_domains": ["x.example"]},
+        ),
+        403,
+        "instance.admin_required",
+    )
+    assert two.bob.id in two.globex_members()
+
+
+@probe(
+    "POST",
+    "/v1/instance/organizations/{organization_id}/owner",
+    not_scoped="an instance admin's: Alice, without the flag, is refused",
+)
+def _instance_5(two: Two) -> None:
+    problem(
+        two.call(
+            "POST", instance_path(two, "/v1/instance/organizations/{organization_id}/owner"), {"email": "x@x.example"}
+        ),
+        403,
+        "instance.admin_required",
+    )
+    assert two.bob.id in two.globex_members()
+
+
+@probe("GET", "/v1/instance/users", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_6(two: Two) -> None:
+    problem(two.call("GET", instance_path(two, "/v1/instance/users"), None), 403, "instance.admin_required")
+    assert two.bob.id in two.globex_members()
+
+
+@probe("PATCH", "/v1/instance/users/{user_id}", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_7(two: Two) -> None:
+    problem(
+        two.call("PATCH", instance_path(two, "/v1/instance/users/{user_id}"), {"instance_admin": True}),
+        403,
+        "instance.admin_required",
+    )
+    assert two.bob.id in two.globex_members()
+
+
+@probe(
+    "POST",
+    "/v1/instance/users/{user_id}/reset-link",
+    not_scoped="an instance admin's: Alice, without the flag, is refused",
+)
+def _instance_8(two: Two) -> None:
+    problem(
+        two.call("POST", instance_path(two, "/v1/instance/users/{user_id}/reset-link"), None),
+        403,
+        "instance.admin_required",
+    )
+    assert two.bob.id in two.globex_members()
+
+
+@probe(
+    "DELETE",
+    "/v1/instance/users/{user_id}/second-factor",
+    not_scoped="an instance admin's: Alice, without the flag, is refused",
+)
+def _instance_9(two: Two) -> None:
+    problem(
+        two.call("DELETE", instance_path(two, "/v1/instance/users/{user_id}/second-factor"), None),
+        403,
+        "instance.admin_required",
+    )
+    assert two.bob.id in two.globex_members()
+
+
+@probe("DELETE", "/v1/instance/users/{user_id}", not_scoped="an instance admin's: Alice, without the flag, is refused")
+def _instance_10(two: Two) -> None:
+    problem(
+        two.call("DELETE", instance_path(two, "/v1/instance/users/{user_id}"), None), 403, "instance.admin_required"
+    )
+    assert two.bob.id in two.globex_members()
+
+
 # --- the registry ---------------------------------------------------------------------------------------------------
 
 

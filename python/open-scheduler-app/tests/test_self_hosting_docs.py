@@ -12,7 +12,7 @@ from open_scheduler_app.settings import describe, read_app_settings
 
 PAGE = Path(__file__).resolve().parents[3] / "docs" / "self-hosting.md"
 NAME = re.compile(r"\bOPEN_SCHEDULER_[A-Z0-9_]+\b")
-COMMAND = re.compile(r"\bopen-scheduler ((?:app|admin) [a-z][a-z-]*)")
+COMMAND = re.compile(r"\bopen-scheduler ((?:app|admin) [a-z][a-z0-9-]*)")
 BASE = {"OPEN_SCHEDULER_DATA_DIR": "/srv/open-scheduler"}
 
 

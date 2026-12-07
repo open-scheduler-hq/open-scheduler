@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictInt,
     StringConstraints,
     model_validator,
@@ -31,6 +32,16 @@ __all__ = [
     "GroupOut",
     "GroupPatchIn",
     "GroupsOut",
+    "InstanceOrganizationCreatedOut",
+    "InstanceOrganizationIn",
+    "InstanceOrganizationOut",
+    "InstanceOrganizationPatchIn",
+    "InstanceOrganizationsOut",
+    "InstanceOut",
+    "InstancePatchIn",
+    "InstanceUserOut",
+    "InstanceUserPatchIn",
+    "InstanceUsersOut",
     "InvitationAdminOut",
     "InvitationIn",
     "InvitationOut",
@@ -45,6 +56,8 @@ __all__ = [
     "OrganizationAdminOut",
     "OrganizationOut",
     "OrganizationPatchIn",
+    "OwnerIn",
+    "OwnerOut",
     "PasswordChangeIn",
     "PeopleOut",
     "PersonOut",
@@ -471,3 +484,93 @@ class LinkOut(_Out):
     """An invitation's new link, for an admin to pass on: the code is in its fragment."""
 
     link: str = Field(repr=False)
+
+
+# --- the instance admin's (part D plan, decision 21) ------------------------------------------------------------------
+
+SignUpMode = Literal["closed", "open"]
+CreationMode = Literal["instance_admins", "everyone"]
+Domain = Annotated[str, StringConstraints(max_length=253), NoNul]
+
+
+class InstanceOut(_Out):
+    instance_name: str
+    sign_up: SignUpMode
+    organization_creation: CreationMode  # who may create organizations: instance admins, or every signed-in user
+
+
+class InstancePatchIn(_In):
+    instance_name: DisplayName | None = None
+    sign_up: SignUpMode | None = None
+    organization_creation: CreationMode | None = None
+
+
+class OwnerIn(_In):
+    """An organization's owner: an account, or an address an owner invitation goes to; exactly one."""
+
+    user_id: uuid.UUID | None = None
+    email: Email | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "OwnerIn":
+        if (self.user_id is None) == (self.email is None):
+            raise ValueError("give `user_id` or `email`, one of them")
+        return self
+
+
+class OwnerOut(_Out):
+    """When an owner invitation was made: its link, for the instance admin to pass on (it's emailed too)."""
+
+    link: str | None = Field(default=None, repr=False)
+
+
+class InstanceOrganizationIn(_In):
+    name: DisplayName
+    owner: OwnerIn
+
+
+class InstanceOrganizationOut(_Out):
+    id: uuid.UUID
+    name: str
+    members: int
+    auto_join_domains: list[str]
+    created_at: datetime
+
+
+class InstanceOrganizationCreatedOut(InstanceOrganizationOut):
+    link: str | None = Field(default=None, repr=False)  # when its owner was invited: as `OwnerOut`
+
+
+class InstanceOrganizationsOut(_Out):
+    items: list[InstanceOrganizationOut]
+    next_cursor: str | None
+
+
+class InstanceOrganizationPatchIn(_In):
+    name: DisplayName | None = None
+    # Verified addresses at these domains join when they sign up: exactly these, no subdomains (decision 22).
+    auto_join_domains: list[Domain] | None = Field(default=None, max_length=50)
+
+
+class InstanceUserOut(_Out):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    email_verified: bool
+    instance_admin: bool
+    disabled: bool
+    totp: bool
+    organizations: list[OrganizationOut]
+    created_at: datetime
+    last_sign_in_at: datetime | None
+
+
+class InstanceUsersOut(_Out):
+    items: list[InstanceUserOut]
+    next_cursor: str | None
+
+
+class InstanceUserPatchIn(_In):
+    disabled: StrictBool | None = None
+    instance_admin: StrictBool | None = None
+    email_verified: StrictBool | None = None

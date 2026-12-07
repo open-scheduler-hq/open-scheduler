@@ -180,6 +180,7 @@ the environment:
 | `open-scheduler admin list` | lists the instance admins |
 | `open-scheduler admin create --email E --name N` | makes an instance admin and prints a link to set their password |
 | `open-scheduler admin reset-password --email E` | prints a link to set a new password |
+| `open-scheduler admin disable-2fa --email E` | switches off the account's second factor and its recovery codes, and ends its sessions |
 
 A printed link works once, within an hour, and its code is in the part after `#`, which browsers never send to a
 server. Without email (until part E) the app logs `email not sent (no SMTP)` where it would send one, without the

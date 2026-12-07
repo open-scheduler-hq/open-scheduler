@@ -213,8 +213,10 @@ def reset_password(s: Session, code: str, new: NewPassword, *, clock: Clock) -> 
     return user
 
 
-def verify_email(s: Session, code: str, *, clock: Clock) -> UserRow:
-    """Verify the address a code was sent to, while it's still the user's; 400 `code.invalid` otherwise."""
+def verify_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, bool]:
+    """Verify the address a code was sent to, while it's still the user's; 400 `code.invalid` otherwise. The user,
+    and whether this verified the account (it wasn't): a `verify_email` code only ever goes to the address the account
+    signed up with, so that's its sign-up's verification, which auto-join waits for (part D plan, decision 22)."""
     used = codes.consume(s, "verify_email", code, clock=clock)
     user = s.get(UserRow, used.user_id) if used is not None and used.user_id is not None else None
     if (
@@ -225,10 +227,11 @@ def verify_email(s: Session, code: str, *, clock: Clock) -> UserRow:
         or email_key(used.email) != user.email_key
     ):
         raise AppError(400, "code.invalid")
-    if user.email_verified_at is None:
+    first = user.email_verified_at is None
+    if first:
         user.email_verified_at = clock.now()
         s.flush()
-    return user
+    return user, first
 
 
 def request_email_change(state: "AppState", user_id: uuid.UUID, email: str) -> None:

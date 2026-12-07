@@ -7,6 +7,7 @@ library's extension point: the entry point `app = "open_scheduler_app.cli:extend
     open-scheduler app rotate-secrets         # seal every stored secret with OPEN_SCHEDULER_SECRET_KEY
     open-scheduler admin create --email E --name N   # an instance admin, and a link to set their password
     open-scheduler admin reset-password --email E    # a link to set a new password, valid for an hour
+    open-scheduler admin disable-2fa --email E       # switch off the account's second factor; its sessions end
     open-scheduler admin list                 # the instance admins
 
 Every command reads the environment `app serve` reads (one source of truth), so none takes `--url` or `--plugin`.
@@ -74,6 +75,14 @@ def extend(commands: "CliCommands") -> None:
         "admin reset-password",
         help="print a link to set a new password, valid for an hour",
         run=_reset,
+        database=False,
+        plugins=False,
+        arguments=_email_option,
+    )
+    commands.add(
+        "admin disable-2fa",
+        help="switch off an account's second factor (its recovery codes too) and end its sessions",
+        run=_disable_2fa,
         database=False,
         plugins=False,
         arguments=_email_option,
@@ -282,6 +291,35 @@ def _reset(args: argparse.Namespace, context: "CommandContext") -> int:
         database.engine.dispose()
     print(f"{email} sets a new password with this link, once, within an hour:")
     print(link(settings.public_url, "reset-password", code))
+    return 0
+
+
+def _disable_2fa(args: argparse.Namespace, context: "CommandContext") -> int:
+    """What an instance admin's `DELETE /instance/users/{id}/second-factor` does, for an operator whose admins are
+    locked out (part D plan, decision 25), without the email: the operator tells the account's owner."""
+    from .accounts import user_by_email
+    from .clock import SYSTEM_CLOCK
+    from .storage import writing
+    from .users import remove_second_factor
+
+    settings = _settings()
+    database = _installed(settings) if settings is not None else None
+    if settings is None or database is None:
+        return 1
+    try:
+        with writing(database) as s:
+            user = user_by_email(s, args.email)
+            if user is None:
+                _error(f"no account has the email {args.email}")
+                return 1
+            was_on = remove_second_factor(s, user.id, clock=SYSTEM_CLOCK)
+            email = user.email
+    finally:
+        database.engine.dispose()
+    if was_on:
+        print(f"Switched off the second factor of {email}, with its recovery codes; its sessions ended.")
+    else:
+        print(f"{email} had no second factor; its sessions ended.")
     return 0
 
 

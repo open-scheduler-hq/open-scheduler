@@ -259,7 +259,8 @@ def test_a_verification_code_verifies_only_the_address_it_was_sent_to(database: 
         code = issue(s, "verify_email", user_id=bob.id, email=bob.email, lifetime=passwords_lifetime(), clock=clock)
         other = issue(s, "verify_email", user_id=bob.id, email=bob.email, lifetime=passwords_lifetime(), clock=clock)
     with writing(database) as s:
-        assert verify_email(s, code, clock=clock).email_verified_at == clock.now()
+        verified, first = verify_email(s, code, clock=clock)
+        assert verified.email_verified_at == clock.now() and first
     with writing(database) as s:
         stored = s.get(UserRow, bob.id)
         assert stored is not None

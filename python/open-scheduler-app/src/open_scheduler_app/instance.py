@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .storage import SettingRow
 
-__all__ = ["DEFAULT_NAME", "Instance", "instance", "setup_step"]
+__all__ = ["DEFAULT_NAME", "Instance", "OrganizationCreation", "instance", "setup_step", "store_instance"]
 
 DEFAULT_NAME: Final = "Open Scheduler"
 OrganizationCreation = Literal["instance_admins", "everyone"]
@@ -39,6 +39,22 @@ def instance(s: Session) -> Instance:
         sign_up=sign_up is True,
         organization_creation="everyone" if creation == "everyone" else "instance_admins",
     )
+
+
+def store_instance(s: Session, settings: Instance) -> None:
+    """Write the installation's settings (an instance admin's `PATCH /instance`), keeping any other key stored."""
+    value = {
+        **_object(s, "instance"),
+        "name": settings.name,
+        "sign_up": settings.sign_up,
+        "organization_creation": settings.organization_creation,
+    }
+    row = s.get(SettingRow, "instance")
+    if row is None:
+        s.add(SettingRow(key="instance", value=value))
+    else:
+        row.value = value
+    s.flush()
 
 
 def setup_step(s: Session) -> str:

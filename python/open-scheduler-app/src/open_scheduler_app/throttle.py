@@ -304,13 +304,26 @@ class Throttle:
         """Count an account made from this address without an invitation: False past the limit, in a fixed window."""
         return self._allow(sign_up_keys(address)[0])
 
+    def sign_up(self, address: str | None) -> None:
+        """`allow_sign_up`, refusing with 429 `throttle.wait` and `Retry-After` (until the window ends) past the limit
+        (part D plan, decision 23); never refunded."""
+        wait = self._spend(sign_up_keys(address)[0])
+        if wait is not None:
+            seconds = max(1, math.ceil(wait.total_seconds()))
+            raise AppError(429, "throttle.wait", params={"seconds": seconds}, headers={"Retry-After": str(seconds)})
+
     def _allow(self, key: Key) -> bool:
+        return self._spend(key) is None
+
+    def _spend(self, key: Key) -> timedelta | None:
+        """Count one against `key`'s fixed window: None while below its limit, else how long until the window ends."""
         now = self._clock.now()
+        rule = self._rules[key.kind]
         with writing(self._database) as s:
             row = self._locked(s, [key], now)[key.hashed]
-            state, allowed = on_email(_state(row), self._rules[key.kind], now)
+            state, allowed = on_email(_state(row), rule, now)
             _store(row, state)
-        return allowed
+        return None if allowed else state.window_start + rule.limit.window - now
 
     def prune(self) -> int:
         """Remove the rows that count nothing any more: their windows and blocks past, no recent success."""

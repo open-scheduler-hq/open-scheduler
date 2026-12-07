@@ -19,6 +19,8 @@ __all__ = [
     "REAUTH_FOR",
     "Authenticated",
     "CallerDep",
+    "InstanceAdmin",
+    "InstanceWrite",
     "OrgAdmin",
     "OrgMember",
     "Reauthenticated",
@@ -101,6 +103,25 @@ def _org_admin(request: Request) -> Caller:
 
 OrgMember = Annotated[Caller, Depends(_org_member)]
 OrgAdmin = Annotated[Caller, Depends(_org_admin)]
+
+
+def _instance_admin(request: Request) -> Caller:
+    """A signed-in instance admin (a session: tokens never reach these routes); 403 `instance.admin_required`."""
+    caller = _signed_in(request)
+    if not caller.instance_admin:
+        raise AppError(403, "instance.admin_required")
+    return caller
+
+
+def _instance_write(request: Request) -> Caller:
+    """An instance admin recently confirmed (part D plan, decision 21): a stolen session is otherwise every account."""
+    caller = _instance_admin(request)
+    recently_confirmed(caller, state_of(request).clock)
+    return caller
+
+
+InstanceAdmin = Annotated[Caller, Depends(_instance_admin)]
+InstanceWrite = Annotated[Caller, Depends(_instance_write)]
 Reauthenticated = Annotated[Caller, Depends(_reauthenticated)]
 
 

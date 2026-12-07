@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from open_scheduler.errors import AssignmentExists, LastAdmin, NotFound, SchedulerError, ValidationFailed
+from open_scheduler.errors import AssignmentExists, NotFound, SchedulerError, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import Principal, RoleAssignmentIn
 
@@ -27,7 +27,7 @@ from .accounts import check_email, email_key
 from .clock import Clock
 from .errors import AppError
 from .giving import RoleGrant, check_groups, check_roles
-from .organizations import MANUAL, add_member, group_ids, member
+from .organizations import MANUAL, add_member, forget_leftovers, group_ids, member
 from .storage import GroupMemberRow, GroupRow, InvitationRow, MembershipRow, OneTimeCodeRow, UserRow, reading
 
 if TYPE_CHECKING:
@@ -299,19 +299,6 @@ def check_grants(state: "AppState", grants: Grants) -> None:
         if error.status != 403:
             raise
         raise AppError(403, "invitation.not_allowed") from None
-
-
-def forget_leftovers(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    """A user who isn't a member of the organization loses whatever the library still assigns them there (decision
-    17: a removal that stopped half way), so joining can't bring it back. The last admin's assignment stays: it
-    grants nothing to one who isn't a member, and only an owner invitation can then make them one."""
-    with reading(state.database) as s:
-        if member(s, organization_id, user_id) is not None:
-            return
-    try:
-        state.scheduler.purge_user(str(organization_id), str(user_id))
-    except LastAdmin:
-        _log.warning("a former member about to rejoin an organization kept its last admin's role")
 
 
 def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipRow:

@@ -23,7 +23,7 @@ from ..accounts import (
 from ..codes import RESET_LIFETIME, VERIFY_LIFETIME, consume, data_text, find, issue, link, take_attempt
 from ..errors import AppError
 from ..instance import instance, setup_step
-from ..organizations import memberships
+from ..organizations import auto_join, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..second_factor import Checked, Proof, check, has_second_factor
@@ -212,6 +212,7 @@ def sign_up(
             raise AppError(403, "sign_up.closed")
     address = check_email(body.email)
     check_name(body.name)
+    state.throttle.sign_up(caller.address)  # open sign-ups from one address, in a fixed window (decision 23)
     password = new_password(body.password, address)  # the hash every answer waits for, made outside a transaction
     public_url = state.settings.public_url
     with outgoing(state.outbox) as mail:
@@ -287,9 +288,11 @@ def _sign_up_invited(
 def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
     """Verify the email a code was sent to (400 `code.invalid` for one that isn't, used or ended). A code sent to a
     new address (`PATCH /me {email}`) changes the account's email to it, while it's free (409 `email.taken`), and
-    tells the old address."""
+    tells the old address. The sign-up's verification joins the organizations that claim the address's domain
+    (auto-join, part D plan, decision 22); nothing else does."""
     keys = code_keys("verify_email", caller.address)
     attempted_at = throttled(state, keys)
+    first = False
     with outgoing(state.outbox) as mail:
         with reading(state.database) as s:
             changing = find(s, "change_email", body.code, clock=state.clock) is not None
@@ -299,8 +302,10 @@ def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
                 values = {"link": f"{state.settings.public_url}/sign-in"}
                 mail.queue(OutgoingEmail("email_changed", old, values, user.locale))
             else:
-                verify_email(s, body.code, clock=state.clock)
+                user, first = verify_email(s, body.code, clock=state.clock)
     state.throttle.succeeded(keys, attempted_at)
+    if first:
+        auto_join(state, user.id)
     return VerifiedOut()
 
 
