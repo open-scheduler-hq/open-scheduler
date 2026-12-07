@@ -1,0 +1,167 @@
+"""First-run setup (M7 spec §4.6; part C plan, decision 13). Until it's done, the serving process logs a setup code
+(or takes `SETUP_CODE`); `POST /setup` with it makes the instance admin and the first organization in three steps,
+each recorded in `osa_setting['setup']` by a write that locks that row first, so a retry resumes where the last try
+stopped, with the user and organization it recorded, and two tries at once make one of each."""
+
+import hashlib
+import hmac
+import logging
+import secrets
+import uuid
+from typing import Any, Final, cast
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+
+from open_scheduler.service import Scheduler
+from open_scheduler.storage import Database
+
+from .accounts import check_email, check_name, check_new_password, create_user
+from .api.schemas import SetupIn
+from .clock import Clock
+from .errors import AppError, field_error
+from .instance import setup_step
+from .organizations import create_organization
+from .settings import AppSettings, normalize_setup_code
+from .storage import SettingRow, reading, writing
+from .throttle import Throttle, code_keys
+
+__all__ = ["ALPHABET", "log_setup_code", "normalize_code", "prepare_setup", "run_setup", "setup_required"]
+
+ALPHABET: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford's base32: 16 characters are 80 bits
+_LENGTH: Final = 16
+_RECORD: Final = "setup"
+_CODE: Final = "setup_code"
+_log: Final = logging.getLogger("open_scheduler_app.setup")
+
+
+def normalize_code(text: str) -> str:
+    """A code as typed, as it's compared: upper case, no spaces or hyphens, `O` read as `0`, `I` and `L` as `1`."""
+    return normalize_setup_code(text)
+
+
+def _hashed(code: str) -> str:
+    return hashlib.sha256(normalize_code(code).encode()).hexdigest()
+
+
+def _shown(code: str) -> str:
+    return "-".join(code[at : at + 4] for at in range(0, len(code), 4))
+
+
+def log_setup_code(public_url: str, code: str) -> None:
+    _log.warning("Open Scheduler isn't set up yet: open %s/setup and enter the setup code %s", public_url, code)
+
+
+def setup_required(database: Database) -> bool:
+    with reading(database) as s:
+        return setup_step(s) != "done"
+
+
+def _store_code(s: Session, database: Database, hashed: str) -> None:
+    """Write the code's hash, and nothing else: a replica starting during someone's setup changes no step."""
+    values = {"key": _CODE, "value": {"hash": hashed}}
+    if database.dialect_name == "postgresql":
+        statement = postgresql_insert(SettingRow).values(values)
+        s.execute(statement.on_conflict_do_update(index_elements=["key"], set_={"value": statement.excluded.value}))
+    else:
+        statement = sqlite_insert(SettingRow).values(values)
+        s.execute(statement.on_conflict_do_update(index_elements=["key"], set_={"value": statement.excluded.value}))
+
+
+def prepare_setup(database: Database, settings: AppSettings, clock: Clock) -> str | None:
+    """At the start, while setup isn't done: store the hash of `SETUP_CODE`, or of a new code, which is returned to be
+    logged (`XXXX-XXXX-XXXX-XXXX`). None when the code was given, or setup is done."""
+    with writing(database) as s:
+        if setup_step(s) == "done":
+            return None
+        if settings.setup_code is not None:
+            _store_code(s, database, _hashed(settings.setup_code))
+            return None
+        code = "".join(secrets.choice(ALPHABET) for _ in range(_LENGTH))
+        _store_code(s, database, _hashed(code))
+    return _shown(code)
+
+
+def _locked(s: Session) -> dict[str, Any]:
+    """The setup's record, its row locked (PostgreSQL; SQLite's write is the lock)."""
+    row = s.scalar(select(SettingRow).where(SettingRow.key == _RECORD).with_for_update())
+    value: object = row.value if row is not None else None
+    return dict(cast("dict[str, Any]", value)) if isinstance(value, dict) else {"step": "none"}
+
+
+def _record(s: Session, record: dict[str, Any]) -> None:
+    row = s.get(SettingRow, _RECORD)
+    if row is None:
+        s.add(SettingRow(key=_RECORD, value=record))
+    else:
+        row.value = record
+    s.flush()
+
+
+def _mark_done(database: Database) -> None:
+    """Step 3: setup is done, and its code gone."""
+    with writing(database) as s:
+        record = _locked(s)
+        if record.get("step") != "done":
+            _record(s, {**record, "step": "done"})
+        s.execute(delete(SettingRow).where(SettingRow.key == _CODE))
+
+
+def run_setup(
+    database: Database,
+    scheduler: Scheduler,
+    body: SetupIn,
+    *,
+    address: str | None,
+    settings: AppSettings,
+    throttle: Throttle,
+    clock: Clock,
+) -> uuid.UUID:
+    """Set up the installation with the code: the instance admin (email verified), the organization and the
+    membership; the admin as the owner of its tenant; done. Returns the admin's id, to sign them in. 409
+    `setup.done` once done, 403 `setup.code_invalid` for a wrong code (guesses are throttled), 422 for the body.
+    A retry resumes after the last recorded step, with the recorded user and organization."""
+    keys = code_keys("setup", address)
+    throttle.check(keys)
+    with reading(database) as s:
+        step = setup_step(s)
+        stored = s.get(SettingRow, _CODE)
+        value: object = stored.value if stored is not None else None
+        hashed = cast("dict[str, object]", value).get("hash") if isinstance(value, dict) else None
+    if step == "done":
+        raise AppError(409, "setup.done")
+    if not isinstance(hashed, str) or not hmac.compare_digest(hashed, _hashed(body.code)):
+        raise AppError(403, "setup.code_invalid")
+    throttle.succeeded(keys)
+    email = check_email(body.email)
+    name = check_name(body.name)
+    check_new_password(body.password, email)
+    try:
+        organization = check_name(body.organization)
+    except AppError:
+        raise field_error("name.invalid", "organization", max=100) from None
+
+    with writing(database) as s:  # step 1: the user, the organization, the membership
+        record = _locked(s)
+        if record.get("step") == "done":
+            raise AppError(409, "setup.done")
+        if record.get("step") in (None, "none"):
+            user = create_user(
+                s, email=email, name=name, password=body.password, instance_admin=True, email_verified=True, clock=clock
+            )
+            organization_id = uuid.uuid4()
+            create_organization(s, organization_id=organization_id, name=organization, owner=user, clock=clock)
+            record = {"step": "user", "user_id": str(user.id), "organization_id": str(organization_id)}
+            _record(s, record)
+    user_id = uuid.UUID(str(record["user_id"]))
+    organization_id = uuid.UUID(str(record["organization_id"]))
+    if record["step"] == "user":  # step 2: the library's owner role (idempotent)
+        scheduler.bootstrap_owner(str(organization_id), str(user_id))
+        with writing(database) as s:
+            found = _locked(s)
+            if found.get("step") == "user":
+                _record(s, {**found, "step": "owner"})
+    _mark_done(database)  # step 3
+    return user_id

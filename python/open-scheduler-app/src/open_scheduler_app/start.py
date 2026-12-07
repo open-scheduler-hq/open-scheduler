@@ -1,0 +1,174 @@
+"""The start sequence (part C plan, decision 18). `serve` and `migrate` run it before anything is served: the
+database migrated (or checked), the secret key loaded (made if missing) and checked against the database's
+fingerprint. Under another ASGI server, the lifespan finishes it if the database is ready, else the app answers 503
+on `/readyz` and `/api/` until `open-scheduler app migrate` ran (each request checks, as does the housekeeping)."""
+
+import logging
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Final
+
+import anyio.to_thread
+from sqlalchemy.engine import make_url
+
+from open_scheduler import env
+from open_scheduler.plugins import Plugins
+from open_scheduler.server import ReadinessProbe, prepare_database, readiness
+from open_scheduler.server.settings import PREFIX
+from open_scheduler.storage import Database
+
+from .secrets import SecretBox, SecretError, check_fingerprint, load_secret_key
+from .settings import AppSettings
+from .setup import log_setup_code, prepare_setup
+from .state import AppState
+from .storage import APP_HISTORY
+
+__all__ = [
+    "NotInstalled",
+    "ensure_started",
+    "finish_start",
+    "load_plugins",
+    "migrate_app",
+    "migrations",
+    "missing_database",
+    "open_installation",
+    "start",
+]
+
+_log: Final = logging.getLogger("open_scheduler_app")
+
+
+def load_plugins(settings: AppSettings) -> list[object]:
+    """The objects `OPEN_SCHEDULER_PLUGINS` names; a `ValueError` naming the variable for one that won't load."""
+    loaded: list[object] = []
+    for spec in settings.engine.plugins:
+        try:
+            loaded.append(env.load_object(spec))
+        except ValueError as error:
+            raise ValueError(f"{PREFIX}PLUGINS: {error}") from None
+    return loaded
+
+
+def migrations(settings: AppSettings, plugins: Sequence[object]) -> Plugins:
+    """Every plugin whose tables the app migrates: those given, those the settings name, the installed ones."""
+    return Plugins([*plugins, *load_plugins(settings)], disabled=settings.engine.disabled_plugins)
+
+
+def _box(settings: AppSettings, *, create: bool) -> SecretBox:
+    key = load_secret_key(settings, create=create)
+    old = settings.secret_key_old
+    return SecretBox(key, old.encode() if old is not None else None)
+
+
+class NotInstalled(Exception):
+    """The database a command that creates nothing needs isn't there, or isn't migrated; the message says what to do."""
+
+
+def missing_database(settings: AppSettings) -> str | None:
+    """Why the database isn't there, for a SQLite file that doesn't exist (opening it would create it), else None."""
+    url = make_url(settings.engine.database_url)
+    name = url.database
+    if url.get_backend_name() != "sqlite" or not name or name == ":memory:" or name.startswith("file:"):
+        return None
+    path = Path(name).resolve()
+    if path.exists():
+        return None
+    return (
+        f"there is no database at {path}: run `open-scheduler app migrate` first, or check {PREFIX}DATA_DIR and "
+        f"{PREFIX}DATABASE_URL"
+    )
+
+
+def open_installation(settings: AppSettings, *, fingerprint: bool = True) -> tuple[Database, SecretBox, list[str]]:
+    """For the commands that create nothing (`app worker`, `app rotate-secrets`, `admin …`): the database, which must
+    exist and be migrated, and the secret key, which must exist (and, with `fingerprint`, be the database's). Raises
+    `NotInstalled` or `SecretError` naming what's missing, having created nothing; returns warnings."""
+    missing = missing_database(settings)
+    if missing is not None:
+        raise NotInstalled(missing)
+    box = _box(settings, create=False)
+    database = Database(settings.engine.database_url)
+    try:
+        reason = readiness(database, migrations(settings, ()), extra=[APP_HISTORY])
+        if reason is not None:
+            raise NotInstalled(f"{reason}: run `open-scheduler app migrate`")
+        warning = check_fingerprint(database, box) if fingerprint else None
+    except BaseException:
+        database.engine.dispose()
+        raise
+    return database, box, [warning] if warning is not None else []
+
+
+def _data_dir(settings: AppSettings) -> None:
+    """`app serve` and `app migrate` make the data directory (mode 0700): the SQLite file and the key go there."""
+    settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+def migrate_app(settings: AppSettings, *, plugins: Sequence[object] = ()) -> list[str]:
+    """`open-scheduler app migrate`: the database to this version (the library's tables, the plugins', the app's),
+    the secret key made if missing and its fingerprint stored. It makes no setup code: the serving process logs the
+    one that works. Returns warnings; raises `DatabaseNotReady` or `SecretError` with what to do."""
+    _data_dir(settings)
+    database = Database(settings.engine.database_url)
+    try:
+        prepare_database(database, migrations(settings, plugins), migrate=True, extra=[APP_HISTORY])
+        warning = check_fingerprint(database, _box(settings, create=True))
+        return [warning] if warning is not None else []
+    finally:
+        database.engine.dispose()
+
+
+def start(state: AppState, *, migrate: bool) -> list[str]:
+    """`open-scheduler app serve`, before serving: migrate the database (`MIGRATE`) or check it's up to date, then
+    finish the start, making the key if it's missing. Returns warnings; raises `DatabaseNotReady` or `SecretError`."""
+    _data_dir(state.settings)
+    prepare_database(state.database, state.migrations, migrate=migrate, extra=[APP_HISTORY])
+    return _finish(state, create=True)
+
+
+def _finish(state: AppState, *, create: bool, setup: bool = True) -> list[str]:
+    with state.started.lock:
+        if state.started.box is not None:
+            return []
+        box = _box(state.settings, create=create)
+        warning = check_fingerprint(state.database, box)
+        code = prepare_setup(state.database, state.settings, state.clock) if setup else None
+        state.started.box = box
+        state.started.refused = None
+        state.started.setup_code = code
+    if code is not None:
+        log_setup_code(state.settings.public_url, code)
+    if state.started.serving and state.settings.engine.run_jobs:  # a start finished after the lifespan began
+        state.scheduler.start_worker()
+    return [warning] if warning is not None else []
+
+
+def finish_start(state: AppState, *, checked: bool = False, setup: bool = True) -> str | None:
+    """Finish the start once the database is ready (`checked`: the caller saw it is): None when the app started,
+    else why not. Never makes the key: `app migrate` does. `setup` False (`app worker`): no setup code is made, which
+    would replace the one the serving process logged. Raises `SecretError` for a key that doesn't fit."""
+    if state.ready:
+        return None
+    if not checked:
+        reason = readiness(state.database, state.migrations, extra=[APP_HISTORY])
+        if reason is not None:
+            return reason
+    for warning in _finish(state, create=False, setup=setup):
+        _log.warning("%s", warning)
+    return None
+
+
+async def ensure_started(state: AppState, probe: ReadinessProbe) -> str | None:
+    """For a request while the app waits for its database: None once it started, else why not (logged once)."""
+    if state.ready:
+        return None
+    reason = await probe()
+    if reason is None:
+        try:
+            reason = await anyio.to_thread.run_sync(lambda: finish_start(state, checked=True))
+        except SecretError as error:
+            reason = str(error)
+    if reason is not None and reason != state.started.refused:
+        state.started.refused = reason
+        _log.warning("the app isn't ready (%s): run `open-scheduler app migrate`", reason)
+    return reason

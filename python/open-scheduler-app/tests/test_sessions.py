@@ -1,0 +1,186 @@
+"""Sessions (M7 spec §5.1; part C plan, decision 6)."""
+
+import hashlib
+import re
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import select
+from starlette.responses import Response
+
+from open_scheduler.storage import Database
+from open_scheduler_app.sessions import (
+    SecondFactorNeeded,
+    SessionStarted,
+    clear_cookie,
+    cookie_name,
+    end_session,
+    find_session,
+    seen,
+    signed_in,
+    start_session,
+)
+from open_scheduler_app.settings import AppSettings, read_app_settings
+from open_scheduler_app.storage import SessionRow, reading, writing
+
+from .conftest import FakeClock, Secrets
+from .helpers import make_user
+
+PACKAGE = Path(__file__).parents[1] / "src" / "open_scheduler_app"
+
+
+def settings_for(tmp_path: Path, public_url: str | None = None) -> AppSettings:
+    environ = {"OPEN_SCHEDULER_DATA_DIR": str(tmp_path)}
+    if public_url:
+        environ |= {"OPEN_SCHEDULER_PUBLIC_URL": public_url, "OPEN_SCHEDULER_HOST": "0.0.0.0"}
+    return read_app_settings(environ)[0]
+
+
+def start(
+    database: Database, clock: FakeClock, settings: AppSettings, user_id: uuid.UUID, previous: str | None = None
+) -> SessionStarted:
+    with writing(database) as s:
+        started = start_session(
+            s,
+            user_id,
+            how="password",
+            organization_id=None,
+            address="192.0.2.7",
+            user_agent="Firefox",
+            previous=previous,
+            settings=settings,
+            clock=clock,
+        )
+    assert isinstance(started, SessionStarted)
+    return started
+
+
+def test_a_session_is_new_each_time_and_stored_as_a_hash(
+    database: Database, clock: FakeClock, tmp_path: Path, secrets: Secrets
+) -> None:
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    first = start(database, clock, settings, alice.id)
+    second = start(database, clock, settings, alice.id)
+    secrets.secret(first.session_id)
+    secrets.secret(first.csrf_token)
+    assert first.session_id != second.session_id and first.csrf_token != second.csrf_token
+    assert len(first.session_id) == 43  # 32 bytes, base64url
+    assert first.ends_at == clock.now() + settings.session_max
+    with reading(database) as s:
+        hashes = set(s.scalars(select(SessionRow.id_hash)))
+    assert hashes == {hashlib.sha256(started.session_id.encode()).hexdigest() for started in (first, second)}
+    for started in (first, second):
+        assert started.session_id not in repr(started) and started.csrf_token not in repr(started)
+    assert "pending-code-123" not in repr(SecondFactorNeeded("pending-code-123"))
+
+
+def test_signing_in_with_a_valid_cookie_ends_the_old_session(
+    database: Database, clock: FakeClock, tmp_path: Path
+) -> None:
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    old = start(database, clock, settings, alice.id)
+    new = start(database, clock, settings, alice.id, previous=old.session_id)
+    with reading(database) as s:
+        assert find_session(s, old.session_id, settings=settings, clock=clock) is None
+        assert find_session(s, new.session_id, settings=settings, clock=clock) is not None
+
+
+def test_a_session_ends_when_idle_or_old(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    idle = start(database, clock, settings, alice.id)
+    clock.advance(settings.session_idle - timedelta(seconds=1))
+    with reading(database) as s:
+        assert find_session(s, idle.session_id, settings=settings, clock=clock) is not None
+    clock.advance(timedelta(seconds=1))
+    with reading(database) as s:
+        assert find_session(s, idle.session_id, settings=settings, clock=clock) is None
+    used = start(database, clock, settings, alice.id)
+    for _ in range(4):  # used every week, but not past its absolute end
+        clock.advance(timedelta(days=7))
+        with reading(database) as s:
+            row = find_session(s, used.session_id, settings=settings, clock=clock)
+        assert row is not None
+        seen(database, row, clock=clock)
+    clock.advance(timedelta(days=2, seconds=1))
+    with reading(database) as s:
+        assert find_session(s, used.session_id, settings=settings, clock=clock) is None
+
+
+def test_last_seen_is_written_at_most_once_a_minute(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    started = start(database, clock, settings, alice.id)
+    writes = 0
+    for _ in range(10):
+        clock.advance(timedelta(seconds=5))
+        with reading(database) as s:
+            row = find_session(s, started.session_id, settings=settings, clock=clock)
+        assert row is not None
+        writes += seen(database, row, clock=clock)
+    assert writes == 0
+    clock.advance(timedelta(seconds=15))
+    with reading(database) as s:
+        row = find_session(s, started.session_id, settings=settings, clock=clock)
+    assert row is not None and seen(database, row, clock=clock) == 1
+    with reading(database) as s:
+        found = find_session(s, started.session_id, settings=settings, clock=clock)
+        assert found is not None and found.last_seen_at == clock.now()
+
+
+def test_ending_a_session(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    settings = settings_for(tmp_path)
+    alice = make_user(database, clock, "alice@x.example")
+    started = start(database, clock, settings, alice.id)
+    with reading(database) as s:
+        row = find_session(s, started.session_id, settings=settings, clock=clock)
+    assert row is not None
+    with writing(database) as s:
+        end_session(s, row.id)
+    with reading(database) as s:
+        assert find_session(s, started.session_id, settings=settings, clock=clock) is None
+
+
+def cookie_of(response: Response) -> str:
+    return response.headers["set-cookie"]
+
+
+def test_the_cookie_over_http_and_https(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    local = settings_for(tmp_path)
+    remote = settings_for(tmp_path, "https://scheduler.example.test")
+    assert (cookie_name(local), cookie_name(remote)) == ("os_session", "__Host-os_session")
+    for settings in (local, remote):
+        started = start(database, clock, settings, alice.id)
+        response = Response()
+        body = signed_in(response, settings, started, clock=clock)
+        assert body == {"status": "signed_in", "csrf_token": started.csrf_token}
+        cookie = cookie_of(response)
+        assert cookie.startswith(f"{cookie_name(settings)}={started.session_id};")
+        assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/" in cookie
+        assert "Domain" not in cookie
+        assert ("Secure" in cookie) == settings.https
+        found = re.search(r"Max-Age=(\d+)", cookie)
+        assert found is not None and found[1] == str(int(settings.session_max.total_seconds()))
+        cleared = Response()
+        clear_cookie(cleared, settings)
+        assert cookie_of(cleared).startswith(f'{cookie_name(settings)}="";') and "Max-Age=0" in cookie_of(cleared)
+    response = Response()
+    assert signed_in(response, local, SecondFactorNeeded("x"), clock=clock) == {"status": "second_factor"}
+    assert "set-cookie" not in response.headers
+
+
+def test_only_the_sessions_module_makes_session_rows_and_sets_the_cookie() -> None:
+    made = re.compile(r'(?<![\w"])SessionRow\(')
+    makers, setters = set[str](), set[str]()
+    for path in PACKAGE.rglob("*.py"):
+        for line in path.read_text().splitlines():
+            if made.search(line) and not line.lstrip().startswith("class "):
+                makers.add(path.name)
+            if ".set_cookie(" in line:
+                setters.add(path.name)
+    assert makers == {"sessions.py"}
+    assert setters == {"sessions.py"}

@@ -33,6 +33,7 @@ fmt:
 # process zones.
 test:
     cd python && uv run pytest
+    cd python && uv run pytest open-scheduler-app/tests
     cd examples/fastapi && uv run pytest
     cd examples/django && uv run pytest
     cd examples/flask && uv run pytest
@@ -50,11 +51,18 @@ test-pg *ARGS:
     trap 'docker rm -f "$name" >/dev/null' EXIT
     for _ in $(seq 60); do docker exec "$name" pg_isready -U postgres -d os_test >/dev/null 2>&1 && break; sleep 0.5; done
     cd python
-    OS_TEST_POSTGRES_URL="postgresql+psycopg://postgres:os@127.0.0.1:$port/os_test" uv run pytest {{ARGS}}
+    export OS_TEST_POSTGRES_URL="postgresql+psycopg://postgres:os@127.0.0.1:$port/os_test"
+    if [ -z "{{ARGS}}" ]; then
+        uv run pytest  # the library's
+        uv run pytest open-scheduler-app/tests  # the app's: a second package named tests, so a run of its own
+    else
+        uv run pytest {{ARGS}}
+    fi
 
 # Regenerate openapi.json from the code and the TypeScript types from openapi.json.
 gen-client:
     cd python && uv run open-scheduler openapi > ../openapi.json
+    cd python && uv run python -c 'import sys; from open_scheduler_app.api import render_app_openapi; sys.stdout.write(render_app_openapi())' > open-scheduler-app/openapi.json
     cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.ts --default-non-nullable=false
 
 # Build the JS packages.

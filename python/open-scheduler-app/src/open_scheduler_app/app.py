@@ -1,0 +1,194 @@
+"""The app (M7 spec §4; part C plan, Task 7): the library's API under `/api/v1` with `AppHooks`, the app's own under
+`/api/app/v1`, `/healthz` and `/readyz`, behind the response headers, the body limit, the readiness gate and
+`Identify`. Building it opens nothing: `open-scheduler app serve` runs the start sequence first (`start.start`), and
+under another ASGI server the lifespan finishes it once the database is ready.
+
+    from open_scheduler_app import create_app, read_app_settings
+
+    settings, warnings = read_app_settings(os.environ)
+    app = create_app(settings)
+"""
+
+import contextlib
+import logging
+from collections.abc import AsyncGenerator, Callable, Sequence
+from typing import Final
+
+import anyio.to_thread
+from fastapi import FastAPI
+from fastapi.routing import iter_route_contexts
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import BaseRoute, Mount, Route, compile_path
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from open_scheduler.api import create_app as create_library_app
+from open_scheduler.api import scheduler_of
+from open_scheduler.api.plugin_routes import PublicRoute
+from open_scheduler.api.problems import problem_response
+from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware
+from open_scheduler.storage import Database
+
+from .api import create_app_api
+from .clock import SYSTEM_CLOCK, Clock
+from .errors import CODES
+from .hooks import AppHooks
+from .housekeeping import Housekeeper
+from .outbox import LoggingOutbox, Outbox
+from .settings import AppSettings
+from .start import ensure_started, finish_start, load_plugins, migrate_app, migrations
+from .state import STATE_KEY, AppState, app_state
+from .storage import APP_HISTORY
+from .throttle import Throttle
+from .web import Identify, SecurityHeaders
+
+__all__ = ["app_state", "create_app", "migrate_app"]
+
+_log: Final = logging.getLogger("open_scheduler_app")
+LIBRARY_DOCUMENT: Final = "/api/v1/openapi.json"
+
+
+def _needs_organization(api: FastAPI) -> Callable[[str], bool]:
+    """Which paths act in an organization: the library's API but its public routes (plugins' public ones, their UI
+    modules) and its document."""
+    public = [
+        compile_path(context.path)[0]
+        for context in iter_route_contexts(api.routes)
+        if isinstance(context.original_route, PublicRoute) and context.path
+    ]
+
+    def needs(path: str) -> bool:
+        if not path.startswith("/api/v1/") or path == LIBRARY_DOCUMENT:
+            return False
+        inner = path.removeprefix("/api")
+        return not any(regex.match(inner) for regex in public)
+
+    return needs
+
+
+class _Ready:
+    """Answers 503 `app.not_ready` under `/api/` until the start finished (`start.ensure_started`): `Identify` and
+    the routes read tables a database that isn't migrated doesn't have."""
+
+    def __init__(self, app: ASGIApp, *, state: AppState, probe: ReadinessProbe) -> None:
+        self.app = app
+        self.state = state
+        self.probe = probe
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        waiting = scope["type"] == "http" and scope["path"].startswith("/api/") and not self.state.ready
+        if waiting and await ensure_started(self.state, self.probe) is not None:
+            response = problem_response(503, "app.not_ready", CODES["app.not_ready"], headers={"Retry-After": "10"})
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+def create_app(
+    settings: AppSettings,
+    *,
+    clock: Clock | None = None,
+    outbox: Outbox | None = None,
+    plugins: Sequence[object] = (),
+) -> Starlette:
+    """The app for `settings`. `clock`: the time, for tests and demos (the library's API gets it too); `outbox`:
+    where emails go (until part E, logged); `plugins`: plugin objects in code, besides those the settings name and the
+    installed ones. Raises `ValueError` naming the setting for a plugin that won't load, and what the library's
+    `create_app` raises."""
+    clock = clock or SYSTEM_CLOCK
+    engine = settings.engine
+    given = [*plugins, *load_plugins(settings)]
+    database = Database(engine.database_url)
+    try:
+        api = create_library_app(
+            database,
+            AppHooks(database),
+            plugins=given,
+            disabled_plugins=engine.disabled_plugins,
+            clock=clock.now,
+            event_retention=engine.event_retention.delta,
+            notice_retention=engine.notice_retention.delta,
+            stream_max_age=engine.stream_max_age,
+            run_jobs=False,  # the lifespan starts the worker, once the start finished
+            webhooks_allow_private_networks=engine.webhooks_allow_private_networks,
+            webhook_timeout=engine.webhook_timeout.delta,
+        )
+        state = AppState(
+            settings=settings,
+            database=database,
+            scheduler=scheduler_of(api),
+            migrations=migrations(settings, plugins),
+            throttle=Throttle(database, settings.throttle, clock),
+            outbox=outbox or LoggingOutbox(),
+            clock=clock,
+        )
+    except BaseException:
+        database.engine.dispose()
+        raise
+    probe = ReadinessProbe(database, state.migrations, extra=[APP_HISTORY])
+
+    async def healthz(request: Request) -> Response:
+        return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+
+    async def readyz(request: Request) -> Response:
+        reason = await probe()
+        if reason is None:
+            reason = await ensure_started(state, probe)
+        if reason is None:
+            return JSONResponse({"status": "ready"}, headers={"Cache-Control": "no-store"})
+        body = {"status": "not_ready", "reason": reason}
+        return JSONResponse(body, status_code=503, headers={"Cache-Control": "no-store"})
+
+    async def library_document(request: Request) -> Response:
+        return JSONResponse(api.openapi())
+
+    routes: list[BaseRoute] = [
+        Route("/healthz", GetOnlyRoute(healthz)),
+        Route("/readyz", GetOnlyRoute(readyz)),
+        Route(LIBRARY_DOCUMENT, GetOnlyRoute(library_document)),
+        Mount("/api/app", app=create_app_api(state)),
+        Mount("/api", app=api),
+    ]
+    middleware: list[Middleware] = []
+    if engine.public_url is not None:  # first, so that everything after sees the public address
+        middleware.append(Middleware(PublicUrl, url=engine.public_url))
+    middleware.append(Middleware(SecurityHeaders, https=settings.https))
+    if engine.cors_origins:  # never with credentials: cookies don't cross origins (spec §5.2)
+        middleware.append(cors_middleware(engine.cors_origins))
+    middleware += [
+        Middleware(BodyLimit, limit=engine.max_body_bytes),
+        Middleware(_Ready, state=state, probe=probe),
+        Middleware(
+            Identify, settings=settings, database=database, clock=clock, needs_organization=_needs_organization(api)
+        ),
+    ]
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncGenerator[None]:
+        try:
+            reason = await anyio.to_thread.run_sync(finish_start, state)  # a key that doesn't fit stops the start
+            if reason is not None:
+                state.started.refused = reason
+                _log.warning("the app waits for its database (%s): run `open-scheduler app migrate`", reason)
+            state.started.serving = True
+            run_jobs = engine.run_jobs
+            if run_jobs and state.ready:
+                state.scheduler.start_worker()
+            keeper = Housekeeper(state)
+            keeper.start()
+            try:
+                yield
+            finally:
+                keeper.stop()
+                state.started.serving = False
+                state.scheduler.hub.close()
+                if run_jobs:
+                    await anyio.to_thread.run_sync(state.scheduler.stop_worker)
+        finally:
+            database.engine.dispose()
+
+    app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
+    setattr(app.state, STATE_KEY, state)
+    return app

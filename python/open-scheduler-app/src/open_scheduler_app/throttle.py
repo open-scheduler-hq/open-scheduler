@@ -1,0 +1,301 @@
+"""Throttling (M7 spec §5.5; part C plan, decision 9).
+
+Each guess is counted **before** the expensive check, in a short write of its own committed at once, so requests in
+flight together can't pass a limit: the sixth sees the count the first five wrote. A success refunds it. The rule
+itself (`on_attempt`, `on_success`, `on_email`) is plain functions of a key's state, the database layer around
+them only locks, reads and writes the rows.
+
+- `aa` (an account from an address) and `code` (a kind of code from an address): after `limit` guesses, waits of 1,
+  2, 4 … minutes, at most an hour.
+- `a` (an account from anywhere): after `limit`, a minute between guesses. A pair that signed in within 30 days skips
+  it, so an attacker rotating addresses slows sign-ins from new places, never from the owner's.
+- `ip` (an address, whatever it guesses): after `limit`, a quarter hour.
+- `mail` (emails to an address) and `inv` (invitations of an organization): at most `limit` a window, then refused.
+
+A key's count starts over once its window has passed, and a window past its last block, so guesses timed to each
+block's end keep doubling the wait. Keys are stored as SHA-256 hashes."""
+
+import hashlib
+import ipaddress
+import logging
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal, cast
+
+from sqlalchemy import CursorResult, delete, or_, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+
+from open_scheduler.server.settings import PREFIX
+from open_scheduler.storage import Database
+
+from .clock import Clock
+from .errors import AppError
+from .settings import Limit, ThrottleLimits
+from .storage import ThrottleRow, writing
+
+__all__ = [
+    "RULES",
+    "Key",
+    "Rule",
+    "State",
+    "Throttle",
+    "account_keys",
+    "address_key",
+    "code_keys",
+    "email_keys",
+    "on_attempt",
+    "on_email",
+    "on_success",
+]
+
+KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code"]
+_log: Final = logging.getLogger("open_scheduler_app.throttle")
+_HOUR: Final = timedelta(hours=1)
+_REMEMBERED: Final = timedelta(days=30)  # how long a pair's success skips the account's key
+_UNKNOWN: Final = "unknown"
+
+
+# --- keys -------------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Key:
+    kind: KeyKind
+    value: str
+
+    @property
+    def hashed(self) -> str:
+        return hashlib.sha256(f"{self.kind}:{self.value}".encode()).hexdigest()
+
+
+def address_key(address: str | None) -> str:
+    """What one client can't change about its address: an IPv6 address's /64, an IPv4-mapped one's IPv4 address;
+    `unknown` without an address."""
+    if not address:
+        return _UNKNOWN
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address.lower()[:64]
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
+        return str(ipaddress.IPv6Network((parsed, 64), strict=False))
+    return str(parsed)
+
+
+def account_keys(email_key: str, address: str | None) -> list[Key]:
+    """The keys of a sign-in: the account from this address, the account, the address."""
+    where = address_key(address)
+    return [Key("aa", f"{email_key}|{where}"), Key("a", email_key), Key("ip", where)]
+
+
+def code_keys(kind: str, address: str | None) -> list[Key]:
+    """The keys of a guess at a code of `kind` (setup, verification, reset, invitation)."""
+    where = address_key(address)
+    return [Key("code", f"{kind}|{where}"), Key("ip", where)]
+
+
+def email_keys(email_key: str) -> list[Key]:
+    return [Key("mail", email_key)]
+
+
+# --- the rule ---------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class State:
+    window_start: datetime
+    failures: int
+    blocked_until: datetime | None = None
+    succeeded_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Rule:
+    kind: KeyKind
+    limit: Limit
+    block: Callable[[int, int], timedelta] | None  # (failures, limit) → how long, once failures reach the limit
+
+
+def _doubling(failures: int, limit: int) -> timedelta:
+    steps = failures - limit
+    return _HOUR if steps >= 6 else min(timedelta(minutes=1) * 2**steps, _HOUR)
+
+
+def _fixed(length: timedelta) -> Callable[[int, int], timedelta]:
+    return lambda failures, limit: length
+
+
+RULES: Final[dict[str, Callable[[ThrottleLimits], Rule]]] = {
+    "aa": lambda limits: Rule("aa", limits.account_address, _doubling),
+    "code": lambda limits: Rule("code", limits.account_address, _doubling),
+    "a": lambda limits: Rule("a", limits.account, _fixed(timedelta(minutes=1))),
+    "ip": lambda limits: Rule("ip", limits.address, _fixed(timedelta(minutes=15))),
+    "mail": lambda limits: Rule("mail", limits.emails, None),
+    "inv": lambda limits: Rule("inv", limits.invitations, None),
+}
+
+
+def _fresh(state: State | None, rule: Rule, now: datetime) -> State:
+    """The state with its count started over when its window, and a window after its last block, have passed."""
+    if state is None:
+        return State(window_start=now, failures=0)
+    window = rule.limit.window
+    quiet = state.blocked_until is None or now >= state.blocked_until + window
+    if now >= state.window_start + window and quiet:
+        return replace(state, window_start=now, failures=0)
+    return state
+
+
+def on_attempt(state: State | None, rule: Rule, now: datetime) -> tuple[State, timedelta | None]:
+    """A guess: refused with the wait while a block is in force (nothing changes); else counted in advance, setting
+    a block once the count reaches the limit, and None."""
+    if state is not None and state.blocked_until is not None and state.blocked_until > now:
+        return state, state.blocked_until - now
+    current = _fresh(state, rule, now)
+    failures = current.failures + 1
+    blocked = current.blocked_until
+    if rule.block is not None and failures >= rule.limit.count:
+        until = now + rule.block(failures, rule.limit.count)
+        blocked = until if blocked is None or until > blocked else blocked
+    return replace(current, failures=failures, blocked_until=blocked), None
+
+
+def on_success(state: State, rule: Rule, now: datetime) -> State:
+    """The guess was right: a pair (or a code's key) starts over and remembers the success; an account's or an
+    address's count takes back the guess, and a block it set in advance."""
+    if rule.kind in ("aa", "code"):
+        return State(window_start=now, failures=0, blocked_until=None, succeeded_at=now)
+    failures = max(0, state.failures - 1)
+    blocked = state.blocked_until if failures >= rule.limit.count else None
+    return replace(state, failures=failures, blocked_until=blocked)
+
+
+def on_email(state: State | None, rule: Rule, now: datetime) -> tuple[State, bool]:
+    """An email to send: counted and allowed below the limit, else refused (nothing changes)."""
+    current = _fresh(state, rule, now)
+    if current.failures >= rule.limit.count:
+        return current, False
+    return replace(current, failures=current.failures + 1), True
+
+
+# --- the database -----------------------------------------------------------------------------------------------------
+
+
+def _state(row: ThrottleRow) -> State:
+    return State(row.window_start, row.failures, row.blocked_until, row.succeeded_at)
+
+
+def _store(row: ThrottleRow, state: State) -> None:
+    row.window_start, row.failures = state.window_start, state.failures
+    row.blocked_until, row.succeeded_at = state.blocked_until, state.succeeded_at
+
+
+class Throttle:
+    """The throttle on a database. Each call is a short write of its own: call it before the request opens its own
+    transaction, never inside one (SQLite has one writer)."""
+
+    def __init__(self, database: Database, limits: ThrottleLimits, clock: Clock) -> None:
+        self._database = database
+        self._limits = limits
+        self._clock = clock
+        self._rules = {kind: make(limits) for kind, make in RULES.items()}
+        self._warned = False
+
+    def _locked(self, s: Session, keys: Sequence[Key], now: datetime) -> dict[str, ThrottleRow]:
+        """Each key's row, made if missing, locked in the order of their hashes (so two writers never deadlock)."""
+        hashes = sorted({key.hashed for key in keys})
+        values = [{"key_hash": hashed, "window_start": now, "failures": 0} for hashed in hashes]
+        if self._database.dialect_name == "postgresql":
+            s.execute(postgresql_insert(ThrottleRow).values(values).on_conflict_do_nothing(index_elements=["key_hash"]))
+        else:
+            s.execute(sqlite_insert(ThrottleRow).values(values).on_conflict_do_nothing(index_elements=["key_hash"]))
+        found = s.scalars(
+            select(ThrottleRow).where(ThrottleRow.key_hash.in_(hashes)).order_by(ThrottleRow.key_hash).with_for_update()
+        )
+        return {row.key_hash: row for row in found}
+
+    def _counted(self, keys: Sequence[Key], rows: dict[str, ThrottleRow], now: datetime) -> list[Key]:
+        """The keys that count: without the account's when the pair signed in within 30 days."""
+        remembered = any(
+            key.kind == "aa"
+            and (succeeded := rows[key.hashed].succeeded_at) is not None
+            and now - succeeded < _REMEMBERED
+            for key in keys
+        )
+        return [key for key in keys if not (remembered and key.kind == "a")]
+
+    def attempt(self, keys: Sequence[Key]) -> timedelta | None:
+        """Count a guess before checking it: None to go ahead, or the longest wait among the keys (nothing counted)."""
+        now = self._clock.now()
+        with writing(self._database) as s:
+            rows = self._locked(s, keys, now)
+            counted = self._counted(keys, rows, now)
+            outcomes = {key: on_attempt(_state(rows[key.hashed]), self._rules[key.kind], now) for key in counted}
+            waits = [wait for _, wait in outcomes.values() if wait is not None]
+            if waits:
+                return max(waits)
+            for key, (state, _) in outcomes.items():
+                if key.kind == "ip" and state.blocked_until is not None and state.blocked_until > now:
+                    self._warn()
+                _store(rows[key.hashed], state)
+        return None
+
+    def check(self, keys: Sequence[Key]) -> None:
+        """`attempt`, refusing with 429 `throttle.wait` and `Retry-After` while a key waits."""
+        wait = self.attempt(keys)
+        if wait is not None:
+            seconds = max(1, math.ceil(wait.total_seconds()))
+            raise AppError(429, "throttle.wait", params={"seconds": seconds}, headers={"Retry-After": str(seconds)})
+
+    def succeeded(self, keys: Sequence[Key]) -> None:
+        """The guess `attempt` let through was right: take it back."""
+        now = self._clock.now()
+        with writing(self._database) as s:
+            rows = self._locked(s, keys, now)
+            for key in self._counted(keys, rows, now):
+                row = rows[key.hashed]
+                _store(row, on_success(_state(row), self._rules[key.kind], now))
+
+    def allow_email(self, email_key: str) -> bool:
+        """Count an email to this address: False past the limit (the caller answers as if it was sent)."""
+        now = self._clock.now()
+        (key,) = email_keys(email_key)
+        with writing(self._database) as s:
+            row = self._locked(s, [key], now)[key.hashed]
+            state, allowed = on_email(_state(row), self._rules["mail"], now)
+            _store(row, state)
+        return allowed
+
+    def prune(self) -> int:
+        """Remove the rows that count nothing any more: their windows and blocks past, no recent success."""
+        now = self._clock.now()
+        longest = max(make(self._limits).limit.window for make in RULES.values())
+        old = now - longest
+        with writing(self._database) as s:
+            result = s.execute(
+                delete(ThrottleRow)
+                .where(
+                    ThrottleRow.window_start <= old,
+                    or_(ThrottleRow.blocked_until.is_(None), ThrottleRow.blocked_until <= old),
+                    or_(ThrottleRow.succeeded_at.is_(None), ThrottleRow.succeeded_at <= now - _REMEMBERED),
+                )
+                .execution_options(synchronize_session=False)
+            )
+            return cast("CursorResult[Any]", result).rowcount
+
+    def _warn(self) -> None:
+        if self._warned:
+            return
+        self._warned = True
+        _log.warning(
+            "an address was blocked for a quarter hour after %d guesses. If every client seems to come from one "
+            "address, the app sees a proxy's: set %sFORWARDED_ALLOW_IPS to the proxy's address",
+            self._limits.address.count,
+            PREFIX,
+        )

@@ -1,0 +1,70 @@
+"""The app's problems: each a status and a code from `CODES`, answered in the library's problem shape (M7 spec §6)."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
+
+__all__ = ["CODES", "AppError"]
+
+# Every code the app answers with, and its English detail (the web app translates by code).
+CODES: Final[Mapping[str, str]] = {
+    "app.not_ready": "The app isn't ready: its database needs `open-scheduler app migrate`.",
+    "auth.invalid": "The email or password is wrong.",
+    "auth.required": "Sign in first.",
+    "code.invalid": "This link or code isn't valid any more: ask for a new one.",
+    "csrf.failed": "The request lacks this session's CSRF token: reload the page and try again.",
+    "cursor.invalid": "The cursor isn't one this list gave.",
+    "email.invalid": "This isn't an email address.",
+    "email.taken": "An account with this email exists.",
+    "email.verified": "This email is verified already.",
+    "invitation.email_mismatch": "This invitation is for another email address: sign in with that one.",
+    "invitation.invalid": "This invitation isn't valid any more: ask for a new one.",
+    "invitation.needs_part_d": "This invitation assigns groups or roles, which this version can't do yet.",
+    "invitation.used": "This invitation was accepted already.",
+    "name.invalid": "A name has 1 to 100 characters, without control characters.",
+    "organization.creation_refused": "Only an instance admin can create organizations here.",
+    "organization.none": "You aren't a member of any organization yet: ask for an invitation.",
+    "organization.not_member": "You aren't a member of this organization.",
+    "organization.required": "Name the organization in the X-Open-Scheduler-Organization header.",
+    "origin.mismatch": "This request comes from another site.",
+    "password.is_email": "The password may not be your email address.",
+    "password.too_long": "A password has at most 256 characters.",
+    "password.too_short": "A password has at least 10 characters.",
+    "password.wrong": "The current password is wrong.",
+    "session.not_found": "There is no such session.",
+    "setup.code_invalid": "The setup code is wrong.",
+    "setup.done": "Open Scheduler is set up already.",
+    "sign_up.closed": "Sign-up is closed: ask for an invitation.",
+    "throttle.wait": "Too many tries: wait a little, then try again.",
+    "token.invalid": "This API token isn't valid.",
+    "validation_failed": "The request isn't valid.",
+}
+
+
+class AppError(Exception):
+    """A problem the app answers with: `status`, `code` (one of `CODES`), the detail (`CODES`' unless given),
+    `params`, and for a 422 the `errors` items (`{"code", "path", "params"}`) the library's problems carry."""
+
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        *,
+        detail: str | None = None,
+        params: Mapping[str, Any] | None = None,
+        errors: Sequence[Mapping[str, Any]] = (),
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        if code not in CODES:
+            raise ValueError(f"{code!r} isn't one of the app's problem codes")
+        self.status = status
+        self.code = code
+        self.detail = detail or CODES[code]
+        self.params = dict(params or {})
+        self.errors = [dict(item) for item in errors]
+        self.headers = dict(headers or {})
+        super().__init__(f"{status} {code}: {self.detail}")
+
+
+def field_error(code: str, field: str, **params: Any) -> AppError:
+    """A 422 about one field of the body."""
+    return AppError(422, code, params=params, errors=[{"code": code, "path": ["body", field], "params": params}])

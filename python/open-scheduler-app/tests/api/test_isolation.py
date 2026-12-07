@@ -1,0 +1,327 @@
+"""Isolation, route by route (CLAUDE.md §4.12; part C plan, done-when 8): Alice, of Acme, probes Globex through every
+route of the app's API: with the header naming Globex, with the ids of Globex's members and sessions, with Globex's
+invitation code. Each route of the app's document has a probe in `CHECKS` (`test_every_route_has_a_probe` fails
+otherwise); a route that acts in no organization is also listed in `NOT_SCOPED` with the reason, and its probe shows
+it reveals nothing of Globex. An instance admin who isn't a member of Globex gets nothing of it through either API."""
+
+import json
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select
+
+from open_scheduler_app import invitations
+from open_scheduler_app.api import render_app_openapi
+from open_scheduler_app.sessions import SessionStarted
+from open_scheduler_app.storage import MembershipRow, SessionRow, UserRow, reading, writing
+
+from ..helpers import PASSWORD
+from .conftest import World, problem
+
+APP = "/api/app"
+
+
+@dataclass
+class Two:
+    """Acme (Alice's) and Globex (Bob's, with Carol, invited Dave, a workspace and Bob's sessions)."""
+
+    world: World
+    alice: UserRow
+    acme: uuid.UUID
+    globex: uuid.UUID
+    bob: UserRow
+    bobs: SessionStarted
+    invitation: str
+    workspace: str
+    alices: SessionStarted
+
+    def secrets(self) -> list[str]:
+        """What no answer to Alice may contain."""
+        return [
+            str(self.globex),
+            "Globex",
+            "bob@x.example",
+            "Bob Globex",
+            "carol@x.example",
+            "Carol Globex",
+            "dave@x.example",
+            str(self.bob.id),
+            str(self.bobs.row_id),
+            self.bobs.session_id,
+            self.bobs.csrf_token,
+            self.invitation,
+            self.workspace,
+        ]
+
+    def reveals_nothing(self, response: Any) -> None:
+        text = response.text + json.dumps(dict(response.headers))
+        leaked = [secret for secret in self.secrets() if secret in text]
+        assert not leaked, (response.status_code, leaked, response.text)
+
+    def call(self, method: str, path: str, body: Any = None, *, header: bool = False, **more: Any) -> Any:
+        """Alice's request (with the header naming Globex when `header`); checked to reveal nothing of Globex."""
+        organization = self.globex if header else self.acme
+        response = self.world.call(method, APP + path, body, session=self.alices, organization=organization, **more)
+        self.reveals_nothing(response)
+        return response
+
+    def bob_still_signed_in(self) -> None:
+        response = self.world.call("GET", f"{APP}/v1/session", session=self.bobs)
+        assert response.status_code == 200 and response.json()["user"]["id"] == str(self.bob.id)
+
+    def globex_members(self) -> set[uuid.UUID]:
+        with reading(self.world.database) as s:
+            return set(s.scalars(select(MembershipRow.user_id).where(MembershipRow.organization_id == self.globex)))
+
+
+@pytest.fixture
+def two(world: World) -> Two:
+    alice = world.user("alice@x.example", "Alice Acme")
+    bob = world.user("bob@x.example", "Bob Globex")
+    carol = world.user("carol@x.example", "Carol Globex", verified=False)
+    acme = world.organization("Acme", alice)
+    globex = world.organization("Globex", bob)
+    with writing(world.database) as s:
+        s.add(MembershipRow(organization_id=globex, user_id=carol.id, joined_at=world.clock.now()))
+        _, code = invitations.create(
+            s, organization_id=globex, email="dave@x.example", invited_by=bob.id, clock=world.clock
+        )
+    for organization, owner in ((acme, alice), (globex, bob)):
+        world.state.scheduler.bootstrap_owner(str(organization), str(owner.id))
+    bobs = world.sign_in(bob, globex)
+    made = world.call("POST", "/api/v1/workspaces", {"name": "Globex Secret Lab"}, session=bobs, organization=globex)
+    assert made.status_code == 201, made.text
+    alices = world.sign_in(alice, acme)
+    return Two(world, alice, acme, globex, bob, bobs, code, "Globex Secret Lab", alices)
+
+
+Probe = Callable[[Two], None]
+CHECKS: dict[tuple[str, str], Probe] = {}
+NOT_SCOPED: dict[tuple[str, str], str] = {}
+
+
+def probe(method: str, path: str, *, not_scoped: str | None = None) -> Callable[[Probe], Probe]:
+    def register(check: Probe) -> Probe:
+        CHECKS[(method, path)] = check
+        if not_scoped is not None:
+            NOT_SCOPED[(method, path)] = not_scoped
+        return check
+
+    return register
+
+
+def not_member(two: Two, method: str, path: str, body: Any = None) -> None:
+    """The header naming Globex is refused before the route runs."""
+    problem(two.call(method, path, body, header=True), 403, "organization.not_member")
+
+
+# --- without a session -------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/v1/status", not_scoped="the installation's name and sign-in options, the same for everyone")
+def _status(two: Two) -> None:
+    assert two.call("GET", "/v1/status").status_code == 200
+
+
+@probe("POST", "/v1/setup", not_scoped="the installation's first admin and organization, once, with the setup code")
+def _setup(two: Two) -> None:
+    body = {
+        "code": "WRONG-CODE-0000-0000",
+        "name": "X",
+        "email": "x@x.example",
+        "password": PASSWORD,
+        "organization": "X",
+    }
+    problem(two.call("POST", "/v1/setup", body), 403, "setup.code_invalid")
+
+
+@probe("POST", "/v1/auth/login", not_scoped="signs in an account; the session starts in none of Globex")
+def _login(two: Two) -> None:
+    response = two.world.login("alice@x.example")
+    two.reveals_nothing(response)
+    session = two.world.client.get(f"{APP}/v1/session").json()
+    assert str(two.globex) not in json.dumps(session)
+    problem(two.world.login("bob@x.example", "wrong password!"), 401, "auth.invalid")
+
+
+@probe("POST", "/v1/auth/sign-up", not_scoped="makes an account; only an invitation's own email joins its organization")
+def _sign_up(two: Two) -> None:
+    body = {"email": "eve@x.example", "password": PASSWORD, "name": "Eve", "invitation": two.invitation}
+    response = two.world.call("POST", f"{APP}/v1/auth/sign-up", body)
+    two.reveals_nothing(response)
+    problem(response, 403, "invitation.email_mismatch")
+    two.reveals_nothing(two.world.call("POST", f"{APP}/v1/auth/sign-up", {**body, "invitation": None}))
+    with reading(two.world.database) as s:
+        assert s.scalar(select(func.count()).select_from(UserRow).where(UserRow.email == "eve@x.example")) == 0
+
+
+@probe("POST", "/v1/auth/verify-email", not_scoped="a code verifies its own account's email, whoever sends it")
+def _verify(two: Two) -> None:
+    problem(two.call("POST", "/v1/auth/verify-email", {"code": "a guessed code"}), 400, "code.invalid")
+
+
+@probe("POST", "/v1/auth/forgot-password", not_scoped="mails the account's own address; the answer is the same for all")
+def _forgot(two: Two) -> None:
+    for email in ("bob@x.example", "nobody@x.example"):
+        response = two.call("POST", "/v1/auth/forgot-password", {"email": email})
+        assert (response.status_code, response.json()) == (202, {"status": "check_email"})
+    assert [message.to for message in two.world.outbox.sent] == ["bob@x.example"]
+
+
+@probe("POST", "/v1/auth/reset-password", not_scoped="a code sets its own account's password, whoever sends it")
+def _reset(two: Two) -> None:
+    body = {"code": "a guessed code", "password": "a long passphrase"}
+    problem(two.call("POST", "/v1/auth/reset-password", body), 400, "code.invalid")
+    two.bob_still_signed_in()
+
+
+@probe("POST", "/v1/invitations/inspect", not_scoped="the code is the key: its holder may read what it's for")
+def _inspect(two: Two) -> None:
+    problem(two.call("POST", "/v1/invitations/inspect", {"code": "a guessed code"}), 400, "invitation.invalid")
+
+
+# --- the session ----------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/v1/session", not_scoped="the caller's own account and organizations")
+def _session(two: Two) -> None:
+    not_member(two, "GET", "/v1/session")
+    body = two.call("GET", "/v1/session").json()
+    assert [item["id"] for item in body["organizations"]] == [str(two.acme)]
+
+
+@probe("PUT", "/v1/session/organization")
+def _switch(two: Two) -> None:
+    refused = two.call("PUT", "/v1/session/organization", {"organization_id": str(two.globex)})
+    problem(refused, 403, "organization.not_member")
+    assert two.call("GET", "/v1/session").json()["current_organization"] == str(two.acme)
+
+
+@probe("POST", "/v1/auth/logout", not_scoped="ends the caller's own session")
+def _logout(two: Two) -> None:
+    not_member(two, "POST", "/v1/auth/logout")
+    assert two.call("POST", "/v1/auth/logout").status_code == 204
+    two.bob_still_signed_in()
+
+
+@probe("POST", "/v1/invitations/accept")
+def _accept(two: Two) -> None:
+    problem(two.call("POST", "/v1/invitations/accept", {"code": two.invitation}), 403, "invitation.email_mismatch")
+    assert two.alice.id not in two.globex_members()
+
+
+# --- the account ----------------------------------------------------------------------------------------------------
+
+
+@probe("GET", "/v1/me", not_scoped="the caller's own account")
+def _me(two: Two) -> None:
+    not_member(two, "GET", "/v1/me")
+    assert two.call("GET", "/v1/me").json()["id"] == str(two.alice.id)
+
+
+@probe("PATCH", "/v1/me", not_scoped="the caller's own account")
+def _patch_me(two: Two) -> None:
+    not_member(two, "PATCH", "/v1/me", {"display_name": "Mallory"})
+    assert two.call("PATCH", "/v1/me", {"display_name": "Alice A."}).status_code == 200
+    with reading(two.world.database) as s:
+        assert s.scalar(select(UserRow.display_name).where(UserRow.id == two.bob.id)) == "Bob Globex"
+
+
+@probe("POST", "/v1/me/password", not_scoped="the caller's own password; their own other sessions end")
+def _password(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/password", {"current": PASSWORD, "new": "another long passphrase"})
+    response = two.call("POST", "/v1/me/password", {"current": PASSWORD, "new": "another long passphrase"})
+    assert response.status_code == 204
+    two.bob_still_signed_in()
+
+
+@probe("POST", "/v1/me/verify-email", not_scoped="mails the caller's own address")
+def _send_verification(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/verify-email")
+    problem(two.call("POST", "/v1/me/verify-email"), 409, "email.verified")
+    assert two.world.outbox.sent == []
+
+
+@probe("GET", "/v1/me/sessions", not_scoped="the caller's own sessions")
+def _sessions(two: Two) -> None:
+    not_member(two, "GET", "/v1/me/sessions")
+    listed = two.call("GET", "/v1/me/sessions").json()["items"]
+    assert [item["id"] for item in listed] == [str(two.alices.row_id)]
+
+
+@probe("DELETE", "/v1/me/sessions", not_scoped="ends the caller's own other sessions")
+def _end_others(two: Two) -> None:
+    not_member(two, "DELETE", "/v1/me/sessions")
+    assert two.call("DELETE", "/v1/me/sessions").status_code == 204
+    two.bob_still_signed_in()
+
+
+@probe("DELETE", "/v1/me/sessions/{session_id}", not_scoped="ends one of the caller's own sessions")
+def _end_one(two: Two) -> None:
+    not_member(two, "DELETE", f"/v1/me/sessions/{two.bobs.row_id}")
+    problem(two.call("DELETE", f"/v1/me/sessions/{two.bobs.row_id}"), 404, "session.not_found")
+    two.bob_still_signed_in()
+    with reading(two.world.database) as s:
+        assert s.get(SessionRow, two.bobs.row_id) is not None
+
+
+# --- organizations --------------------------------------------------------------------------------------------------
+
+
+@probe("POST", "/v1/organizations", not_scoped="makes a new organization; refused to a plain user by default")
+def _create_organization(two: Two) -> None:
+    not_member(two, "POST", "/v1/organizations", {"name": "Globex"})
+    problem(two.call("POST", "/v1/organizations", {"name": "Globex"}), 403, "organization.creation_refused")
+
+
+@probe("GET", "/v1/organization/people")
+def _people(two: Two) -> None:
+    not_member(two, "GET", "/v1/organization/people")
+    for query in ("", "?q=Globex", "?q=Bob", f"?cursor={two.bob.id}"):
+        response = two.call("GET", f"/v1/organization/people{query}")
+        assert response.status_code in (200, 422), response.text
+        if response.status_code == 200:
+            assert {item["id"] for item in response.json()["items"]} <= {str(two.alice.id)}
+
+
+# --- the registry ---------------------------------------------------------------------------------------------------
+
+
+def document_routes() -> set[tuple[str, str]]:
+    document = json.loads(render_app_openapi())
+    return {(method.upper(), path) for path, operations in document["paths"].items() for method in operations}
+
+
+def test_every_route_has_a_probe() -> None:
+    routes = document_routes()
+    assert set(CHECKS) - routes == set(), "probes of routes that don't exist"
+    assert routes - set(CHECKS) == set(), "routes without an isolation probe"
+    assert set(NOT_SCOPED) <= set(CHECKS) and all(NOT_SCOPED.values())
+
+
+@pytest.mark.parametrize("route", sorted(CHECKS), ids=lambda route: f"{route[0]} {route[1]}")
+def test_alice_gets_nothing_of_globex(two: Two, route: tuple[str, str]) -> None:
+    CHECKS[route](two)
+    assert two.alice.id not in two.globex_members()
+
+
+def test_an_instance_admin_who_isnt_a_member_gets_nothing_of_globex(two: Two) -> None:
+    ivan = two.world.user("ivan@x.example", "Ivan Admin", instance_admin=True)
+    session = two.world.sign_in(ivan)
+    for method, path in (
+        ("GET", "/api/v1/workspaces"),
+        ("GET", "/api/v1/me"),
+        ("GET", f"{APP}/v1/organization/people"),
+        ("GET", f"{APP}/v1/session"),
+        ("PUT", f"{APP}/v1/session/organization"),
+    ):
+        body = {"organization_id": str(two.globex)} if method == "PUT" else None
+        response = two.world.call(method, path, body, session=session, organization=two.globex)
+        problem(response, 403, "organization.not_member")
+        two.reveals_nothing(response)
+    session_body = two.world.call("GET", f"{APP}/v1/session", session=session).json()
+    assert session_body["organizations"] == [] and session_body["instance_admin"] is True
+    two.reveals_nothing(two.world.call("GET", "/api/v1/workspaces", session=session))

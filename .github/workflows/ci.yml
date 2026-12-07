@@ -64,6 +64,9 @@ jobs:
       - name: Library
         working-directory: python
         run: uv run pytest
+      - name: App
+        working-directory: python
+        run: uv run pytest open-scheduler-app/tests
       - name: Demo host
         working-directory: examples/fastapi
         run: uv run pytest
@@ -106,6 +109,11 @@ jobs:
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres
+      - name: App on PostgreSQL ${{ matrix.postgres }}
+        working-directory: python
+        env:
+          OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
+        run: uv run pytest -m postgres open-scheduler-app/tests
 
   examples:
     # No matrix: a matrix's Python would override each example's .python-version (3.14; Django 5.2 stops there).
@@ -348,10 +356,10 @@ jobs:
       - name: Install
         working-directory: js
         run: pnpm install --frozen-lockfile
-      - name: openapi.json and the TypeScript types match the code
+      - name: openapi.json, the app's document and the TypeScript types match the code
         run: |
           just gen-client
-          git diff --exit-code -- openapi.json js/core/src/api/schema.ts
+          git diff --exit-code -- openapi.json python/open-scheduler-app/openapi.json js/core/src/api/schema.ts
       - name: The migrations match the models, and the Python and npm versions match
         working-directory: python
         run: >-

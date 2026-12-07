@@ -1,0 +1,320 @@
+"""`open-scheduler app …` and `open-scheduler admin …` (M7 spec §4.8; part C plan, decision 17), through the library's
+command line with the app's entry point installed: every command reads the environment `serve` reads; only `app
+serve` and `app migrate` create anything."""
+
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from starlette.testclient import TestClient
+
+from open_scheduler import cli
+from open_scheduler.hooks import User
+from open_scheduler.schemas import (
+    AllocationIn,
+    BookingIn,
+    BookingTypeIn,
+    NodeIn,
+    Principal,
+    ResourceIn,
+    ResourceTypeIn,
+    RoleAssignmentIn,
+    WorkspaceIn,
+)
+from open_scheduler.server import readiness
+from open_scheduler.service import Scheduler
+from open_scheduler.storage import Database
+from open_scheduler_app import create_app, read_app_settings
+from open_scheduler_app.hooks import AppHooks
+from open_scheduler_app.start import migrations
+from open_scheduler_app.state import app_state
+from open_scheduler_app.storage import APP_HISTORY, MembershipRow, SessionRow, UserRow, reading, writing
+
+from .conftest import FakeClock
+from .helpers import LOCAL, SECRET_KEY, app_environ, make_organization, make_user, raw_session
+
+OTHER_KEY = "another secret key, at least 32 bytes long"
+
+
+@pytest.fixture
+def environ(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Set the process environment to `values` (and nothing else of the app's or the library's)."""
+
+    def use(values: dict[str, str]) -> None:
+        for name in list(os.environ):
+            if name.startswith("OPEN_SCHEDULER_"):
+                monkeypatch.delenv(name)
+        for name, value in values.items():
+            monkeypatch.setenv(name, value)
+
+    return use
+
+
+def run(*argv: str) -> int:
+    return cli.main(list(argv))
+
+
+def fresh(tmp_path: Path, **values: str) -> dict[str, str]:
+    """An installation that doesn't exist yet: the default SQLite file in a data directory that isn't there."""
+    return {
+        "OPEN_SCHEDULER_DATA_DIR": str(tmp_path / "data"),
+        "OPEN_SCHEDULER_RUN_JOBS": "false",
+        **{f"OPEN_SCHEDULER_{name}": value for name, value in values.items()},
+    }
+
+
+def test_the_help_lists_the_apps_commands(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as done:
+        run("--help")
+    assert done.value.code == 0
+    out = capsys.readouterr().out
+    assert re.search(r"^\s+app\b", out, re.M) and re.search(r"^\s+admin\b", out, re.M)
+    for group, commands in (("app", ("serve", "migrate", "worker", "rotate-secrets")), ("admin", ("create", "list"))):
+        with pytest.raises(SystemExit):
+            run(group, "--help")
+        listed = capsys.readouterr().out
+        assert all(command in listed for command in commands)
+
+
+def test_check_prints_the_settings_and_creates_nothing(
+    tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ(fresh(tmp_path, SECRET_KEY=SECRET_KEY, SETUP_CODE="ABCD-EFGH-JKMN-PQRS"))
+    assert run("app", "serve", "--check") == 0
+    out = capsys.readouterr().out
+    assert f"OPEN_SCHEDULER_DATA_DIR: {tmp_path / 'data'}" in out
+    assert "OPEN_SCHEDULER_SECRET_KEY: (set)" in out and "OPEN_SCHEDULER_SETUP_CODE: (set)" in out
+    assert SECRET_KEY not in out and "ABCD" not in out
+    assert not (tmp_path / "data").exists()
+    environ(fresh(tmp_path, SECRET_KEY="short", SESSION_MAX="soon", PUBLIC_URL="https://x.example/path"))
+    assert run("app", "serve", "--check") == 1
+    err = capsys.readouterr().err
+    for name in ("SECRET_KEY", "SESSION_MAX", "PUBLIC_URL"):
+        assert f"error: OPEN_SCHEDULER_{name}" in err, err
+    assert "short" not in err
+    assert not (tmp_path / "data").exists()
+
+
+def test_migrate_makes_the_database_and_the_key(
+    tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ(fresh(tmp_path))
+    assert run("app", "migrate") == 0
+    data = tmp_path / "data"
+    assert data.stat().st_mode & 0o777 == 0o700
+    assert (data / "secret-key").exists() and (data / "open-scheduler.db").exists()
+    settings = read_app_settings(dict(os.environ))[0]
+    database = Database(settings.engine.database_url)
+    try:
+        assert readiness(database, migrations(settings, ()), extra=[APP_HISTORY]) is None
+    finally:
+        database.engine.dispose()
+    assert str(data) in capsys.readouterr().out
+    assert run("app", "migrate") == 0  # again: nothing to do
+
+
+def test_migrate_on_an_empty_database(
+    empty_database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ(app_environ(empty_database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    settings = read_app_settings(dict(os.environ))[0]
+    assert readiness(empty_database, migrations(settings, ()), extra=[APP_HISTORY]) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("admin", "list"),
+        ("admin", "create", "--email", "ada@x.example", "--name", "Ada"),
+        ("admin", "reset-password", "--email", "ada@x.example"),
+        ("app", "worker"),
+        ("app", "rotate-secrets"),
+    ],
+)
+def test_the_other_commands_refuse_a_missing_installation(
+    command: tuple[str, ...], tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ(fresh(tmp_path))
+    assert run(*command) == 1
+    err = capsys.readouterr().err
+    assert str(tmp_path / "data" / "open-scheduler.db") in err and "open-scheduler app migrate" in err
+    assert not (tmp_path / "data").exists()
+    (tmp_path / "data").mkdir()
+    environ(fresh(tmp_path))
+    assert run("app", "migrate") == 0
+    (tmp_path / "data" / "secret-key").unlink()  # the database is there, its key isn't
+    capsys.readouterr()
+    assert run(*command) == 1
+    assert str(tmp_path / "data" / "secret-key") in capsys.readouterr().err
+    assert not (tmp_path / "data" / "secret-key").exists()
+
+
+def test_a_database_set_up_with_another_key_is_refused(
+    database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    environ(app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY))
+    assert run("admin", "list") == 1
+    assert "another secret key" in capsys.readouterr().err
+
+
+def test_admin_create_list_and_reset(
+    database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], clock: FakeClock
+) -> None:
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    capsys.readouterr()
+    assert run("admin", "create", "--email", "Ada@x.example", "--name", "Ada Admin") == 0
+    out = capsys.readouterr().out
+    found = re.search(rf"{re.escape(LOCAL)}/reset-password#code=(\S+)", out)
+    assert found is not None
+    with reading(database) as s:
+        ada = s.scalar(select(UserRow).where(UserRow.email == "Ada@x.example"))
+        assert ada is not None and ada.instance_admin and ada.email_verified_at is not None
+    assert run("admin", "create", "--email", "ada@X.example", "--name", "Ada Again") == 1
+    assert "ada@X.example" in capsys.readouterr().err
+    make_user(database, clock, "plain@x.example", "Plain")
+    assert run("admin", "list") == 0
+    listed = capsys.readouterr().out
+    assert "Ada@x.example" in listed and "Ada Admin" in listed and "plain@x.example" not in listed
+
+    settings = read_app_settings(dict(os.environ))[0]
+    with TestClient(create_app(settings, clock=clock), base_url=LOCAL, headers={"Origin": LOCAL}) as client:
+        body = {"code": found[1], "password": "a long new passphrase"}
+        assert client.post("/api/app/v1/auth/reset-password", json=body).status_code == 200
+        client.cookies.clear()
+        assert client.post("/api/app/v1/auth/reset-password", json=body).status_code == 400  # once
+        assert run("admin", "reset-password", "--email", "nobody@x.example") == 1
+        assert "nobody@x.example" in capsys.readouterr().err
+        assert run("admin", "reset-password", "--email", "ADA@x.example") == 0
+        again = re.search(r"/reset-password#code=(\S+)", capsys.readouterr().out)
+        assert again is not None
+        client.cookies.clear()
+        body = {"code": again[1], "password": "a third long passphrase"}
+        assert client.post("/api/app/v1/auth/reset-password", json=body).status_code == 200
+
+
+def test_rotate_secrets_moves_the_database_to_the_new_key(
+    database: Database, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    environ(app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY, SECRET_KEY_OLD=SECRET_KEY))
+    assert run("app", "rotate-secrets") == 0
+    assert "OPEN_SCHEDULER_SECRET_KEY_OLD" in capsys.readouterr().out
+    environ(app_environ(database, tmp_path / "data", SECRET_KEY=OTHER_KEY))
+    assert run("admin", "list") == 0
+    settings = read_app_settings(dict(os.environ))[0]
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/readyz").status_code == 200
+
+
+def office(database: Database, scheduler: Scheduler, clock: FakeClock) -> tuple[UserRow, str]:
+    """Alice owns Acme; Bob, a member, books a room whose bookings need approval: a notice for Alice waits."""
+    alice = make_user(database, clock, "alice@x.example", "Alice")
+    bob = make_user(database, clock, "bob@x.example", "Bob")
+    acme = make_organization(database, clock, "Acme", alice)
+    with writing(database) as s:
+        s.add(MembershipRow(organization_id=acme.id, user_id=bob.id, joined_at=clock.now()))
+    tenant = str(acme.id)
+    scheduler.bootstrap_owner(tenant, str(alice.id))
+    with scheduler.session(tenant, User(id=str(alice.id))) as s:
+        workspace = s.workspaces.create(WorkspaceIn(name="Lab"))
+        kind = s.resource_types.create(ResourceTypeIn(name="Room", default_capacity=Decimal(1), field_defs=[]))
+        room = s.resources.create(ResourceIn(resource_type_id=kind.id, name="Room 1", capacity=Decimal(1), fields={}))
+        s.nodes.create(workspace.id, NodeIn(resource_id=room.id))
+        booking_type = s.booking_types.create(
+            BookingTypeIn(workspace_id=workspace.id, name="Use", approval="required", field_defs=[])
+        )
+        member = next(role for role in s.roles.presets() if str(role.preset) == "member")
+        bob_principal = Principal(kind="user", id=str(bob.id))
+        s.role_assignments.create(
+            RoleAssignmentIn(role_id=member.id, principal=bob_principal, workspace_id=workspace.id)
+        )
+    start = datetime.now(UTC).replace(microsecond=0, second=0, minute=0) + timedelta(days=3)
+    with scheduler.session(tenant, User(id=str(bob.id))) as s:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=booking_type.id,
+                start=start,
+                end=start + timedelta(hours=1),
+                resources=[AllocationIn(resource_id=room.id, amount=Decimal(1))],
+            )
+        )
+    return alice, tenant
+
+
+def test_the_worker_runs_the_jobs_with_the_apps_hooks_and_the_housekeeping(
+    database: Database, tmp_path: Path, environ: Any, monkeypatch: pytest.MonkeyPatch, clock: FakeClock
+) -> None:
+    environ(app_environ(database, tmp_path / "data"))
+    assert run("app", "migrate") == 0
+    settings = read_app_settings(dict(os.environ))[0]
+    alice, tenant = office(database, app_state(create_app(settings)).scheduler, clock)
+    raw_session(database, FakeClock(datetime(2026, 9, 1, tzinfo=UTC)), alice)  # ended long ago
+    seen: list[Scheduler] = []
+
+    def run_worker(self: Scheduler, **_: object) -> bool:
+        seen.append(self)
+        self.run_due_jobs()
+        return True
+
+    monkeypatch.setattr(Scheduler, "run_worker", run_worker)
+    assert run("app", "worker") == 0
+    assert len(seen) == 1 and isinstance(seen[0].hooks, AppHooks)
+    with reading(database) as s:
+        assert s.scalar(select(SessionRow.id).where(SessionRow.user_id == alice.id)) is None  # the housekeeping ran
+    with seen[0].session(tenant, User(id=str(alice.id))) as s:
+        assert [notice.kind for notice in s.notices.list().items] == ["booking.requested"]
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def test_serve_starts_logs_the_setup_code_and_stops_on_sigterm(tmp_path: Path) -> None:
+    port = free_port()
+    command = Path(sys.executable).parent / "open-scheduler"
+    env = {name: value for name, value in os.environ.items() if not name.startswith("OPEN_SCHEDULER_")}
+    env |= {"OPEN_SCHEDULER_DATA_DIR": str(tmp_path / "data"), "OPEN_SCHEDULER_PORT": str(port)}
+    log = tmp_path / "serve.log"
+    with log.open("wb") as output:
+        process = subprocess.Popen([str(command), "app", "serve"], env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 20
+            ready = False
+            while time.monotonic() < deadline and process.poll() is None:
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/readyz", timeout=1) as answer:
+                        ready = answer.status == 200
+                        break
+                except (urllib.error.URLError, ConnectionError, TimeoutError):
+                    time.sleep(0.2)
+            assert ready, log.read_text()
+            process.send_signal(signal.SIGTERM)
+            assert process.wait(timeout=40) == 0, log.read_text()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    text = log.read_text()
+    assert re.search(
+        rf"open http://localhost:{port}/setup and enter the setup code [0-9A-Z]{{4}}(-[0-9A-Z]{{4}}){{3}}", text
+    )
+    assert (tmp_path / "data" / "secret-key").exists()

@@ -1,0 +1,31 @@
+[project]
+name = "open-scheduler-app"
+version = "0.1.0.dev0"
+description = "Open Scheduler, the app: accounts, sessions, organizations and the web app on the Open Scheduler library"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Open Scheduler contributors" }]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+dependencies = [
+    "open-scheduler[jwt,server]==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
+    # Password hashing with argon2id (M7 spec §4.5, decision 6). MIT.
+    "argon2-cffi>=23.1",
+    # AES-GCM and HKDF for the secrets the app keeps (spec §5.7). Apache-2.0 or BSD; also what PyJWT's crypto uses.
+    "cryptography>=44",
+]
+
+# `open-scheduler app …` and `open-scheduler admin …`, through the library's command-line extension point (M7 spec §3.3).
+[project.entry-points."open_scheduler.cli"]
+app = "open_scheduler_app.cli:extend"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/open_scheduler_app"]

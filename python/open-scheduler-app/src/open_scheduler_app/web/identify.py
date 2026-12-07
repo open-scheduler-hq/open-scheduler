@@ -1,0 +1,231 @@
+"""`Identify` (M7 spec §4.3, §5.1, §5.2; part C plan, decisions 4 and 7): the ASGI middleware that tells who calls,
+in which organization, before any route runs, and enforces what no route may forget:
+
+- a write authenticated by the session cookie carries the session's `X-CSRF-Token`, on every path;
+- a bearer token is judged alone (none is valid until part D: 401 `token.invalid`);
+- a write to the app's API without a session (sign-in, setup, …) comes from the app's own origin;
+- a caller names an organization they're a member of in `X-Open-Scheduler-Organization`, and a cookie write to the
+  library's API names one; a reader without it uses the session's current organization.
+
+It reads the database only for requests under `/api/` and for writes, in a worker thread."""
+
+import hmac
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
+
+import anyio.to_thread
+from sqlalchemy.orm import Session
+from starlette.datastructures import Headers
+from starlette.requests import HTTPConnection, cookie_parser
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from open_scheduler.api.problems import problem_response
+from open_scheduler.server import origin_of
+from open_scheduler.storage import Database
+
+from ..clock import Clock
+from ..errors import CODES
+from ..organizations import group_ids, memberships
+from ..sessions import cookie_name, end_session, ended, lookup, seen
+from ..settings import AppSettings
+from ..storage import SessionRow, UserRow, reading, writing
+
+__all__ = ["ORGANIZATION_HEADER", "Caller", "Identify", "caller_of", "remember_caller"]
+
+ORGANIZATION_HEADER: Final = "X-Open-Scheduler-Organization"
+_STATE: Final = "open_scheduler_app_caller"
+_SAFE: Final = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+@dataclass(frozen=True, repr=False)
+class Caller:
+    """Who calls: plain values, read once by `Identify`, never database rows (routes read them on other threads)."""
+
+    user_id: uuid.UUID | None = None
+    display_name: str = ""
+    instance_admin: bool = False
+    session_id: uuid.UUID | None = None  # the session row's id, not the cookie's value
+    session_ends_at: datetime | None = None
+    organization_id: uuid.UUID | None = None
+    organization_ids: tuple[uuid.UUID, ...] = ()
+    groups: tuple[str, ...] = ()  # the user's group ids in `organization_id`
+    bearer: bool = False
+    address: str = ""
+
+    def __repr__(self) -> str:
+        return f"Caller(user_id={self.user_id}, organization_id={self.organization_id})"
+
+
+def caller_of(connection: HTTPConnection) -> Caller:
+    """The caller `Identify` found for this request."""
+    found: object = connection.scope.get("state", {}).get(_STATE)
+    if not isinstance(found, Caller):
+        raise RuntimeError("no caller: is the app behind Identify?")
+    return found
+
+
+def remember_caller(scope: Scope, caller: Caller) -> None:
+    """Keep the caller in the request's scope, where `caller_of` (and the routes of a mounted app) find it."""
+    scope.setdefault("state", {})[_STATE] = caller
+
+
+def library_paths(path: str) -> bool:
+    """Every path under `/api/v1/` acts in an organization, unless the app says otherwise."""
+    return path.startswith("/api/v1/")
+
+
+@dataclass(frozen=True)
+class _Found:
+    caller: Caller
+    csrf_token: str
+    not_member: bool  # the header names an organization the user isn't a member of
+
+
+class Identify:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        settings: AppSettings,
+        database: Database,
+        clock: Clock,
+        needs_organization: Callable[[str], bool] = library_paths,
+    ) -> None:
+        self.app = app
+        self.settings = settings
+        self.database = database
+        self.clock = clock
+        self.needs_organization = needs_organization
+        self.cookie = cookie_name(settings)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":
+            raise RuntimeError(f"the app doesn't serve {scope['type']!r} connections")
+        path: str = scope["path"]
+        unsafe = scope["method"].upper() not in _SAFE
+        client = scope.get("client")
+        address: str = client[0] if client else ""
+        if not path.startswith("/api/") and not unsafe:
+            remember_caller(scope, Caller(address=address))
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        if headers.get("authorization", "")[:7].lower() == "bearer ":
+            await self._refuse(scope, receive, send, 401, "token.invalid", {"WWW-Authenticate": "Bearer"})
+            return
+        value = cookie_parser(headers.get("cookie", "")).get(self.cookie)
+        named = headers.get(ORGANIZATION_HEADER) or None
+        found = await anyio.to_thread.run_sync(self._find, value, named, address) if value else None
+        if found is None:
+            if unsafe and path.startswith("/api/app/") and not self._from_here(headers):
+                await self._refuse(scope, receive, send, 403, "origin.mismatch")
+                return
+            remember_caller(scope, Caller(address=address))
+            await self.app(scope, receive, send)
+            return
+        if unsafe and not _same(_raw(scope, b"x-csrf-token"), found.csrf_token):
+            await self._refuse(scope, receive, send, 403, "csrf.failed")
+            return
+        if found.not_member:
+            await self._refuse(scope, receive, send, 403, "organization.not_member")
+            return
+        caller = found.caller
+        if self.needs_organization(path):
+            if not caller.organization_ids:
+                await self._refuse(scope, receive, send, 403, "organization.none")
+                return
+            if unsafe and named is None:
+                await self._refuse(scope, receive, send, 403, "organization.required")
+                return
+        remember_caller(scope, caller)
+        await self.app(scope, receive, send)
+
+    def _find(self, value: str, named: str | None, address: str) -> _Found | None:
+        """The caller of a session cookie; None for no session, an ended one or a disabled user's (which ends)."""
+        now = self.clock.now()
+        with reading(self.database) as s:
+            row = lookup(s, value)
+            if row is None:
+                return None
+            user = s.get(UserRow, row.user_id)
+            found = None
+            if user is not None and user.disabled_at is None and not ended(row, self.settings, now):
+                found = self._caller(s, row, user, named, address)
+        if found is None:
+            with writing(self.database) as s:
+                end_session(s, row.id)
+            return None
+        seen(self.database, row, clock=self.clock)
+        return found
+
+    def _caller(self, s: Session, row: SessionRow, user: UserRow, named: str | None, address: str) -> _Found:
+        organizations = tuple(organization.id for organization in memberships(s, user.id))
+        not_member = False
+        if named is not None:
+            try:
+                chosen: uuid.UUID | None = uuid.UUID(named)
+            except ValueError:
+                chosen = None
+            not_member = chosen not in organizations
+        elif row.organization_id in organizations:
+            chosen = row.organization_id
+        else:
+            chosen = organizations[0] if organizations else None
+        groups = group_ids(s, chosen, user.id) if chosen is not None and not not_member else ()
+        caller = Caller(
+            user_id=user.id,
+            display_name=user.display_name,
+            instance_admin=user.instance_admin,
+            session_id=row.id,
+            session_ends_at=min(row.ends_at, row.last_seen_at + self.settings.session_idle),
+            organization_id=None if not_member else chosen,
+            organization_ids=organizations,
+            groups=groups,
+            address=address,
+        )
+        return _Found(caller, row.csrf_token, not_member)
+
+    def _from_here(self, headers: Headers) -> bool:
+        """Whether a request comes from the app's own pages: its `Origin`, else its `Referer`, is one of the app's
+        origins. Neither, or `Origin: null`, is no."""
+        given = headers.get("origin")
+        if given is None:
+            given = headers.get("referer")
+        if not given or given == "null":
+            return False
+        try:
+            return origin_of(given) in self.settings.origins
+        except ValueError:
+            return False
+
+    async def _refuse(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        status: int,
+        code: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        response = problem_response(status, code, CODES[code], headers=headers)
+        await response(scope, receive, send)
+
+
+def _raw(scope: Scope, name: bytes) -> bytes | None:
+    for key, value in scope["headers"]:
+        if key == name:
+            return value
+    return None
+
+
+def _same(given: bytes | None, expected: str) -> bool:
+    return given is not None and hmac.compare_digest(given, expected.encode())

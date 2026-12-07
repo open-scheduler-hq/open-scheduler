@@ -1,0 +1,208 @@
+"""Throttling (M7 spec §5.5; part C plan, decision 9): attempts are counted before the expensive check, in short
+writes of their own, so parallel guesses can't pass a limit, and the owner's own address keeps working while an
+attacker rotates theirs."""
+
+import logging
+import threading
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from sqlalchemy import func, select
+
+from open_scheduler.storage import Database
+from open_scheduler_app.settings import Limit, ThrottleLimits
+from open_scheduler_app.storage import ThrottleRow, reading, writing
+from open_scheduler_app.throttle import (
+    RULES,
+    State,
+    Throttle,
+    account_keys,
+    address_key,
+    code_keys,
+    on_attempt,
+    on_success,
+)
+
+from .conftest import FakeClock
+
+MINUTE = timedelta(minutes=1)
+
+
+def throttle(database: Database, clock: FakeClock, limits: ThrottleLimits | None = None) -> Throttle:
+    return Throttle(database, limits or ThrottleLimits(), clock)
+
+
+def test_addresses_are_keyed_by_what_one_client_can_change() -> None:
+    assert address_key("192.0.2.7") == "192.0.2.7"
+    assert address_key("::ffff:192.0.2.7") == "192.0.2.7"
+    assert address_key("2001:db8:1:2::1") == address_key("2001:DB8:1:2:ffff::9") == "2001:db8:1:2::/64"
+    assert address_key("2001:db8:1:3::1") != address_key("2001:db8:1:2::1")
+    assert address_key(None) == "unknown"
+    assert address_key("testclient") == "testclient"
+
+
+def test_the_keys_of_a_sign_in_and_of_a_code() -> None:
+    assert [key.kind for key in account_keys("alice@x.example", "192.0.2.7")] == ["aa", "a", "ip"]
+    assert [key.kind for key in code_keys("setup", "192.0.2.7")] == ["code", "ip"]
+    assert len({key.hashed for key in account_keys("alice@x.example", "192.0.2.7")}) == 3
+
+
+def test_five_guesses_then_doubling_waits_up_to_an_hour(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    keys = account_keys("alice@x.example", "192.0.2.7")
+    for _ in range(5):
+        assert gate.attempt(keys) is None
+    waits: list[timedelta] = []
+    for _ in range(8):
+        wait = gate.attempt(keys)
+        assert wait is not None
+        waits.append(wait)
+        before = rows(database)
+        assert gate.attempt(keys) == wait  # a refused attempt changes nothing
+        assert rows(database) == before
+        clock.advance(wait)
+        assert gate.attempt(keys) is None  # the next guess, once the block ended
+    assert waits == [MINUTE * n for n in (1, 2, 4, 8, 16, 32, 60, 60)]
+    gate.succeeded(keys)
+    for _ in range(5):
+        assert gate.attempt(keys) is None
+
+
+def rows(database: Database) -> list[tuple[str, int, datetime | None]]:
+    with reading(database) as s:
+        found = s.scalars(select(ThrottleRow).order_by(ThrottleRow.key_hash))
+        return [(row.key_hash, row.failures, row.blocked_until) for row in found]
+
+
+def test_the_gate_holds_under_parallel_guesses(database: Database) -> None:
+    gate = Throttle(database, ThrottleLimits(), FakeClock())
+    keys = account_keys("alice@x.example", "192.0.2.7")
+    barrier = threading.Barrier(20)
+    verified: list[int] = []
+    lock = threading.Lock()
+
+    def guess() -> None:
+        barrier.wait()
+        if gate.attempt(keys) is None:
+            time.sleep(0.1)  # the password check
+            with lock:
+                verified.append(1)
+
+    threads = [threading.Thread(target=guess) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(verified) == 5
+
+
+def test_the_owner_signs_in_from_her_address_during_an_attack(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    home = account_keys("alice@x.example", "198.51.100.1")
+    assert gate.attempt(home) is None
+    gate.succeeded(home)
+    counted = refused = 0
+    for n in range(200):  # one guess every 36 seconds for two hours, each from a new address
+        clock.advance(timedelta(seconds=36))
+        wait = gate.attempt(account_keys("alice@x.example", f"10.{n // 250}.{n % 250}.1"))
+        if wait is None:
+            counted += 1
+        else:
+            refused += 1
+            assert wait <= MINUTE
+        if n % 10 == 0:
+            assert gate.attempt(home) is None  # Alice, with the right password
+            gate.succeeded(home)
+    assert refused > 0 and counted <= 50 + 2 * 60 + 2
+
+
+def test_an_address_guessing_many_accounts_waits_a_quarter_hour(
+    database: Database, clock: FakeClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    gate = throttle(database, clock)
+    caplog.set_level(logging.WARNING)
+    for n in range(100):
+        assert gate.attempt(account_keys(f"user{n}@x.example", "203.0.113.9")) is None
+    assert gate.attempt(account_keys("user100@x.example", "203.0.113.9")) == timedelta(minutes=15)
+    assert gate.attempt(account_keys("user101@x.example", "203.0.113.9")) == timedelta(minutes=15)
+    assert gate.attempt(account_keys("user100@x.example", "203.0.113.10")) is None  # another address
+    warnings = [r.getMessage() for r in caplog.records if "OPEN_SCHEDULER_FORWARDED_ALLOW_IPS" in r.getMessage()]
+    assert len(warnings) == 1
+
+
+def test_one_ipv6_network_is_one_address(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock, ThrottleLimits(address=Limit(2, timedelta(minutes=15))))
+    assert gate.attempt(account_keys("a@x.example", "2001:db8:1:2::1")) is None
+    assert gate.attempt(account_keys("b@x.example", "2001:db8:1:2::2")) is None
+    assert gate.attempt(account_keys("c@x.example", "2001:db8:1:2::3")) is not None
+    assert gate.attempt(account_keys("c@x.example", "2001:db8:1:3::3")) is None
+
+
+def test_three_emails_an_hour_to_an_address(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    assert [gate.allow_email("alice@x.example") for _ in range(4)] == [True, True, True, False]
+    assert gate.allow_email("bob@x.example")
+    clock.advance(timedelta(hours=1))
+    assert gate.allow_email("alice@x.example")
+
+
+def test_counts_survive_the_callers_rollback(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    keys = code_keys("setup", "192.0.2.7")
+    for _ in range(5):
+        assert gate.attempt(keys) is None
+        with pytest.raises(RuntimeError), writing(database):
+            raise RuntimeError("the route's own work failed")
+    assert gate.attempt(keys) == MINUTE
+
+
+def test_prune_keeps_what_still_counts(database: Database, clock: FakeClock) -> None:
+    gate = throttle(database, clock)
+    home = account_keys("alice@x.example", "198.51.100.1")
+    gate.attempt(home)
+    gate.succeeded(home)
+    for _ in range(6):
+        gate.attempt(account_keys("bob@x.example", "192.0.2.7"))
+    assert gate.prune() == 0
+    clock.advance(timedelta(hours=1, minutes=1))
+    assert gate.prune() > 0
+    with reading(database) as s:
+        assert s.scalar(select(func.count()).select_from(ThrottleRow)) == 1  # Alice's pair, signed in recently
+    clock.advance(timedelta(days=30))
+    gate.prune()
+    with reading(database) as s:
+        assert s.scalar(select(func.count()).select_from(ThrottleRow)) == 0
+
+
+# --- the rule itself, for any sequence -------------------------------------------------------------------------------
+
+START = datetime(2026, 12, 7, tzinfo=UTC)
+
+
+@given(
+    kind=st.sampled_from(["aa", "a", "ip", "code"]),
+    events=st.lists(st.tuples(st.integers(0, 7200), st.booleans()), max_size=80),
+)
+def test_a_block_never_moves_earlier_and_never_lasts_more_than_an_hour(
+    kind: str, events: list[tuple[int, bool]]
+) -> None:
+    rule = RULES[kind](ThrottleLimits())
+    state: State | None = None
+    now = START
+    for seconds, success in events:
+        now += timedelta(seconds=seconds)
+        if success and state is not None:
+            state = on_success(state, rule, now)
+            continue
+        before = state
+        state, wait = on_attempt(state, rule, now)
+        if wait is not None:
+            assert timedelta(0) < wait <= timedelta(hours=1)
+            assert state == before  # refused: nothing changed
+        if before is not None and before.blocked_until is not None and state.blocked_until is not None:
+            assert state.blocked_until >= before.blocked_until
+        if state.blocked_until is not None:
+            assert state.blocked_until - now <= timedelta(hours=1)

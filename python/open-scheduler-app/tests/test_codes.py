@@ -1,0 +1,210 @@
+"""One-time codes, invitations and the outbox (M7 spec §6.3; part C plan, decision 11)."""
+
+import logging
+import threading
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import select
+
+from open_scheduler.storage import Database
+from open_scheduler_app.accounts import create_user
+from open_scheduler_app.codes import consume, digest, find, issue, link
+from open_scheduler_app.errors import AppError
+from open_scheduler_app.invitations import accept, create, inspect
+from open_scheduler_app.organizations import member
+from open_scheduler_app.outbox import LoggingOutbox, OutgoingEmail, outgoing
+from open_scheduler_app.storage import OneTimeCodeRow, UserRow, reading, writing
+
+from .conftest import FakeClock, Secrets
+from .helpers import RecordingOutbox, make_organization, make_user
+
+HOUR = timedelta(hours=1)
+
+
+def test_a_code_works_once(database: Database, clock: FakeClock, secrets: Secrets) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    with writing(database) as s:
+        code = secrets.secret(issue(s, "reset_password", user_id=alice.id, lifetime=HOUR, clock=clock))
+    assert len(code) == 22
+    with reading(database) as s:
+        stored = s.scalars(select(OneTimeCodeRow)).one()
+        assert stored.code_hash == digest(code) != code
+    with writing(database) as s:
+        assert find(s, "reset_password", code, clock=clock) is not None
+        assert find(s, "verify_email", code, clock=clock) is None
+        assert find(s, "reset_password", code + "x", clock=clock) is None
+    with writing(database) as s:
+        used = consume(s, "reset_password", code, clock=clock)
+        assert used is not None and used.user_id == alice.id and used.used_at == clock.now()
+    with writing(database) as s:
+        assert consume(s, "reset_password", code, clock=clock) is None
+        assert find(s, "reset_password", code, clock=clock) is None
+
+
+def test_a_code_ends(database: Database, clock: FakeClock) -> None:
+    with writing(database) as s:
+        code = issue(s, "verify_email", email="x@x.example", lifetime=HOUR, clock=clock)
+    clock.advance(HOUR)
+    with writing(database) as s:
+        assert find(s, "verify_email", code, clock=clock) is None
+        assert consume(s, "verify_email", code, clock=clock) is None
+
+
+def test_a_wrong_kind_doesnt_use_a_code(database: Database, clock: FakeClock) -> None:
+    with writing(database) as s:
+        code = issue(s, "verify_email", email="x@x.example", lifetime=HOUR, clock=clock)
+    with writing(database) as s:
+        assert consume(s, "reset_password", code, clock=clock) is None
+    with writing(database) as s:
+        assert consume(s, "verify_email", code, clock=clock) is not None
+
+
+def test_two_at_once_use_a_code_once(database: Database, clock: FakeClock) -> None:
+    with writing(database) as s:
+        code = issue(s, "verify_email", email="x@x.example", lifetime=HOUR, clock=clock)
+    barrier = threading.Barrier(4)
+    won: list[bool] = []
+
+    def use() -> None:
+        barrier.wait()
+        with writing(database) as s:
+            won.append(consume(s, "verify_email", code, clock=clock) is not None)
+
+    threads = [threading.Thread(target=use) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(won) == [False, False, False, True]
+
+
+def test_a_link_carries_the_code_in_its_fragment() -> None:
+    assert link("https://scheduler.example.test", "reset-password", "abc") == (
+        "https://scheduler.example.test/reset-password#code=abc"
+    )
+
+
+# --- invitations -----------------------------------------------------------------------------------------------------
+
+
+def test_an_invitation_is_inspected_then_accepted_once(database: Database, clock: FakeClock) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    acme = make_organization(database, clock, "Acme", alice)
+    bob = make_user(database, clock, "Bob@X.example", verified=False)
+    with writing(database) as s:
+        invitation, code = create(
+            s, organization_id=acme.id, email="bob@x.example", invited_by=alice.id, lifetime=HOUR, clock=clock
+        )
+    assert invitation.code_hash == digest(code)
+    with reading(database) as s:
+        stored = s.scalars(select(OneTimeCodeRow)).one()
+        assert stored.data == {"invitation": str(invitation.id)} and stored.organization_id == acme.id
+    with writing(database) as s:
+        inspected = inspect(s, code, clock=clock)
+        assert inspected is not None and inspected.id == invitation.id
+        assert inspect(s, code + "x", clock=clock) is None
+    with writing(database) as s:
+        assert inspect(s, code, clock=clock) is not None  # inspecting uses nothing
+    with writing(database) as s:
+        joined = accept(s, code, bob, clock=clock)
+        assert joined.organization_id == acme.id
+    with reading(database) as s:
+        assert member(s, acme.id, bob.id) is not None
+        stored_bob = s.get(UserRow, bob.id)
+        assert stored_bob is not None and stored_bob.email_verified_at == clock.now()
+    with pytest.raises(AppError) as raised, writing(database) as s:
+        accept(s, code, bob, clock=clock)
+    assert (raised.value.status, raised.value.code) == (409, "invitation.used")
+
+
+def test_an_invitation_is_for_its_email_only(database: Database, clock: FakeClock) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    acme = make_organization(database, clock, "Acme", alice)
+    carol = make_user(database, clock, "carol@x.example")
+    with writing(database) as s:
+        _, code = create(
+            s, organization_id=acme.id, email="bob@x.example", invited_by=alice.id, lifetime=HOUR, clock=clock
+        )
+    with pytest.raises(AppError) as raised, writing(database) as s:
+        accept(s, code, carol, clock=clock)
+    assert (raised.value.status, raised.value.code) == (403, "invitation.email_mismatch")
+    with reading(database) as s:
+        assert member(s, acme.id, carol.id) is None
+
+
+def test_an_invitation_with_groups_or_roles_waits_for_part_d(database: Database, clock: FakeClock) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    acme = make_organization(database, clock, "Acme", alice)
+    bob = make_user(database, clock, "bob@x.example")
+    for groups, roles in ((["g"], []), ([], [{"role": "workspace.viewer"}])):
+        with writing(database) as s:
+            _, code = create(
+                s,
+                organization_id=acme.id,
+                email="bob@x.example",
+                invited_by=alice.id,
+                groups=groups,
+                roles=roles,
+                lifetime=HOUR,
+                clock=clock,
+            )
+        with pytest.raises(AppError) as raised, writing(database) as s:
+            accept(s, code, bob, clock=clock)
+        assert (raised.value.status, raised.value.code) == (409, "invitation.needs_part_d")
+
+
+def test_an_ended_or_wrong_invitation_code_is_invalid(database: Database, clock: FakeClock) -> None:
+    alice = make_user(database, clock, "alice@x.example")
+    acme = make_organization(database, clock, "Acme", alice)
+    bob = make_user(database, clock, "bob@x.example")
+    with writing(database) as s:
+        _, code = create(
+            s, organization_id=acme.id, email="bob@x.example", invited_by=alice.id, lifetime=HOUR, clock=clock
+        )
+    for wrong in (code + "x", "nonsense"):
+        with pytest.raises(AppError) as raised, writing(database) as s:
+            accept(s, wrong, bob, clock=clock)
+        assert raised.value.code == "invitation.invalid"
+    clock.advance(HOUR)
+    with pytest.raises(AppError) as raised, writing(database) as s:
+        accept(s, code, bob, clock=clock)
+    assert raised.value.code == "invitation.invalid"
+
+
+# --- the outbox ------------------------------------------------------------------------------------------------------
+
+
+def message(to: str = "alice@x.example") -> OutgoingEmail:
+    return OutgoingEmail(
+        kind="reset_password", to=to, values={"link": "https://x.example/reset-password#code=SECRET-CODE-123"}
+    )
+
+
+def test_queued_emails_go_after_the_commit_and_never_after_a_rollback(database: Database, clock: FakeClock) -> None:
+    outbox = RecordingOutbox()
+    with pytest.raises(RuntimeError), outgoing(outbox) as mail, writing(database) as s:
+        create_user(s, email="bob@x.example", name="Bob", password=None, clock=clock)
+        mail.queue(message())
+        raise RuntimeError("stop")
+    assert outbox.sent == []
+    with reading(database) as s:
+        assert s.scalars(select(UserRow)).all() == []
+    with outgoing(outbox) as mail, writing(database) as s:
+        mail.queue(message())
+        s.flush()
+        assert outbox.sent == []
+    assert [sent.kind for sent in outbox.sent] == ["reset_password"]
+
+
+def test_the_logging_outbox_logs_no_code_and_no_full_address(
+    caplog: pytest.LogCaptureFixture, secrets: Secrets
+) -> None:
+    secrets.secret("SECRET-CODE-123")
+    caplog.set_level(logging.INFO)
+    LoggingOutbox().send(message("alice.archer@x.example"))
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "reset_password" in logged and "no SMTP" in logged
+    assert "alice.archer@x.example" not in logged and "SECRET-CODE-123" not in logged
+    assert "SECRET-CODE-123" not in repr(message())
+    assert "alice@x.example" not in repr(message())

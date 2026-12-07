@@ -1,15 +1,16 @@
 # uv workspace for the Python packages (CLAUDE.md §4.10). Dev tools and their settings live here.
 [tool.uv.workspace]
-members = ["open-scheduler"]
+members = ["open-scheduler", "open-scheduler-app"]
 
 [tool.uv.sources]
 open-scheduler = { workspace = true }
+open-scheduler-app = { workspace = true }
 
 [project]
 name = "open-scheduler-workspace"
 version = "0"
 requires-python = ">=3.11"
-dependencies = ["open-scheduler[postgres,jwt,server]"]
+dependencies = ["open-scheduler[postgres,jwt,server]", "open-scheduler-app"]
 
 [tool.uv]
 package = false
@@ -39,10 +40,17 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["open_scheduler"]
+known-first-party = ["open_scheduler", "open_scheduler_app"]
 
 [tool.pyright]
-include = ["open-scheduler/src", "open-scheduler/tests", "../deploy/engine", "../scripts"]
+include = [
+    "open-scheduler/src",
+    "open-scheduler/tests",
+    "open-scheduler-app/src",
+    "open-scheduler-app/tests",
+    "../deploy/engine",
+    "../scripts",
+]
 typeCheckingMode = "strict"
 pythonVersion = "3.11"
 venvPath = "."
@@ -50,6 +58,14 @@ venv = ".venv"
 
 [[tool.pyright.executionEnvironments]]
 root = "open-scheduler/tests"
+reportPrivateUsage = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+reportMissingTypeStubs = false
+
+[[tool.pyright.executionEnvironments]]
+root = "open-scheduler-app/tests"
 reportPrivateUsage = false
 reportUnknownMemberType = false
 reportUnknownVariableType = false
