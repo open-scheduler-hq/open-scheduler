@@ -2181,6 +2181,155 @@
         }
       }
     },
+    "/v1/instance/oidc-providers": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "List Oidc Providers",
+        "description": "Every identity provider: the environment's (read-only) first, then the saved ones by slug; a saved one whose\nslug the environment's has is `shadowed`. Never a client secret.",
+        "operationId": "list_oidc_providers",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProvidersOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Create Oidc Provider",
+        "description": "Save an identity provider, once its discovery document (`<issuer>/.well-known/openid-configuration`) was read\nand can be used (422 `oidc.discovery_failed`, its reason in the item's params). 409 `oidc.slug_taken` for a slug\neither source has; the client secret is kept sealed and never shown.",
+        "operationId": "create_oidc_provider",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProviderOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/oidc-providers/{provider_id}": {
+      "patch": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Update Oidc Provider",
+        "description": "Change a saved provider: the fields given change, the others stay; `client_secret` null makes it a public\nclient. Its slug and issuer are fixed (422 `value.fixed`): delete it and make another. 409\n`oidc.from_environment` for one of the environment's.",
+        "operationId": "update_oidc_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProviderOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Delete Oidc Provider",
+        "description": "Delete a saved provider: the identities people had there go (they sign in otherwise, or reset their\npassword), and the groups it synced become manual ones. 409 `oidc.from_environment` for one of the\nenvironment's.",
+        "operationId": "delete_oidc_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/notifications": {
       "get": {
         "tags": [
@@ -3390,6 +3539,152 @@
         ],
         "title": "MembersOut"
       },
+      "OidcProviderOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer"
+          },
+          "client_id": {
+            "type": "string",
+            "title": "Client Id"
+          },
+          "has_client_secret": {
+            "type": "boolean",
+            "title": "Has Client Secret"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes"
+          },
+          "email_verified_claim": {
+            "type": "string",
+            "title": "Email Verified Claim"
+          },
+          "allow_sign_up": {
+            "type": "boolean",
+            "title": "Allow Sign Up"
+          },
+          "link_by_email": {
+            "type": "boolean",
+            "title": "Link By Email"
+          },
+          "checks_second_factor": {
+            "type": "boolean",
+            "title": "Checks Second Factor"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "default_groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Default Groups"
+          },
+          "groups_claim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups Claim"
+          },
+          "sync_groups": {
+            "type": "boolean",
+            "title": "Sync Groups"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "environment",
+              "saved"
+            ],
+            "title": "Source"
+          },
+          "shadowed": {
+            "type": "boolean",
+            "title": "Shadowed"
+          },
+          "redirect_uri": {
+            "type": "string",
+            "title": "Redirect Uri"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "issuer",
+          "client_id",
+          "has_client_secret",
+          "scopes",
+          "email_verified_claim",
+          "allow_sign_up",
+          "link_by_email",
+          "checks_second_factor",
+          "enabled",
+          "organization_id",
+          "default_groups",
+          "groups_claim",
+          "sync_groups",
+          "source",
+          "shadowed",
+          "redirect_uri"
+        ],
+        "title": "OidcProviderOut",
+        "description": "An identity provider as the instance admin sees it: never its client secret, only whether it has one."
+      },
+      "OidcProvidersOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OidcProviderOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "OidcProvidersOut"
+      },
       "OrganizationAdminOut": {
         "properties": {
           "id": {
@@ -3765,6 +4060,130 @@
         ],
         "title": "PreferencesOut"
       },
+      "ProviderIn": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer"
+          },
+          "client_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          },
+          "scopes": {
+            "items": {
+              "type": "string",
+              "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]{1,64}$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Scopes"
+          },
+          "email_verified_claim": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Email Verified Claim",
+            "default": "email_verified"
+          },
+          "allow_sign_up": {
+            "type": "boolean",
+            "title": "Allow Sign Up",
+            "default": false
+          },
+          "link_by_email": {
+            "type": "boolean",
+            "title": "Link By Email",
+            "default": false
+          },
+          "checks_second_factor": {
+            "type": "boolean",
+            "title": "Checks Second Factor",
+            "default": false
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "default_groups": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Default Groups"
+          },
+          "groups_claim": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups Claim"
+          },
+          "sync_groups": {
+            "type": "boolean",
+            "title": "Sync Groups",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slug",
+          "name",
+          "issuer",
+          "client_id"
+        ],
+        "title": "ProviderIn",
+        "description": "A provider as the API saves it and the environment gives it. `client_secret` is never shown; a public client\n(PKCE only) has none. `default_groups` are groups of `organization_id`; `sync_groups` needs a `groups_claim` and an\n`organization_id`."
+      },
       "ProviderOut": {
         "properties": {
           "slug": {
@@ -3782,6 +4201,202 @@
           "name"
         ],
         "title": "ProviderOut"
+      },
+      "ProviderPatchIn": {
+        "properties": {
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]{1,64}$"
+                },
+                "type": "array",
+                "maxItems": 20,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
+          },
+          "email_verified_claim": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Verified Claim"
+          },
+          "allow_sign_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Sign Up"
+          },
+          "link_by_email": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link By Email"
+          },
+          "checks_second_factor": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks Second Factor"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "default_groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Groups"
+          },
+          "groups_claim": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups Claim"
+          },
+          "sync_groups": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Groups"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProviderPatchIn",
+        "description": "A change to a saved provider: the fields given change, the others stay. `slug` and `issuer` may only be given\nas they are (identities and synced groups name them); `client_secret` null makes it a public client;\n`organization_id` and `groups_claim` null remove them. The result is checked as a whole, as `ProviderIn`."
       },
       "RecoveryCodesOut": {
         "properties": {

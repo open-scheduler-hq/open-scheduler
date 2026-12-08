@@ -27,6 +27,7 @@ from ..codes import RESET_LIFETIME, VERIFY_LIFETIME, consume, data_text, find, i
 from ..errors import AppError
 from ..instance import instance, setup_step
 from ..mail.config import smtp_config
+from ..oidc.registry import all_providers
 from ..organizations import auto_join, claiming, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
@@ -50,6 +51,7 @@ from .schemas import (
     EmailIn,
     InvitationOut,
     LoginIn,
+    ProviderOut,
     ResetIn,
     SecondFactorIn,
     SetupIn,
@@ -77,11 +79,16 @@ def get_status(state: State) -> StatusOut:
     with reading(state.database) as s:
         found = instance(s)
         step = setup_step(s)
+        providers = [
+            ProviderOut(slug=provider.slug, name=provider.name)
+            for provider in all_providers(s, state)
+            if provider.enabled and not provider.shadowed
+        ]
     return StatusOut(
         setup_required=step != "done",
         instance_name=found.name,
         sign_up=found.sign_up,
-        providers=[],
+        providers=providers,
         smtp=smtp_config(state) is not None,
         locales=LOCALES,
     )

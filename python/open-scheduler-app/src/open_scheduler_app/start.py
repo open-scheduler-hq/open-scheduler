@@ -17,11 +17,12 @@ from open_scheduler.server import ReadinessProbe, prepare_database, readiness
 from open_scheduler.server.settings import PREFIX
 from open_scheduler.storage import Database
 
+from .oidc.registry import shadowed_warnings
 from .secrets import SecretBox, SecretError, check_fingerprint, load_secret_key
 from .settings import AppSettings
 from .setup import log_setup_code, prepare_setup
 from .state import AppState
-from .storage import APP_HISTORY, open_database
+from .storage import APP_HISTORY, open_database, reading
 
 __all__ = [
     "NotInstalled",
@@ -140,7 +141,9 @@ def _finish(state: AppState, *, create: bool, setup: bool = True) -> list[str]:
         log_setup_code(state.settings.public_url, code)
     if state.started.serving and state.settings.engine.run_jobs:  # a start finished after the lifespan began
         state.scheduler.start_worker()
-    return [warning] if warning is not None else []
+    with reading(state.database) as s:
+        shadowed = shadowed_warnings(s, state)
+    return [*([warning] if warning is not None else []), *shadowed]
 
 
 def finish_start(state: AppState, *, checked: bool = False, setup: bool = True) -> str | None:

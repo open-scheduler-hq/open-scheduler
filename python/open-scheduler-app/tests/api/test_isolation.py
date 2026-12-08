@@ -24,6 +24,7 @@ from open_scheduler_app.storage import (
     InvitationRow,
     MembershipRow,
     NotificationPrefRow,
+    OidcProviderRow,
     OrganizationRow,
     SessionRow,
     SettingRow,
@@ -694,6 +695,35 @@ def _smtp_probe(method: str, path: str, body: Any) -> None:
 
 for _method, _path, _body in SMTP_PROBES:
     _smtp_probe(_method, _path, _body)
+
+
+OIDC_PROBES: list[tuple[str, str, Any]] = [
+    ("GET", "/v1/instance/oidc-providers", None),
+    (
+        "POST",
+        "/v1/instance/oidc-providers",
+        {"slug": "corp", "name": "Corp", "issuer": "https://id.example.test", "client_id": "app"},
+    ),
+    ("PATCH", "/v1/instance/oidc-providers/{provider_id}", {"name": "Corp SSO"}),
+    ("DELETE", "/v1/instance/oidc-providers/{provider_id}", None),
+]
+
+
+def _oidc_probe(method: str, path: str, body: Any) -> None:
+    @probe(
+        method, path, not_scoped="an instance admin's (the installation's sign-in): Alice, without the flag, is refused"
+    )
+    def _check(two: Two) -> None:
+        problem(
+            two.call(method, path.replace("{provider_id}", str(uuid.uuid4())), body), 403, "instance.admin_required"
+        )
+        with reading(two.world.database) as s:
+            assert s.scalars(select(OidcProviderRow)).all() == []
+        assert two.bob.id in two.globex_members()
+
+
+for _method, _path, _body in OIDC_PROBES:
+    _oidc_probe(_method, _path, _body)
 
 
 # --- the registry ---------------------------------------------------------------------------------------------------

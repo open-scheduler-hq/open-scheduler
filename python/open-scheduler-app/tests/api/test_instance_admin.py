@@ -105,6 +105,8 @@ def open_sign_up(inst: Inst) -> None:
 
 # --- who may ---------------------------------------------------------------------------------------------------------
 
+PROVIDER = {"slug": "corp", "name": "Corp", "issuer": "https://id.example.test", "client_id": "app"}
+SOME_PROVIDER = "00000000-0000-4000-8000-000000000001"
 ROUTES: list[tuple[str, str, Any]] = [
     ("GET", "/instance", None),
     ("PATCH", "/instance", {"instance_name": "Ours"}),
@@ -121,6 +123,10 @@ ROUTES: list[tuple[str, str, Any]] = [
     ("PUT", "/instance/smtp", {"host": "localhost", "security": "none", "from": "s@x.example"}),
     ("DELETE", "/instance/smtp", None),
     ("POST", "/instance/smtp/test", None),
+    ("GET", "/instance/oidc-providers", None),
+    ("POST", "/instance/oidc-providers", PROVIDER),
+    ("PATCH", f"/instance/oidc-providers/{SOME_PROVIDER}", {"name": "Corp SSO"}),
+    ("DELETE", f"/instance/oidc-providers/{SOME_PROVIDER}", None),
 ]
 WRITES = [route for route in ROUTES if route[0] != "GET"]
 

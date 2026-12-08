@@ -12,6 +12,7 @@ under another ASGI server the lifespan finishes it once the database is ready.
 import contextlib
 import logging
 import ssl
+import time
 from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import Final
 
@@ -97,13 +98,14 @@ def create_app(
     plugins: Sequence[object] = (),
     tls: Callable[[], ssl.SSLContext] | None = None,
     fetch: Fetch | None = None,
+    monotonic: Callable[[], float] | None = None,
 ) -> Starlette:
     """The app for `settings`. `clock`: the time, for tests and demos (the library's API gets it too); `outbox`:
     where emails go (default: sent through SMTP by the `email` plugin's job when it's set, else logged); `plugins`:
     plugin objects in code, besides the app's own (`email`), those the settings name and the installed ones; `tls`:
     the TLS context SMTP connections use (default: the system's CAs); `fetch`: how the app reaches identity providers
-    (default: the library's `default_fetch`). Raises `ValueError` naming the setting for a plugin that won't load, and
-    what the library's `create_app` raises."""
+    (default: the library's `default_fetch`); `monotonic`: the clock that spaces their fetches. Raises `ValueError`
+    naming the setting for a plugin that won't load, and what the library's `create_app` raises."""
     clock = clock or SYSTEM_CLOCK
     engine = settings.engine
     email = EmailPlugin()
@@ -134,6 +136,7 @@ def create_app(
             clock=clock,
             tls=tls or ssl.create_default_context,
             fetch=fetch or default_fetch,
+            monotonic=monotonic or time.monotonic,
         )
     except BaseException:
         database.engine.dispose()

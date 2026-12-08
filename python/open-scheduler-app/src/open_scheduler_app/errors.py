@@ -37,6 +37,10 @@ CODES: Final[Mapping[str, str]] = {
     "notice.unknown_kind": "There's no such kind of notice.",
     "organization.creation_refused": "Only an instance admin can create organizations here.",
     "organization.none": "You aren't a member of any organization yet: ask for an invitation.",
+    "oidc.discovery_failed": "The provider's discovery document can't be used: the reason says why.",
+    "oidc.from_environment": "This provider comes from OPEN_SCHEDULER_OIDC_PROVIDERS: change it there.",
+    "oidc.not_found": "There's no such identity provider.",
+    "oidc.slug_taken": "Another identity provider has this slug.",
     "organization.not_found": "There's no such organization.",
     "organization.not_member": "You aren't a member of this organization.",
     "organization.required": "Name the organization in the X-Open-Scheduler-Organization header.",
@@ -82,6 +86,7 @@ CODES: Final[Mapping[str, str]] = {
     "user.not_found": "There's no such account.",
     "validation_failed": "The request isn't valid.",
     "value.duplicate": "This list names something twice.",
+    "value.fixed": "This can't change once made.",
     "value.required": "This field can't be null.",
     "verification.sign_in_required": "Sign in to this account, then open the link again.",
 }

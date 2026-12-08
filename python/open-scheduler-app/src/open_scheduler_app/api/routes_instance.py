@@ -6,7 +6,10 @@ import uuid
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Query
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import invitations
@@ -27,6 +30,9 @@ from ..mail.config import (
 )
 from ..mail.plugin import send_now
 from ..mail.smtp import SendFailed
+from ..oidc.discovery import check_discovery
+from ..oidc.providers import Provider, ProviderIn, ProviderPatchIn
+from ..oidc.registry import all_providers, create_provider, delete_provider, update_provider
 from ..organizations import add_owner, check_domains, create_organization, member_count, organizations_page
 from ..outbox import OutgoingEmail, outgoing
 from ..second_factor import has_second_factor
@@ -47,6 +53,8 @@ from .schemas import (
     InstanceUserPatchIn,
     InstanceUsersOut,
     LinkOut,
+    OidcProviderOut,
+    OidcProvidersOut,
     OrganizationOut,
     OwnerIn,
     OwnerOut,
@@ -461,3 +469,85 @@ def delete_account(user_id: uuid.UUID, state: State, caller: InstanceWrite) -> N
     in each organization; its bookings keep its id. Refused for the last instance admin (409
     `instance.last_admin`) and an organization's last admin (409 `member.last_admin`, naming the organization)."""
     delete_user(state, user_id)
+
+
+# --- identity providers (part E plan, decision 11) ----------------------------------------------------------------
+
+
+def redirect_uri(state: AppState, slug: str) -> str:
+    """What the admin gives the provider as the redirect URI (M7 spec §7.1)."""
+    return f"{state.settings.public_url}/api/app/v1/auth/oidc/{slug}/callback"
+
+
+def _provider_out(state: AppState, provider: Provider) -> OidcProviderOut:
+    return OidcProviderOut(
+        id=provider.id,
+        slug=provider.slug,
+        name=provider.name,
+        issuer=provider.issuer,
+        client_id=provider.client_id,
+        has_client_secret=provider.has_client_secret,
+        scopes=list(provider.scopes),
+        email_verified_claim=provider.email_verified_claim,
+        allow_sign_up=provider.allow_sign_up,
+        link_by_email=provider.link_by_email,
+        checks_second_factor=provider.checks_second_factor,
+        enabled=provider.enabled,
+        organization_id=provider.organization_id,
+        default_groups=list(provider.default_groups),
+        groups_claim=provider.groups_claim,
+        sync_groups=provider.sync_groups,
+        source=provider.source,
+        shadowed=provider.shadowed,
+        redirect_uri=redirect_uri(state, provider.slug),
+    )
+
+
+@instance_routes.get("/instance/oidc-providers")
+def list_oidc_providers(state: State, caller: InstanceAdmin) -> OidcProvidersOut:
+    """Every identity provider: the environment's (read-only) first, then the saved ones by slug; a saved one whose
+    slug the environment's has is `shadowed`. Never a client secret."""
+    with reading(state.database) as s:
+        return OidcProvidersOut(items=[_provider_out(state, provider) for provider in all_providers(s, state)])
+
+
+@instance_routes.post("/instance/oidc-providers", status_code=201)
+def create_oidc_provider(body: ProviderIn, state: State, caller: InstanceWrite) -> OidcProviderOut:
+    """Save an identity provider, once its discovery document (`<issuer>/.well-known/openid-configuration`) was read
+    and can be used (422 `oidc.discovery_failed`, its reason in the item's params). 409 `oidc.slug_taken` for a slug
+    either source has; the client secret is kept sealed and never shown."""
+    with reading(state.database) as s:  # the cheap refusals first, without reaching the provider
+        if any(provider.slug == body.slug for provider in all_providers(s, state)):
+            raise AppError(409, "oidc.slug_taken")
+    check_discovery(state, body.issuer)
+    try:
+        with writing(state.database) as s:
+            provider = create_provider(s, state, body, clock=state.clock)
+    except IntegrityError:  # saved meanwhile by another admin
+        raise AppError(409, "oidc.slug_taken") from None
+    return _provider_out(state, provider)
+
+
+@instance_routes.patch("/instance/oidc-providers/{provider_id}")
+def update_oidc_provider(
+    provider_id: str, body: ProviderPatchIn, state: State, caller: InstanceWrite
+) -> OidcProviderOut:
+    """Change a saved provider: the fields given change, the others stay; `client_secret` null makes it a public
+    client. Its slug and issuer are fixed (422 `value.fixed`): delete it and make another. 409
+    `oidc.from_environment` for one of the environment's."""
+    try:
+        with writing(state.database) as s:
+            provider = update_provider(s, state, provider_id, body, clock=state.clock)
+    except ValidationError as error:
+        wrong = error.errors(include_url=False, include_input=False, include_context=False)
+        raise RequestValidationError([dict(item) | {"loc": ("body", *item["loc"])} for item in wrong]) from None
+    return _provider_out(state, provider)
+
+
+@instance_routes.delete("/instance/oidc-providers/{provider_id}", status_code=204)
+def delete_oidc_provider(provider_id: str, state: State, caller: InstanceWrite) -> None:
+    """Delete a saved provider: the identities people had there go (they sign in otherwise, or reset their
+    password), and the groups it synced become manual ones. 409 `oidc.from_environment` for one of the
+    environment's."""
+    with writing(state.database) as s:
+        delete_provider(s, state, provider_id)

@@ -24,6 +24,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from open_scheduler.storage import Database
 from open_scheduler_app import create_app, passwords, read_app_settings
+from open_scheduler_app.oidc.fetch import Fetch
 from open_scheduler_app.second_factor import Proof, check
 from open_scheduler_app.sessions import SessionStarted
 from open_scheduler_app.state import AppState, app_state
@@ -277,6 +278,7 @@ def make_world(
     smtp: SmtpServer | None = None,
     tls: Callable[[], ssl.SSLContext] | None = None,
     plugins: Sequence[object] = (),
+    fetch: Fetch | None = None,
     **values: str,
 ) -> Generator[World]:
     """The app on `database` (`values`: more settings, without the prefix), as `world` and `mail_world` make it."""
@@ -288,9 +290,9 @@ def make_world(
     secrets.allow_line("enter the setup code")  # the one line that holds a secret, by design (decision 13)
     outbox = RecordingOutbox(on_code=secrets.secret)
     if smtp is None:
-        app = create_app(settings, clock=clock, outbox=outbox, tls=tls, plugins=plugins)
+        app = create_app(settings, clock=clock, outbox=outbox, tls=tls, plugins=plugins, fetch=fetch)
     else:  # the app's own outbox: the emails go to the test server, whose codes count as secrets at the end
-        app = create_app(settings, clock=clock, tls=lambda: smtp.client_context, plugins=plugins)
+        app = create_app(settings, clock=clock, tls=lambda: smtp.client_context, plugins=plugins, fetch=fetch)
     state = app_state(app)
     hasher.watch(state.database.engine)
     writers = WriterWatch()

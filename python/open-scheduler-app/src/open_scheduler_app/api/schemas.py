@@ -57,6 +57,8 @@ __all__ = [
     "MemberPatchIn",
     "MembersOut",
     "NoticeName",
+    "OidcProviderOut",
+    "OidcProvidersOut",
     "OrganizationAdminOut",
     "OrganizationOut",
     "OrganizationPatchIn",
@@ -137,6 +139,34 @@ class _Out(BaseModel):
 class ProviderOut(_Out):
     slug: str
     name: str
+
+
+class OidcProviderOut(_Out):
+    """An identity provider as the instance admin sees it: never its client secret, only whether it has one."""
+
+    id: str  # a saved one's UUID, or `env:<slug>` for the environment's
+    slug: str
+    name: str
+    issuer: str
+    client_id: str
+    has_client_secret: bool
+    scopes: list[str]
+    email_verified_claim: str
+    allow_sign_up: bool
+    link_by_email: bool
+    checks_second_factor: bool
+    enabled: bool
+    organization_id: uuid.UUID | None
+    default_groups: list[uuid.UUID]
+    groups_claim: str | None
+    sync_groups: bool
+    source: Literal["environment", "saved"]
+    shadowed: bool  # a saved one whose slug the environment's has: listed, never used
+    redirect_uri: str  # to give the provider: <PUBLIC_URL>/api/app/v1/auth/oidc/<slug>/callback
+
+
+class OidcProvidersOut(_Out):
+    items: list[OidcProviderOut]
 
 
 class StatusOut(_Out):

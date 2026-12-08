@@ -4,6 +4,7 @@ providers (part E). Routes, hooks, jobs and housekeeping read it."""
 
 import ssl
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -19,6 +20,7 @@ from open_scheduler.storage import Database
 
 from .clock import Clock
 from .mail.config import SavedSmtp
+from .oidc.discovery import Discovered
 from .oidc.fetch import Fetch
 from .outbox import Outbox
 from .secrets import SecretBox
@@ -56,6 +58,8 @@ class AppState:
     tls: Callable[[], ssl.SSLContext] = field(default=ssl.create_default_context)  # SMTP's TLS (decision 5)
     fetch: Fetch = field(default=default_fetch)  # how the app reaches identity providers (decision 13)
     saved_smtp: SavedSmtp = field(default_factory=SavedSmtp)  # the instance admin's, cached (decision 9)
+    monotonic: Callable[[], float] = field(default=time.monotonic)  # how often providers are fetched (decision 12)
+    discovered: Discovered = field(default_factory=Discovered)  # each provider's document and keys (decision 12)
 
     @property
     def ready(self) -> bool:

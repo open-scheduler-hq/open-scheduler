@@ -29,9 +29,11 @@ from ..mail.config import is_loopback
 
 __all__ = [
     "MAX_ISSUER",
+    "NULLABLE",
     "SLUG_PATTERN",
     "Provider",
     "ProviderIn",
+    "ProviderPatchIn",
     "issuer_problems",
     "providers_from_environment",
 ]
@@ -58,6 +60,7 @@ Slug = Annotated[StrictStr, StringConstraints(pattern=SLUG_PATTERN)]
 Name = Annotated[StrictStr, StringConstraints(min_length=1, max_length=100), AfterValidator(_plain)]
 Text255 = Annotated[StrictStr, StringConstraints(min_length=1, max_length=255), AfterValidator(_plain)]
 Issuer = Annotated[StrictStr, AfterValidator(_issuer)]
+Secret = Annotated[StrictStr, StringConstraints(min_length=1, max_length=1024), AfterValidator(_plain)]
 # RFC 6749 §3.3's scope-token: printable ASCII but space, `"` and `\`.
 Scope = Annotated[StrictStr, StringConstraints(pattern=r"^[\x21\x23-\x5B\x5D-\x7E]{1,64}$")]
 
@@ -101,9 +104,7 @@ class ProviderIn(BaseModel):
     name: Name
     issuer: Issuer
     client_id: Text255
-    client_secret: Annotated[StrictStr, StringConstraints(min_length=1, max_length=1024)] | None = Field(
-        default=None, repr=False
-    )
+    client_secret: Secret | None = Field(default=None, repr=False)
     scopes: list[Scope] = Field(default_factory=lambda: ["openid", "email", "profile"], min_length=1, max_length=20)
     email_verified_claim: Text255 = "email_verified"
     allow_sign_up: StrictBool = False
@@ -124,6 +125,33 @@ class ProviderIn(BaseModel):
         if self.default_groups and self.organization_id is None:
             raise ValueError("default_groups are an organization's: give its organization_id")
         return self
+
+
+class ProviderPatchIn(BaseModel):
+    """A change to a saved provider: the fields given change, the others stay. `slug` and `issuer` may only be given
+    as they are (identities and synced groups name them); `client_secret` null makes it a public client;
+    `organization_id` and `groups_claim` null remove them. The result is checked as a whole, as `ProviderIn`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    slug: Slug | None = None
+    name: Name | None = None
+    issuer: Issuer | None = None
+    client_id: Text255 | None = None
+    client_secret: Secret | None = Field(default=None, repr=False)
+    scopes: Annotated[list[Scope], Field(min_length=1, max_length=20)] | None = None
+    email_verified_claim: Text255 | None = None
+    allow_sign_up: StrictBool | None = None
+    link_by_email: StrictBool | None = None
+    checks_second_factor: StrictBool | None = None
+    enabled: StrictBool | None = None
+    organization_id: uuid.UUID | None = None
+    default_groups: Annotated[list[uuid.UUID], Field(max_length=100)] | None = None
+    groups_claim: Text255 | None = None
+    sync_groups: StrictBool | None = None
+
+
+NULLABLE: Final = frozenset({"client_secret", "organization_id", "groups_claim"})  # a PATCH's null removes these
 
 
 @dataclass(frozen=True)
@@ -149,6 +177,7 @@ class Provider:
     sync_groups: bool
     source: Literal["environment", "saved"]
     shadowed: bool = False
+    has_client_secret: bool = False  # a saved one's secret is opened only to sign in (`client_secret` None till then)
 
     @classmethod
     def of(cls, given: ProviderIn, *, id: str, source: Literal["environment", "saved"]) -> "Provider":
@@ -170,6 +199,7 @@ class Provider:
             groups_claim=given.groups_claim,
             sync_groups=given.sync_groups,
             source=source,
+            has_client_secret=given.client_secret is not None,
         )
 
 
