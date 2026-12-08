@@ -1773,6 +1773,12 @@ is on another origin, CORS hides the file's name in `Content-Disposition` unless
 refused or failed request as the built-ins do, `@open-scheduler/core` exports `problemFromResponse(response, body)` and
 `networkProblem(error)`, whose problems the translator's `formatProblem` puts in words.
 
+The `ics` UI plugin also adds a panel to the user's settings (`settingsPanels`, id `ics.feeds`, scope `user`): the
+user's feeds, each with its workspaces, what it shows and when a calendar app last fetched it, and two buttons, each
+asking first in the panel. "New address" rotates the feed: the old address stops working, and the new one shows once,
+with the same copy button and link as "Subscribe". "Delete" removes the feed. The Open Scheduler app shows it on its
+account settings; a host of its own mounts it as any panel (section 13).
+
 ## 15. Templates
 
 A template is a workspace's setup as a JSON document: the workspace, its calendars, resource types, resources and tree,

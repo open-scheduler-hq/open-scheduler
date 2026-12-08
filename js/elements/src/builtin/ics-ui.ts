@@ -1,7 +1,8 @@
 /**
  * The built-in UI plugin of the `ics` server plugin (M4 spec §12.7): "Subscribe" in the toolbar makes a calendar feed
  * of the workspace and shows its address, once, with a copy button and a link that calendar apps open. A host that
- * wants another button adds its own toolbar action with the id `ics.subscribe`, which takes this one's place.
+ * wants another button adds its own toolbar action with the id `ics.subscribe`, which takes this one's place. It also
+ * adds the user's settings panel `ics.feeds` (M7 part F), which lists, rotates and deletes the user's feeds.
  */
 import {
   networkProblem,
@@ -10,10 +11,10 @@ import {
   type UiPlugin,
   type ViewContext,
 } from '@open-scheduler/core';
+import { appLink, FEEDS, feedAddress } from './ics-address';
+import { icsFeedsPanel } from './ics-feeds-panel';
 
 const NAME = 'ics-ui';
-/** The route that makes feeds: the answer's URL less this route is where the browser reaches the API. */
-const FEEDS = '/v1/plugins/ics/feeds';
 /** As long as a feed's name may be (the server's `FeedName`). */
 const MAX_NAME = 200;
 
@@ -27,6 +28,7 @@ export const icsUi: UiPlugin = {
       label: 'ui.ics.subscribe',
       run: subscribe,
     });
+    registry.add('settingsPanels', icsFeedsPanel);
   },
 };
 
@@ -77,15 +79,6 @@ async function makeFeed(ctx: ViewContext, name: string, mine: boolean, details: 
   }
 }
 
-/**
- * The feed's address where this browser reaches the API: the answer's own URL less the route, then `path`. The
- * server's `url` is the request as the server saw it, which a proxy can turn into an inner address (`http`, a private
- * host); the browser's is one the user knows works. Without the answer's URL (a fetch double), `url`.
- */
-function feedAddress(response: Response, feed: { readonly url: string; readonly path: string }): string {
-  return response.url.endsWith(FEEDS) ? response.url.slice(0, -FEEDS.length) + feed.path : feed.url;
-}
-
 /** The address, read-only and selected on focus, with "Copy", a link for calendar apps, and the note it's shown once. */
 async function showAddress(ctx: ViewContext, address: string): Promise<void> {
   const field = textField(address);
@@ -123,17 +116,6 @@ async function copyAddress(ctx: ViewContext, field: HTMLInputElement, status: HT
     field.select();
     status.textContent = ctx.t('ui.ics.copy_failed');
   }
-}
-
-/**
- * The address for calendar apps: `webcals:` for `https`, so no app fetches the secret over plain `http`; `webcal:`
- * for `http`; none for another scheme.
- */
-function appLink(address: string): string | undefined {
-  const scheme = /^(https?):/i.exec(address)?.[1]?.toLowerCase();
-  if (scheme === 'https') return `webcals:${address.slice('https:'.length)}`;
-  if (scheme === 'http') return `webcal:${address.slice('http:'.length)}`;
-  return undefined;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
