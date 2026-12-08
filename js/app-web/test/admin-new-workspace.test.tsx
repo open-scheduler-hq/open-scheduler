@@ -1,0 +1,234 @@
+/**
+ * A workspace from a template (part H1 plan, Task 8, decision 9): an installed template or a template file, its
+ * parameters, the sample bookings, "Check" (what would be made, and each warning) and "Create", in the UI's language,
+ * and where each refusal shows.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { adminApi, sent, workspaceOut } from './admin';
+import { type Handler, json, refused } from './fake-api';
+import { renderApp, sessionOut } from './render';
+
+const VACATION = {
+  id: 'vacation.team',
+  name: 'Vacation planner',
+  description: 'Leave requests and approvals',
+  parameters: [{ key: 'team', label: 'Team name', type: 'text', required: true }],
+};
+const LAB = { id: 'equipment.lab', name: 'Lab equipment', description: null, parameters: [] };
+const MADE = workspaceOut('w-new', 'Ops leave');
+
+function applied(dryRun: boolean) {
+  return json(
+    {
+      workspace: MADE,
+      refs: {},
+      warnings: dryRun
+        ? [{ path: ['blocked_periods', 0, 'start'], code: 'template.time_skipped', params: {}, left_out: true }]
+        : [],
+      dry_run: dryRun,
+    },
+    dryRun ? 200 : 201,
+  );
+}
+
+function api(routes: Record<string, Handler> = {}, session = sessionOut()) {
+  return adminApi(
+    {
+      'GET /api/v1/templates': () => json([VACATION, LAB]),
+      'POST /api/v1/templates/apply': (request) => applied((request.body as { dry_run?: boolean }).dry_run === true),
+      'POST /api/v1/templates/describe': () =>
+        json({ name: 'Room booking', description: 'Rooms by the hour', parameters: VACATION.parameters }),
+      'GET /api/v1/workspaces/{workspace_id}': () => json(MADE),
+      ...routes,
+    },
+    { session },
+  );
+}
+
+async function installed(fake: ReturnType<typeof api>) {
+  const app = renderApp('/o/a/admin/workspaces/new', fake);
+  const choice = (await screen.findByLabelText('An installed template')) as HTMLInputElement;
+  await waitFor(() => expect(choice.disabled).toBe(false));
+  fireEvent.click(choice);
+  return app;
+}
+
+function applies(fake: ReturnType<typeof api>) {
+  return sent(fake.requests, 'POST', '/api/v1/templates/apply').map((request) => request.body);
+}
+
+function fileField(): HTMLInputElement {
+  return screen.getByLabelText('Template file') as HTMLInputElement;
+}
+
+function pick(content: string) {
+  const file = new File([content], 'rooms.json', { type: 'application/json' });
+  fireEvent.change(fileField(), { target: { files: [file] } });
+}
+
+describe('a workspace from an installed template', () => {
+  it('lists the installed templates in the UI’s language, with their descriptions', async () => {
+    const fake = api();
+    await installed(fake);
+    const select = screen.getByLabelText('Template') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.text)).toEqual(['Vacation planner', 'Lab equipment']);
+    expect(screen.getByText('Leave requests and approvals')).toBeTruthy();
+    expect(sent(fake.requests, 'GET', '/api/v1/templates')[0]?.query.get('locale')).toBe('en');
+    fireEvent.change(select, { target: { value: 'equipment.lab' } });
+    expect(screen.queryByText('Leave requests and approvals')).toBeNull();
+    expect(screen.queryByLabelText('Team name')).toBeNull();
+  });
+
+  it('says none are installed and offers no such choice', async () => {
+    renderApp('/o/a/admin/workspaces/new', api({ 'GET /api/v1/templates': () => json([]) }));
+    expect(await screen.findByText('No templates are installed.')).toBeTruthy();
+    expect((screen.getByLabelText('An installed template') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('checks what it would make, with each warning, and changes nothing', async () => {
+    const fake = api();
+    await installed(fake);
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
+    expect((screen.getByLabelText('Add the template’s sample bookings') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('This creates the workspace Ops leave.')).toBeTruthy();
+    expect(applies(fake)).toEqual([
+      { template: 'vacation.team', parameters: { team: 'Ops' }, samples: true, locale: 'en', dry_run: true },
+    ]);
+    const warning = screen.getByText(/the clocks skip it/).closest('li') as HTMLElement;
+    expect(within(warning).getByText('blocked_periods.0.start')).toBeTruthy();
+    expect(within(warning).getByText('Left out')).toBeTruthy();
+  });
+
+  it('creates it, without the samples when asked, and opens it', async () => {
+    const fake = api();
+    const app = await installed(fake);
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.click(screen.getByLabelText('Add the template’s sample bookings'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    expect(applies(fake)).toEqual([
+      { template: 'vacation.team', parameters: { team: 'Ops' }, samples: false, locale: 'en', dry_run: false },
+    ]);
+  });
+
+  it('asks in German under German', async () => {
+    const fake = api({}, sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } }));
+    renderApp('/o/a/admin/workspaces/new', fake);
+    const choice = (await screen.findByLabelText('Einer installierten Vorlage')) as HTMLInputElement;
+    await waitFor(() => expect(choice.disabled).toBe(false));
+    fireEvent.click(choice);
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Prüfen' }));
+    await screen.findByText('Damit entsteht der Arbeitsbereich Ops leave.');
+    expect(sent(fake.requests, 'GET', '/api/v1/templates')[0]?.query.get('locale')).toBe('de');
+    expect((applies(fake)[0] as { locale: string }).locale).toBe('de');
+  });
+
+  it('shows a parameter’s refusal at it, and the template’s in the summary with its place', async () => {
+    const fake = api({
+      'POST /api/v1/templates/apply': () =>
+        refused(422, 'validation_failed', {
+          errors: [
+            { path: ['body', 'parameters', 'team'], code: 'field.required', params: {} },
+            { path: ['body', 'template', 'booking_types', 0, 'name'], code: 'field.required', params: {} },
+          ],
+        }),
+    });
+    await installed(fake);
+    await screen.findByLabelText('Team name');
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    const summary = await screen.findByRole('alert');
+    expect(summary.textContent).toBe('booking_types.0.name: “name” is required.');
+    const team = screen.getByLabelText('Team name');
+    expect(team.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(team.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '')?.textContent).toBe(
+      '“team” is required.',
+    );
+  });
+
+  it('says so at the template when it’s gone', async () => {
+    const fake = api({
+      'POST /api/v1/templates/apply': () =>
+        refused(422, 'validation_failed', {
+          errors: [{ path: ['body', 'template'], code: 'reference.not_found', params: {} }],
+        }),
+    });
+    await installed(fake);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(screen.getByLabelText('Template').getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('“template” refers to something that doesn’t exist.')).toBeTruthy();
+  });
+
+  it('forgets the last check when the choice changes', async () => {
+    await installed(api());
+    await screen.findByLabelText('Team name');
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await screen.findByText('This creates the workspace Ops leave.');
+    fireEvent.click(screen.getByLabelText('A template file'));
+    fireEvent.click(screen.getByLabelText('An installed template'));
+    expect(screen.queryByText('This creates the workspace Ops leave.')).toBeNull();
+  });
+});
+
+describe('a workspace from a template file', () => {
+  const DOCUMENT = { format: 'open-scheduler.template/1', workspace: { name: 'Rooms' } };
+
+  async function fromFile(fake: ReturnType<typeof api>) {
+    const app = renderApp('/o/a/admin/workspaces/new', fake);
+    fireEvent.click(await screen.findByLabelText('A template file'));
+    return app;
+  }
+
+  it('describes the file in the UI’s language, shows its parameters, and sends the document', async () => {
+    const fake = api();
+    const app = await fromFile(fake);
+    pick(JSON.stringify(DOCUMENT));
+    expect(await screen.findByText('Rooms by the hour')).toBeTruthy();
+    expect(screen.getByText('Room booking')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/templates/describe')[0]?.body).toEqual({
+      template: DOCUMENT,
+      locale: 'en',
+    });
+    fireEvent.change(screen.getByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    expect(applies(fake)).toEqual([
+      { template: DOCUMENT, parameters: { team: 'Ops' }, samples: true, locale: 'en', dry_run: false },
+    ]);
+  });
+
+  it('shows what’s wrong with the file at the file field, with its place', async () => {
+    const fake = api({
+      'POST /api/v1/templates/describe': () =>
+        refused(422, 'validation_failed', {
+          errors: [{ path: ['body', 'template', 'workspace', 'name'], code: 'field.required', params: {} }],
+        }),
+    });
+    await fromFile(fake);
+    pick(JSON.stringify(DOCUMENT));
+    await waitFor(() => expect(fileField().getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('workspace.name: “name” is required.')).toBeTruthy();
+  });
+
+  it('refuses a file that isn’t JSON, or isn’t an object, before asking the server', async () => {
+    const fake = api();
+    await fromFile(fake);
+    pick('{ not json');
+    expect(await screen.findByText('This file isn’t JSON.')).toBeTruthy();
+    expect(fileField().getAttribute('aria-invalid')).toBe('true');
+    pick('[1, 2]');
+    expect(await screen.findByText('This file isn’t a template: a template is a JSON object.')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/templates/describe')).toHaveLength(0);
+  });
+
+  it('asks for a file before anything else', async () => {
+    const fake = api();
+    await fromFile(fake);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(fileField().getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('Choose a template file.')).toBeTruthy();
+    expect(applies(fake)).toHaveLength(0);
+  });
+});

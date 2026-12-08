@@ -592,6 +592,18 @@ describe('formatProblem', () => {
   });
 });
 
+describe('a validation item’s path', () => {
+  it('names the place in the request’s body without the word body', () => {
+    const en = createTranslator('en');
+    expect(en.t('reference.not_found', {}, ['body', 'template'])).toBe(
+      '“template” refers to something that doesn’t exist.',
+    );
+    expect(en.t('value.invalid', {}, ['body', 'weeks', 0, 'from'])).toBe('The value of “weeks.0.from” isn’t valid.');
+    expect(en.t('field.required', {}, ['body'])).toBe(en.t('field.required', {}, []));
+    expect(en.t('value.invalid', {}, ['query', 'from'])).toBe('The value of “query.from” isn’t valid.');
+  });
+});
+
 describe('plugins’ texts', () => {
   afterEach(() => {
     vi.restoreAllMocks();

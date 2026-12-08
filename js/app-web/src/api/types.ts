@@ -38,3 +38,7 @@ export type PluginOut = Library['PluginOut'];
 export type HolidayRegionIn = Library['HolidayRegionIn'];
 export type CalendarExceptionIn = Library['CalendarExceptionIn'];
 export type HolidayCountryDetail = Library['HolidayCountryDetail'];
+export type TemplateSummaryOut = Library['TemplateSummaryOut'];
+export type TemplateAppliedOut = Library['TemplateAppliedOut'];
+export type TemplateDescriptionOut = Library['TemplateDescriptionOut'];
+export type TemplateWarningOut = Library['TemplateWarningOut'];

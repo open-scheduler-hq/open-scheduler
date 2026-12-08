@@ -144,7 +144,8 @@ function present(value: unknown): 'yes' | 'no' {
 
 function prepare(code: string, params: Params, path: Path, context: Context): Record<string, unknown> {
   const { locale, timeZone } = context;
-  const parts = path.map(String);
+  // FastAPI's items start with where the value was sent: the body is what the person filled in, so it goes unsaid.
+  const parts = (path[0] === 'body' ? path.slice(1) : path).map(String);
   const values: Record<string, unknown> = {
     path: parts.join('.'),
     field: parts.at(-1) ?? '',
