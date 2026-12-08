@@ -63,6 +63,8 @@ export function Form(props: {
   codeFields?: Readonly<Record<string, string | readonly string[]>>;
   /** Every refusal shown, for a page that adds to it (a link back, a field to show). */
   onProblem?(problem: Problem): void;
+  /** A sentence after a refusal's text, by its code (`forbidden` → "You can only give … yourself."). */
+  notes?: Readonly<Record<string, string>>;
 }) {
   const { translator } = useI18n();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -96,8 +98,9 @@ export function Form(props: {
       const texts = field
         ? { fields: { [field]: translator.formatProblem(found.problem) }, summary: null }
         : placeErrors(fieldErrors(found.problem, translator), (name) => shows(form.current, name));
+      const note = props.notes?.[found.problem.code];
       setErrors(texts.fields);
-      setSummary(texts.summary);
+      setSummary(note ? [texts.summary, note].filter(Boolean).join('\n') : texts.summary);
       props.onProblem?.(found.problem);
       setRound((value) => value + 1);
     } finally {
