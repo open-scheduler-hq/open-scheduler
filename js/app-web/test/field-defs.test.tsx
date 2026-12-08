@@ -16,7 +16,7 @@ import { apiFor, renderTree, sessionOut } from './render';
 
 let sent: FieldDef[] | null = null;
 
-function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem }) {
+function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem; disabled?: boolean }) {
   const { types } = useFieldTypes();
   return (
     <Form
@@ -26,17 +26,26 @@ function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem }) {
         if (props.refuse) throw props.refuse;
       }}
     >
-      <FieldDefsEditor name="field_defs" legend="Fields" defaultValue={props.stored} types={types} />
+      <FieldDefsEditor
+        name="field_defs"
+        legend="Fields"
+        defaultValue={props.stored}
+        types={types}
+        disabled={props.disabled}
+      />
     </Form>
   );
 }
 
-function show(stored: FieldDef[] = [], options: { plugins?: unknown[]; refuse?: ApiProblem } = {}) {
+function show(stored: FieldDef[] = [], options: { plugins?: unknown[]; refuse?: ApiProblem; disabled?: boolean } = {}) {
   return renderTree(
     '/o/a/x',
     apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => json(options.plugins ?? []) }),
     <Routes>
-      <Route path="/o/:org/x" element={<Harness stored={stored} refuse={options.refuse} />} />
+      <Route
+        path="/o/:org/x"
+        element={<Harness stored={stored} refuse={options.refuse} disabled={options.disabled} />}
+      />
     </Routes>,
   );
 }
@@ -252,5 +261,17 @@ describe('FieldDefsEditor', () => {
     const result = await save();
     expect(result[0]).toBe(GONE);
     expect(result[1]).toEqual({ ...SERIAL, label: 'Serial no.' });
+  });
+});
+
+describe('a disabled editor (part H2 plan, Task 3)', () => {
+  it('turns off every control and "Add a field"', async () => {
+    show([SERIAL, ROOM], { disabled: true });
+    await screen.findByRole('group', { name: 'Field 2' });
+    const controls = [
+      ...screen.getByRole('group', { name: 'Fields' }).querySelectorAll('input, select, textarea, button'),
+    ].filter((element) => !(element instanceof HTMLInputElement && element.type === 'hidden'));
+    expect(controls.length).toBeGreaterThan(10);
+    for (const control of controls) expect((control as HTMLInputElement).disabled).toBe(true);
   });
 });

@@ -2,6 +2,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
+import { BookingTypePage, BookingTypesPage, NewBookingTypePage } from '../admin/booking-types';
 import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars';
 import { DataPage } from '../admin/data';
 import { GroupPage } from '../admin/group';
@@ -139,7 +140,9 @@ export function AppRoutes() {
               >
                 <Route index element={<WorkspaceSettingsPage />} />
                 <Route path="tree" element={<TreePage />} />
-                <Route path="booking-types" element={<WorkspaceSection label="app.workspaceAdmin.bookingTypes" />} />
+                <Route path="booking-types" element={<BookingTypesPage />} />
+                <Route path="booking-types/new" element={<NewBookingTypePage />} />
+                <Route path="booking-types/:type" element={<PerItem param="type" page={<BookingTypePage />} />} />
                 <Route path="quotas" element={<WorkspaceSection label="app.workspaceAdmin.quotas" />} />
                 <Route
                   path="blocked-periods"

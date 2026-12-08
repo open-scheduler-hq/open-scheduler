@@ -47,3 +47,6 @@ export type TemplateWarningOut = Library['TemplateWarningOut'];
 export type NodeOut = Library['NodeOut'];
 export type NodeIn = Library['NodeIn'];
 export type NodePatch = Library['NodePatch'];
+export type BookingTypeOut = Library['BookingTypeOut'];
+export type BookingTypeIn = Library['BookingTypeIn'];
+export type BookingTypePatch = Library['BookingTypePatch'];

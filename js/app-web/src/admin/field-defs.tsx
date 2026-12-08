@@ -149,7 +149,10 @@ export function FieldDefsEditor(props: {
   legend: string;
   defaultValue: readonly FieldDef[];
   types: readonly FieldTypeOption[];
+  /** Every control off (someone who may only look; part H2 plan, Task 3). */
+  disabled?: boolean;
 }) {
+  const off = props.disabled ?? false;
   const { t } = useI18n();
   const next = useRef(props.defaultValue.length);
   const [rows, setRows] = useState<Row[]>(() =>
@@ -228,6 +231,7 @@ export function FieldDefsEditor(props: {
               name={`${at}.label`}
               label={t('app.fieldDefs.label')}
               defaultValue={def?.label ?? ''}
+              disabled={off}
               onInput={(event) => {
                 if (def || keyTouched.current.has(row.id)) return;
                 const key = keys.current.get(row.id);
@@ -241,6 +245,7 @@ export function FieldDefsEditor(props: {
               defaultValue={def?.key ?? ''}
               autoComplete="off"
               spellCheck={false}
+              disabled={off}
               ref={(element: HTMLInputElement | null) => {
                 if (element) keys.current.set(row.id, element);
                 else keys.current.delete(row.id);
@@ -254,23 +259,27 @@ export function FieldDefsEditor(props: {
               // Controlled: a saved plugin type's option moves under its plugin when the plugins are read, and an
               // uncontrolled select would fall back to its first choice.
               value={row.type}
+              disabled={off}
               onChange={(event) => update(row.id, { type: event.currentTarget.value, edited: true })}
             />
             <CheckboxField
               name={`${at}.required`}
               label={t('app.fieldDefs.required')}
               defaultChecked={def?.required ?? false}
+              disabled={off}
             />
             <CheckboxField
               name={`${at}.private`}
               label={t('app.fieldDefs.private')}
               hint={t('app.fieldDefs.privateHint')}
               defaultChecked={def?.private ?? false}
+              disabled={off}
             />
             <Field
               name={`${at}.description`}
               label={t('app.fieldDefs.description')}
               defaultValue={def?.description ?? ''}
+              disabled={off}
             />
             <div hidden={row.type !== 'select'}>
               <TextAreaField
@@ -279,6 +288,7 @@ export function FieldDefsEditor(props: {
                 hint={t('app.fieldDefs.optionsHint')}
                 rows={4}
                 defaultValue={optionsText(def?.options)}
+                disabled={off}
               />
             </div>
             <div hidden={isCore(row.type)}>
@@ -288,6 +298,7 @@ export function FieldDefsEditor(props: {
                 rows={3}
                 spellCheck={false}
                 defaultValue={def?.settings ? JSON.stringify(def.settings, null, 2) : ''}
+                disabled={off}
               />
             </div>
             <div className="field-def-actions">
@@ -298,7 +309,7 @@ export function FieldDefsEditor(props: {
                   if (element) buttons.current.set(`${row.id}.up`, element);
                   else buttons.current.delete(`${row.id}.up`);
                 }}
-                disabled={index === 0}
+                disabled={off || index === 0}
                 onClick={() => move(index, -1)}
               >
                 {t('app.fieldDefs.up')}
@@ -310,7 +321,7 @@ export function FieldDefsEditor(props: {
                   if (element) buttons.current.set(`${row.id}.down`, element);
                   else buttons.current.delete(`${row.id}.down`);
                 }}
-                disabled={index === rows.length - 1}
+                disabled={off || index === rows.length - 1}
                 onClick={() => move(index, 1)}
               >
                 {t('app.fieldDefs.down')}
@@ -322,6 +333,7 @@ export function FieldDefsEditor(props: {
                   if (element) buttons.current.set(`${row.id}.remove`, element);
                   else buttons.current.delete(`${row.id}.remove`);
                 }}
+                disabled={off}
                 onClick={() => remove(index)}
               >
                 {t('app.fieldDefs.remove')}
@@ -330,7 +342,7 @@ export function FieldDefsEditor(props: {
           </fieldset>
         );
       })}
-      <button type="button" className="button" ref={addButton} onClick={add}>
+      <button type="button" className="button" ref={addButton} disabled={off} onClick={add}>
         {t('app.fieldDefs.add')}
       </button>
     </FieldGroup>

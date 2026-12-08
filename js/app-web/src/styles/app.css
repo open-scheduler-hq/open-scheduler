@@ -1368,3 +1368,23 @@ a {
   color: var(--os-app-muted);
   font-size: 0.875rem;
 }
+
+/* A booking type's color beside its name (part H2 plan, decision 5). */
+.type-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 0.25rem;
+}
+
+.choice-hint {
+  display: block;
+}

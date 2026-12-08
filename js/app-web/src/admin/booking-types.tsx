@@ -1,0 +1,519 @@
+/**
+ * A workspace's booking types (`…/workspaces/<id>/booking-types`; part H2 plan, decision 5): the list with each
+ * type's color, whether it needs approval, what it blocks and whether it's private, deleted from its row (a type
+ * bookings still use is kept, and its row says why); a new one (`…/new`) and one's own page (`…/<type>`) share a
+ * form: name, color, description, approval, capacity use, what it blocks (with what each choice means), conflicts,
+ * granularity, privacy, the custom fields and the rules. A new type starts with the schema's defaults; saving one
+ * sends only what changed and takes the server's answer as the new start. Without `admin` in the workspace's
+ * actions everything is off.
+ */
+import type { ApiClient, FieldDef } from '@open-scheduler/core';
+import { type ReactNode, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { problemOf, unwrap } from '../api/problems';
+import type { BookingTypeIn, BookingTypeOut, BookingTypePatch } from '../api/types';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { ConfirmButton } from '../ui/confirm-button';
+import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Form } from '../ui/form';
+import { Loaded } from '../ui/loaded';
+import { Page } from '../ui/page';
+import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
+import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { everyPage, PAGE } from './names';
+import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
+
+const BLOCKS = ['everywhere', 'shared', 'workspace'] as const;
+const GRANULARITIES = ['any', 'minute', 'half_day', 'day'] as const;
+export const FORBIDDEN_PRIVATE = 'app.bookingTypes.forbidden';
+
+type Blocks = (typeof BLOCKS)[number];
+type Granularity = (typeof GRANULARITIES)[number];
+
+function textOf(data: FormData, name: string): string {
+  return String(data.get(name) ?? '').trim();
+}
+
+/** The form's values as `BookingTypeIn` holds them (without the workspace). */
+interface Values {
+  name: string;
+  color: string;
+  description: string | null;
+  approval: 'none' | 'required';
+  default_amount: number | null;
+  blocks: Blocks;
+  on_conflict: 'reject' | 'warn';
+  granularity: Granularity;
+  minute_step: number;
+  privacy: 'public' | 'private';
+  private_label: string;
+  field_defs: FieldDef[];
+}
+
+function valuesOf(data: FormData, stored: BookingTypeOut | null): Values {
+  const amount = textOf(data, 'default_amount');
+  const one = <T extends string>(name: string, choices: readonly T[], fallback: T): T => {
+    const value = textOf(data, name);
+    return (choices as readonly string[]).includes(value) ? (value as T) : fallback;
+  };
+  return {
+    name: textOf(data, 'name'),
+    color: textOf(data, 'color').toLowerCase() || '#3b82f6',
+    description: textOf(data, 'description') || null,
+    approval: data.get('approval') ? 'required' : 'none',
+    default_amount: amount === '' ? null : Number(amount),
+    blocks: one('blocks', BLOCKS, 'shared'),
+    on_conflict: one('on_conflict', ['reject', 'warn'] as const, 'reject'),
+    granularity: one('granularity', GRANULARITIES, 'any'),
+    minute_step: Number(textOf(data, 'minute_step') || '1'),
+    privacy: one('privacy', ['public', 'private'] as const, 'public'),
+    private_label: textOf(data, 'private_label'),
+    field_defs: fieldDefsOf(data, 'field_defs', stored?.field_defs ?? []),
+  };
+}
+
+/**
+ * The `BookingTypeIn` of a new type (`stored` null), or the `BookingTypePatch` of what changed against `stored`: the
+ * color compared without its case, `minute_step` only with whole minutes, `private_label` only when private, the
+ * field definitions as `fieldDefsOf` reads them; unchanged keys are left out.
+ */
+export function bookingTypeBody(
+  data: FormData,
+  stored: BookingTypeOut | null,
+  workspaceId: string,
+): BookingTypeIn | BookingTypePatch {
+  const values = valuesOf(data, stored);
+  if (!stored) {
+    const { minute_step, private_label, ...rest } = values;
+    return {
+      workspace_id: workspaceId,
+      ...rest,
+      ...(values.granularity === 'minute' ? { minute_step } : {}),
+      ...(values.privacy === 'private' ? { private_label } : {}),
+    };
+  }
+  const changes: BookingTypePatch = {};
+  if (values.name !== stored.name) changes.name = values.name;
+  if (values.color !== stored.color.toLowerCase()) changes.color = values.color;
+  if (values.description !== stored.description) changes.description = values.description;
+  if (values.approval !== stored.approval) changes.approval = values.approval;
+  if (values.default_amount !== stored.default_amount) changes.default_amount = values.default_amount;
+  if (values.blocks !== stored.blocks) changes.blocks = values.blocks;
+  if (values.on_conflict !== stored.on_conflict) changes.on_conflict = values.on_conflict;
+  if (values.granularity !== stored.granularity) changes.granularity = values.granularity;
+  if (values.granularity === 'minute' && values.minute_step !== stored.minute_step) {
+    changes.minute_step = values.minute_step;
+  }
+  if (values.privacy !== stored.privacy) changes.privacy = values.privacy;
+  if (values.privacy === 'private' && values.private_label !== stored.private_label) {
+    changes.private_label = values.private_label;
+  }
+  if (!sameFieldDefs(values.field_defs, stored.field_defs)) changes.field_defs = values.field_defs;
+  return changes;
+}
+
+/** Radios under a legend, each with what it means beneath its name. */
+function Choices<T extends string>(props: {
+  name: string;
+  legend: string;
+  choices: readonly { value: T; label: string; hint?: string }[];
+  value: T;
+  disabled: boolean;
+  onChange?(value: T): void;
+}) {
+  return (
+    <FieldGroup name={props.name} legend={props.legend}>
+      <div className="choices">
+        {props.choices.map((choice) => (
+          <label key={choice.value} className="choice">
+            <input
+              type="radio"
+              name={props.name}
+              value={choice.value}
+              defaultChecked={choice.value === props.value}
+              disabled={props.disabled}
+              onChange={() => props.onChange?.(choice.value)}
+            />{' '}
+            <span>
+              {choice.label}
+              {choice.hint && <span className="field-hint choice-hint">{choice.hint}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </FieldGroup>
+  );
+}
+
+function TypeFields(props: { type: BookingTypeOut | null; disabled: boolean; rules?: ReactNode }) {
+  const { t } = useI18n();
+  const fieldTypes = useFieldTypes();
+  const { type, disabled } = props;
+  const [granularity, setGranularity] = useState<string>(type?.granularity ?? 'any');
+  const [privacy, setPrivacy] = useState<string>(type?.privacy ?? 'public');
+  return (
+    <>
+      <Field
+        name="name"
+        label={t('app.bookingTypes.name')}
+        required
+        autoComplete="off"
+        defaultValue={type?.name}
+        disabled={disabled}
+      />
+      <Field
+        name="color"
+        label={t('app.bookingTypes.color')}
+        type="color"
+        defaultValue={(type?.color ?? '#3b82f6').toLowerCase()}
+        disabled={disabled}
+      />
+      <TextAreaField
+        name="description"
+        label={t('app.bookingTypes.description')}
+        rows={2}
+        defaultValue={type?.description ?? ''}
+        disabled={disabled}
+      />
+      <CheckboxField
+        name="approval"
+        label={t('app.bookingTypes.approval')}
+        hint={t('app.bookingTypes.approvalHint')}
+        defaultChecked={type?.approval === 'required'}
+        disabled={disabled}
+      />
+      <Field
+        name="default_amount"
+        label={t('app.bookingTypes.amount')}
+        hint={t('app.bookingTypes.amountHint')}
+        type="number"
+        min="0"
+        step="any"
+        defaultValue={type?.default_amount ?? ''}
+        disabled={disabled}
+      />
+      <Choices
+        name="blocks"
+        legend={t('app.bookingTypes.blocks')}
+        choices={BLOCKS.map((value) => ({
+          value,
+          label: t(`app.bookingTypes.blocks.${value}`),
+          hint: t(`app.bookingTypes.blocksHint.${value}`),
+        }))}
+        value={type?.blocks ?? 'shared'}
+        disabled={disabled}
+      />
+      <Choices
+        name="on_conflict"
+        legend={t('app.bookingTypes.onConflict')}
+        choices={(['reject', 'warn'] as const).map((value) => ({
+          value,
+          label: t(`app.bookingTypes.conflict.${value}`),
+        }))}
+        value={type?.on_conflict ?? 'reject'}
+        disabled={disabled}
+      />
+      <SelectField
+        name="granularity"
+        label={t('app.bookingTypes.granularity')}
+        options={GRANULARITIES.map((value) => ({ value, label: t(`app.bookingTypes.granularity.${value}`) }))}
+        value={granularity}
+        onChange={(event) => setGranularity(event.currentTarget.value)}
+        disabled={disabled}
+      />
+      <div hidden={granularity !== 'minute'}>
+        <Field
+          name="minute_step"
+          label={t('app.bookingTypes.minuteStep')}
+          hint={t('app.bookingTypes.minuteStepHint')}
+          type="number"
+          min="1"
+          max="1440"
+          step="1"
+          defaultValue={type?.minute_step ?? 1}
+          disabled={disabled}
+        />
+      </div>
+      <Choices
+        name="privacy"
+        legend={t('app.bookingTypes.privacy')}
+        choices={(['public', 'private'] as const).map((value) => ({
+          value,
+          label: t(`app.bookingTypes.privacy.${value}`),
+        }))}
+        value={type?.privacy ?? 'public'}
+        disabled={disabled}
+        onChange={setPrivacy}
+      />
+      <div hidden={privacy !== 'private'}>
+        <Field
+          name="private_label"
+          label={t('app.bookingTypes.privateLabel')}
+          hint={t('app.bookingTypes.privateLabelHint')}
+          autoComplete="off"
+          defaultValue={type?.private_label ?? ''}
+          disabled={disabled}
+        />
+      </div>
+      <FieldDefsEditor
+        name="field_defs"
+        legend={t('app.bookingTypes.fields')}
+        defaultValue={type?.field_defs ?? []}
+        types={fieldTypes.types}
+        disabled={disabled}
+      />
+      {props.rules ?? (
+        <FieldGroup name="rules" legend={t('app.bookingTypes.rules')}>
+          <p className="field-hint">{t('app.bookingTypes.ruleCount', { count: type?.rules.length ?? 0 })}</p>
+        </FieldGroup>
+      )}
+    </>
+  );
+}
+
+/** Every page of the workspace's booking types. */
+export async function readBookingTypes(
+  library: ApiClient,
+  signal: AbortSignal,
+  workspaceId: string,
+): Promise<{ items: BookingTypeOut[]; cut: boolean }> {
+  return everyPage((cursor) =>
+    unwrap(
+      library.GET('/v1/booking-types', {
+        params: { query: { workspace_id: workspaceId, limit: PAGE, ...(cursor ? { cursor } : {}) } },
+        signal,
+      }),
+    ),
+  );
+}
+
+export function BookingTypesPage() {
+  const { t, translator } = useI18n();
+  const { library } = useClients();
+  const { workspace, admin, base } = useWorkspaceAdmin();
+  const read = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const listArea = useRef<HTMLDivElement>(null);
+  const later = useFocusLater();
+  const yesNo = (value: boolean) => t(value ? 'app.yes' : 'app.no');
+
+  const remove = async (type: BookingTypeOut) => {
+    setRefusal(null);
+    setNote(null);
+    const moveOn = focusAfterRow(rowIn(listArea.current, type.id), statusLine.current);
+    try {
+      await unwrap(
+        library.DELETE('/v1/booking-types/{booking_type_id}', { params: { path: { booking_type_id: type.id } } }),
+      );
+    } catch (error) {
+      const found = problemOf(error);
+      if (found.handled) return;
+      if (found.problem.status !== 404) {
+        const text = translator.formatProblem(found.problem);
+        setRefusal({
+          id: type.id,
+          text: found.problem.code === 'forbidden' ? `${text} ${t(FORBIDDEN_PRIVATE)}` : text,
+        });
+        return;
+      }
+    }
+    setRemoved((before) => new Set([...before, type.id]));
+    setNote(t('app.bookingTypes.deleted'));
+    later(moveOn);
+  };
+
+  return (
+    <WorkspaceSection label="app.workspaceAdmin.bookingTypes">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
+        {note}
+      </p>
+      {admin ? (
+        <div className="admin-toolbar">
+          <Link className="button primary" to={`${base}/booking-types/new`}>
+            {t('app.bookingTypes.new')}
+          </Link>
+        </div>
+      ) : (
+        <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>
+      )}
+      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+        {read.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
+        <div ref={listArea}>
+          <AdminList<BookingTypeOut>
+            caption={t('app.workspaceAdmin.bookingTypes')}
+            empty={t('app.bookingTypes.none')}
+            rows={(read.data?.items ?? []).filter((type) => !removed.has(type.id))}
+            rowKey={(type) => type.id}
+            columns={[
+              {
+                key: 'name',
+                label: t('app.bookingTypes.name'),
+                cell: (type) => (
+                  <span className="type-name">
+                    <span className="swatch" aria-hidden="true" style={{ backgroundColor: type.color }} />
+                    <Link to={`${base}/booking-types/${type.id}`}>{type.name}</Link>
+                  </span>
+                ),
+              },
+              {
+                key: 'approval',
+                label: t('app.bookingTypes.approval'),
+                cell: (type) => yesNo(type.approval === 'required'),
+              },
+              {
+                key: 'blocks',
+                label: t('app.bookingTypes.blocks'),
+                cell: (type) => t(`app.bookingTypes.blocks.${type.blocks}`),
+              },
+              {
+                key: 'private',
+                label: t('app.bookingTypes.private'),
+                cell: (type) => yesNo(type.privacy === 'private'),
+              },
+            ]}
+            actions={(type) => (
+              <>
+                <ConfirmButton
+                  label={t('app.delete')}
+                  confirm={t('app.bookingTypes.deleteConfirm')}
+                  disabled={!admin}
+                  onConfirm={() => void remove(type)}
+                />
+                {refusal?.id === type.id && (
+                  <p className="field-error" role="alert">
+                    {refusal.text}
+                  </p>
+                )}
+              </>
+            )}
+          />
+        </div>
+      </Loaded>
+    </WorkspaceSection>
+  );
+}
+
+export function NewBookingTypePage() {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const { workspace, admin, base } = useWorkspaceAdmin();
+  const navigate = useNavigate();
+
+  const create = async (data: FormData) => {
+    const type = await unwrap(
+      library.POST('/v1/booking-types', { body: bookingTypeBody(data, null, workspace.id) as BookingTypeIn }),
+    );
+    navigate(`${base}/booking-types/${type.id}`);
+  };
+
+  return (
+    <WorkspaceSection label="app.bookingTypes.new">
+      <p>
+        <Link to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</Link>
+      </p>
+      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      <Form
+        onSubmit={create}
+        submit={t('app.bookingTypes.create')}
+        disabled={!admin}
+        notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
+      >
+        <TypeFields type={null} disabled={!admin} />
+      </Form>
+    </WorkspaceSection>
+  );
+}
+
+export function BookingTypePage() {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const { workspace, admin, base } = useWorkspaceAdmin();
+  const { type: id = '' } = useParams();
+  const read = useApi(
+    (signal) =>
+      unwrap(library.GET('/v1/booking-types/{booking_type_id}', { params: { path: { booking_type_id: id } }, signal })),
+    [library, id],
+  );
+  const [saved, setSaved] = useState<BookingTypeOut | null>(null);
+  const [gone, setGone] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
+  const type = saved?.id === id ? saved : read.data;
+  const all = (
+    <p>
+      <Link to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</Link>
+    </p>
+  );
+
+  if (gone || read.problem?.status === 404 || (type && type.workspace_id !== workspace.id)) {
+    return (
+      <WorkspaceSection label="app.workspaceAdmin.bookingTypes">
+        <p>{t('app.bookingTypes.gone')}</p>
+        {all}
+      </WorkspaceSection>
+    );
+  }
+
+  const save = async (data: FormData) => {
+    if (!type) return;
+    setNote(null);
+    const changes = bookingTypeBody(data, type, workspace.id) as BookingTypePatch;
+    if (Object.keys(changes).length === 0) {
+      setNote(t('app.admin.unchanged'));
+      return;
+    }
+    try {
+      setSaved(
+        await unwrap(
+          library.PATCH('/v1/booking-types/{booking_type_id}', {
+            params: { path: { booking_type_id: type.id } },
+            body: changes,
+          }),
+        ),
+      );
+    } catch (error) {
+      if (problemOf(error).problem.status === 404) {
+        setGone(true);
+        return;
+      }
+      throw error;
+    }
+    setNote(t('app.admin.saved'));
+    later(() => statusLine.current?.focus());
+  };
+
+  return (
+    <Page
+      title={type?.name ?? t('app.workspaceAdmin.bookingTypes')}
+      documentTitle={t('app.workspaceAdmin.tab', {
+        section: type?.name ?? t('app.workspaceAdmin.bookingTypes'),
+        workspace: workspace.name,
+      })}
+    >
+      {all}
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
+        {note}
+      </p>
+      {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
+      <Loaded loading={read.loading && !type} problem={read.problem} reload={read.reload}>
+        {type && (
+          <Form
+            key={type.updated_at + JSON.stringify(type)}
+            onSubmit={save}
+            submit={t('app.save')}
+            disabled={!admin}
+            notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
+          >
+            <TypeFields type={type} disabled={!admin} />
+          </Form>
+        )}
+      </Loaded>
+    </Page>
+  );
+}

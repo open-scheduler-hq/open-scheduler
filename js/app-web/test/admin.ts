@@ -241,3 +241,28 @@ export function resourceOut(
 export function page<T>(items: readonly T[]) {
   return json({ items, next_cursor: null });
 }
+
+/** A booking type of workspace `w-lab`, with the schema's defaults (part H2). */
+export function bookingTypeOut(
+  overrides: Partial<Schemas['BookingTypeOut']> & { id: string; name: string },
+): Schemas['BookingTypeOut'] {
+  return {
+    workspace_id: 'w-lab',
+    color: '#3b82f6',
+    field_defs: [],
+    blocks: 'shared',
+    default_amount: null,
+    on_conflict: 'reject',
+    granularity: 'any',
+    minute_step: 1,
+    rules: [],
+    approval: 'none',
+    privacy: 'public',
+    private_label: '',
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+    ...overrides,
+  };
+}
