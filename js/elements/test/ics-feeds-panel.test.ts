@@ -195,6 +195,81 @@ describe('the calendar feeds panel', () => {
     );
   });
 
+  it('separates what a feed shows in its text, so it reads apart without styles (review I6)', async () => {
+    const { element } = mounted(server());
+    await vi.waitFor(() => expect(rows(element)).toHaveLength(2));
+    const meta = rows(element)[0]?.querySelector('.os-ics-feed-meta');
+    expect(meta?.textContent).toBe(
+      'Lab, Office · Only my bookings · Busy or free only · Last fetched Dec 7, 2026, 10:00 AM',
+    );
+  });
+
+  it('names a feed of every workspace the person may see as that, with no empty part', async () => {
+    const { element } = mounted((request) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/feeds'))
+        return json({ items: [feed({ workspace_ids: [], last_fetched_at: null })], next_cursor: null });
+      return json({ items: [], next_cursor: null });
+    });
+    await vi.waitFor(() => expect(rows(element)).toHaveLength(1));
+    expect(rows(element)[0]?.querySelector('.os-ics-feed-meta')?.textContent).toBe(
+      'Every workspace you can see · Only my bookings · Busy or free only · Not fetched yet',
+    );
+  });
+
+  describe('keeps the keyboard in its place (review I6)', () => {
+    const rotating = () =>
+      server((request) => {
+        if (request.method === 'POST' && request.url === `${FEEDS}/f1/rotate`)
+          return from(`${FEEDS}/f1/rotate`, json(feed({ url: `${API_BASE}${PATH}`, path: PATH })));
+        if (request.method === 'DELETE') return new Response(null, { status: 204 });
+        return json({ status: 404, title: '', code: 'not_found', detail: 'gone', params: {} }, 404);
+      });
+
+    it('asks with the confirming button focused, and goes back to its button on Cancel', async () => {
+      const view = mounted(rotating());
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(2));
+      const lab = rows(view.element)[0] as HTMLElement;
+      button(lab, 'New address').click();
+      expect(document.activeElement).toBe(button(lab, 'Make a new address'));
+      button(lab, 'Cancel').click();
+      expect(document.activeElement).toBe(button(lab, 'New address'));
+    });
+
+    it('focuses the new address once made', async () => {
+      const view = mounted(rotating());
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(2));
+      const lab = rows(view.element)[0] as HTMLElement;
+      button(lab, 'New address').click();
+      button(lab, 'Make a new address').click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(lab.querySelector('input')));
+    });
+
+    it('goes back to its button when the server refuses', async () => {
+      const view = mounted(rotating());
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(2));
+      const me = rows(view.element)[1] as HTMLElement;
+      button(me, 'New address').click();
+      button(me, 'Make a new address').click();
+      await vi.waitFor(() => expect(me.querySelector('[role="alert"]')?.textContent).not.toBe(''));
+      expect(document.activeElement).toBe(button(me, 'New address'));
+    });
+
+    it('moves to the next row once a row is deleted, and to the status after the last', async () => {
+      const view = mounted(rotating());
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(2));
+      const [lab, me] = rows(view.element) as [HTMLElement, HTMLElement];
+      button(lab, 'Delete').click();
+      button(lab, 'Delete the feed').click();
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(1));
+      expect(document.activeElement).toBe(button(me, 'New address'));
+      button(me, 'Delete').click();
+      button(me, 'Delete the feed').click();
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(0));
+      expect(document.activeElement).toBe(view.element.querySelector('[role="status"]'));
+    });
+  });
+
   it('says how feeds are made when there are none', async () => {
     const view = mounted((request) =>
       new URL(request.url).pathname.endsWith('/feeds')

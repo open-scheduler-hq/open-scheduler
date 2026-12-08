@@ -75,6 +75,30 @@ describe('the profile', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
   });
 
+  it("keeps a stored language and time zone it doesn't list, and offers them (review M3)", async () => {
+    vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['Europe/Berlin']);
+    const seen: FakeRequest[] = [];
+    renderApp(
+      '/settings/profile',
+      api(
+        {
+          'PATCH /api/app/v1/me': (request) => {
+            seen.push(request);
+            return json(me({ display_name: 'Alicia', locale: 'fr', time_zone: 'UTC' }));
+          },
+        },
+        { locale: 'fr', time_zone: 'UTC' },
+      ),
+    );
+    const name = await screen.findByLabelText('Name');
+    expect((screen.getByLabelText('Language') as HTMLSelectElement).value).toBe('fr');
+    expect((screen.getByLabelText('Time zone') as HTMLSelectElement).value).toBe('UTC');
+    fireEvent.change(name, { target: { value: 'Alicia' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toEqual({ display_name: 'Alicia' });
+  });
+
   it('changes the email through a confirmation', async () => {
     const seen: FakeRequest[] = [];
     renderApp('/settings/profile', api({ 'PATCH /api/app/v1/me': onceRefused(() => json(me()), seen) }));

@@ -9,6 +9,7 @@
       "@open-scheduler/core": ["../core/src/index.ts"],
       "@open-scheduler/elements": ["../elements/src/index.ts"],
       "@open-scheduler/elements/calendar": ["../elements/src/calendar/index.ts"],
+      "@open-scheduler/elements/plugins": ["../elements/src/plugins.ts"],
       "@open-scheduler/react": ["../react/src/index.ts"],
       "@open-scheduler/react/calendar": ["../react/src/calendar.ts"]
     }

@@ -144,6 +144,7 @@
   "ui.ics.feeds_title": "Calendar feeds",
   "ui.ics.feeds_none": "No calendar feeds yet. Make one with “Subscribe” in a workspace’s toolbar.",
   "ui.ics.feeds_all": "Everyone’s bookings",
+  "ui.ics.feeds_every_workspace": "Every workspace you can see",
   "ui.ics.feeds_details": "With details",
   "ui.ics.feeds_busy": "Busy or free only",
   "ui.ics.feeds_fetched": "Last fetched {when}",

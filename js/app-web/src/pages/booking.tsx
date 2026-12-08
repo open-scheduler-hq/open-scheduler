@@ -1,9 +1,9 @@
 /**
  * A booking's page (`/o/:org/bookings/:id`, part F plan, decision 11): the booking, its history, a link to its
- * workspace at its date, and approve, decline and cancel by its status (the server decides; a refusal shows). A
- * private booking answers 403: the page says the person can't see it.
+ * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (review I5;
+ * the server still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it.
  */
-import type { ApiClient, Booking, User } from '@open-scheduler/core';
+import type { ApiClient, Booking, BookingAction, User } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -23,19 +23,17 @@ export const HISTORY_PAGE = 200;
 const NEIGHBOURS = 1000;
 
 /**
- * The people of a booking's workspace around its time, for their names: the library names people only on a list
- * (`include=users`). Nothing when that read is refused.
+ * The people of a series, for their names: the library names people only on a list (`include=users`). Nothing when
+ * that read is refused.
  */
 export async function peopleAround(
   library: ApiClient,
-  item: { workspace_id: string; start: string; end: string },
+  item: { workspace_id: string },
   signal: AbortSignal,
-  series?: string,
+  series: string,
 ): Promise<User[]> {
   try {
-    const query = series
-      ? { workspace_id: item.workspace_id, series_id: series, include: 'users', limit: 1 }
-      : { workspace_id: item.workspace_id, from: item.start, to: item.end, include: 'users', limit: NEIGHBOURS };
+    const query = { workspace_id: item.workspace_id, series_id: series, include: 'users', limit: 1 };
     const page = await unwrap(library.GET('/v1/bookings', { params: { query }, signal }));
     return page.users ?? [];
   } catch {
@@ -43,11 +41,35 @@ export async function peopleAround(
   }
 }
 
+/**
+ * The list around a booking (its workspace, its time): the people's names, and what the person may do with the
+ * booking; null when that's unknown (the read refused, or the booking past the page).
+ */
+async function around(
+  library: ApiClient,
+  booking: Booking,
+  signal: AbortSignal,
+): Promise<{ users: User[]; allowed: readonly BookingAction[] | null }> {
+  try {
+    const query = {
+      workspace_id: booking.workspace_id,
+      from: booking.start,
+      to: booking.end,
+      include: 'allowed,users',
+      limit: NEIGHBOURS,
+    };
+    const page = await unwrap(library.GET('/v1/bookings', { params: { query }, signal }));
+    return { users: page.users ?? [], allowed: page.allowed?.[booking.id] ?? null };
+  } catch {
+    return { users: [], allowed: null };
+  }
+}
+
 async function readBooking(library: ApiClient, id: string, signal: AbortSignal) {
   const booking = await unwrap(
     library.GET('/v1/bookings/{booking_id}', { params: { path: { booking_id: id } }, signal }),
   );
-  const [history, users] = await Promise.all([
+  const [history, { users, allowed }] = await Promise.all([
     readAll((cursor) =>
       unwrap(
         library.GET('/v1/bookings/{booking_id}/history', {
@@ -56,10 +78,10 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
         }),
       ),
     ),
-    peopleAround(library, booking, signal),
+    around(library, booking, signal),
   ]);
   const names = await readNames(library, { workspaces: [booking.workspace_id], users }, signal);
-  return { booking, history, names };
+  return { booking, history, names, allowed };
 }
 
 export function BookingPage() {
@@ -98,8 +120,11 @@ export function BookingPage() {
             </p>
             <Described item={booking} names={data.names} organization={org} />
             <DecisionActions
-              canDecide={booking.status === 'requested'}
-              canCancel={booking.status === 'requested' || booking.status === 'confirmed'}
+              canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
+              canCancel={
+                (booking.status === 'requested' || booking.status === 'confirmed') &&
+                (data.allowed === null || data.allowed.includes('cancel'))
+              }
               decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
               onDecided={(_, result) => {
                 setNote(null);

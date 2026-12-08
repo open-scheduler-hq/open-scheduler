@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test';
 import { invite, PEOPLE, readSeed, seedWorkspace, signedIn } from './api';
-import { expect, test, watch } from './fixtures';
+import { expect, problems, test, watch } from './fixtures';
 import { navigation, signIn } from './session';
 import { textsOf } from './texts';
 
@@ -81,6 +81,24 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
   await expect((await navigation(second, t)).getByRole('combobox', { name: t('app.shell.organization') })).toHaveValue(
     beta,
   );
+
+  // The first tab's account page, reached inside it, still reads the first tab's organization (review I2): the server's
+  // current one is the second tab's now.
+  const sent: { path: string; organization: string | undefined }[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/v1/')) sent.push({ path, organization: request.headers()[ORGANIZATION_HEADER] });
+  });
+  const menus = await navigation(page, t);
+  await menus.getByRole('button', { name: 'Alice', exact: true }).click();
+  await menus.getByRole('link', { name: t('app.shell.account') }).click();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await menus.getByRole('button', { name: t('app.shell.workspaces') }).click();
+  await expect(menus.getByRole('link', { name: inAcme.workspace.name, exact: true })).toBeVisible();
+  await expect(menus.getByRole('link', { name: inBeta.workspace.name, exact: true })).toHaveCount(0);
+  expect(sent.map((request) => request.path)).toContain('/api/v1/workspaces');
+  expect(sent.filter((request) => request.organization !== acme)).toEqual([]);
+  expect(problems(second)).toEqual([]);
   await second.close();
 });
 

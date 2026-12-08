@@ -8,7 +8,14 @@ import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { usePlugins } from '../plugins/load';
-import { NOTICE_SECOND_FACTOR, useClients, useSession, useSessionLoading, useSignedIn } from '../session/session';
+import {
+  accountOrganization,
+  NOTICE_SECOND_FACTOR,
+  useClients,
+  useSession,
+  useSessionLoading,
+  useSignedIn,
+} from '../session/session';
 import { Header } from '../shell/header';
 import { safeNext, signInPath } from './next';
 
@@ -39,9 +46,7 @@ export function SignedOutOnly() {
 /** `/`: the session's current organization, else the first, else the welcome page. */
 export function Home() {
   const { session } = useSignedIn();
-  const ids = session.organizations.map((organization) => organization.id);
-  const current = session.current_organization;
-  const target = current && ids.includes(current) ? current : ids[0];
+  const target = accountOrganization(session);
   return <Navigate to={target ? `/o/${encodeURIComponent(target)}` : '/welcome'} replace />;
 }
 
@@ -84,9 +89,7 @@ export function AccountLayout() {
   const { session } = useSignedIn();
   const { state } = useLocation();
   const notice = (state as { notice?: unknown } | null)?.notice;
-  const ids = session.organizations.map((organization) => organization.id);
-  const current = session.current_organization;
-  const organization = current && ids.includes(current) ? current : (ids[0] ?? null);
+  const organization = accountOrganization(session);
   return (
     <>
       <Header organization={organization} />

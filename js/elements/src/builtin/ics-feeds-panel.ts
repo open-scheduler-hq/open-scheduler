@@ -89,6 +89,7 @@ class FeedsPanel {
   ) {
     this.#status.setAttribute('role', 'status');
     this.#status.className = 'os-ics-feeds-status';
+    this.#status.tabIndex = -1; // where the keyboard goes once the last feed is deleted
     this.#list.className = 'os-ics-feeds';
     this.#body.textContent = this.#t('ui.form.loading');
     element.replaceChildren(this.#status, this.#body, this.#list);
@@ -139,17 +140,20 @@ class FeedsPanel {
     const meta = node('p');
     meta.className = 'os-ics-feed-meta';
     const parts = [
-      feed.workspace_ids.map((id) => names.get(id) ?? id).join(', '),
+      feed.workspace_ids.length > 0
+        ? feed.workspace_ids.map((id) => names.get(id) ?? id).join(', ')
+        : this.#t('ui.ics.feeds_every_workspace'), // none named: every workspace the owner may view, at each fetch
       this.#t(feed.mine ? 'ui.ics.mine' : 'ui.ics.feeds_all'),
       this.#t(feed.details ? 'ui.ics.feeds_details' : 'ui.ics.feeds_busy'),
       feed.last_fetched_at
         ? this.#t('ui.ics.feeds_fetched', { when: this.#when(feed.last_fetched_at) })
         : this.#t('ui.ics.feeds_never'),
     ];
-    for (const part of parts) {
-      const span = node('span', part);
-      meta.append(span);
-    }
+    // Apart in the text itself (review I6): a host that styles nothing still reads them as separate facts.
+    parts.forEach((part, index) => {
+      if (index > 0) meta.append(' · ');
+      meta.append(node('span', part));
+    });
     const actions = node('div');
     actions.className = 'os-ics-feed-actions';
     const alert = node('p');
@@ -159,34 +163,45 @@ class FeedsPanel {
     shown.className = 'os-ics-feed-address';
     row.append(title, meta, actions, alert, shown);
 
-    const buttons = () => {
-      actions.replaceChildren(
-        this.#button(this.#t('ui.ics.rotate'), () =>
-          ask(this.#t('ui.ics.rotate_ask'), this.#t('ui.ics.rotate_confirm'), () => this.#rotate(feed, shown, alert)),
-        ),
-        this.#button(this.#t('ui.ics.delete'), () =>
-          ask(this.#t('ui.ics.delete_ask'), this.#t('ui.ics.delete_confirm'), () => this.#delete(feed, row, alert)),
+    // The keyboard stays in its place (review I6): asking focuses the confirming button; Cancel or a refusal goes back
+    // to the button that asked; a new address takes the focus, and a deleted row hands it on.
+    type Which = 'rotate' | 'delete';
+    const buttons = (focus?: Which) => {
+      const rotate = this.#button(this.#t('ui.ics.rotate'), () =>
+        ask('rotate', this.#t('ui.ics.rotate_ask'), this.#t('ui.ics.rotate_confirm'), () =>
+          this.#rotate(feed, shown, alert),
         ),
       );
+      const remove = this.#button(this.#t('ui.ics.delete'), () =>
+        ask('delete', this.#t('ui.ics.delete_ask'), this.#t('ui.ics.delete_confirm'), () =>
+          this.#delete(feed, row, alert),
+        ),
+      );
+      actions.replaceChildren(rotate, remove);
+      if (focus === 'rotate') rotate.focus();
+      if (focus === 'delete') remove.focus();
     };
-    const ask = (question: string, yes: string, act: () => Promise<boolean>) => {
+    const ask = (which: Which, question: string, yes: string, act: () => Promise<HTMLElement | null>) => {
       alert.textContent = '';
       const text = node('span', question);
+      const confirm = this.#button(yes, async () => {
+        const next = await act();
+        if (row.isConnected) buttons(next === null ? which : undefined);
+        next?.focus();
+      });
       actions.replaceChildren(
         text,
-        this.#button(yes, async () => {
-          if (await act()) return;
-          buttons();
-        }),
-        this.#button(this.#t('ui.cancel'), buttons),
+        confirm,
+        this.#button(this.#t('ui.cancel'), () => buttons(which)),
       );
+      confirm.focus();
     };
     buttons();
     return row;
   }
 
-  /** Whether the row is gone. */
-  async #delete(feed: Feed, row: HTMLElement, alert: HTMLElement): Promise<boolean> {
+  /** Where the keyboard goes once the row is gone (the next row, else the previous, else the status); null: refused. */
+  async #delete(feed: Feed, row: HTMLElement, alert: HTMLElement): Promise<HTMLElement | null> {
     try {
       await read(() =>
         this.#client.DELETE(`${FEEDS}/{feed_id}`, { params: { path: { feed_id: feed.id } }, signal: this.signal }),
@@ -194,17 +209,18 @@ class FeedsPanel {
     } catch (error) {
       if (error instanceof Refused && !this.signal.aborted)
         alert.textContent = this.ctx.translator.formatProblem(error.problem);
-      return false;
+      return null;
     }
-    if (this.signal.aborted) return true;
+    if (this.signal.aborted) return null;
+    const neighbour = (row.nextElementSibling ?? row.previousElementSibling) as HTMLElement | null;
     row.remove();
     this.#status.textContent = this.#t('ui.ics.deleted');
     if (this.#list.childElementCount === 0) this.#body.textContent = this.#t('ui.ics.feeds_none');
-    return true;
+    return neighbour?.querySelector<HTMLElement>('.os-ics-feed-actions button') ?? this.#status;
   }
 
-  /** Makes a new address and shows it, once; the row's buttons come back. */
-  async #rotate(feed: Feed, shown: HTMLElement, alert: HTMLElement): Promise<boolean> {
+  /** Makes a new address and shows it, once; the row's buttons come back. The address field, or null: refused. */
+  async #rotate(feed: Feed, shown: HTMLElement, alert: HTMLElement): Promise<HTMLElement | null> {
     const route = `${FEEDS}/${feed.id}/rotate`;
     let address: string;
     try {
@@ -215,11 +231,11 @@ class FeedsPanel {
     } catch (error) {
       if (error instanceof Refused && !this.signal.aborted)
         alert.textContent = this.ctx.translator.formatProblem(error.problem);
-      return false;
+      return null;
     }
-    if (this.signal.aborted) return false;
+    if (this.signal.aborted) return null;
     shown.replaceChildren(...this.#address(address));
-    return false;
+    return shown.querySelector('input');
   }
 
   /** The address, read-only, with "Copy", a link for calendar apps and the note that it's shown once. */

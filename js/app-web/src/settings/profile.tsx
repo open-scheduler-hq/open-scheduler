@@ -28,6 +28,28 @@ function zones(): string[] {
   }
 }
 
+/** A language's name in itself (`fr`: "français"), else its tag. */
+function languageName(tag: string): string {
+  try {
+    return new Intl.DisplayNames([tag], { type: 'language' }).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
+/**
+ * `options` with the stored value among them (review M3): a language or zone the list lacks (one a provider's
+ * sign-up stored, or `UTC`, which browsers don't list) stays selected, and saving something else leaves it as it is.
+ */
+export function withStored(
+  options: readonly { value: string; label: string }[],
+  stored: string | null,
+  label: (value: string) => string,
+) {
+  if (!stored || options.some((option) => option.value === stored)) return [...options];
+  return [...options, { value: stored, label: label(stored) }];
+}
+
 export function ProfilePage() {
   const { t, translator } = useI18n();
   const { app } = useClients();
@@ -88,13 +110,17 @@ export function ProfilePage() {
                 name="locale"
                 label={t('app.profile.language')}
                 defaultValue={me.locale ?? ''}
-                options={[browser, ...LANGUAGES]}
+                options={withStored([browser, ...LANGUAGES], me.locale, languageName)}
               />
               <SelectField
                 name="time_zone"
                 label={t('app.profile.timeZone')}
                 defaultValue={me.time_zone ?? ''}
-                options={[browser, ...zones().map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }))]}
+                options={withStored(
+                  [browser, ...zones().map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }))],
+                  me.time_zone,
+                  (zone) => zone.replaceAll('_', ' '),
+                )}
               />
               <Field
                 name="email"

@@ -787,6 +787,102 @@ a {
   margin: 1rem 0;
 }
 
+/* Plugins' settings panels render plain controls into the page: here they take the app's look and touch size, so a
+   plugin needn't know the app's classes (review I6). */
+.settings-panel button {
+  font: inherit;
+  min-height: var(--os-app-touch);
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.settings-panel button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.settings-panel label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.settings-panel input:not([type="checkbox"], [type="radio"]),
+.settings-panel select,
+.settings-panel textarea {
+  font: inherit;
+  font-weight: normal;
+  min-height: var(--os-app-touch);
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+}
+
+.settings-panel [role="alert"]:not(:empty) {
+  color: var(--os-app-danger);
+}
+
+/* The calendar feeds (the built-in `ics` UI plugin's panel). */
+.os-ics-feeds {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.os-ics-feed {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  overflow-wrap: anywhere;
+}
+
+.os-ics-feed-meta,
+.os-ics-feed-problem,
+.os-ics-feed-address p {
+  margin: 0;
+}
+
+.os-ics-feed-meta {
+  color: var(--os-app-muted);
+}
+
+.os-ics-feed-problem:empty {
+  display: none;
+}
+
+.os-ics-feed-actions,
+.os-ics-feed-address p:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.os-ics-feed-actions > span {
+  flex-basis: 100%;
+}
+
+.os-ics-feed-address {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.os-ics-feed-address:empty {
+  display: none;
+}
+
 @media (max-width: 599.98px) {
   .settings {
     grid-template-columns: 1fr;

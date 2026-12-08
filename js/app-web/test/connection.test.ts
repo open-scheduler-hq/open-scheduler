@@ -64,6 +64,17 @@ describe('the headers', () => {
     expect(connection.headers('/api/app/v1/organization/members')).toEqual({ [CSRF]: 'token-1' });
   });
 
+  it("name the organization an account page shows, which the page's address doesn't (review I2)", () => {
+    const { connection, go } = setup('/settings/profile');
+    connection.csrfToken = 'token-1';
+    connection.accountOrganization = 'b';
+    expect(connection.headers('/api/v1/workspaces')).toEqual({ [CSRF]: 'token-1', [ORG]: 'b' });
+    expect(connection.headers('/api/app/v1/me/notifications')).toEqual({ [CSRF]: 'token-1', [ORG]: 'b' });
+    expect(connection.headers('/api/app/v1/me')).toEqual({ [CSRF]: 'token-1' });
+    go('/o/a/approvals');
+    expect(connection.headers('/api/v1/workspaces')).toEqual({ [CSRF]: 'token-1', [ORG]: 'a' });
+  });
+
   it("read the page at the moment of the request, so a page's first request names its organization", () => {
     const { connection, go } = setup('/o/a');
     expect(connection.headers()).toEqual({ [ORG]: 'a' }); // before any effect ran: no token yet

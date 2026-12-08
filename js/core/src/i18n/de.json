@@ -144,6 +144,7 @@
   "ui.ics.feeds_title": "Kalender-Feeds",
   "ui.ics.feeds_none": "Noch keine Kalender-Feeds. Legen Sie einen mit „Abonnieren“ in der Werkzeugleiste eines Arbeitsbereichs an.",
   "ui.ics.feeds_all": "Die Buchungen aller",
+  "ui.ics.feeds_every_workspace": "Alle Arbeitsbereiche, die Sie sehen",
   "ui.ics.feeds_details": "Mit Details",
   "ui.ics.feeds_busy": "Nur belegt oder frei",
   "ui.ics.feeds_fetched": "Zuletzt abgerufen: {when}",

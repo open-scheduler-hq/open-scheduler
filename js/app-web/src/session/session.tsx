@@ -20,7 +20,11 @@ export interface SessionState {
   /** After a sign-in, a sign-up, … : keep its CSRF token and read the session. */
   signedIn(answer: { csrf_token?: string | null }): Promise<void>;
   /** End the session at the server, then open the sign-in page (`stay`: stay on this page, signed out). */
-  signOut(options?: { stay?: boolean }): Promise<void>;
+  /**
+   * Ends the session at the server; true once it ended (or had already). False when the server or the network
+   * failed: the person is still signed in, and the caller says so (review I4).
+   */
+  signOut(options?: { stay?: boolean }): Promise<boolean>;
   /** Take a session the server answered with (`PUT /session/organization`). */
   adopt(session: SessionOut): void;
 }
@@ -49,6 +53,17 @@ const ClientsContext = createContext<ClientsState | null>(null);
 /** Where the notice of an organization asking for a second factor is carried, as the router's state. */
 export const NOTICE_SECOND_FACTOR = 'second_factor.setup_required';
 
+/**
+ * The organization the account's pages (`/settings/*`, `/welcome`) show and read: the session's current one when the
+ * person is in it, else their first; null without a session or an organization.
+ */
+export function accountOrganization(session: SessionOut | null): string | null {
+  if (session === null) return null;
+  const ids = session.organizations.map((organization) => organization.id);
+  const current = session.current_organization;
+  return current && ids.includes(current) ? current : (ids[0] ?? null);
+}
+
 export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof fetch | undefined }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -60,6 +75,8 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
   go.current = navigate;
 
   const [state, setState] = useState<Loading>({ status: null, session: null, problem: null, exit: null });
+  /** Who this tab shows as signed in: a write refused for its CSRF token is sent again only for them. */
+  const signedInAs = useRef<string | null>(null);
 
   const [{ clients, fetchSession }] = useState(() => {
     /** The session, or null when there is none; the connection takes its CSRF token. */
@@ -95,10 +112,13 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
         setupSecondFactor() {
           go.current('/settings/second-factor', { replace: true, state: { notice: NOTICE_SECOND_FACTOR } });
         },
+        // Sent again only for the same person (review I3): after someone else signed in in another tab, this tab
+        // takes their session and shows the refusal, and never writes in their name what was meant for the first.
         async sessionStale(): Promise<boolean> {
           const before: string | null = connection.csrfToken;
+          const person = signedInAs.current;
           const session = await read().catch(() => null);
-          return session !== null && session.csrf_token !== before;
+          return session !== null && session.csrf_token !== before && session.user.id === person;
         },
       },
       () => here.current,
@@ -106,6 +126,9 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
     const clients: ClientsState = { ...createClients(connection, props.fetchImpl), connection };
     return { clients, fetchSession: fetch };
   });
+  // Like `here`: updated while rendering, before an account page under this provider sends its first request.
+  clients.connection.accountOrganization = accountOrganization(state.session);
+  signedInAs.current = state.session?.user.id ?? null;
 
   // The status and the session change in one update: a page that needs a session never sees the status without it
   // (it would send a signed-in person to the sign-in page and back).
@@ -137,10 +160,12 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
 
   const signOut = useCallback(
     async (options: { stay?: boolean } = {}) => {
-      await clients.app.POST('/v1/auth/logout').catch(() => undefined);
+      const answer = await clients.app.POST('/v1/auth/logout').catch(() => null);
+      if (answer === null || !(answer.response.ok || answer.response.status === 401)) return false;
       clients.connection.csrfToken = null;
       setState((before) => ({ ...before, session: null, exit: options.stay ? null : '/sign-in' }));
       if (!options.stay) go.current('/sign-in', { replace: true });
+      return true;
     },
     [clients],
   );

@@ -103,9 +103,15 @@ describe('the header', () => {
     expect(Object.fromEntries(read?.query ?? [])).toEqual({ approvable: 'true', limit: '100' });
   });
 
-  it("links into the session's current organization on an account page", async () => {
-    renderApp('/settings/profile', shellApi({}, sessionOut({ current_organization: 'b' })));
+  it("links into the session's current organization on an account page, and reads that organization", async () => {
+    const api = shellApi({}, sessionOut({ current_organization: 'b' }));
+    renderApp('/settings/profile', api);
     expect((await screen.findByRole('link', { name: 'My bookings' })).getAttribute('href')).toBe('/o/b/my');
+    // Another tab may have moved the server's current organization: the requests name the one this header shows.
+    await waitFor(() => expect(api.requests.some((request) => request.path === '/api/v1/notices/count')).toBe(true));
+    for (const request of api.requests.filter((request) => request.path.startsWith('/api/v1/'))) {
+      expect(request.headers.get('x-open-scheduler-organization'), request.path).toBe('b');
+    }
     const header = screen.getByRole('banner');
     expect(
       within(header)
@@ -159,5 +165,39 @@ describe('the header', () => {
     fireEvent.click(button);
     const menu = document.getElementById(button.getAttribute('aria-controls') ?? '') as HTMLElement;
     expect((await within(menu).findByRole('link', { name: 'Team' })).getAttribute('href')).toBe('/o/a/w/w-1');
+  });
+});
+
+describe('signing out (review I4)', () => {
+  const failures: [string, () => Response][] = [
+    ['the server fails', () => new Response(null, { status: 500 })],
+    [
+      'the network fails',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ];
+  for (const [name, answer] of failures) {
+    it(`stays signed in, and says so, when ${name}`, async () => {
+      const app = renderApp('/o/a', shellApi({ 'POST /api/app/v1/auth/logout': answer }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        "Couldn't sign out. Check your connection and try again.",
+      );
+      expect(app.location()).toBe('/o/a');
+      expect(screen.getByRole('button', { name: 'Alice' })).toBeTruthy();
+    });
+  }
+
+  it('counts a session that already ended as signed out', async () => {
+    const app = renderApp(
+      '/o/a',
+      shellApi({ 'POST /api/app/v1/auth/logout': () => new Response(null, { status: 401 }) }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(app.location()).toMatch(/^\/sign-in/));
   });
 });

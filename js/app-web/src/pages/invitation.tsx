@@ -28,6 +28,11 @@ export function Invitation() {
   const [invitation, setInvitation] = useState<InvitationOut | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [way, setWay] = useState<'sign-up' | 'sign-in' | 'second-factor'>('sign-up');
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const out = async () => {
+    setSignOutFailed(false);
+    setSignOutFailed(!(await signOut({ stay: true })));
+  };
   const inspected = useRef(false);
 
   useEffect(() => {
@@ -82,9 +87,14 @@ export function Invitation() {
         {session && !mine && (
           <>
             <p>{t('app.invitation.mismatch', { current: session.user.email, email: invitation.email })}</p>
-            <button type="button" className="button" onClick={() => void signOut({ stay: true })}>
+            <button type="button" className="button" onClick={() => void out()}>
               {t('app.invitation.signOut')}
             </button>
+            {signOutFailed && (
+              <p className="notice problem" role="alert">
+                {t('app.shell.signOutFailed')}
+              </p>
+            )}
           </>
         )}
         {!session && way === 'sign-up' && (

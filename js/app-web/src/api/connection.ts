@@ -47,6 +47,13 @@ export class Connection {
     if (token !== null) this.#signedOut = false; // a new session: its end redirects again
   }
 
+  /**
+   * The organization an account page (`/settings/*`, `/welcome`) shows: this tab's copy of the session's current one,
+   * kept by the session. Named on requests when the address names none, so another tab moving the server's current
+   * organization can't change what this tab reads or writes (review I2).
+   */
+  accountOrganization: string | null = null;
+
   #token: string | null = null;
   #signedOut = false;
   #leftOrganization: string | null = null;
@@ -75,7 +82,7 @@ export class Connection {
   headers(path?: string): Record<string, string> {
     const headers: Record<string, string> = {};
     if (this.#token !== null) headers[CSRF_HEADER] = this.#token;
-    const organization = this.organization();
+    const organization = this.organization() ?? this.accountOrganization;
     const scoped = path === undefined || !APP_API.test(path) || APP_ORGANIZATION_ROUTES.test(path);
     if (organization !== null && scoped) headers[ORGANIZATION_HEADER] = organization;
     return headers;
@@ -107,7 +114,7 @@ export class Connection {
         return (await this.#stale) ? 'retry' : 'caller';
       }
       case 'organization.not_member': {
-        const organization = this.organization() ?? '';
+        const organization = this.organization() ?? this.accountOrganization ?? '';
         if (this.#leftOrganization !== organization) {
           this.#leftOrganization = organization;
           this.events.notMember();

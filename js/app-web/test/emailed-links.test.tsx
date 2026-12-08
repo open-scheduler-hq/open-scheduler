@@ -232,6 +232,23 @@ describe('the invitation page', () => {
     await waitFor(() => expect(second.location()).toBe('/o/b'));
   });
 
+  it('says when signing another person out failed, and keeps them signed in (review I4)', async () => {
+    opened('/invitation');
+    const api = apiFor(sessionOut(), undefined, {
+      'POST /api/app/v1/invitations/inspect': () => json(invitation),
+      'POST /api/app/v1/auth/logout': () => new Response(null, { status: 500 }),
+    });
+    renderApp('/invitation', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Couldn't sign out. Check your connection and try again.",
+    );
+    expect(screen.queryByRole('button', { name: 'Create the account and join' })).toBeNull();
+    expect(
+      screen.getByText('You’re signed in as alice@x.example, but this invitation is for dave@x.example.'),
+    ).toBeTruthy();
+  });
+
   it('says an invitation that ended has ended, and makes no request without a code', async () => {
     opened('/invitation');
     const ended = apiFor(null, undefined, {

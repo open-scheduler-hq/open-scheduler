@@ -173,6 +173,7 @@
   "app.shell.notificationsUnread": "Benachrichtigungen, {count} ungelesen",
   "app.shell.organization": "Organisation",
   "app.shell.signOut": "Abmelden",
+  "app.shell.signOutFailed": "Die Abmeldung ist fehlgeschlagen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "app.shell.workspaces": "Arbeitsbereiche",
   "app.showMore": "Mehr anzeigen",
   "app.signIn.email": "E-Mail-Adresse",

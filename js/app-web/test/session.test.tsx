@@ -48,6 +48,27 @@ function SignOut() {
   );
 }
 
+/** A page that saves the notification settings once, and says how it went. */
+function Writer() {
+  const { app } = useClients();
+  const { session } = useSession();
+  const [result, setResult] = useState('…');
+  const save = () =>
+    unwrap(app.PUT('/v1/me/notifications', { body: { settings: [] } })).then(
+      () => setResult('saved'),
+      (error: unknown) => setResult(`refused ${(error as { problem?: { code?: string } }).problem?.code ?? '?'}`),
+    );
+  return (
+    <>
+      <button type="button" onClick={() => void save()}>
+        save
+      </button>
+      <p>result {result}</p>
+      <p>signed in as {session?.user.display_name ?? 'nobody'}</p>
+    </>
+  );
+}
+
 const tree = (
   <Routes>
     <Route element={<RequireSession />}>
@@ -157,5 +178,48 @@ describe('the session', () => {
     await waitFor(() => expect(app.location()).toBe('/sign-in'));
     const out = api.requests.find((request) => request.path === '/api/app/v1/auth/logout');
     expect(out?.headers.get('x-csrf-token')).toBe('token-1');
+  });
+
+  describe('a write refused for its CSRF token (review I3)', () => {
+    const bob = sessionOut({
+      user: { ...sessionOut().user, id: 'u-bob', email: 'bob@x.example', display_name: 'Bob' },
+      csrf_token: 'token-2',
+    });
+
+    async function save(next: ReturnType<typeof sessionOut>) {
+      let reads = 0;
+      let writes = 0;
+      const api = apiFor(sessionOut(), undefined, {
+        'GET /api/app/v1/session': () => json(++reads === 1 ? sessionOut() : next),
+        'PUT /api/app/v1/me/notifications': () =>
+          ++writes === 1 ? refused(403, 'csrf.failed') : json({ settings: [] }),
+      });
+      renderTree(
+        '/o/a',
+        api,
+        <Routes>
+          <Route path="/o/:org" element={<Writer />} />
+        </Routes>,
+      );
+      await screen.findByText('signed in as Alice');
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'save' })));
+      await waitFor(() => expect(screen.queryByText('result …')).toBeNull());
+      return { api, writes: () => writes };
+    }
+
+    it('is sent again when the same person signed in again elsewhere', async () => {
+      const { api, writes } = await save(sessionOut({ csrf_token: 'token-3' }));
+      await screen.findByText('result saved');
+      expect(writes()).toBe(2);
+      const sent = api.requests.filter((request) => request.path === '/api/app/v1/me/notifications');
+      expect(sent.map((request) => request.headers.get('x-csrf-token'))).toEqual(['token-1', 'token-3']);
+    });
+
+    it('is not sent as someone else who signed in meanwhile: the page shows the refusal and the new person', async () => {
+      const { writes } = await save(bob);
+      await screen.findByText('result refused csrf.failed');
+      expect(writes()).toBe(1);
+      await screen.findByText('signed in as Bob');
+    });
   });
 });

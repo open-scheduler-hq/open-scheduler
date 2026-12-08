@@ -180,6 +180,7 @@ const UI = [
   'ui.ics.feeds_title',
   'ui.ics.feeds_none',
   'ui.ics.feeds_all',
+  'ui.ics.feeds_every_workspace',
   'ui.ics.feeds_details',
   'ui.ics.feeds_busy',
   'ui.ics.feeds_fetched',

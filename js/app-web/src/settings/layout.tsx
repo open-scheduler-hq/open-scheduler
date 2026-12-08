@@ -8,7 +8,7 @@ import { NavLink, Outlet, useParams, useSearchParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { oidcErrorText, providerReason } from '../pages/sign-in';
 import { keyOrText, usePlugins } from '../plugins/load';
-import { useSignedIn } from '../session/session';
+import { accountOrganization, useSignedIn } from '../session/session';
 
 export interface SettingsSection {
   path: string;
@@ -38,9 +38,7 @@ export function SettingsLayout(props: { organization?: string | null }) {
   const [search, setSearch] = useSearchParams();
   const [refusal, setRefusal] = useState<{ text: string; reason: string | null } | null>(null);
   const member = (id: string | null | undefined) => session.organizations.some((item) => item.id === id);
-  const organization =
-    props.organization ??
-    (member(org) ? (org ?? null) : member(session.current_organization) ? session.current_organization : null);
+  const organization = props.organization ?? (member(org) ? (org ?? null) : accountOrganization(session));
   const { panels } = usePlugins(organization);
 
   useEffect(() => {

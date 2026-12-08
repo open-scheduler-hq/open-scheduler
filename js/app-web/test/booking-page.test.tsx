@@ -11,6 +11,8 @@ function api(routes: Parameters<typeof apiFor>[2] = {}) {
     'GET /api/v1/booking-types': () => json(page([VACATION])),
     'GET /api/v1/resources': () => json(page([ROOM])),
     'GET /api/v1/bookings/{booking_id}': () => json(booking()),
+    'GET /api/v1/bookings': () =>
+      json(page([booking()], null, { allowed: { 'b-1': ['approve', 'cancel'] }, users: [] })),
     'GET /api/v1/bookings/{booking_id}/history': () =>
       json(
         page([
@@ -63,6 +65,24 @@ describe("a booking's page", () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"'));
     expect(await screen.findByText('Confirmed', { selector: '.booking-status' })).toBeTruthy();
+  });
+
+  it('offers only what the person may do: the requester cancels, and neither approves nor declines (review I5)', async () => {
+    const requester = api({
+      'GET /api/v1/bookings': () => json(page([booking()], null, { allowed: { 'b-1': ['cancel'] }, users: [] })),
+    });
+    renderApp('/o/a/bookings/b-1', requester);
+    expect(await screen.findByRole('button', { name: 'Cancel booking' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
+    const around = requester.requests.find((request) => request.path === '/api/v1/bookings');
+    expect(around?.query.get('include')).toBe('allowed,users');
+  });
+
+  it('offers no decision when what the person may do is unknown (the list around it refused)', async () => {
+    renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/bookings': () => refused(403, 'forbidden') }));
+    expect(await screen.findByRole('button', { name: 'Cancel booking' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 
   it("says when the person can't see it", async () => {

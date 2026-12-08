@@ -173,6 +173,7 @@
   "app.shell.notificationsUnread": "Notifications, {count} unread",
   "app.shell.organization": "Organization",
   "app.shell.signOut": "Sign out",
+  "app.shell.signOutFailed": "Couldn't sign out. Check your connection and try again.",
   "app.shell.workspaces": "Workspaces",
   "app.showMore": "Show more",
   "app.signIn.email": "Email address",
