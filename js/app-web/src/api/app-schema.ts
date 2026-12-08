@@ -1377,6 +1377,8 @@ export interface components {
             description: string;
             /** Source */
             source: string;
+            /** Synced */
+            synced: boolean;
             /** Member Ids */
             member_ids: string[];
         };

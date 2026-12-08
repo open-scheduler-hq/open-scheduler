@@ -1,5 +1,6 @@
-/** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1). */
+/** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1, and the part G plan, decision 1). */
 import { Navigate, Route, Routes } from 'react-router';
+import { AdminPlaceholder, InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';
@@ -59,6 +60,15 @@ export function AppRoutes() {
               <Route path="tokens" element={<TokensPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
+            <Route path="/admin" element={<InstanceAdminLayout />}>
+              <Route index element={<Navigate to="/admin/settings" replace />} />
+              <Route path="settings" element={<AdminPlaceholder label="app.instance.settings" />} />
+              <Route path="email" element={<AdminPlaceholder label="app.instance.email" />} />
+              <Route path="sign-in" element={<AdminPlaceholder label="app.instance.signIn" />} />
+              <Route path="organizations" element={<AdminPlaceholder label="app.instance.organizations" />} />
+              <Route path="users" element={<AdminPlaceholder label="app.instance.users" />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
           </Route>
           <Route path="/o/:org" element={<OrganizationLayout />}>
             <Route index element={<WorkspacesPage />} />
@@ -72,6 +82,15 @@ export function AppRoutes() {
               <Route index element={<Navigate to="notifications" replace />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="panels/:panel" element={<PanelPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+            <Route path="admin" element={<OrganizationAdminLayout />}>
+              <Route index element={<Navigate to="organization" replace />} />
+              <Route path="organization" element={<AdminPlaceholder label="app.admin.organization" />} />
+              <Route path="members" element={<AdminPlaceholder label="app.admin.members" />} />
+              <Route path="groups" element={<AdminPlaceholder label="app.admin.groups" />} />
+              <Route path="roles" element={<AdminPlaceholder label="app.admin.roles" />} />
+              <Route path="assignments" element={<AdminPlaceholder label="app.admin.assignments" />} />
               <Route path="*" element={<NotFound />} />
             </Route>
             <Route path="*" element={<NotFound />} />

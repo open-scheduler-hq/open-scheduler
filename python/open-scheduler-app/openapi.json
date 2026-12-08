@@ -2998,6 +2998,10 @@
             "type": "string",
             "title": "Source"
           },
+          "synced": {
+            "type": "boolean",
+            "title": "Synced"
+          },
           "member_ids": {
             "items": {
               "type": "string",
@@ -3013,6 +3017,7 @@
           "name",
           "description",
           "source",
+          "synced",
           "member_ids"
         ],
         "title": "GroupOut"

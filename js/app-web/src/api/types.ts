@@ -8,3 +8,15 @@ export type SessionOut = Schemas['SessionOut'];
 export type UserOut = Schemas['UserOut'];
 export type OrganizationOut = Schemas['OrganizationOut'];
 export type PreferencesOut = Schemas['PreferencesOut'];
+
+// The admin screens' (part G).
+export type OrganizationAdminOut = Schemas['OrganizationAdminOut'];
+export type GroupOut = Schemas['GroupOut'];
+export type MemberOut = Schemas['MemberOut'];
+export type InvitationAdminOut = Schemas['InvitationAdminOut'];
+export type PersonOut = Schemas['PersonOut'];
+export type InstanceOut = Schemas['InstanceOut'];
+export type SmtpOut = Schemas['SmtpOut'];
+export type OidcProviderOut = Schemas['OidcProviderOut'];
+export type InstanceOrganizationOut = Schemas['InstanceOrganizationOut'];
+export type InstanceUserOut = Schemas['InstanceUserOut'];

@@ -1,0 +1,365 @@
+/** The admin screens' shared pieces (part G plan, Task 1). */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Checkboxes, checked } from '../src/admin/checkboxes';
+import { AdminList, RowActions } from '../src/admin/list';
+import { PersonPicker } from '../src/admin/person-picker';
+import { ApiProblem } from '../src/api/problems';
+import type { PersonOut } from '../src/api/types';
+import { usePaged } from '../src/api/use-paged';
+import { ConfirmButton } from '../src/ui/confirm-button';
+import { Field, FieldGroup } from '../src/ui/field';
+import { Form } from '../src/ui/form';
+import { ShownOnce } from '../src/ui/shown-once';
+import { json, problem } from './fake-api';
+import { apiFor, renderTree, sessionOut } from './render';
+
+interface Row {
+  id: string;
+  name: string;
+  email: string;
+}
+
+const rows: Row[] = [
+  { id: '1', name: 'Alice', email: 'alice@x.example' },
+  { id: '2', name: 'Bob', email: 'bob@x.example' },
+];
+
+function api(routes: Parameters<typeof apiFor>[2] = {}) {
+  return apiFor(sessionOut(), undefined, routes);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('AdminList', () => {
+  it('is a table with a caption and column headers, each cell carrying its column for the narrow layout', async () => {
+    renderTree(
+      '/',
+      api(),
+      <AdminList
+        caption="People"
+        empty="Nobody yet."
+        rows={rows}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: 'name', label: 'Name', cell: (row) => row.name },
+          { key: 'email', label: 'Email', cell: (row) => row.email },
+        ]}
+        actions={(row) => (
+          <button type="button" className="button">
+            Edit {row.name}
+          </button>
+        )}
+      />,
+    );
+    const table = await screen.findByRole('table', { name: 'People' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Name', 'Email', 'Actions']);
+    const cells = within(table).getAllByRole('cell');
+    expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+      'Name',
+      'Email',
+      'Actions',
+      'Name',
+      'Email',
+      'Actions',
+    ]);
+    expect(within(table).getByRole('button', { name: 'Edit Bob' })).toBeTruthy();
+  });
+
+  it('says when it is empty', async () => {
+    renderTree('/', api(), <AdminList caption="People" empty="Nobody yet." rows={[]} rowKey={() => ''} columns={[]} />);
+    expect(await screen.findByText('Nobody yet.')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+});
+
+describe('RowActions', () => {
+  it('leaves two actions as they are and folds three behind "Actions"', async () => {
+    const first = renderTree(
+      '/',
+      api(),
+      <RowActions name="Bob">
+        <button type="button">One</button>
+        <button type="button">Two</button>
+      </RowActions>,
+    );
+    expect(await screen.findByRole('button', { name: 'One' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Actions for Bob' })).toBeNull();
+    first.unmount();
+    renderTree(
+      '/',
+      api(),
+      <RowActions name="Bob">
+        <button type="button">One</button>
+        <button type="button">Two</button>
+        <button type="button">Three</button>
+      </RowActions>,
+    );
+    const toggle = await screen.findByRole('button', { name: 'Actions for Bob' });
+    expect(screen.queryByRole('button', { name: 'Three' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Three' })).toBeTruthy();
+  });
+});
+
+describe('Checkboxes', () => {
+  it('round-trips through checked(), and a disabled option is neither changeable nor sent', async () => {
+    let sent: string[] | null = null;
+    renderTree(
+      '/',
+      api(),
+      <Form
+        submit="Save"
+        onSubmit={async (data) => {
+          sent = checked(data, 'groups');
+        }}
+      >
+        <Checkboxes
+          name="groups"
+          legend="Groups"
+          defaultValues={['g-1', 'g-3']}
+          options={[
+            { value: 'g-1', label: 'Crew' },
+            { value: 'g-2', label: 'Lab' },
+            { value: 'g-3', label: 'Synced', disabled: true, hint: 'From Test ID' },
+          ]}
+        />
+      </Form>,
+    );
+    const group = await screen.findByRole('group', { name: 'Groups' });
+    const synced = within(group).getByRole('checkbox', { name: /Synced/ }) as HTMLInputElement;
+    expect(synced.disabled).toBe(true);
+    expect(synced.checked).toBe(true);
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'Lab' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toEqual(['g-1', 'g-2']));
+  });
+
+  it("shows its field's error, tied to the group", async () => {
+    renderTree(
+      '/',
+      api(),
+      <Form
+        submit="Save"
+        onSubmit={async () => {
+          throw new ApiProblem(
+            problem(422, 'validation_failed', {
+              errors: [{ code: 'group.not_found', path: ['body', 'groups', 1], params: {} }],
+            }),
+          );
+        }}
+      >
+        <Checkboxes name="groups" legend="Groups" defaultValues={[]} options={[{ value: 'g-1', label: 'Crew' }]} />
+      </Form>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    const group = await screen.findByRole('group', { name: 'Groups' });
+    await waitFor(() => expect(group.getAttribute('aria-describedby')).toBeTruthy());
+    const error = document.getElementById(group.getAttribute('aria-describedby') ?? '');
+    expect(error?.textContent).toBeTruthy();
+    expect(group.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(group);
+  });
+});
+
+describe("Form's field errors", () => {
+  it('puts an indexed path at the field it is about, and anything about no shown field in the summary', async () => {
+    renderTree(
+      '/',
+      api(),
+      <Form
+        submit="Save"
+        onSubmit={async () => {
+          throw new ApiProblem(
+            problem(422, 'validation_failed', {
+              errors: [
+                { code: 'domain.invalid', path: ['body', 'auto_join_domains', 1], params: {} },
+                { code: 'value.invalid', path: ['invitation_days'], params: {} },
+                { code: 'reference.not_found', path: ['body', 'roles', 0, 'role_id'], params: {} },
+                { code: 'value.invalid', path: [], params: {} },
+                { code: 'field.required', path: ['other'], params: {} },
+              ],
+            }),
+          );
+        }}
+      >
+        <Field name="auto_join_domains" label="Domains" />
+        <Field name="invitation_days" label="Days" />
+        <FieldGroup name="roles" legend="Roles">
+          {null}
+        </FieldGroup>
+      </Form>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    const domains = await screen.findByLabelText('Domains');
+    await waitFor(() => expect(domains.getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByLabelText('Days').getAttribute('aria-invalid')).toBe('true');
+    const summary = screen.getByRole('alert');
+    expect(summary.querySelectorAll('p')).toHaveLength(2);
+    expect(document.querySelector('[data-field="roles"] .field-error')?.textContent).toBeTruthy();
+  });
+});
+
+describe('PersonPicker', () => {
+  function pickerApi(seen: string[]) {
+    return api({
+      'GET /api/app/v1/organization/people': (request) => {
+        seen.push(request.query.get('q') ?? '');
+        return json({
+          items: [
+            { id: 'u-bob', display_name: 'Bob' },
+            { id: 'u-bea', display_name: 'Bea' },
+            { id: 'u-alice', display_name: 'Alice' },
+          ],
+          next_cursor: null,
+        });
+      },
+    });
+  }
+
+  it('searches once typing stops, lists the answers but those left out, and picks by click', async () => {
+    const seen: string[] = [];
+    const picked: PersonOut[] = [];
+    renderTree(
+      '/',
+      pickerApi(seen),
+      <PersonPicker label="Add a member" exclude={new Set(['u-alice'])} onPick={(person) => picked.push(person)} />,
+    );
+    const box = await screen.findByRole('combobox', { name: 'Add a member' });
+    fireEvent.change(box, { target: { value: 'b' } });
+    fireEvent.change(box, { target: { value: 'be' } });
+    const list = await screen.findByRole('listbox');
+    expect(seen).toEqual(['be']);
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Bob', 'Bea']);
+    fireEvent.click(within(list).getByRole('option', { name: 'Bea' }));
+    expect(picked).toEqual([{ id: 'u-bea', display_name: 'Bea' }]);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('picks by keyboard without sending the form it is in, and closes on Escape', async () => {
+    const seen: string[] = [];
+    const picked: string[] = [];
+    const submitted = vi.fn(async () => undefined);
+    renderTree(
+      '/',
+      pickerApi(seen),
+      <Form submit="Save" onSubmit={submitted}>
+        <PersonPicker label="Add a member" onPick={(person) => picked.push(person.id)} />
+      </Form>,
+    );
+    const box = await screen.findByRole('combobox', { name: 'Add a member' });
+    fireEvent.change(box, { target: { value: 'b' } });
+    await screen.findByRole('listbox');
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    const active = box.getAttribute('aria-activedescendant');
+    expect(document.getElementById(active ?? '')?.textContent).toBe('Bea');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(picked).toEqual(['u-bea']);
+    expect(submitted).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: 'a' } });
+    await screen.findByRole('listbox');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('says when nobody is found', async () => {
+    renderTree(
+      '/',
+      api({ 'GET /api/app/v1/organization/people': () => json({ items: [], next_cursor: null }) }),
+      <PersonPicker label="Add a member" onPick={() => undefined} />,
+    );
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Add a member' }), { target: { value: 'zed' } });
+    expect(await screen.findByText('No one found.')).toBeTruthy();
+  });
+});
+
+describe('ShownOnce', () => {
+  it('copies its value', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderTree('/', api(), <ShownOnce label="Invitation link" value="https://x.example/i#c=1" note="Shown once." />);
+    expect(((await screen.findByLabelText('Invitation link')) as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.getByText('Shown once.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await screen.findByText('Copied.');
+    expect(writeText).toHaveBeenCalledWith('https://x.example/i#c=1');
+  });
+
+  it('selects the text and says so when the clipboard refuses', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async () => Promise.reject(new Error('no')) },
+      configurable: true,
+    });
+    renderTree('/', api(), <ShownOnce label="Invitation link" value="https://x.example/i#c=1" note="Shown once." />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+    expect(await screen.findByText(/Couldn't copy/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('Invitation link'));
+  });
+});
+
+describe('ConfirmButton', () => {
+  it('gives the focus back to its button when the question is cancelled', async () => {
+    renderTree('/', api(), <ConfirmButton label="Remove" confirm="Yes, remove" onConfirm={() => undefined} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' }));
+  });
+
+  it('gives the focus back to its button after acting, when it is still there', async () => {
+    renderTree('/', api(), <ConfirmButton label="Remove" confirm="Yes, remove" onConfirm={() => undefined} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' }));
+  });
+});
+
+function Pages() {
+  const [log] = useState<string[]>([]);
+  const state = usePaged<Row>(
+    async (cursor) =>
+      cursor === null ? { items: [rows[0] as Row], next_cursor: 'c2' } : { items: [rows[1] as Row], next_cursor: null },
+    [],
+    (row) => row.id,
+  );
+  return (
+    <div>
+      <p data-testid="names">{(state.items ?? []).map((row) => row.name).join(',')}</p>
+      <p data-testid="log">{log.join(',')}</p>
+      <button type="button" onClick={state.showMore}>
+        More
+      </button>
+      <button type="button" onClick={() => state.replace({ id: '1', name: 'Alicia', email: 'a@x.example' })}>
+        Rename
+      </button>
+      <button type="button" onClick={() => state.remove('2')}>
+        Drop
+      </button>
+    </div>
+  );
+}
+
+describe('usePaged', () => {
+  it('replaces and removes one row and keeps the pages already shown', async () => {
+    renderTree('/', api(), <Pages />);
+    await waitFor(() => expect(screen.getByTestId('names').textContent).toBe('Alice'));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    await waitFor(() => expect(screen.getByTestId('names').textContent).toBe('Alice,Bob'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Rename' })));
+    expect(screen.getByTestId('names').textContent).toBe('Alicia,Bob');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Drop' })));
+    expect(screen.getByTestId('names').textContent).toBe('Alicia');
+  });
+});

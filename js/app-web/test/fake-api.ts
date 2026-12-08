@@ -92,9 +92,11 @@ export function json(body: unknown, status = 200, headers: Record<string, string
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': type, ...headers } });
 }
 
-/** A problem of a known code; an unknown one throws. */
+/** A problem of a known code, its items' codes too; an unknown one throws. */
 export function problem(status: number, code: string, extra: Partial<Problem> = {}): Problem {
-  if (!knownCode(code)) throw new Error(`neither the app nor the library answers with the code ${code}`);
+  for (const known of [code, ...(extra.errors ?? []).map((item) => item.code)]) {
+    if (!knownCode(known)) throw new Error(`neither the app nor the library answers with the code ${known}`);
+  }
   return { status, title: '', code, detail: `${code} (detail)`, params: {}, ...extra };
 }
 

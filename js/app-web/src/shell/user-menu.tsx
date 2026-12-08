@@ -1,11 +1,14 @@
-/** The person's menu: account settings, notification settings (in an organization), and signing out. */
+/**
+ * The person's menu: account settings, notification settings (in an organization), the organization's administration
+ * (for its admins) and the instance's (for instance admins; part G plan, decision 2), and signing out.
+ */
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { useSignedIn } from '../session/session';
 import { Disclosure } from './disclosure';
 
-export function UserMenu(props: { organization: string | null }) {
+export function UserMenu(props: { organization: string | null; admin?: boolean }) {
   const { t } = useI18n();
   const { session, signOut } = useSignedIn();
   const [failed, setFailed] = useState(false);
@@ -24,6 +27,16 @@ export function UserMenu(props: { organization: string | null }) {
             <Link to={`/o/${encodeURIComponent(props.organization)}/settings/notifications`}>
               {t('app.shell.notificationSettings')}
             </Link>
+          </li>
+        )}
+        {props.organization && props.admin && (
+          <li>
+            <Link to={`/o/${encodeURIComponent(props.organization)}/admin`}>{t('app.shell.administration')}</Link>
+          </li>
+        )}
+        {session.instance_admin && (
+          <li>
+            <Link to="/admin">{t('app.shell.instanceAdministration')}</Link>
           </li>
         )}
         <li>

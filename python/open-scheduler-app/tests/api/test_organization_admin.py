@@ -522,6 +522,23 @@ def test_groups_are_made_listed_renamed_and_deleted(acme: Acme) -> None:
     assert [item["name"] for item in acme.call(acme.bob, "GET", "/organization/groups").json()["items"]] == ["Team"]
 
 
+def test_a_group_says_whether_a_provider_sets_its_members(acme: Acme) -> None:
+    """`synced` (part G plan, decision 8): a group of a provider that exists, enabled or not; not a manual one, nor one
+    whose provider is gone, which the server treats as manual. Every answer that carries a group says it."""
+    acme.provider("corp")
+    synced = acme.group("Synced", source="oidc:corp")
+    orphan = acme.group("Orphan", source="oidc:gone")
+    made = acme.call(acme.alice, "POST", "/organization/groups", {"name": "Lab"})
+    assert made.status_code == 201 and made.json()["synced"] is False
+    items = acme.call(acme.alice, "GET", "/organization/groups").json()["items"]
+    listed = {item["name"]: item["synced"] for item in items}
+    assert listed == {"Lab": False, "Orphan": False, "Synced": True}
+    described = acme.call(acme.alice, "PATCH", f"/organization/groups/{synced}", {"description": "From Corp"})
+    assert described.status_code == 200 and described.json()["synced"] is True
+    put = acme.call(acme.alice, "PUT", f"/organization/groups/{orphan}/members", {"user_ids": [str(acme.carol.id)]})
+    assert put.status_code == 200 and put.json()["synced"] is False
+
+
 def test_a_groups_members_are_active_members(acme: Acme) -> None:
     lab = acme.group("Lab")
     outsider = acme.world.user("dave@x.example")

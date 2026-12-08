@@ -55,6 +55,27 @@ describe('fieldErrors', () => {
     expect(result.summary).toBe('text of value.missing\ntext of value.invalid');
   });
 
+  it("takes a field's path with or without the body's prefix, as the server writes either (part G, decision 15)", () => {
+    const result = fieldErrors(
+      validation([
+        { code: 'value.invalid', path: ['invitation_days'] },
+        { code: 'oidc.slug_taken', path: ['body', 'slug'] },
+        { code: 'value.invalid', path: ['permissions', 2] },
+        { code: 'domain.invalid', path: ['body', 'auto_join_domains', 1] },
+      ]),
+      translator,
+    );
+    expect(result).toEqual({
+      fields: {
+        invitation_days: 'text of value.invalid',
+        slug: 'text of oidc.slug_taken',
+        'permissions.2': 'text of value.invalid',
+        'auto_join_domains.1': 'text of domain.invalid',
+      },
+      summary: null,
+    });
+  });
+
   it("gives any other problem's text as the summary", () => {
     const problem: Problem = { status: 409, title: '', code: 'email.taken', detail: '', params: {} };
     expect(fieldErrors(problem, translator)).toEqual({ fields: {}, summary: 'problem email.taken' });

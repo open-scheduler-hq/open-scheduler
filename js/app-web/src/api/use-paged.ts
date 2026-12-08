@@ -1,6 +1,7 @@
 /**
  * A paged read (the library's `{items, next_cursor}`): the first page, then "Show more" appends the next one. A
- * change of `deps` or `reload` starts again from the first page.
+ * change of `deps` or `reload` starts again from the first page; `replace` and `remove` change one row, by `rowKey`,
+ * and keep the pages already shown (part G plan, decision 3).
  */
 import type { Problem } from '@open-scheduler/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,11 +20,16 @@ export interface PagedState<T> {
   more: boolean;
   showMore(): void;
   reload(): void;
+  /** Put `row` in place of the row with its key (needs `rowKey`). */
+  replace(row: T): void;
+  /** Take out the row with this key (needs `rowKey`). */
+  remove(key: string): void;
 }
 
 export function usePaged<T>(
   read: (cursor: string | null, signal: AbortSignal) => Promise<Paged<T>>,
   deps: readonly unknown[],
+  rowKey?: (row: T) => string,
 ): PagedState<T> {
   const [items, setItems] = useState<T[] | undefined>(undefined);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -73,5 +79,14 @@ export function usePaged<T>(
       if (cursor !== null && !loading) load(cursor, true);
     },
     reload: () => setRound((value) => value + 1),
+    replace: (row: T) => {
+      if (!rowKey) throw new Error('usePaged needs rowKey to replace a row');
+      const key = rowKey(row);
+      setItems((before) => before?.map((item) => (rowKey(item) === key ? row : item)));
+    },
+    remove: (key: string) => {
+      if (!rowKey) throw new Error('usePaged needs rowKey to remove a row');
+      setItems((before) => before?.filter((item) => rowKey(item) !== key));
+    },
   };
 }

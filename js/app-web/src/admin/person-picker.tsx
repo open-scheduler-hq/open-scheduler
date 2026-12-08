@@ -1,0 +1,148 @@
+/**
+ * Finding a person by name (part G plan, decision 4): a combobox that searches the organization's active members
+ * (`GET /organization/people?q=`, one page of 20) once typing stops, so it works in an organization of any size.
+ * Arrows move through the answers, Enter picks one without sending the form it's in, Escape closes them. `search`
+ * replaces where it looks (the instance's users).
+ */
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { problemOf, unwrap } from '../api/problems';
+import type { PersonOut } from '../api/types';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+
+/** How long typing must stop before a search, in milliseconds. */
+export const SEARCH_DELAY = 300;
+
+export function PersonPicker(props: {
+  label: string;
+  hint?: string;
+  /** People not to offer (already there). */
+  exclude?: ReadonlySet<string>;
+  onPick(person: PersonOut): void;
+  search?(query: string, signal: AbortSignal): Promise<PersonOut[]>;
+}) {
+  const { t, translator } = useI18n();
+  const { app } = useClients();
+  const id = useId();
+  const [text, setText] = useState('');
+  const [found, setFound] = useState<PersonOut[] | null>(null);
+  const [active, setActive] = useState(-1);
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const search = useRef(props.search);
+  search.current = props.search;
+
+  useEffect(() => {
+    const query = text.trim();
+    setProblem(null);
+    if (!query) {
+      setFound(null);
+      setOpen(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const read =
+        search.current ??
+        (async (q: string, signal: AbortSignal) =>
+          (await unwrap(app.GET('/v1/organization/people', { params: { query: { q, limit: 20 } }, signal }))).items);
+      read(query, controller.signal).then(
+        (people) => {
+          if (controller.signal.aborted) return;
+          setFound(people);
+          setActive(-1);
+          setOpen(true);
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted) return;
+          const answer = problemOf(error);
+          if (!answer.handled) setProblem(translator.formatProblem(answer.problem));
+        },
+      );
+    }, SEARCH_DELAY);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [app, text, translator]);
+
+  const options = (found ?? []).filter((person) => !props.exclude?.has(person.id));
+  const optionId = (person: PersonOut) => `${id}-option-${person.id}`;
+  const shown = open && options.length > 0;
+  const current = shown && active >= 0 ? options[active] : undefined;
+
+  const pick = (person: PersonOut) => {
+    props.onPick(person);
+    setText('');
+    setFound(null);
+    setOpen(false);
+    setActive(-1);
+  };
+
+  const key = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (options.length === 0) return;
+      event.preventDefault();
+      setOpen(true);
+      setActive((index) =>
+        event.key === 'ArrowDown' ? Math.min(index + 1, options.length - 1) : Math.max(index - 1, 0),
+      );
+    } else if (event.key === 'Enter') {
+      // The search box is no value of the form it's in: Enter picks, and never sends the form.
+      event.preventDefault();
+      if (current) pick(current);
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      setOpen(false);
+      setActive(-1);
+    }
+  };
+
+  const status = problem ?? (found !== null && options.length === 0 ? t('app.admin.nobodyFound') : '');
+  return (
+    <div className="field person-picker">
+      <label htmlFor={id}>{props.label}</label>
+      {props.hint && (
+        <p id={`${id}-hint`} className="field-hint">
+          {props.hint}
+        </p>
+      )}
+      <input
+        id={id}
+        type="search"
+        role="combobox"
+        autoComplete="off"
+        aria-autocomplete="list"
+        aria-expanded={shown}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={current ? optionId(current) : undefined}
+        aria-describedby={props.hint ? `${id}-hint` : undefined}
+        value={text}
+        onChange={(event) => setText(event.currentTarget.value)}
+        onKeyDown={key}
+      />
+      {shown && (
+        // The ARIA combobox pattern: the focus stays in the input, which moves through the options by
+        // aria-activedescendant, so the options take no focus and no keys of their own.
+        <div id={`${id}-list`} role="listbox" aria-label={props.label} className="person-picker-list">
+          {options.map((person, index) => (
+            // biome-ignore lint/a11y/useFocusableInteractive lint/a11y/useKeyWithClickEvents: the input has the focus and the keys (above).
+            <div
+              key={person.id}
+              id={optionId(person)}
+              role="option"
+              aria-selected={index === active}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(person)}
+            >
+              {person.display_name}
+            </div>
+          ))}
+        </div>
+      )}
+      <p role="status" className="field-hint">
+        {status}
+      </p>
+    </div>
+  );
+}

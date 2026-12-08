@@ -890,3 +890,163 @@ a {
     padding: 0 0.5rem;
   }
 }
+
+/* The admin areas (part G plan, decision 3). The body never grows past its column: a wide list scrolls or folds. */
+.settings.admin {
+  grid-template-columns: 14rem minmax(0, 1fr);
+}
+
+.settings.admin .settings-body {
+  min-width: 0;
+}
+
+.admin-list {
+  container-type: inline-size;
+  margin: 1rem 0;
+}
+
+.admin-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-list th,
+.admin-list td {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--os-app-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.admin-list th {
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.admin-actions {
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.row-actions-menu .menu-list .button {
+  width: 100%;
+}
+
+/* Narrow lists are cards: each row a block, each cell under its column's label. */
+@container (max-width: 599.98px) {
+  .admin-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .admin-list table,
+  .admin-list tbody,
+  .admin-list tr,
+  .admin-list td {
+    display: block;
+  }
+
+  .admin-list tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--os-app-border);
+    border-radius: var(--os-app-radius);
+  }
+
+  .admin-list td {
+    padding: 0.25rem 0;
+    border-bottom: 0;
+  }
+
+  .admin-list td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--os-app-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-actions {
+    white-space: normal;
+  }
+}
+
+.admin-empty {
+  color: var(--os-app-muted);
+}
+
+.field-group {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.field-group > legend {
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.field-group[aria-invalid="true"] {
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--os-app-danger);
+}
+
+.checkboxes .checkbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-height: var(--os-app-touch);
+}
+
+.checkboxes .checkbox input {
+  width: auto;
+  min-height: 0;
+}
+
+.checkboxes .tag {
+  margin-left: 0;
+}
+
+.person-picker {
+  position: relative;
+}
+
+.person-picker-list {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  max-height: 16rem;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+}
+
+.person-picker-list [role="option"] {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  padding: 0 0.5rem;
+  border-radius: var(--os-app-radius);
+  cursor: pointer;
+}
+
+.person-picker-list [role="option"][aria-selected="true"],
+.person-picker-list [role="option"]:hover {
+  background: var(--os-app-notice-bg);
+}

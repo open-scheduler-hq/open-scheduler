@@ -7,6 +7,7 @@
 import type { Workspace } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
@@ -36,6 +37,8 @@ export function Header(props: { organization: string | null }) {
   const [approvals, setApprovals] = useState<string | null>(null);
   const [nudge, setNudge] = useState(0);
   useNoticesRead(() => setNudge((value) => value + 1));
+  // Its own read (part G plan, decision 2): when it fails, only the link to the administration is missing.
+  const admin = useTenantAdmin(organization).admin === true;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a navigation (a new location) closes the menu.
   useEffect(() => setOpen(false), [location.key]);
@@ -124,7 +127,7 @@ export function Header(props: { organization: string | null }) {
             </Link>
           </>
         )}
-        <UserMenu organization={organization} />
+        <UserMenu organization={organization} admin={admin} />
       </nav>
       {organization && <Bell organization={organization} unread={unread} />}
     </header>

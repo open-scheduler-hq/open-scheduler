@@ -4,7 +4,7 @@
  * "Copy"; "Revoke" stops one at once, after asking.
  */
 import { fromWallClock } from '@open-scheduler/core';
-import { useId, useRef, useState } from 'react';
+import { useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -14,6 +14,7 @@ import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { ShownOnce } from '../ui/shown-once';
 import { timeAgo } from '../ui/when';
 import { useConfirm } from './confirm';
 
@@ -31,7 +32,6 @@ export function TokensPage() {
   const state = useApi((signal) => unwrap(app.GET('/v1/me/tokens', { signal })), [app]);
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
   const [revoked, setRevoked] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<string | null>(null);
   const ids = session.organizations.map((organization) => organization.id);
@@ -50,7 +50,6 @@ export function TokensPage() {
     };
     const found = await confirm(() => unwrap(app.POST('/v1/me/tokens', { body })));
     setMade(found.token);
-    setCopied(null);
     setMaking(false);
     state.reload();
   };
@@ -64,22 +63,11 @@ export function TokensPage() {
       if (!found.handled) setRefusal(translator.formatProblem(found.problem));
     }
   };
-  const copy = async (field: HTMLInputElement | null) => {
-    if (!made) return;
-    try {
-      await navigator.clipboard.writeText(made);
-      setCopied(t('app.tokens.copied'));
-    } catch {
-      field?.focus();
-      field?.select();
-      setCopied(t('app.tokens.copyFailed'));
-    }
-  };
 
   return (
     <Page title={t('app.settings.tokens')}>
       <p>{t('app.tokens.intro')}</p>
-      {made && <MadeToken token={made} status={copied} onCopy={copy} />}
+      {made && <ShownOnce label={t('app.tokens.made')} value={made} note={t('app.tokens.shownOnce')} />}
       {refusal && (
         <p className="notice problem" role="alert">
           {refusal}
@@ -161,27 +149,5 @@ export function TokensPage() {
         )}
       </Loaded>
     </Page>
-  );
-}
-
-/** The token just made: read-only, selected on focus, with "Copy" and the warning that it shows only now. */
-function MadeToken(props: { token: string; status: string | null; onCopy(field: HTMLInputElement | null): void }) {
-  const { t } = useI18n();
-  const field = useRef<HTMLInputElement>(null);
-  const id = useId();
-  return (
-    <div className="notice made-secret">
-      <p>{t('app.tokens.shownOnce')}</p>
-      <div className="field">
-        <label htmlFor={id}>{t('app.tokens.made')}</label>
-        <input id={id} ref={field} readOnly value={props.token} onFocus={(event) => event.currentTarget.select()} />
-      </div>
-      <p>
-        <button type="button" className="button" onClick={() => props.onCopy(field.current)}>
-          {t('app.tokens.copy')}
-        </button>{' '}
-        <span role="status">{props.status}</span>
-      </p>
-    </div>
   );
 }

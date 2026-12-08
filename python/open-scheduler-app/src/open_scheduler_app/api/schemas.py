@@ -509,7 +509,8 @@ class GroupOut(_Out):
     id: uuid.UUID
     name: str
     description: str
-    source: str  # `manual`, or the identity provider that syncs it
+    source: str  # `manual`, or the identity provider that syncs it (`oidc:<slug>`)
+    synced: bool  # whether a provider that exists sets its members: its name and members can't be changed here
     member_ids: list[uuid.UUID]
 
 

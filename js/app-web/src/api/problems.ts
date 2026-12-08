@@ -39,8 +39,11 @@ export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; respo
 }
 
 /**
- * A problem's texts for a form: a 422's items about a field of the body (`["body", "email"]` → `email`,
- * `["body", "fields", "serial"]` → `fields.serial`) by field, everything else one summary (null when nothing is left).
+ * A problem's texts for a form: a 422's items about a field by its path, without the body's prefix, which the server
+ * writes for its own checks but not for the schema's (`["body", "email"]` and `["email"]` → `email`,
+ * `["body", "fields", "serial"]` → `fields.serial`, `["body", "auto_join_domains", 1]` → `auto_join_domains.1`;
+ * part G plan, decision 15); everything else one summary (null when nothing is left). `Form` puts each at the field it
+ * shows.
  */
 export function fieldErrors(
   problem: Problem,
@@ -51,8 +54,8 @@ export function fieldErrors(
   const rest: string[] = [];
   for (const item of problem.errors) {
     const text = t.t(item.code, item.params ?? {}, item.path);
-    const [where, ...field] = item.path;
-    if (where === 'body' && field.length > 0) {
+    const field = item.path[0] === 'body' ? item.path.slice(1) : item.path;
+    if (field.length > 0) {
       const name = field.join('.');
       fields[name] = fields[name] ? `${fields[name]} ${text}` : text;
     } else {

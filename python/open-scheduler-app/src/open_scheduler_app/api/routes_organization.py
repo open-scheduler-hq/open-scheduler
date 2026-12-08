@@ -8,7 +8,7 @@ then the library's effect after the commit."""
 import dataclasses
 import logging
 import uuid
-from collections.abc import Generator, Sequence
+from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Annotated, Final
@@ -274,12 +274,14 @@ def remove_member(user_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
 # --- groups -----------------------------------------------------------------------------------------------------------
 
 
-def _group_out(s: Session, group: GroupRow) -> GroupOut:
+def _group_out(s: Session, group: GroupRow, slugs: Collection[str]) -> GroupOut:
+    """`slugs`: the providers that exist (`provider_slugs`), for `synced`."""
     return GroupOut(
         id=group.id,
         name=group.name,
         description=group.description,
         source=group.source,
+        synced=synced(group, slugs),
         member_ids=group_member_ids(s, group.id),
     )
 
@@ -290,7 +292,8 @@ def list_groups(state: State, caller: OrgAdmin) -> GroupsOut:
     with reading(state.database) as s:
         rows = list(s.scalars(select(GroupRow).where(GroupRow.organization_id == _organization(caller))))
         rows.sort(key=lambda group: (group.name.lower(), group.name, group.id))
-        return GroupsOut(items=[_group_out(s, group) for group in rows])
+        slugs = provider_slugs(s, state)
+        return GroupsOut(items=[_group_out(s, group, slugs) for group in rows])
 
 
 @organization_routes.post("/organization/groups", status_code=201)
@@ -311,7 +314,7 @@ def create_group(body: GroupIn, state: State, caller: OrgAdmin) -> GroupOut:
         )
         s.add(group)
         s.flush()
-        return _group_out(s, group)
+        return _group_out(s, group, provider_slugs(s, state))
 
 
 @organization_routes.patch("/organization/groups/{group_id}")
@@ -331,7 +334,7 @@ def patch_group(group_id: uuid.UUID, body: GroupPatchIn, state: State, caller: O
         if body.description is not None:
             group.description = body.description.strip()
         s.flush()
-        return _group_out(s, group)
+        return _group_out(s, group, provider_slugs(s, state))
 
 
 def _admins_last(assignments: list[RoleAssignmentOut]) -> list[RoleAssignmentOut]:
@@ -418,7 +421,7 @@ def set_group_members(group_id: uuid.UUID, body: GroupMembersIn, state: State, c
         for user_id in sorted(joining):
             s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
         keep_an_admin(s, organization, principals, before)
-        return _group_out(s, group)
+        return _group_out(s, group, provider_slugs(s, state))
 
 
 def _user_error(code: str, position: int) -> AppError:

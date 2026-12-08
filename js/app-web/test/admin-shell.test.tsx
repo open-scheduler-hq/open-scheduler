@@ -1,0 +1,118 @@
+/** The admin areas' shell (part G plan, Task 1, decisions 1 and 2): who sees the links and the sections. */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { json } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+const noWorkspaces = { items: [], next_cursor: null, actions: {} };
+
+function adminApi(options: { tenantAdmin?: boolean | 'fails'; instanceAdmin?: boolean } = {}) {
+  const me = options.tenantAdmin ?? false;
+  return apiFor(sessionOut({ instance_admin: options.instanceAdmin ?? false }), undefined, {
+    'GET /api/v1/workspaces': () =>
+      json({ ...noWorkspaces, items: [{ id: 'w-1', name: 'Team', time_zone: 'UTC' }], actions: { 'w-1': ['book'] } }),
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    'GET /api/v1/me': () =>
+      me === 'fails'
+        ? new Response(null, { status: 500 })
+        : json({ user: { id: 'u-alice', groups: [] }, tenant_admin: me }),
+    'GET /api/app/v1/organization': () =>
+      json({
+        id: 'a',
+        name: 'Acme',
+        require_2fa: 'off',
+        default_groups: [],
+        invitation_days: 7,
+        token_max_days: null,
+        language: null,
+      }),
+    'GET /api/app/v1/organization/groups': () => json({ items: [] }),
+    'GET /api/app/v1/organization/members': () => json({ items: [], next_cursor: null }),
+    'GET /api/app/v1/organization/invitations': () => json({ items: [] }),
+    'GET /api/app/v1/instance': () =>
+      json({ instance_name: 'Open Scheduler', sign_up: 'closed', organization_creation: 'instance_admins' }),
+    'GET /api/app/v1/instance/users': () => json({ items: [], next_cursor: null }),
+  });
+}
+
+async function openUserMenu() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('the user menu', () => {
+  it("links to the organization's administration for its admins", async () => {
+    renderApp('/o/a', adminApi({ tenantAdmin: true }));
+    await openUserMenu();
+    const link = await screen.findByRole('link', { name: 'Administration' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin');
+  });
+
+  it('has no such link for anyone else, and the workspaces still show when the question fails', async () => {
+    renderApp('/o/a', adminApi({ tenantAdmin: 'fails' }));
+    await openUserMenu();
+    await screen.findByRole('link', { name: 'Account settings' });
+    expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspaces' }));
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(await within(nav).findByRole('link', { name: 'Team' })).toBeTruthy();
+  });
+
+  it("links to the instance's administration only for instance admins", async () => {
+    const first = renderApp('/o/a', adminApi({ instanceAdmin: true }));
+    await openUserMenu();
+    expect((await screen.findByRole('link', { name: 'Instance administration' })).getAttribute('href')).toBe('/admin');
+    first.unmount();
+    renderApp('/o/a', adminApi());
+    await openUserMenu();
+    await screen.findByRole('link', { name: 'Account settings' });
+    expect(screen.queryByRole('link', { name: 'Instance administration' })).toBeNull();
+  });
+});
+
+describe("the organization's administration", () => {
+  it('opens on its first section, which its navigation marks', async () => {
+    const app = renderApp('/o/a/admin', adminApi({ tenantAdmin: true }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/organization'));
+    const nav = await screen.findByRole('navigation', { name: 'Administration' });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Organization',
+      'Members',
+      'Groups',
+      'Roles',
+      'Assignments',
+    ]);
+    expect(within(nav).getByRole('link', { name: 'Organization' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says who may open it to anyone else, and shows no section', async () => {
+    renderApp('/o/a/admin/members', adminApi({ tenantAdmin: false }));
+    expect(await screen.findByText("Only the organization's administrators can open this.")).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Members' })).toBeNull();
+  });
+});
+
+describe("the instance's administration", () => {
+  it('opens on its first section for an instance admin', async () => {
+    const app = renderApp('/admin', adminApi({ instanceAdmin: true }));
+    await waitFor(() => expect(app.location()).toBe('/admin/settings'));
+    const nav = await screen.findByRole('navigation', { name: 'Instance administration' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Settings', 'Email', 'Sign-in providers', 'Organizations', 'Users']);
+    expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('is the not-found page for anyone else', async () => {
+    renderApp('/admin/users', adminApi());
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Instance administration' })).toBeNull();
+  });
+});
