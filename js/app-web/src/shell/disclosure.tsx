@@ -18,8 +18,15 @@ export function useOnNavigation(handler: () => void): void {
   }, [location.key]);
 }
 
-export function Disclosure(props: { label: ReactNode; ariaLabel?: string; className?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Disclosure(props: {
+  label: ReactNode;
+  ariaLabel?: string;
+  className?: string;
+  /** Whether it's open when first drawn (an admin tree's entry reopening its actions after a move). */
+  initialOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(props.initialOpen ?? false);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);

@@ -42,3 +42,8 @@ export type TemplateSummaryOut = Library['TemplateSummaryOut'];
 export type TemplateAppliedOut = Library['TemplateAppliedOut'];
 export type TemplateDescriptionOut = Library['TemplateDescriptionOut'];
 export type TemplateWarningOut = Library['TemplateWarningOut'];
+
+// A workspace's (part H2).
+export type NodeOut = Library['NodeOut'];
+export type NodeIn = Library['NodeIn'];
+export type NodePatch = Library['NodePatch'];

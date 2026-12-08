@@ -20,6 +20,7 @@ import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../adm
 import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
+import { TreePage } from '../admin/tree';
 import { NewWebhookPage, WebhookPage, WebhooksPage } from '../admin/webhooks';
 import { WorkspaceAdminLayout, WorkspaceSection } from '../admin/workspace-layout';
 import { WorkspaceSettingsPage } from '../admin/workspace-settings';
@@ -137,7 +138,7 @@ export function AppRoutes() {
                 element={<PerItem param="workspace" page={<WorkspaceAdminLayout />} />}
               >
                 <Route index element={<WorkspaceSettingsPage />} />
-                <Route path="tree" element={<WorkspaceSection label="app.workspaceAdmin.tree" />} />
+                <Route path="tree" element={<TreePage />} />
                 <Route path="booking-types" element={<WorkspaceSection label="app.workspaceAdmin.bookingTypes" />} />
                 <Route path="quotas" element={<WorkspaceSection label="app.workspaceAdmin.quotas" />} />
                 <Route

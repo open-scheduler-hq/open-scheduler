@@ -6,7 +6,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 
-export function ConfirmButton(props: { label: string; confirm: string; disabled?: boolean; onConfirm(): void }) {
+export function ConfirmButton(props: {
+  label: string;
+  confirm: string;
+  /** What the answer does, said beside the question (a tree entry's removal). */
+  question?: string;
+  disabled?: boolean;
+  onConfirm(): void;
+}) {
   const { t } = useI18n();
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -32,6 +39,7 @@ export function ConfirmButton(props: { label: string; confirm: string; disabled?
   }
   return (
     <span className="confirm-inline">
+      {props.question && <span className="confirm-question">{props.question}</span>}
       <button
         type="button"
         className="button danger"

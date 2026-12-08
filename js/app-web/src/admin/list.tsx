@@ -62,8 +62,11 @@ export function AdminList<T>(props: {
   );
 }
 
-/** A row's actions: two side by side, more folded behind "Actions" (`name`: the row's, for the button's label). */
-export function RowActions(props: { name?: string; children: ReactNode }) {
+/**
+ * A row's actions: two side by side, more folded behind "Actions" (`name`: the row's, for the button's label). `open`:
+ * folded ones start open (part H2 plan, decision 4: an entry moved elsewhere in a tree reopens its actions).
+ */
+export function RowActions(props: { name?: string; open?: boolean; children: ReactNode }) {
   const { t } = useI18n();
   const items = Children.toArray(props.children);
   if (items.length <= 2) return <span className="row-actions">{items}</span>;
@@ -72,6 +75,7 @@ export function RowActions(props: { name?: string; children: ReactNode }) {
       label={t('app.admin.actions')}
       ariaLabel={props.name ? t('app.admin.actionsFor', { name: props.name }) : undefined}
       className="row-actions-menu"
+      initialOpen={props.open}
     >
       <ul className="menu-list">
         {items.map((item, index) => (
