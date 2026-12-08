@@ -1,0 +1,39 @@
+/** The translator of the page, for every component under it; `<html lang>` follows its tag. */
+import { type Messages, messageLanguage, type Translator } from '@open-scheduler/core';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { createAppTranslator } from './index';
+
+export interface I18n {
+  t: Translator['t'];
+  translator: Translator;
+  tag: string;
+  language: 'en' | 'de';
+  /** The plugins' texts, once their UI modules are loaded. */
+  setLayers(layers: readonly Messages[]): void;
+}
+
+const I18nContext = createContext<I18n | null>(null);
+
+export function I18nProvider(props: {
+  tag: string;
+  timeZone?: string | undefined;
+  layers?: readonly Messages[];
+  children: ReactNode;
+}) {
+  const [layers, setLayers] = useState<readonly Messages[]>(props.layers ?? []);
+  const { tag, timeZone } = props;
+  const value = useMemo<I18n>(() => {
+    const translator = createAppTranslator(tag, timeZone, layers);
+    return { t: translator.t, translator, tag, language: messageLanguage(tag), setLayers };
+  }, [tag, timeZone, layers]);
+  useEffect(() => {
+    document.documentElement.lang = tag;
+  }, [tag]);
+  return <I18nContext.Provider value={value}>{props.children}</I18nContext.Provider>;
+}
+
+export function useI18n(): I18n {
+  const found = useContext(I18nContext);
+  if (!found) throw new Error('useI18n needs an I18nProvider above it');
+  return found;
+}

@@ -1,0 +1,72 @@
+import type { Problem, Translator } from '@open-scheduler/core';
+import { describe, expect, it } from 'vitest';
+import { ApiProblem, fieldErrors } from '../src/api/problems';
+
+/** A translator that shows what it was asked for. */
+const translator = {
+  locale: 'en',
+  language: 'en',
+  timeZone: undefined,
+  t: (code: string) => `text of ${code}`,
+  formatProblem: (problem: Problem) => `problem ${problem.code}`,
+} satisfies Translator;
+
+function validation(errors: { code: string; path: (string | number)[] }[]): Problem {
+  return {
+    status: 422,
+    title: '',
+    code: 'validation_failed',
+    detail: '',
+    params: {},
+    errors: errors.map((item) => ({ ...item, params: {} })),
+  };
+}
+
+describe('fieldErrors', () => {
+  it("gives each field of the body its own text, and no summary when they're all fields", () => {
+    const result = fieldErrors(
+      validation([
+        { code: 'email.invalid', path: ['body', 'email'] },
+        { code: 'password.too_short', path: ['body', 'password'] },
+      ]),
+      translator,
+    );
+    expect(result).toEqual({
+      fields: { email: 'text of email.invalid', password: 'text of password.too_short' },
+      summary: null,
+    });
+  });
+
+  it('puts an error with no field in the summary, and two errors of one field together', () => {
+    const result = fieldErrors(
+      validation([
+        { code: 'value.missing', path: ['body'] },
+        { code: 'value.invalid', path: [] },
+        { code: 'email.invalid', path: ['body', 'email'] },
+        { code: 'email.taken', path: ['body', 'email'] },
+        { code: 'value.too_long', path: ['body', 'fields', 'serial'] },
+      ]),
+      translator,
+    );
+    expect(result.fields).toEqual({
+      email: 'text of email.invalid text of email.taken',
+      'fields.serial': 'text of value.too_long',
+    });
+    expect(result.summary).toBe('text of value.missing\ntext of value.invalid');
+  });
+
+  it("gives any other problem's text as the summary", () => {
+    const problem: Problem = { status: 409, title: '', code: 'email.taken', detail: '', params: {} };
+    expect(fieldErrors(problem, translator)).toEqual({ fields: {}, summary: 'problem email.taken' });
+  });
+});
+
+describe('ApiProblem', () => {
+  it('carries the problem and its detail as the message', () => {
+    const error = new ApiProblem({ status: 404, title: '', code: 'not_found', detail: 'Nothing here.', params: {} });
+    expect(error).toBeInstanceOf(Error);
+    expect(error.problem.code).toBe('not_found');
+    expect(error.message).toBe('Nothing here.');
+    expect(error.handled).toBe(false);
+  });
+});
