@@ -26,6 +26,7 @@ import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount } from './numbers';
 import { Balances } from './quota-balances';
+import { Allowances, Grants, Recompute } from './quota-grants';
 import { readSubjects } from './quota-subjects';
 import { formProblem } from './refusal';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
@@ -371,9 +372,11 @@ export function QuotaPage() {
   const [saved, setSaved] = useState<QuotaOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const quota = saved?.id === id ? saved : read.data;
+  const changed = () => setVersion((value) => value + 1);
   const subjects = useApi(
     (signal) => (quota ? readSubjects(clients, signal, quota, workspace.id, scope.tenant, t) : Promise.resolve(null)),
     [clients, quota?.id, quota?.per, workspace.id, scope.tenant],
@@ -456,9 +459,37 @@ export function QuotaPage() {
                   {null}
                 </Loaded>
               ) : (
-                <Balances quota={quota} zone={workspace.time_zone} subjects={subjects.data ?? null} />
+                <Balances quota={quota} zone={workspace.time_zone} subjects={subjects.data ?? null} version={version} />
               )}
             </section>
+            {subjects.data && (
+              <>
+                <section className="admin-section" aria-labelledby="quota-grants">
+                  <h2 id="quota-grants">{t('app.grants.title')}</h2>
+                  <Grants
+                    quota={quota}
+                    subjects={subjects.data}
+                    privateType={privateType}
+                    disabled={!admin}
+                    onChanged={changed}
+                  />
+                </section>
+                <section className="admin-section" aria-labelledby="quota-allowances">
+                  <h2 id="quota-allowances">{t('app.allowances.title')}</h2>
+                  <Allowances
+                    quota={quota}
+                    subjects={subjects.data}
+                    privateType={privateType}
+                    disabled={!admin}
+                    onChanged={changed}
+                  />
+                </section>
+                <section className="admin-section" aria-labelledby="quota-recompute">
+                  <h2 id="quota-recompute">{t('app.recompute.title')}</h2>
+                  <Recompute quota={quota} subjects={subjects.data} disabled={!admin} onChanged={changed} />
+                </section>
+              </>
+            )}
           </>
         )}
       </Loaded>

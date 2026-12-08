@@ -1,0 +1,575 @@
+/**
+ * A quota's grants, allowances and recompute (part H2 plan, decision 8). Grants and allowances are lists of entries,
+ * each for one subject (a person, a resource or the whole workspace; `Subjects` names them), sorted by whose they are
+ * and then by date, each edited in its row's place (only what changed is sent) and deleted after a question, and added
+ * below. A grant's amount may be negative (a deduction, tagged so); an allowance's is 0 or more, and a second one for
+ * a subject from the same date reads the app's sentence. A write a private booking type forbids says whose numbers
+ * these are. Recompute counts the usage again for everyone or one subject, from a date or for all. Every change calls
+ * `onChanged`, so the balances are read again.
+ */
+import type { Problem, Schemas } from '@open-scheduler/core';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ApiProblem, problemOf, unwrap } from '../api/problems';
+import type { PersonOut, QuotaOut } from '../api/types';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { ConfirmButton } from '../ui/confirm-button';
+import { Field, SelectField } from '../ui/field';
+import { Form, useFormState } from '../ui/form';
+import { Loaded } from '../ui/loaded';
+import { everyPage, PAGE } from './names';
+import { formatAmount, formatDay } from './numbers';
+import { PersonPicker } from './person-picker';
+import type { Subjects } from './quota-subjects';
+import { formProblem } from './refusal';
+
+type Grant = Schemas['QuotaGrantOut'];
+type Allowance = Schemas['QuotaAllowanceOut'];
+type Item = { path: string[]; code: string };
+
+const text = (data: FormData, name: string) => String(data.get(name) ?? '').trim();
+
+/** A number field's value, or a problem at it: required, and 0 or more unless `negative`. */
+function amountOf(data: FormData, problems: Item[], negative: boolean): number {
+  const value = text(data, 'amount');
+  const amount = Number(value);
+  if (value === '' || !Number.isFinite(amount) || (!negative && amount < 0)) {
+    problems.push({ path: ['amount'], code: negative ? 'app.grants.amountInvalid' : 'app.quotas.allowanceInvalid' });
+  }
+  return amount;
+}
+
+function dayOf(data: FormData, name: string, problems: Item[]): string {
+  const value = text(data, name);
+  if (value === '') problems.push({ path: [name], code: 'app.grants.dateRequired' });
+  return value;
+}
+
+/** Whom an entry is for: a resource of the tree, a person picked by name, or (the whole workspace) nothing. */
+export function SubjectField(props: { name: string; subjects: Subjects; disabled?: boolean }) {
+  const { t } = useI18n();
+  const { errors } = useFormState();
+  const [picked, setPicked] = useState<PersonOut | null>(null);
+  if (props.subjects.per === 'workspace') return null;
+  if (props.subjects.per === 'resource') {
+    return (
+      <SelectField
+        name={props.name}
+        label={t('app.grants.resource')}
+        options={[{ value: '', label: '' }, ...props.subjects.options]}
+        defaultValue=""
+        disabled={props.disabled}
+      />
+    );
+  }
+  const error = picked ? undefined : errors[props.name];
+  return (
+    <div
+      className="field"
+      data-field={props.name}
+      tabIndex={error ? -1 : undefined}
+      aria-invalid={error ? true : undefined}
+    >
+      <PersonPicker label={t('app.grants.person')} onPick={setPicked} disabled={props.disabled} />
+      <input type="hidden" name={props.name} value={picked?.id ?? ''} />
+      {picked && (
+        <p className="picked">
+          {t('app.assignments.picked')} <strong>{picked.display_name}</strong>
+        </p>
+      )}
+      {error && <p className="field-error">{error}</p>}
+    </div>
+  );
+}
+
+interface Entry {
+  id: string;
+  subject: string;
+  valid_from: string;
+}
+
+/** The parts Grants and Allowances differ in. */
+interface EntryKind<T extends Entry> {
+  caption: string;
+  empty: string;
+  deleteConfirm: string;
+  addTitle: string;
+  editTitle(name: string): string;
+  columns: readonly { key: string; label: string; cell(entry: T): ReactNode }[];
+  fields(entry: T | null, disabled: boolean): ReactNode;
+  /** The body of a new entry (without its subject), or throws the form's problems. */
+  bodyOf(data: FormData): Record<string, unknown>;
+  /** What changed against `entry`. */
+  patchOf(data: FormData, entry: T): Record<string, unknown>;
+  read(signal: AbortSignal): Promise<T[]>;
+  create(body: Record<string, unknown>): Promise<T>;
+  update(id: string, body: Record<string, unknown>): Promise<T>;
+  remove(id: string): Promise<void>;
+  /** A refusal said the app's way (an allowance's duplicate date). */
+  adjust?(error: unknown): unknown;
+}
+
+function Entries<T extends Entry>(props: {
+  kind: EntryKind<T>;
+  subjects: Subjects;
+  privateType: boolean;
+  disabled: boolean;
+  onChanged(): void;
+}) {
+  const { t, translator } = useI18n();
+  const { kind, subjects, disabled } = props;
+  const read = useApi((signal) => kind.read(signal), [kind]);
+  const [rows, setRows] = useState<T[] | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (read.data) setRows(read.data);
+  }, [read.data]);
+  const notes = props.privateType ? { forbidden: t('app.grants.forbiddenPrivate') } : undefined;
+  const adjusted = async <R,>(work: Promise<R>): Promise<R> => {
+    try {
+      return await work;
+    } catch (error) {
+      throw kind.adjust ? kind.adjust(error) : error;
+    }
+  };
+
+  const sorted = [...(rows ?? [])].sort(
+    (a, b) =>
+      subjects.name(a.subject).localeCompare(subjects.name(b.subject)) ||
+      a.subject.localeCompare(b.subject) ||
+      a.valid_from.localeCompare(b.valid_from),
+  );
+
+  const add = async (data: FormData) => {
+    const problems: Item[] = [];
+    const subject = text(data, 'subject');
+    if (subjects.per !== 'workspace' && subject === '')
+      problems.push({ path: ['subject'], code: 'app.grants.pickSubject' });
+    let body: Record<string, unknown> = {};
+    try {
+      body = kind.bodyOf(data);
+    } catch (error) {
+      if (!(error instanceof ApiProblem) || problems.length === 0) throw error;
+      throw new ApiProblem({
+        ...error.problem,
+        errors: [...(formProblem(problems).problem.errors ?? []), ...(error.problem.errors ?? [])],
+      });
+    }
+    if (problems.length > 0) throw formProblem(problems);
+    const created = await adjusted(kind.create(subjects.per === 'workspace' ? body : { subject, ...body }));
+    setRows((before) => [...(before ?? []), created]);
+    setRound((value) => value + 1);
+    props.onChanged();
+  };
+
+  const save = async (data: FormData, entry: T) => {
+    const changes = kind.patchOf(data, entry);
+    if (Object.keys(changes).length > 0) {
+      const saved = await adjusted(kind.update(entry.id, changes));
+      setRows((before) => (before ?? []).map((item) => (item.id === saved.id ? saved : item)));
+      props.onChanged();
+    }
+    setEditing(null);
+  };
+
+  const remove = async (entry: T) => {
+    setRefusal(null);
+    try {
+      await kind.remove(entry.id);
+    } catch (error) {
+      const found = problemOf(error);
+      if (found.handled) return;
+      if (found.problem.status !== 404) {
+        setRefusal({ id: entry.id, text: translator.formatProblem(found.problem) });
+        return;
+      }
+    }
+    setRows((before) => (before ?? []).filter((item) => item.id !== entry.id));
+    props.onChanged();
+  };
+
+  const span = kind.columns.length + 2;
+  return (
+    <>
+      <Loaded loading={read.loading && !rows} problem={read.problem} reload={read.reload}>
+        {rows && sorted.length === 0 && <p className="admin-empty">{kind.empty}</p>}
+        {sorted.length > 0 && (
+          <div className="admin-list">
+            <table>
+              <caption className="visually-hidden">{kind.caption}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('app.quotas.subject')}</th>
+                  {kind.columns.map((column) => (
+                    <th key={column.key} scope="col">
+                      {column.label}
+                    </th>
+                  ))}
+                  <th scope="col">{t('app.admin.actions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((entry) => {
+                  const name = subjects.name(entry.subject);
+                  if (editing === entry.id) {
+                    return (
+                      <tr key={entry.id} data-row={entry.id}>
+                        <td colSpan={span}>
+                          <Form
+                            label={kind.editTitle(name)}
+                            onSubmit={(data) => save(data, entry)}
+                            submit={t('app.save')}
+                            disabled={disabled}
+                            notes={notes}
+                            actions={
+                              <button type="button" className="button" onClick={() => setEditing(null)}>
+                                {t('app.cancel')}
+                              </button>
+                            }
+                          >
+                            {kind.fields(entry, disabled)}
+                          </Form>
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={entry.id} data-row={entry.id}>
+                      <th scope="row" title={subjects.found(entry.subject) ? undefined : entry.subject}>
+                        {name}
+                      </th>
+                      {kind.columns.map((column) => (
+                        <td key={column.key} data-label={column.label}>
+                          {column.cell(entry)}
+                        </td>
+                      ))}
+                      <td data-label={t('app.admin.actions')} className="admin-actions">
+                        <button
+                          type="button"
+                          className="button"
+                          disabled={disabled}
+                          onClick={() => setEditing(entry.id)}
+                        >
+                          {t('app.grants.editIt')}
+                        </button>
+                        <ConfirmButton
+                          label={t('app.delete')}
+                          confirm={kind.deleteConfirm}
+                          disabled={disabled}
+                          onConfirm={() => void remove(entry)}
+                        />
+                        {refusal?.id === entry.id && (
+                          <p className="field-error" role="alert">
+                            {refusal.text}
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Loaded>
+      <Form
+        key={round}
+        label={kind.addTitle}
+        onSubmit={add}
+        submit={t('app.grants.addIt')}
+        disabled={disabled}
+        notes={notes}
+      >
+        <SubjectField name="subject" subjects={subjects} disabled={disabled} />
+        {kind.fields(null, disabled)}
+      </Form>
+    </>
+  );
+}
+
+function useKinds(quota: QuotaOut) {
+  const { t, tag } = useI18n();
+  const { library } = useClients();
+  const quotaId = quota.id;
+  return useMemo(() => {
+    const grants: EntryKind<Grant> = {
+      caption: t('app.grants.title'),
+      empty: t('app.grants.none'),
+      deleteConfirm: t('app.grants.deleteConfirm'),
+      addTitle: t('app.grants.add'),
+      editTitle: (name) => t('app.grants.edit', { name }),
+      columns: [
+        {
+          key: 'amount',
+          label: t('app.grants.amount'),
+          cell: (grant) =>
+            grant.amount < 0 ? (
+              <>
+                {formatAmount(grant.amount, tag)} <span className="tag">{t('app.grants.deduction')}</span>
+              </>
+            ) : (
+              formatAmount(grant.amount, tag)
+            ),
+        },
+        { key: 'from', label: t('app.grants.validFrom'), cell: (grant) => formatDay(grant.valid_from, tag) },
+        {
+          key: 'until',
+          label: t('app.grants.until'),
+          cell: (grant) => (grant.valid_until ? formatDay(grant.valid_until, tag) : t('app.grants.noEnd')),
+        },
+        { key: 'note', label: t('app.grants.note'), cell: (grant) => grant.note ?? '' },
+      ],
+      fields: (grant, disabled) => (
+        <>
+          <Field
+            name="amount"
+            label={t('app.grants.amount')}
+            hint={t('app.grants.amountHint')}
+            type="number"
+            step="any"
+            inputMode="decimal"
+            defaultValue={grant?.amount ?? ''}
+            disabled={disabled}
+          />
+          <Field
+            name="valid_from"
+            label={t('app.grants.validFrom')}
+            type="date"
+            required
+            defaultValue={grant?.valid_from ?? ''}
+            disabled={disabled}
+          />
+          <Field
+            name="valid_until"
+            label={t('app.grants.until')}
+            type="date"
+            defaultValue={grant?.valid_until ?? ''}
+            disabled={disabled}
+          />
+          <Field name="note" label={t('app.grants.note')} defaultValue={grant?.note ?? ''} disabled={disabled} />
+        </>
+      ),
+      bodyOf: (data) => {
+        const problems: Item[] = [];
+        const amount = amountOf(data, problems, true);
+        const validFrom = dayOf(data, 'valid_from', problems);
+        if (problems.length > 0) throw formProblem(problems);
+        return {
+          amount,
+          valid_from: validFrom,
+          valid_until: text(data, 'valid_until') || null,
+          note: text(data, 'note') || null,
+        };
+      },
+      patchOf: (data, grant) => {
+        const problems: Item[] = [];
+        const amount = amountOf(data, problems, true);
+        const validFrom = dayOf(data, 'valid_from', problems);
+        if (problems.length > 0) throw formProblem(problems);
+        const changes: Record<string, unknown> = {};
+        if (amount !== grant.amount) changes.amount = amount;
+        if (validFrom !== grant.valid_from) changes.valid_from = validFrom;
+        const until = text(data, 'valid_until') || null;
+        if (until !== grant.valid_until) changes.valid_until = until;
+        const note = text(data, 'note') || null;
+        if (note !== grant.note) changes.note = note;
+        return changes;
+      },
+      read: async (signal) =>
+        (
+          await everyPage((cursor) =>
+            unwrap(
+              library.GET('/v1/quotas/{quota_id}/grants', {
+                params: { path: { quota_id: quotaId }, query: { limit: PAGE, ...(cursor ? { cursor } : {}) } },
+                signal,
+              }),
+            ),
+          )
+        ).items,
+      create: (body) =>
+        unwrap(
+          library.POST('/v1/quotas/{quota_id}/grants', {
+            params: { path: { quota_id: quotaId } },
+            body: body as Schemas['QuotaGrantIn'],
+          }),
+        ),
+      update: (id, body) =>
+        unwrap(library.PATCH('/v1/quota-grants/{grant_id}', { params: { path: { grant_id: id } }, body })),
+      remove: async (id) => {
+        await unwrap(library.DELETE('/v1/quota-grants/{grant_id}', { params: { path: { grant_id: id } } }));
+      },
+    };
+    const allowances: EntryKind<Allowance> = {
+      caption: t('app.allowances.title'),
+      empty: t('app.allowances.none'),
+      deleteConfirm: t('app.allowances.deleteConfirm'),
+      addTitle: t('app.allowances.add'),
+      editTitle: (name) => t('app.allowances.edit', { name }),
+      columns: [
+        { key: 'amount', label: t('app.grants.amount'), cell: (item) => formatAmount(item.amount, tag) },
+        { key: 'from', label: t('app.allowances.from'), cell: (item) => formatDay(item.valid_from, tag) },
+      ],
+      fields: (item, disabled) => (
+        <>
+          <Field
+            name="amount"
+            label={t('app.grants.amount')}
+            type="number"
+            min="0"
+            step="any"
+            inputMode="decimal"
+            defaultValue={item?.amount ?? ''}
+            disabled={disabled}
+          />
+          <Field
+            name="valid_from"
+            label={t('app.allowances.from')}
+            hint={t('app.allowances.fromHint')}
+            type="date"
+            required
+            defaultValue={item?.valid_from ?? ''}
+            disabled={disabled}
+          />
+        </>
+      ),
+      bodyOf: (data) => {
+        const problems: Item[] = [];
+        const amount = amountOf(data, problems, false);
+        const validFrom = dayOf(data, 'valid_from', problems);
+        if (problems.length > 0) throw formProblem(problems);
+        return { amount, valid_from: validFrom };
+      },
+      patchOf: (data, item) => {
+        const problems: Item[] = [];
+        const amount = amountOf(data, problems, false);
+        const validFrom = dayOf(data, 'valid_from', problems);
+        if (problems.length > 0) throw formProblem(problems);
+        const changes: Record<string, unknown> = {};
+        if (amount !== item.amount) changes.amount = amount;
+        if (validFrom !== item.valid_from) changes.valid_from = validFrom;
+        return changes;
+      },
+      read: async (signal) =>
+        (
+          await everyPage((cursor) =>
+            unwrap(
+              library.GET('/v1/quotas/{quota_id}/allowances', {
+                params: { path: { quota_id: quotaId }, query: { limit: PAGE, ...(cursor ? { cursor } : {}) } },
+                signal,
+              }),
+            ),
+          )
+        ).items,
+      create: (body) =>
+        unwrap(
+          library.POST('/v1/quotas/{quota_id}/allowances', {
+            params: { path: { quota_id: quotaId } },
+            body: body as Schemas['QuotaAllowanceIn'],
+          }),
+        ),
+      update: (id, body) =>
+        unwrap(library.PATCH('/v1/quota-allowances/{allowance_id}', { params: { path: { allowance_id: id } }, body })),
+      remove: async (id) => {
+        await unwrap(library.DELETE('/v1/quota-allowances/{allowance_id}', { params: { path: { allowance_id: id } } }));
+      },
+      adjust: (error) => {
+        if (!(error instanceof ApiProblem)) return error;
+        const duplicate = (item: NonNullable<Problem['errors']>[number]) =>
+          item.code === 'value.invalid' && item.params?.reason === 'duplicate' && item.path?.[0] === 'valid_from';
+        const errors = error.problem.errors;
+        if (!errors?.some(duplicate)) return error;
+        return new ApiProblem(
+          {
+            ...error.problem,
+            errors: errors.map((item) =>
+              duplicate(item) ? { ...item, code: 'app.allowances.duplicate', params: {} } : item,
+            ),
+          },
+          error.handled,
+        );
+      },
+    };
+    return { grants, allowances };
+  }, [t, tag, library, quotaId]);
+}
+
+type SectionProps = {
+  quota: QuotaOut;
+  subjects: Subjects;
+  privateType: boolean;
+  disabled: boolean;
+  onChanged(): void;
+};
+
+export function Grants(props: SectionProps) {
+  const { grants } = useKinds(props.quota);
+  return <Entries kind={grants} {...props} />;
+}
+
+export function Allowances(props: SectionProps) {
+  const { allowances } = useKinds(props.quota);
+  return <Entries kind={allowances} {...props} />;
+}
+
+export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled: boolean; onChanged?(): void }) {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const [whose, setWhose] = useState('');
+  const [done, setDone] = useState<string | null>(null);
+  const per = props.subjects.per;
+
+  const recompute = async (data: FormData) => {
+    setDone(null);
+    const subject = text(data, 'subject');
+    if (whose === 'one' && subject === '') throw formProblem([{ path: ['subject'], code: 'app.grants.pickSubject' }]);
+    const from = text(data, 'from');
+    const answer = await unwrap(
+      library.POST('/v1/quotas/{quota_id}/recompute', {
+        params: { path: { quota_id: props.quota.id } },
+        body: { ...(whose === 'one' ? { subject } : {}), ...(from ? { from } : {}) },
+      }),
+    );
+    setDone(t('app.recompute.done', { count: answer.bookings }));
+    props.onChanged?.();
+  };
+
+  return (
+    <>
+      <Form
+        label={t('app.recompute.title')}
+        onSubmit={recompute}
+        submit={t('app.recompute.run')}
+        disabled={props.disabled}
+      >
+        <p className="field-hint">{t('app.recompute.hint')}</p>
+        {per !== 'workspace' && (
+          <SelectField
+            name="whose"
+            label={t('app.quotas.subject')}
+            options={[
+              { value: '', label: t('app.recompute.everyone') },
+              { value: 'one', label: t(`app.recompute.one.${per}`) },
+            ]}
+            value={whose}
+            onChange={(event) => setWhose(event.currentTarget.value)}
+            disabled={props.disabled}
+          />
+        )}
+        {whose === 'one' && <SubjectField name="subject" subjects={props.subjects} disabled={props.disabled} />}
+        <Field
+          name="from"
+          label={t('app.allowances.from')}
+          hint={t('app.recompute.fromHint')}
+          type="date"
+          disabled={props.disabled}
+        />
+      </Form>
+      <p className="list-note" role="status">
+        {done}
+      </p>
+    </>
+  );
+}

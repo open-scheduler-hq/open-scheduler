@@ -18,6 +18,8 @@ export function PersonPicker(props: {
   hint?: string;
   /** People not to offer (already there). */
   exclude?: ReadonlySet<string>;
+  /** Whether it's off (the person may only look). */
+  disabled?: boolean;
   onPick(person: PersonOut): void;
   search?(query: string, signal: AbortSignal): Promise<PersonOut[]>;
 }) {
@@ -118,6 +120,7 @@ export function PersonPicker(props: {
         aria-activedescendant={current ? optionId(current) : undefined}
         aria-describedby={props.hint ? `${id}-hint` : undefined}
         value={text}
+        disabled={props.disabled}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={key}
       />
