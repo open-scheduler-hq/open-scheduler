@@ -178,14 +178,15 @@ class SmtpServer:
 
 
 @contextlib.contextmanager
-def smtp_server(*, implicit_tls: bool = False) -> Generator[SmtpServer]:
+def smtp_server(*, implicit_tls: bool = False, port: int = 0) -> Generator[SmtpServer]:
+    """A server on 127.0.0.1 at `port` (0: a free one), until the block ends."""
     ca = trustme.CA()
     served = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ca.issue_cert("127.0.0.1", "localhost").configure_cert(served)
     client = ssl.create_default_context()
     ca.configure_trust(client)
     found = SmtpServer(implicit_tls=implicit_tls, server_context=served, client_context=client)
-    server = _Server(("127.0.0.1", 0), _Handler)
+    server = _Server(("127.0.0.1", port), _Handler)
     server.owner = found
     found.port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)

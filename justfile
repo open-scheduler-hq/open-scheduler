@@ -94,6 +94,12 @@ dev port="8000": build
 e2e-ui-only *ARGS: build
     cd js/e2e && pnpm exec playwright test -c playwright.ui-only.config.ts {{ARGS}}
 
+# The app is served by `open-scheduler app serve` on a free port and a fresh SQLite data folder, with a test identity
+# provider and SMTP server (python/open-scheduler-app/tests/e2e_servers.py; js/e2e/playwright.app.config.ts).
+# Run the app's end-to-end tests: the web app, built first, in Chromium on a desktop, in German and on a phone.
+e2e-app *ARGS: app-web
+    cd js/e2e && pnpm exec playwright test -c playwright.app.config.ts {{ARGS}}
+
 # Run the end-to-end tests of the Django and Flask examples' pages, in Chromium, each example on a free port and a fresh
 # database (js/e2e/playwright.examples.config.ts). `just e2e` leaves them out.
 e2e-examples *ARGS: build

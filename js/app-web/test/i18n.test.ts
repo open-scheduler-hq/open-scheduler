@@ -32,6 +32,16 @@ describe('the message files', () => {
     expect(appMessages.de).toBe(de);
   });
 
+  it('address the reader in German as "Sie", as the library\'s texts and the emails do', () => {
+    const informal = /\b(du|dich|dir|dein\w*|euch|euer|eure\w*)\b/i;
+    const imperative =
+      /(^|[.:!?]\s+)(Gib|Melde|Lade|Lege|Wähle|Bestätige|Öffne|Fordere|Versuche|Warte|Schau|Schicke|Bitte (?!um\b)\w+ dich|Entferne|Ändere|Verwende|Schalte|Starte|Widerrufe)\b/;
+    const found = Object.entries(de as Record<string, string>).filter(
+      ([, text]) => informal.test(text) || imperative.test(text),
+    );
+    expect(found).toEqual([]);
+  });
+
   it.each(Object.keys(en))('%s parses in both, with the same arguments', (key) => {
     const english = argumentsOf(parse((en as Record<string, string>)[key] ?? ''));
     const german = argumentsOf(parse((de as Record<string, string>)[key] ?? ''));

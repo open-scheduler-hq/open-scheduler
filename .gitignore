@@ -38,6 +38,7 @@ playwright-report/
 playwright-report-ui-only/
 playwright-report-examples/
 playwright-report-service/
+playwright-report-app/
 test-results/
 
 # Local databases and uploads

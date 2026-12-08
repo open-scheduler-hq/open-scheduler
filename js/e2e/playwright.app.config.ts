@@ -1,0 +1,123 @@
+/**
+ * End-to-end tests of the Open Scheduler app (M7 part F plan, decisions 17–20): the built web app served by
+ * `open-scheduler app serve` on a fresh data folder (SQLite), with the support servers (an identity provider and an SMTP
+ * server, python/open-scheduler-app/tests/e2e_servers.py). `just e2e-app` builds the web app first.
+ *
+ * The app is on 127.0.0.1 and the identity provider on localhost: another site, so the cookies' SameSite rules take
+ * part in every sign-in through it. The `setup` project sets the installation up through its screen and seeds the
+ * people (Alice, the owner; Bob); `chromium` runs every spec, `german` and `phone` the main flow only.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, devices } from '@playwright/test';
+import { freePort } from './free-port';
+
+const APP_DIR = fileURLToPath(new URL('../../python/open-scheduler-app/', import.meta.url));
+
+// Playwright loads this file again in each worker process; the environment carries the ports and folder over.
+process.env.OS_APP_E2E_PORT ??= String(await freePort());
+process.env.OS_APP_E2E_IDP_PORT ??= String(await freePort());
+process.env.OS_APP_E2E_SMTP_PORT ??= String(await freePort());
+if (!process.env.OS_APP_E2E_DATA) {
+  const folder = mkdtempSync(join(tmpdir(), 'os-app-e2e-'));
+  process.env.OS_APP_E2E_DATA = folder;
+  process.on('exit', () => {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // a file the server still holds: the system's temporary folder is cleaned anyway
+    }
+  });
+}
+const port = process.env.OS_APP_E2E_PORT;
+const idpPort = process.env.OS_APP_E2E_IDP_PORT;
+const smtpPort = process.env.OS_APP_E2E_SMTP_PORT;
+/** Where the tests reach the app, and the support servers' control (tests-app/api.ts). */
+export const APP = `http://127.0.0.1:${port}`;
+const ISSUER = `http://localhost:${idpPort}/idp`;
+process.env.OS_APP_E2E_CONTROL = `http://127.0.0.1:${idpPort}/control`;
+
+const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 800 } };
+const MAIN_FLOW = /booking-approval\.spec\.ts/;
+
+export default defineConfig({
+  testDir: 'tests-app',
+  // One installation, people shared between the specs: one test at a time.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report-app' }]] : 'list',
+  use: {
+    baseURL: APP,
+    timezoneId: 'UTC',
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    { name: 'setup', testMatch: /\.setup\.ts$/, retries: 0, use: { ...desktop, locale: 'en-US' } },
+    { name: 'chromium', dependencies: ['setup'], use: { ...desktop, locale: 'en-US' } },
+    { name: 'german', dependencies: ['setup'], testMatch: MAIN_FLOW, use: { ...desktop, locale: 'de-DE' } },
+    {
+      name: 'phone',
+      dependencies: ['setup'],
+      testMatch: MAIN_FLOW,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 740 },
+        hasTouch: true,
+        isMobile: true,
+        locale: 'en-US',
+      },
+    },
+  ],
+  webServer: [
+    {
+      command: `uv run python -m tests.e2e_servers --http-port ${idpPort} --smtp-port ${smtpPort}`,
+      cwd: APP_DIR,
+      url: `${process.env.OS_APP_E2E_CONTROL}/ready`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: 'uv run open-scheduler app serve',
+      cwd: APP_DIR,
+      env: {
+        TZ: 'UTC',
+        NO_PROXY: 'localhost,127.0.0.1',
+        no_proxy: 'localhost,127.0.0.1',
+        OPEN_SCHEDULER_DATA_DIR: process.env.OS_APP_E2E_DATA,
+        OPEN_SCHEDULER_LOG_LEVEL: 'warning',
+        OPEN_SCHEDULER_HOST: '127.0.0.1',
+        OPEN_SCHEDULER_PORT: port,
+        OPEN_SCHEDULER_PUBLIC_URL: APP,
+        OPEN_SCHEDULER_SETUP_CODE: 'E2E0-E2E0-E2E0-E2E0',
+        OPEN_SCHEDULER_SMTP_HOST: '127.0.0.1',
+        OPEN_SCHEDULER_SMTP_PORT: smtpPort,
+        OPEN_SCHEDULER_SMTP_SECURITY: 'none',
+        OPEN_SCHEDULER_SMTP_FROM: 'Open Scheduler <scheduler@x.example>',
+        OPEN_SCHEDULER_THROTTLE_EMAILS: '100/1h',
+        OPEN_SCHEDULER_THROTTLE_ACCOUNT_ADDRESS: '1000/15m',
+        OPEN_SCHEDULER_THROTTLE_ACCOUNT: '1000/1h',
+        OPEN_SCHEDULER_THROTTLE_ADDRESS: '1000/15m',
+        OPEN_SCHEDULER_THROTTLE_SIGN_UPS: '1000/1h',
+        OPEN_SCHEDULER_OIDC_PROVIDERS: JSON.stringify([
+          {
+            slug: 'test-id',
+            name: 'Test ID',
+            issuer: ISSUER,
+            client_id: 'open-scheduler',
+            client_secret: 'client secret: 1%2',
+            allow_sign_up: true,
+          },
+        ]),
+      },
+      url: `${APP}/api/app/v1/status`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
+});
