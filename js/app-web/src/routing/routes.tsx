@@ -12,6 +12,7 @@ import { InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { OrganizationPage } from '../admin/organization';
 import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
+import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
 import { useI18n } from '../i18n/provider';
@@ -114,9 +115,9 @@ export function AppRoutes() {
               <Route path="resource-types" element={<ResourceTypesPage />} />
               <Route path="resource-types/new" element={<NewResourceTypePage />} />
               <Route path="resource-types/:type" element={<ResourceTypePage />} />
-              <Route path="resources" element={<Placeholder label="app.admin.resources" />} />
-              <Route path="resources/new" element={<Placeholder label="app.admin.resources" />} />
-              <Route path="resources/:resource" element={<Placeholder label="app.admin.resources" />} />
+              <Route path="resources" element={<ResourcesPage />} />
+              <Route path="resources/new" element={<NewResourcePage />} />
+              <Route path="resources/:resource" element={<ResourcePage />} />
               <Route path="calendars" element={<Placeholder label="app.admin.calendars" />} />
               <Route path="calendars/new" element={<Placeholder label="app.admin.calendars" />} />
               <Route path="calendars/:calendar" element={<Placeholder label="app.admin.calendars" />} />

@@ -1,0 +1,467 @@
+/**
+ * The resources (`/o/<id>/admin/resources`; part H1 plan, Task 4, decisions 4 and 7): read a page at a time, searched
+ * (`q`) and filtered by type (`resource_type_id`) on the server; each with its type, capacity in the type's unit,
+ * calendar and person, deleted from its row (one with bookings is kept, and its row says why). A new one (`…/new`)
+ * and one's own page (`…/<id>`) share a form: type (changing it rebuilds the custom fields, keeping the values of the
+ * keys both types have), name, capacity (left empty on a new one, the type's default applies; required once set,
+ * since the API keeps it), calendar (the type's, or one), the person it is, description, and its custom field values.
+ * Saving sends only what changed, `fields` whole when a value changed or the type did.
+ */
+import { useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ApiProblem, problemOf, unwrap } from '../api/problems';
+import type { CalendarOut, PersonOut, ResourceOut, ResourceTypeOut } from '../api/types';
+import { useApi } from '../api/use-api';
+import { usePaged } from '../api/use-paged';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { ConfirmButton } from '../ui/confirm-button';
+import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Form } from '../ui/form';
+import { Loaded, ShowMore } from '../ui/loaded';
+import { Page } from '../ui/page';
+import { readCatalog } from './catalog';
+import { CustomFields, type CustomFieldsHandle } from './custom-fields';
+import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { type AdminNames, memberName, readAdminNames } from './names';
+import { PersonPicker } from './person-picker';
+import { formProblem, useRereadOnForbidden } from './refusal';
+import { SearchBox } from './search';
+
+export const RESOURCES_PAGE = 50;
+
+const RESOURCE_FIELDS = { 'resource.user_id_taken': 'user_id' } as const;
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+function personName(t: Translate, names: AdminNames | undefined, id: string): string {
+  const member = names?.member(id);
+  return member ? memberName(member) : t('app.names.formerMember');
+}
+
+/** What the form holds, as the body names it; `capacity` as typed, `fieldsChanged` from `CustomFields`. */
+interface ResourceValues {
+  resource_type_id: string;
+  name: string;
+  capacity: string;
+  calendar_id: string | null;
+  user_id: string | null;
+  description: string | null;
+  fields: Record<string, unknown>;
+  fieldsChanged: boolean;
+}
+
+/** A refusal of a body that links a person: `forbidden` then has a known cause (decision 7). */
+function linkRefusal(error: unknown, linked: boolean): unknown {
+  if (linked && error instanceof ApiProblem && error.problem.code === 'forbidden') {
+    return formProblem([{ path: ['user_id'], code: 'app.resources.linkForbidden' }]);
+  }
+  return error;
+}
+
+function ResourceForm(props: {
+  resource?: ResourceOut;
+  types: readonly ResourceTypeOut[];
+  calendars: readonly CalendarOut[];
+  names?: AdminNames;
+  submit: string;
+  onSubmit(values: ResourceValues): Promise<void>;
+}) {
+  const { t } = useI18n();
+  const { resource, types, calendars } = props;
+  const [typeId, setTypeId] = useState(resource?.resource_type_id ?? types[0]?.id ?? '');
+  const [person, setPerson] = useState<{ id: string; name: string } | null>(
+    resource?.user_id ? { id: resource.user_id, name: personName(t, props.names, resource.user_id) } : null,
+  );
+  const fields = useRef<CustomFieldsHandle>(null);
+  const type = types.find((item) => item.id === typeId);
+
+  const typeOptions = [
+    ...types.map((item) => ({ value: item.id, label: item.name })),
+    ...(resource && !types.some((item) => item.id === resource.resource_type_id)
+      ? [{ value: resource.resource_type_id, label: t('app.resources.typeGone') }]
+      : []),
+  ];
+  const calendarOptions = [
+    { value: '', label: t('app.resources.typeCalendar') },
+    ...calendars.map((calendar) => ({ value: calendar.id, label: calendar.name })),
+    ...(resource?.calendar_id && !calendars.some((calendar) => calendar.id === resource.calendar_id)
+      ? [{ value: resource.calendar_id, label: t('app.calendars.gone') }]
+      : []),
+  ];
+
+  const submit = async (data: FormData) => {
+    const text = (name: string) => String(data.get(name) ?? '').trim();
+    await props.onSubmit({
+      resource_type_id: typeId,
+      name: text('name'),
+      capacity: text('capacity'),
+      calendar_id: text('calendar_id') || null,
+      user_id: person?.id ?? null,
+      description: text('description') || null,
+      fields: fields.current?.read() ?? {},
+      fieldsChanged: fields.current?.changed() ?? false,
+    });
+  };
+
+  return (
+    <Form onSubmit={submit} submit={props.submit} codeFields={RESOURCE_FIELDS}>
+      <SelectField
+        name="resource_type_id"
+        label={t('app.resources.type')}
+        options={typeOptions}
+        value={typeId}
+        onChange={(event) => setTypeId(event.currentTarget.value)}
+      />
+      <Field name="name" label={t('app.resources.name')} required autoComplete="off" defaultValue={resource?.name} />
+      <Field
+        name="capacity"
+        label={t('app.resources.capacity')}
+        hint={type ? t('app.resources.capacityHint', { unit: type.capacity_unit }) : undefined}
+        type="number"
+        min="0"
+        step="any"
+        required={resource !== undefined}
+        placeholder={resource ? undefined : type ? String(type.default_capacity) : undefined}
+        defaultValue={resource?.capacity}
+      />
+      <SelectField
+        name="calendar_id"
+        label={t('app.resources.calendar')}
+        options={calendarOptions}
+        defaultValue={resource?.calendar_id ?? ''}
+      />
+      <FieldGroup name="user_id" legend={t('app.resources.person')} hint={t('app.resources.personHint')}>
+        {person ? (
+          <p className="picked">
+            <strong>{person.name}</strong>{' '}
+            <button type="button" className="button" onClick={() => setPerson(null)}>
+              {t('app.resources.removePerson')}
+            </button>
+          </p>
+        ) : (
+          <PersonPicker
+            label={t('app.resources.findPerson')}
+            onPick={(picked: PersonOut) => setPerson({ id: picked.id, name: picked.display_name })}
+          />
+        )}
+      </FieldGroup>
+      <TextAreaField
+        name="description"
+        label={t('app.resources.description')}
+        rows={2}
+        defaultValue={resource?.description ?? ''}
+      />
+      {type && type.field_defs.length > 0 && (
+        <section className="admin-section" aria-labelledby="resource-fields-heading">
+          <h2 id="resource-fields-heading">{t('app.resources.fields')}</h2>
+          <CustomFields defs={type.field_defs} values={resource?.fields ?? {}} name="fields" handle={fields} />
+        </section>
+      )}
+    </Form>
+  );
+}
+
+export function ResourcesPage() {
+  const { t, translator, tag } = useI18n();
+  const clients = useClients();
+  const { library } = clients;
+  const { org = '' } = useParams();
+  const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const catalog = useApi((signal) => readCatalog(library, signal, { resourceTypes: true, calendars: true }), [library]);
+  const names = useApi((signal) => readAdminNames(clients, signal, { members: true }), [clients]);
+  const paged = usePaged<ResourceOut>(
+    (cursor, signal) =>
+      unwrap(
+        library.GET('/v1/resources', {
+          params: {
+            query: {
+              limit: RESOURCES_PAGE,
+              ...(query ? { q: query } : {}),
+              ...(typeFilter ? { resource_type_id: typeFilter } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+    [library, query, typeFilter],
+    (resource) => resource.id,
+  );
+  useRereadOnForbidden(paged.problem ?? catalog.problem);
+  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const listArea = useRef<HTMLDivElement>(null);
+  const later = useFocusLater();
+  const types = catalog.data?.resourceTypes ?? [];
+  const calendars = catalog.data?.calendars ?? [];
+  const number = new Intl.NumberFormat(tag);
+
+  const remove = async (resource: ResourceOut) => {
+    setRefusal(null);
+    setNote(null);
+    const moveOn = focusAfterRow(rowIn(listArea.current, resource.id), statusLine.current);
+    try {
+      await unwrap(library.DELETE('/v1/resources/{resource_id}', { params: { path: { resource_id: resource.id } } }));
+    } catch (error) {
+      const found = problemOf(error);
+      if (found.handled) return;
+      if (found.problem.status !== 404) {
+        setRefusal({ id: resource.id, text: translator.formatProblem(found.problem) });
+        return;
+      }
+    }
+    paged.remove(resource.id);
+    setNote(t('app.resources.deleted'));
+    later(moveOn);
+  };
+
+  return (
+    <Page title={t('app.admin.resources')}>
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
+        {note}
+      </p>
+      <div className="admin-toolbar">
+        <SearchBox label={t('app.resources.search')} onSearch={setQuery} />
+        <SelectField
+          name="resource_type_filter"
+          label={t('app.resources.type')}
+          value={typeFilter}
+          onChange={(event) => setTypeFilter(event.currentTarget.value)}
+          options={[
+            { value: '', label: t('app.resources.everyType') },
+            ...types.map((type) => ({ value: type.id, label: type.name })),
+          ]}
+        />
+        <Link className="button primary" to={`/o/${org}/admin/resources/new`}>
+          {t('app.resources.new')}
+        </Link>
+      </div>
+      <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
+        {catalog.data?.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
+        <div ref={listArea}>
+          <AdminList<ResourceOut>
+            caption={t('app.admin.resources')}
+            empty={query || typeFilter ? t('app.resources.noneFound') : t('app.resources.none')}
+            rows={paged.items ?? []}
+            rowKey={(resource) => resource.id}
+            columns={[
+              {
+                key: 'name',
+                label: t('app.resources.name'),
+                cell: (resource) => <Link to={`/o/${org}/admin/resources/${resource.id}`}>{resource.name}</Link>,
+              },
+              {
+                key: 'type',
+                label: t('app.resources.type'),
+                cell: (resource) =>
+                  types.find((type) => type.id === resource.resource_type_id)?.name ??
+                  (catalog.data ? t('app.resources.typeGone') : ''),
+              },
+              {
+                key: 'capacity',
+                label: t('app.resources.capacity'),
+                cell: (resource) => {
+                  const unit = types.find((type) => type.id === resource.resource_type_id)?.capacity_unit;
+                  const amount = number.format(resource.capacity);
+                  return unit ? `${amount} ${unit}` : amount;
+                },
+              },
+              {
+                key: 'calendar',
+                label: t('app.resources.calendar'),
+                cell: (resource) =>
+                  resource.calendar_id
+                    ? (calendars.find((calendar) => calendar.id === resource.calendar_id)?.name ??
+                      (catalog.data ? t('app.calendars.gone') : ''))
+                    : t('app.resources.typesCalendar'),
+              },
+              {
+                key: 'person',
+                label: t('app.resources.personColumn'),
+                cell: (resource) => (resource.user_id && names.data ? personName(t, names.data, resource.user_id) : ''),
+              },
+            ]}
+            actions={(resource) => (
+              <>
+                <ConfirmButton
+                  label={t('app.delete')}
+                  confirm={t('app.resources.deleteConfirm')}
+                  onConfirm={() => void remove(resource)}
+                />
+                {refusal?.id === resource.id && (
+                  <p className="field-error" role="alert">
+                    {refusal.text}
+                  </p>
+                )}
+              </>
+            )}
+          />
+        </div>
+        <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
+      </Loaded>
+    </Page>
+  );
+}
+
+export function NewResourcePage() {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const { org = '' } = useParams();
+  const navigate = useNavigate();
+  const catalog = useApi((signal) => readCatalog(library, signal, { resourceTypes: true, calendars: true }), [library]);
+  useRereadOnForbidden(catalog.problem);
+  const all = (
+    <p>
+      <Link to={`/o/${org}/admin/resources`}>{t('app.resources.all')}</Link>
+    </p>
+  );
+
+  const create = async (values: ResourceValues) => {
+    const capacity = values.capacity === '' ? undefined : Number(values.capacity);
+    try {
+      const resource = await unwrap(
+        library.POST('/v1/resources', {
+          body: {
+            resource_type_id: values.resource_type_id,
+            name: values.name,
+            ...(capacity === undefined ? {} : { capacity }),
+            calendar_id: values.calendar_id,
+            user_id: values.user_id,
+            description: values.description,
+            fields: values.fields,
+          },
+        }),
+      );
+      navigate(`/o/${org}/admin/resources/${resource.id}`);
+    } catch (error) {
+      throw linkRefusal(error, values.user_id !== null);
+    }
+  };
+
+  return (
+    <Page title={t('app.resources.new')}>
+      {all}
+      <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
+        {catalog.data &&
+          (catalog.data.resourceTypes.length === 0 ? (
+            <p>
+              {t('app.resources.typeFirst')}{' '}
+              <Link to={`/o/${org}/admin/resource-types/new`}>{t('app.resourceTypes.new')}</Link>
+            </p>
+          ) : (
+            <ResourceForm
+              types={catalog.data.resourceTypes}
+              calendars={catalog.data.calendars}
+              submit={t('app.resources.create')}
+              onSubmit={create}
+            />
+          ))}
+      </Loaded>
+    </Page>
+  );
+}
+
+export function ResourcePage() {
+  const { t } = useI18n();
+  const clients = useClients();
+  const { library } = clients;
+  const { org = '', resource: id = '' } = useParams();
+  const read = useApi(
+    (signal) => unwrap(library.GET('/v1/resources/{resource_id}', { params: { path: { resource_id: id } }, signal })),
+    [library, id],
+  );
+  const catalog = useApi((signal) => readCatalog(library, signal, { resourceTypes: true, calendars: true }), [library]);
+  const names = useApi((signal) => readAdminNames(clients, signal, { members: true }), [clients]);
+  useRereadOnForbidden(read.problem ?? catalog.problem);
+  const [saved, setSaved] = useState<ResourceOut | null>(null);
+  const [gone, setGone] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
+  const resource = saved?.id === id ? saved : read.data;
+  const all = (
+    <p>
+      <Link to={`/o/${org}/admin/resources`}>{t('app.resources.all')}</Link>
+    </p>
+  );
+
+  if (gone || read.problem?.status === 404) {
+    return (
+      <Page title={t('app.admin.resources')}>
+        <p>{t('app.resources.gone')}</p>
+        {all}
+      </Page>
+    );
+  }
+
+  const save = async (values: ResourceValues) => {
+    if (!resource) return;
+    setNote(null);
+    if (values.capacity === '') {
+      throw formProblem([{ path: ['capacity'], code: 'app.resources.capacityRequired' }]);
+    }
+    const changes: Record<string, unknown> = {};
+    const typeChanged = values.resource_type_id !== resource.resource_type_id;
+    if (typeChanged) changes.resource_type_id = values.resource_type_id;
+    if (values.name !== resource.name) changes.name = values.name;
+    if (Number(values.capacity) !== resource.capacity) changes.capacity = Number(values.capacity);
+    if (values.calendar_id !== resource.calendar_id) changes.calendar_id = values.calendar_id;
+    if (values.user_id !== resource.user_id) changes.user_id = values.user_id;
+    if (values.description !== resource.description) changes.description = values.description;
+    if (typeChanged || values.fieldsChanged) changes.fields = values.fields;
+    if (Object.keys(changes).length === 0) {
+      setNote(t('app.admin.unchanged'));
+      return;
+    }
+    try {
+      setSaved(
+        await unwrap(
+          library.PATCH('/v1/resources/{resource_id}', {
+            params: { path: { resource_id: resource.id } },
+            body: changes,
+          }),
+        ),
+      );
+    } catch (error) {
+      if (problemOf(error).problem.status === 404) {
+        setGone(true);
+        return;
+      }
+      throw linkRefusal(error, typeof changes.user_id === 'string');
+    }
+    setNote(t('app.admin.saved'));
+    later(() => statusLine.current?.focus());
+  };
+
+  return (
+    <Page title={resource?.name ?? t('app.admin.resources')}>
+      {all}
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
+        {note}
+      </p>
+      <Loaded
+        loading={(read.loading && !resource) || (catalog.loading && !catalog.data) || (names.loading && !names.data)}
+        problem={read.problem ?? catalog.problem}
+        reload={() => {
+          read.reload();
+          catalog.reload();
+        }}
+      >
+        {resource && catalog.data && (
+          <ResourceForm
+            key={JSON.stringify(resource)}
+            resource={resource}
+            types={catalog.data.resourceTypes}
+            calendars={catalog.data.calendars}
+            names={names.data}
+            submit={t('app.save')}
+            onSubmit={save}
+          />
+        )}
+      </Loaded>
+    </Page>
+  );
+}
