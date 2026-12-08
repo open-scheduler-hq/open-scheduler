@@ -229,6 +229,21 @@ describe('the webhooks in the admin area', () => {
     expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/rotate-secret')).toHaveLength(1);
   });
 
+  it('forgets a rotated secret when another webhook’s page opens in its place (review M7)', async () => {
+    const fake = api({
+      'GET /api/v1/webhooks/{webhook_id}': (request) => json(request.params.webhook_id === 'h-2' ? LIMITED : ALL),
+      'POST /api/v1/webhooks/{webhook_id}/rotate-secret': () => json({ ...ALL, secret: SECRET }),
+    });
+    const app = renderApp('/o/a/admin/webhooks/h-1', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotate the secret' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate it' }));
+    await waitFor(() => expect((screen.getByLabelText('Signing secret') as HTMLInputElement).value).toBe(SECRET));
+    await app.go('/o/a/admin/webhooks/h-2');
+    expect(await screen.findByRole('heading', { level: 1, name: 'https://lab.example/in' })).toBeTruthy();
+    expect(screen.queryByLabelText('Signing secret')).toBeNull();
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
   it('lists its recent attempts, with more on request and again on Reload', async () => {
     let reads = 0;
     const fake = api({

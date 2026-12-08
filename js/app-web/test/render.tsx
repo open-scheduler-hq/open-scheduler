@@ -1,8 +1,15 @@
 /** Rendering the app, or a tree of its parts, in a memory router over the fake API. */
 import { createRegistry } from '@open-scheduler/core';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { type ReactNode, StrictMode } from 'react';
-import { type Location, MemoryRouter, type NavigationType, useLocation, useNavigationType } from 'react-router';
+import {
+  type Location,
+  MemoryRouter,
+  type NavigationType,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from 'react-router';
 import { App, AppProviders } from '../src/App';
 import type { SessionOut, StatusOut } from '../src/api/types';
 import type { PluginHost } from '../src/plugins/load';
@@ -62,9 +69,13 @@ export function apiFor(
   });
 }
 
-/** Reports the router's location to `seen`. */
-function Probe(props: { seen(location: Location, how: NavigationType): void }) {
+/** Reports the router's location to `seen`, and its `navigate` to `steer`. */
+function Probe(props: {
+  seen(location: Location, how: NavigationType): void;
+  steer(to: (path: string) => void): void;
+}) {
   props.seen(useLocation(), useNavigationType());
+  props.steer(useNavigate());
   return null;
 }
 
@@ -72,10 +83,14 @@ function Probe(props: { seen(location: Location, how: NavigationType): void }) {
 function tracker() {
   let current: Location | null = null;
   let navigation: NavigationType | null = null;
+  let navigate: (path: string) => void = () => undefined;
   const visited: string[] = [];
   return {
     probe: (
       <Probe
+        steer={(to) => {
+          navigate = to;
+        }}
         seen={(location, how) => {
           if (current?.key !== location.key) visited.push(`${location.pathname}${location.search}`);
           current = location;
@@ -84,6 +99,8 @@ function tracker() {
       />
     ),
     visited: () => [...visited],
+    /** Moves the router to `path`, as a link inside the app would. */
+    go: (path: string) => act(() => navigate(path)),
     location: () => (current ? `${current.pathname}${current.search}` : ''),
     current: () => current,
     how: () => navigation,
@@ -107,7 +124,14 @@ export function renderApp(
     </MemoryRouter>
   );
   const result = render(options.strict ? <StrictMode>{tree}</StrictMode> : tree);
-  return { ...result, location: where.location, current: where.current, how: where.how, visited: where.visited };
+  return {
+    ...result,
+    location: where.location,
+    current: where.current,
+    how: where.how,
+    visited: where.visited,
+    go: where.go,
+  };
 }
 
 /** The app's providers around `routes` (a test's own route tree), at `path`; `plugins` as `renderApp`'s. */
@@ -126,5 +150,12 @@ export function renderTree(
       {where.probe}
     </MemoryRouter>,
   );
-  return { ...result, location: where.location, current: where.current, how: where.how, visited: where.visited };
+  return {
+    ...result,
+    location: where.location,
+    current: where.current,
+    how: where.how,
+    visited: where.visited,
+    go: where.go,
+  };
 }

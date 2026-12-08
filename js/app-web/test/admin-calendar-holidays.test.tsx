@@ -13,7 +13,7 @@ const OFFICE = calendarOut({
 });
 const DE = {
   code: 'DE',
-  categories: ['public', 'catholic'],
+  categories: ['public', 'catholic', 'mystery'],
   languages: ['de'],
   regions: [
     { code: 'BY', name: 'Bayern' },
@@ -82,6 +82,13 @@ describe('a calendar’s public holidays', () => {
       'Österreich',
       'Vereinigte Staaten',
     ]);
+    fireEvent.change(country, { target: { value: 'DE' } });
+    const categories = await within(await screen.findByRole('group', { name: 'Kategorien' })).findAllByRole('checkbox');
+    expect(categories.map((box) => box.closest('label')?.textContent?.trim())).toEqual([
+      'Gesetzliche Feiertage',
+      'Katholische Feiertage',
+      'mystery',
+    ]);
   });
 
   it('offers a country’s regions and categories, read once, with public holidays checked on a new row', async () => {
@@ -100,14 +107,15 @@ describe('a calendar’s public holidays', () => {
         'Berlin',
       ]),
     );
-    expect((first.getByLabelText('public') as HTMLInputElement).checked).toBe(true);
-    expect((first.getByLabelText('catholic') as HTMLInputElement).checked).toBe(false);
+    expect((first.getByLabelText('Public holidays') as HTMLInputElement).checked).toBe(true);
+    expect((first.getByLabelText('Catholic holidays') as HTMLInputElement).checked).toBe(false);
+    expect((first.getByLabelText('mystery') as HTMLInputElement).checked).toBe(false); // a category without a name
     expect((first.getByLabelText('Move to a weekday when it falls on a weekend') as HTMLInputElement).checked).toBe(
       true,
     );
     expect(sent(fake.requests, 'GET', '/api/v1/holidays/countries/DE')).toHaveLength(1);
     fireEvent.change(group('Holidays 2').getByLabelText('Region'), { target: { value: 'BE' } });
-    fireEvent.click(group('Holidays 2').getByLabelText('public'));
+    fireEvent.click(group('Holidays 2').getByLabelText('Public holidays'));
     fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
     await waitFor(() => expect(created(fake)).toBeDefined());
     expect(created(fake)?.holidays).toEqual([

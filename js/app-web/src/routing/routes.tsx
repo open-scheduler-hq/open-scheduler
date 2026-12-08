@@ -1,5 +1,6 @@
 /** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1, and the part G plan, decision 1). */
-import { Navigate, Route, Routes } from 'react-router';
+import { Fragment, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useParams } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
 import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars';
 import { DataPage } from '../admin/data';
@@ -49,6 +50,15 @@ import { SessionsPage } from '../settings/sessions';
 import { SignInMethodsPage } from '../settings/sign-in';
 import { TokensPage } from '../settings/tokens';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
+
+/**
+ * An item's page drawn afresh for each item (part H1 review M7): React Router keeps a route's element when only its
+ * parameter changes, which would carry one item's state, such as a secret shown once, onto the next item's page.
+ */
+function PerItem(props: { param: string; page: ReactNode }) {
+  const params = useParams();
+  return <Fragment key={params[props.param]}>{props.page}</Fragment>;
+}
 
 export function AppRoutes() {
   return (
@@ -115,21 +125,24 @@ export function AppRoutes() {
               <Route path="assignments" element={<AssignmentsPage />} />
               <Route path="workspaces" element={<AdminWorkspacesPage />} />
               <Route path="workspaces/new" element={<NewWorkspacePage />} />
-              <Route path="workspaces/:workspace" element={<AdminWorkspacePage />} />
+              <Route
+                path="workspaces/:workspace"
+                element={<PerItem param="workspace" page={<AdminWorkspacePage />} />}
+              />
               <Route path="resource-types" element={<ResourceTypesPage />} />
               <Route path="resource-types/new" element={<NewResourceTypePage />} />
-              <Route path="resource-types/:type" element={<ResourceTypePage />} />
+              <Route path="resource-types/:type" element={<PerItem param="type" page={<ResourceTypePage />} />} />
               <Route path="resources" element={<ResourcesPage />} />
               <Route path="resources/new" element={<NewResourcePage />} />
-              <Route path="resources/:resource" element={<ResourcePage />} />
+              <Route path="resources/:resource" element={<PerItem param="resource" page={<ResourcePage />} />} />
               <Route path="calendars" element={<CalendarsPage />} />
               <Route path="calendars/new" element={<NewCalendarPage />} />
-              <Route path="calendars/:calendar" element={<CalendarPage />} />
+              <Route path="calendars/:calendar" element={<PerItem param="calendar" page={<CalendarPage />} />} />
               <Route path="webhooks" element={<WebhooksPage />} />
               <Route path="webhooks/new" element={<NewWebhookPage />} />
-              <Route path="webhooks/:webhook" element={<WebhookPage />} />
+              <Route path="webhooks/:webhook" element={<PerItem param="webhook" page={<WebhookPage />} />} />
               <Route path="plugins" element={<AdminPluginsPage />} />
-              <Route path="plugins/panels/:panel" element={<TenantPanelPage />} />
+              <Route path="plugins/panels/:panel" element={<PerItem param="panel" page={<TenantPanelPage />} />} />
               <Route path="data" element={<DataPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>

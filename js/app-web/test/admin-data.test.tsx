@@ -158,7 +158,7 @@ describe('the resources and balances exports', () => {
     const workspace = form('Balances').getByLabelText('Workspace') as HTMLSelectElement;
     await waitFor(() => expect(workspace.options.length).toBe(2));
     fireEvent.change(workspace, { target: { value: 'w-ny' } });
-    const quota = form('Balances').getByLabelText('Quota') as HTMLSelectElement;
+    const quota = (await form('Balances').findByLabelText('Quota')) as HTMLSelectElement;
     await waitFor(() => expect([...quota.options].map((option) => option.text)).toEqual(['Vacation NY']));
     expect((form('Balances').getByLabelText('On') as HTMLInputElement).value).toBe('2026-03-15');
     fireEvent.click(form('Balances').getByRole('button', { name: 'Download balances' }));
@@ -167,6 +167,53 @@ describe('the resources and balances exports', () => {
     expect(sent(fake.requests, 'GET', '/api/v1/quotas').map((request) => request.query.get('workspace_id'))).toContain(
       'w-ny',
     );
+  });
+});
+
+describe('the balances’ quotas belong to the chosen workspace (review I2)', () => {
+  it('shows the read’s refusal with a retry and offers no other workspace’s quota', async () => {
+    const fake = api({
+      'GET /api/v1/quotas': (request) =>
+        request.query.get('workspace_id') === 'w-ny'
+          ? new Response('down', { status: 503 })
+          : json({ items: [{ id: 'q-team', name: 'Vacation' }], next_cursor: null }),
+    });
+    renderApp('/o/a/admin/data', fake);
+    await screen.findByRole('form', { name: 'Balances' });
+    const quota = () => form('Balances').queryByLabelText('Quota') as HTMLSelectElement | null;
+    await waitFor(() => expect(quota()?.options.length).toBe(1));
+    fireEvent.change(form('Balances').getByLabelText('Workspace'), { target: { value: 'w-ny' } });
+    expect(await form('Balances').findByRole('alert')).toBeTruthy();
+    expect(quota()).toBeNull();
+    expect(form('Balances').getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect((form('Balances').getByRole('button', { name: 'Download balances' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(form('Balances').getByRole('button', { name: 'Download balances' }));
+    expect(sent(fake.requests, 'GET', '/api/v1/plugins/csv/balances')).toEqual([]);
+  });
+
+  it('offers nothing while the chosen workspace’s quotas are read', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const fake = api({
+      'GET /api/v1/quotas': (request) =>
+        request.query.get('workspace_id') === 'w-ny'
+          ? new Promise<Response>((resolve) => {
+              answer = resolve;
+            })
+          : json({ items: [{ id: 'q-team', name: 'Vacation' }], next_cursor: null }),
+    });
+    renderApp('/o/a/admin/data', fake);
+    await screen.findByRole('form', { name: 'Balances' });
+    await waitFor(() => expect(form('Balances').queryByLabelText('Quota')).not.toBeNull());
+    fireEvent.change(form('Balances').getByLabelText('Workspace'), { target: { value: 'w-ny' } });
+    await waitFor(() => expect(form('Balances').queryByLabelText('Quota')).toBeNull());
+    expect((form('Balances').getByRole('button', { name: 'Download balances' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    answer(json({ items: [{ id: 'q-ny', name: 'Vacation NY' }], next_cursor: null }));
+    const quota = (await form('Balances').findByLabelText('Quota')) as HTMLSelectElement;
+    expect([...quota.options].map((option) => option.text)).toEqual(['Vacation NY']);
   });
 });
 

@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { openSection } from './admin';
+import { misplacedChoices, openSection, unstyledButtons } from './admin';
 import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
@@ -224,4 +224,57 @@ test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and
       .replace(/^﻿/, '')
       .split(/\r?\n/)[0] ?? '';
   expect(header.split(',').length).toBeGreaterThan(3);
+});
+
+test('the new forms show each checkbox and radio beside its label, and style their buttons', async ({ page }) => {
+  test.slow();
+  const organization = readSeed().organization;
+  await signIn(page, PEOPLE.alice, t);
+  const laidOut = async (where: string) => {
+    expect(await misplacedChoices(page), where).toEqual([]);
+    expect(await unstyledButtons(page), where).toEqual([]);
+  };
+
+  await page.goto(`/o/${organization}/admin/workspaces/new`);
+  await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
+  await laidOut('a new workspace');
+
+  await page.goto(`/o/${organization}/admin/resource-types/new`);
+  await expect(heading(page)).toHaveText(t('app.resourceTypes.new'));
+  await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+  await laidOut('a new resource type with a field');
+
+  await page.goto(`/o/${organization}/admin/calendars/new`);
+  await expect(heading(page)).toHaveText(t('app.calendars.new'));
+  await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+  await page
+    .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
+    .getByLabel(t('app.calendars.country'), { exact: true })
+    .selectOption('DE');
+  await page.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
+  await page
+    .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })
+    .getByLabel(t('app.calendars.exception.hours'), { exact: true })
+    .check();
+  await laidOut('a new calendar with holidays and an exception');
+  // A day's hours on one line: its start and end side by side.
+  const monday = page
+    .getByRole('group', {
+      name: new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date(Date.UTC(2026, 0, 5))),
+    })
+    .first();
+  const start = await monday.getByLabel(t('app.calendars.start'), { exact: true }).boundingBox();
+  const end = await monday.getByLabel(t('app.calendars.end'), { exact: true }).boundingBox();
+  expect(Math.abs((start?.y ?? 0) - (end?.y ?? 1000))).toBeLessThan(4);
+
+  await page.goto(`/o/${organization}/admin/webhooks/new`);
+  await expect(heading(page)).toHaveText(t('app.webhooks.new'));
+  await page.getByText(t('app.events.kind.booking'), { exact: true }).first().click();
+  await page.getByLabel(t('app.webhooks.workspaceMode.chosen'), { exact: true }).check();
+  await laidOut('a new webhook');
+
+  await page.goto(`/o/${organization}/admin/data`);
+  await expect(heading(page)).toHaveText(t('app.admin.data'));
+  await page.getByLabel(t('app.data.resourcesScope.one'), { exact: true }).check();
+  await laidOut('the data exports');
 });

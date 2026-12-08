@@ -37,9 +37,18 @@ export function dayName(tag: string, index: number): string {
   return new Intl.DateTimeFormat(tag, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1 + index));
 }
 
-/** Weeks as the library compares them: no empty day, ends as the library writes them. */
+/**
+ * The base pattern (no date) first, the others in their order: the library takes a pattern by its date, not its place,
+ * and keeps them as sent, so one made through the API may hold the base anywhere (review I6).
+ */
+export function baseFirst<T extends { from?: string | null }>(weeks: readonly T[]): T[] {
+  return [...weeks.filter((week) => !week.from), ...weeks.filter((week) => week.from)];
+}
+
+/** Weeks as the library compares them: in date order, no empty day, ends as the library writes them. */
 export function normalWeeks(weeks: readonly WeekPatternIn[]): WeekPatternIn[] {
-  return weeks.map((week) => {
+  const inOrder = [...weeks].sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''));
+  return inOrder.map((week) => {
     const days: NonNullable<WeekPatternIn['days']> = {};
     for (const day of DAYS) {
       const hours = week.days?.[day] ?? [];
@@ -108,7 +117,7 @@ function patternOf(week: WeekPatternIn): Pattern {
 export function WeekEditor(props: { name: string; defaultValue: readonly WeekPatternIn[] }) {
   const { t, tag } = useI18n();
   const [patterns, setPatterns] = useState<Pattern[]>(() =>
-    (props.defaultValue.length > 0 ? props.defaultValue : [OFFICE_WEEK]).map(patternOf),
+    baseFirst(props.defaultValue.length > 0 ? props.defaultValue : [OFFICE_WEEK]).map(patternOf),
   );
 
   const change = (id: number, update: (pattern: Pattern) => Pattern) =>

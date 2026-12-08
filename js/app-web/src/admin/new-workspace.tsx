@@ -122,7 +122,6 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<TemplateAppliedOut | null>(null);
   const handle = useRef<CustomFieldsHandle>(null);
-  const dryRun = useRef(false);
   const picks = useRef(0);
   const result = useRef<HTMLParagraphElement>(null);
   const shown = props.from === 'installed' ? props.templates.find((item) => item.id === chosen) : described;
@@ -170,9 +169,10 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
     }
   };
 
-  const apply = async (data: FormData) => {
-    const dry = dryRun.current;
-    dryRun.current = false;
+  // "Check" is the form's other submit button: the button that sent it says which, so a click the form drops while
+  // busy leaves nothing behind (review I3).
+  const apply = async (data: FormData, submitter: HTMLElement | null) => {
+    const dry = submitter?.dataset.check === 'true';
     setChecked(null);
     let template: string | Record<string, unknown>;
     if (props.from === 'installed') {
@@ -229,13 +229,7 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
       onSubmit={apply}
       submit={t('app.adminWorkspaces.create')}
       actions={
-        <button
-          type="submit"
-          className="button"
-          onClick={() => {
-            dryRun.current = true;
-          }}
-        >
+        <button type="submit" className="button" data-check="true">
           {t('app.adminWorkspaces.check')}
         </button>
       }

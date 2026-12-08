@@ -190,6 +190,28 @@ describe('the calendars', () => {
     });
   });
 
+  it('shows a stored base week first wherever it is stored, and a rename sends no weeks (review I6)', async () => {
+    const summer = { from: '2026-06-01', days: { mon: [{ start: '08:00', end: '14:00' }] } };
+    const base = { from: null, days: { mon: NINE_TO_FIVE } };
+    const swapped = { ...OFFICE, id: 'c-swapped', weeks: [summer, base] };
+    const fake = api({
+      'GET /api/v1/calendars/{calendar_id}': () => json(swapped),
+      'PATCH /api/v1/calendars/{calendar_id}': (request) => json({ ...swapped, ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/calendars/c-swapped', fake);
+    const always = day(within(await screen.findByRole('group', { name: 'Always' })), 'Monday');
+    expect((always.getByLabelText('Start') as HTMLInputElement).value).toBe('09:00');
+    const later = within(screen.getByRole('group', { name: 'From a date' }));
+    expect((later.getByLabelText('From') as HTMLInputElement).value).toBe('2026-06-01');
+    expect((day(later, 'Monday').getByLabelText('Start') as HTMLInputElement).value).toBe('08:00');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Office 2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-swapped').map((request) => request.body)).toEqual([
+      { name: 'Office 2' },
+    ]);
+  });
+
   it('never offers a calendar as its own parent', async () => {
     renderApp('/o/a/admin/calendars/c-office', api());
     const parent = (await screen.findByLabelText('Parent')) as HTMLSelectElement;

@@ -50,7 +50,8 @@ export function useFormState(): FormState {
 
 export function Form(props: {
   /** Sends the form; a thrown `ApiProblem` (or anything) is shown. */
-  onSubmit(data: FormData): Promise<void>;
+  /** `submitter`: the button that sent the form, for a form with more than one (the event's `submitter`). */
+  onSubmit(data: FormData, submitter: HTMLElement | null): Promise<void>;
   submit: string;
   children: ReactNode;
   className?: string;
@@ -89,11 +90,12 @@ export function Form(props: {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter ?? null;
     setBusy(true);
     setErrors({});
     setSummary(null);
     try {
-      await props.onSubmit(data);
+      await props.onSubmit(data, submitter);
     } catch (error) {
       const found = problemOf(error);
       if (found.handled) return;

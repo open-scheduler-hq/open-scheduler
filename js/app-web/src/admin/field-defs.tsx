@@ -293,6 +293,7 @@ export function FieldDefsEditor(props: {
             <div className="field-def-actions">
               <button
                 type="button"
+                className="button"
                 ref={(element) => {
                   if (element) buttons.current.set(`${row.id}.up`, element);
                   else buttons.current.delete(`${row.id}.up`);
@@ -304,6 +305,7 @@ export function FieldDefsEditor(props: {
               </button>
               <button
                 type="button"
+                className="button"
                 ref={(element) => {
                   if (element) buttons.current.set(`${row.id}.down`, element);
                   else buttons.current.delete(`${row.id}.down`);
@@ -315,6 +317,7 @@ export function FieldDefsEditor(props: {
               </button>
               <button
                 type="button"
+                className="button"
                 ref={(element) => {
                   if (element) buttons.current.set(`${row.id}.remove`, element);
                   else buttons.current.delete(`${row.id}.remove`);
@@ -327,7 +330,7 @@ export function FieldDefsEditor(props: {
           </fieldset>
         );
       })}
-      <button type="button" ref={addButton} onClick={add}>
+      <button type="button" className="button" ref={addButton} onClick={add}>
         {t('app.fieldDefs.add')}
       </button>
     </FieldGroup>

@@ -167,15 +167,21 @@ function BalancesExport(props: { workspaces: readonly WorkspaceOut[] }) {
   const { t, language } = useI18n();
   const { library } = useClients();
   const [workspaceId, setWorkspaceId] = useState(props.workspaces[0]?.id ?? '');
+  // The quotas with the workspace they were read for: a list read for another one is never offered (review I2).
   const quotas = useApi(
-    (signal) =>
-      workspaceId
-        ? unwrap(
-            library.GET('/v1/quotas', { params: { query: { workspace_id: workspaceId, limit: 200 } }, signal }),
-          ).then((page) => page.items)
-        : Promise.resolve([]),
+    async (signal) => ({
+      workspaceId,
+      items: workspaceId
+        ? (
+            await unwrap(
+              library.GET('/v1/quotas', { params: { query: { workspace_id: workspaceId, limit: 200 } }, signal }),
+            )
+          ).items
+        : [],
+    }),
     [library, workspaceId],
   );
+  const current = quotas.data?.workspaceId === workspaceId ? quotas.data.items : undefined;
 
   const submit = async (data: FormData) => {
     const quotaId = text(data, 'quota_id');
@@ -193,7 +199,12 @@ function BalancesExport(props: { workspaces: readonly WorkspaceOut[] }) {
   return (
     <section className="admin-section" aria-labelledby="data-balances-heading">
       <h2 id="data-balances-heading">{t('app.data.balances')}</h2>
-      <Form label={t('app.data.balances')} onSubmit={submit} submit={t('app.data.downloadBalances')}>
+      <Form
+        label={t('app.data.balances')}
+        onSubmit={submit}
+        submit={t('app.data.downloadBalances')}
+        disabled={current === undefined || current.length === 0}
+      >
         <SelectField
           name="balances_workspace"
           label={t('app.data.workspace')}
@@ -201,16 +212,22 @@ function BalancesExport(props: { workspaces: readonly WorkspaceOut[] }) {
           value={workspaceId}
           onChange={(event) => setWorkspaceId(event.currentTarget.value)}
         />
-        {quotas.data?.length === 0 ? (
-          <p className="field-hint">{t('app.data.noQuotas')}</p>
-        ) : (
-          <SelectField
-            key={workspaceId}
-            name="quota_id"
-            label={t('app.data.quota')}
-            options={(quotas.data ?? []).map((quota) => ({ value: quota.id, label: quota.name }))}
-          />
-        )}
+        <Loaded
+          loading={current === undefined && quotas.problem === null}
+          problem={quotas.problem}
+          reload={quotas.reload}
+        >
+          {current?.length === 0 ? (
+            <p className="field-hint">{t('app.data.noQuotas')}</p>
+          ) : (
+            <SelectField
+              key={workspaceId}
+              name="quota_id"
+              label={t('app.data.quota')}
+              options={(current ?? []).map((quota) => ({ value: quota.id, label: quota.name }))}
+            />
+          )}
+        </Loaded>
         <Field name="date" label={t('app.data.on')} type="date" defaultValue={dayOf(new Date())} />
       </Form>
     </section>

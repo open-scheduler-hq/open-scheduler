@@ -18,7 +18,7 @@ import { useFormState } from '../ui/form';
 export interface CustomFieldsHandle {
   /** Each field's value by key; fields without a value (an empty editor reads null) are left out. */
   read(): Record<string, unknown>;
-  /** Whether a value differs from the one it started with (an unset boolean counts as false). */
+  /** Whether a value differs from the one its editor first read (an unset boolean counts as false). */
   changed(): boolean;
 }
 
@@ -29,6 +29,11 @@ function stable(value: unknown): string {
       ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
       : item,
   );
+}
+
+/** A stored value in a sentence: a string as it is, anything else as JSON. */
+function shown(value: unknown): string {
+  return typeof value === 'string' ? value : stable(value);
 }
 
 function same(def: FieldDef, before: unknown, after: unknown): boolean {
@@ -55,7 +60,14 @@ export function CustomFields(props: {
   const hosts = useRef<Map<string, HTMLDivElement>>(new Map());
   const stored = useRef(props.values);
   stored.current = props.values;
+  // What each key's editor first read: an edit is a change from it, not from the stored value, which an editor may
+  // not be able to show, such as an option since removed (review I5). Kept across rebuilds, as typed values are.
+  const firstReads = useRef<Map<string, unknown>>(new Map());
   const [built, setBuilt] = useState<readonly FieldSlot[]>([]);
+  // The stored values their editors couldn't show, by key: kept as they are until edited, and noted at the field.
+  const [unfit, setUnfit] = useState<ReadonlyMap<string, unknown>>(new Map());
+  const unfitRef = useRef(unfit);
+  unfitRef.current = unfit;
   const usable = ready || failed;
   const defsKey = stable(props.defs);
   const readOnly = props.readOnly ?? false;
@@ -85,8 +97,17 @@ export function CustomFields(props: {
         }),
       );
     }
+    const misfits = new Map<string, unknown>();
+    for (const [key, slot] of next) {
+      if (!firstReads.current.has(key)) firstReads.current.set(key, slot.read());
+      const value = stored.current[key];
+      if (value !== undefined && value !== null && !same(slot.def, value, firstReads.current.get(key))) {
+        misfits.set(key, value);
+      }
+    }
     slots.current = next;
     setBuilt([...next.values()]);
+    setUnfit(misfits);
   }, [usable, defsKey, registry, server, translator, tag, readOnly]);
 
   useEffect(
@@ -110,6 +131,7 @@ export function CustomFields(props: {
       const described = [
         slot.def.description ? `${id}-${key}-description` : null,
         slot.note ? `${id}-${key}-note` : null,
+        unfit.has(key) ? `${id}-${key}-unfit` : null,
         error ? `${id}-${key}-error` : null,
       ].filter(Boolean);
       if (described.length) element.setAttribute('aria-describedby', described.join(' '));
@@ -125,13 +147,18 @@ export function CustomFields(props: {
       read() {
         const values: Record<string, unknown> = {};
         for (const [key, slot] of slots.current) {
-          const value = slot.read();
+          let value = slot.read();
+          // An untouched editor that couldn't show its stored value sends that value back, for the server to judge.
+          const kept = unfitRef.current.get(key);
+          if (kept !== undefined && same(slot.def, firstReads.current.get(key), value)) value = kept;
           if (value !== undefined && value !== null) values[key] = value; // an empty editor holds no value
         }
         return values;
       },
       changed() {
-        return [...slots.current.values()].some((slot) => !same(slot.def, stored.current[slot.def.key], slot.read()));
+        return [...slots.current.entries()].some(
+          ([key, slot]) => !same(slot.def, firstReads.current.get(key), slot.read()),
+        );
       },
     }),
     [],
@@ -168,6 +195,11 @@ export function CustomFields(props: {
             {slot.note && (
               <p id={`${id}-${key}-note`} className="field-hint">
                 {t(slot.note)}
+              </p>
+            )}
+            {unfit.has(key) && (
+              <p id={`${id}-${key}-unfit`} className="field-hint">
+                {t('app.customFields.unfit', { value: shown(unfit.get(key)) })}
               </p>
             )}
             {error && (

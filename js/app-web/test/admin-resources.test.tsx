@@ -259,6 +259,36 @@ describe('the resources', () => {
     expect(patches(fake, 'r-scope')).toEqual([{ fields: { ...SCOPE_FIELDS, serial: 'S-2' } }]);
   });
 
+  it('keeps a stored value that no longer fits its field, says so, and sends no fields for a rename (review I5)', async () => {
+    const stale = { ...RESOURCES[1], id: 'r-stale', fields: { ...SCOPE_FIELDS, room: 'gone' } };
+    const fake = api({
+      'GET /api/v1/resources/{resource_id}': () => json(stale),
+      'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...stale, ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/resources/r-stale', fake, { plugins: plugins() });
+    await screen.findByLabelText('Serial');
+    const room = screen.getByLabelText('Room');
+    const note = document.getElementById(room.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '');
+    expect(note?.textContent).toBe('Its saved value, “gone”, isn’t one this field offers any more.');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Scope 2' } });
+    await save();
+    await screen.findByText('Saved.');
+    expect(patches(fake, 'r-stale')).toEqual([{ name: 'Scope 2' }]);
+  });
+
+  it('sends a stored value that no longer fits back as it was when another value changes (review I5)', async () => {
+    const stale = { ...RESOURCES[1], id: 'r-stale', fields: { ...SCOPE_FIELDS, room: 'gone' } };
+    const fake = api({
+      'GET /api/v1/resources/{resource_id}': () => json(stale),
+      'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...stale, ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/resources/r-stale', fake, { plugins: plugins() });
+    fireEvent.input(await screen.findByLabelText('Serial'), { target: { value: 'S-2' } });
+    await save();
+    await screen.findByText('Saved.');
+    expect(patches(fake, 'r-stale')).toEqual([{ fields: { ...SCOPE_FIELDS, room: 'gone', serial: 'S-2' } }]);
+  });
+
   it('shows a field’s refusal at the field and focuses it (Review Focus 1)', async () => {
     const fake = api({
       'PATCH /api/v1/resources/{resource_id}': () =>

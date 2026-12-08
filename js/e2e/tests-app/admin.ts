@@ -28,3 +28,35 @@ export async function openRowActions(row: Locator): Promise<void> {
   const fold = row.getByRole('button', { name: /^(Actions for|Aktionen für)/ });
   if ((await fold.count()) > 0 && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
 }
+
+/**
+ * The shown checkboxes and radios in `main` that don't sit beside their label (part H1 review I1): a box wider than
+ * 32 px, or label text that doesn't start just right of the box on its line. Each as its label's text.
+ */
+export function misplacedChoices(page: Page): Promise<string[]> {
+  return page.locator('main').evaluate((main) => {
+    const found: string[] = [];
+    for (const input of main.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
+      const label = input.closest('label');
+      const box = input.getBoundingClientRect();
+      if (!label || box.width === 0 || label.lastChild === null) continue;
+      const range = document.createRange();
+      range.setStartAfter(input);
+      range.setEndAfter(label.lastChild);
+      const line = [...range.getClientRects()].find((rect) => rect.width > 0);
+      if (!line) continue;
+      const middle = (rect: DOMRect) => rect.top + rect.height / 2;
+      const beside =
+        line.left >= box.right - 1 && line.left - box.right <= 24 && Math.abs(middle(line) - middle(box)) <= 12;
+      if (box.width > 32 || !beside) found.push(label.textContent?.trim() ?? '');
+    }
+    return found;
+  });
+}
+
+/** The buttons in `main` without the app's button style (part H1 review I1), as their text. */
+export function unstyledButtons(page: Page): Promise<string[]> {
+  return page
+    .locator('main button:not(.button, .menu-button, .disclosure-button)')
+    .evaluateAll((buttons) => buttons.map((button) => button.textContent?.trim() ?? ''));
+}

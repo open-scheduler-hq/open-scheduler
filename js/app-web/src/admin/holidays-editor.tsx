@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { HolidayCountryDetail, HolidayRegionIn } from '../api/types';
 import { useApi } from '../api/use-api';
+import { appMessages } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { FieldGroup, SelectField } from '../ui/field';
@@ -61,6 +62,11 @@ let next = 0;
 
 export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[] }) {
   const { t, tag } = useI18n();
+  // The holiday library's categories by name where the app has one, else as their code (review M4, re-graded).
+  const categoryName = (category: string) => {
+    const code = `app.calendars.category.${category}`;
+    return code in appMessages.en ? t(code) : category;
+  };
   const { library } = useClients();
   const [rows, setRows] = useState<Row[]>(() =>
     props.defaultValue.map((region) => {
@@ -157,7 +163,7 @@ export function HolidaysEditor(props: { defaultValue: readonly HolidayRegionIn[]
                         });
                       }}
                     />{' '}
-                    {category}
+                    {categoryName(category)}
                   </label>
                 ))}
               </FieldGroup>

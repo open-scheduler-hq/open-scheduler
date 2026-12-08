@@ -813,6 +813,7 @@ describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
     'required_without_parent',
     'missing_base_week',
     'not_after_start',
+    'not_after_from',
     'before_start_date',
     'unknown_pattern',
     'duplicate',

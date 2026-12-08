@@ -101,6 +101,19 @@ describe('a workspace from an installed template', () => {
     expect(within(warning).getByText('Left out')).toBeTruthy();
   });
 
+  it('creates it after a Check clicked twice: a click dropped while busy leaves no dry run behind (review I3)', async () => {
+    const fake = api();
+    const app = await installed(fake);
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
+    const check = screen.getByRole('button', { name: 'Check' });
+    fireEvent.click(check);
+    fireEvent.click(check);
+    expect(await screen.findByText('This creates the workspace Ops leave.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    expect(applies(fake).map((body) => (body as { dry_run: boolean }).dry_run)).toEqual([true, false]);
+  });
+
   it('creates it, without the samples when asked, and opens it', async () => {
     const fake = api();
     const app = await installed(fake);

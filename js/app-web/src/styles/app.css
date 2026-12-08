@@ -129,6 +129,12 @@ a {
   cursor: progress;
 }
 
+/* A button in a field or group is as wide as its text, not the field. */
+.field > .button,
+.field-def-actions .button {
+  justify-self: start;
+}
+
 .notice {
   max-width: 72rem;
   margin: 1rem auto 0;
@@ -1191,6 +1197,62 @@ a {
   display: flex;
   gap: 0.5rem;
   align-items: flex-start;
+}
+
+/* A checkbox or radio keeps its own size, beside its label (part H1 review I1): `.field input` fills the width. */
+.field input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+
+/* One option of a group: the box, then its text; the whole line is the touch target. */
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: var(--os-app-touch);
+  padding-block: 0.5rem;
+  box-sizing: border-box;
+}
+
+.field label.choice {
+  font-weight: 400;
+}
+
+.choices,
+.workspace-choices,
+.checkbox-list {
+  display: grid;
+}
+
+/* A day's hours on one line: start, end and their remove button (part H1 review I1). */
+.week-hours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.week-hours .field {
+  flex: 0 1 8rem;
+  min-width: 7rem;
+}
+
+.week-day {
+  margin-bottom: 0.5rem;
+}
+
+/* A kind's line keeps its disclosure triangle (a list item) and a touch-sized height. */
+.event-picker summary {
+  padding-block: 0.625rem;
+  cursor: pointer;
+}
+
+.event-picker details > .field-group {
+  margin: 0 0 0.5rem 1.25rem;
 }
 
 /* Custom field definitions (part H1): one bordered row per field, its buttons in a wrapping line. */
