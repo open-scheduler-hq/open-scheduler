@@ -65,6 +65,8 @@ export function Form(props: {
   onProblem?(problem: Problem): void;
   /** A sentence after a refusal's text, by its code (`forbidden` → "You can only give … yourself."). */
   notes?: Readonly<Record<string, string>>;
+  /** The form's name, when a page has more than one. */
+  label?: string;
 }) {
   const { translator } = useI18n();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -110,7 +112,7 @@ export function Form(props: {
 
   return (
     <FormContext.Provider value={{ errors, busy }}>
-      <form ref={form} className={props.className ?? 'form'} onSubmit={submit} noValidate>
+      <form ref={form} className={props.className ?? 'form'} onSubmit={submit} noValidate aria-label={props.label}>
         {summary && (
           <div ref={summaryRef} className="form-summary" role="alert" tabIndex={-1}>
             {summary.split('\n').map((line) => (

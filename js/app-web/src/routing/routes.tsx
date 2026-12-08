@@ -1,5 +1,6 @@
 /** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1, and the part G plan, decision 1). */
 import { Navigate, Route, Routes } from 'react-router';
+import { AssignmentsPage } from '../admin/assignments';
 import { AdminPlaceholder, InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { OrganizationPage } from '../admin/organization';
@@ -95,7 +96,7 @@ export function AppRoutes() {
               <Route path="groups" element={<AdminPlaceholder label="app.admin.groups" />} />
               <Route path="roles" element={<RolesPage />} />
               <Route path="roles/:role" element={<RolePage />} />
-              <Route path="assignments" element={<AdminPlaceholder label="app.admin.assignments" />} />
+              <Route path="assignments" element={<AssignmentsPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
             <Route path="*" element={<NotFound />} />

@@ -41,7 +41,7 @@ export interface Wanted {
 }
 
 /** Every page of a paged read, up to `MAX_PAGES`; `cut` when there was more. */
-async function everyPage<T>(
+export async function everyPage<T>(
   read: (cursor: string | null) => Promise<{ items: T[]; next_cursor?: string | null }>,
 ): Promise<{ items: T[]; cut: boolean }> {
   const items: T[] = [];
