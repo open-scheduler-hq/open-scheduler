@@ -204,6 +204,21 @@ engine-image extras="jwt,server":
     docker build -f deploy/engine/Dockerfile --build-arg EXTRAS={{extras}} \
         --build-arg REVISION="$(git rev-parse HEAD 2>/dev/null || echo unknown)" -t open-scheduler-engine:dev .
 
+# Build the app's image (deploy/app/Dockerfile: the library, the app and its web app) as open-scheduler-app:dev, or
+# open-scheduler-app:<extras> with extras (`just app-image postgres` adds PostgreSQL's driver, LGPL-3.0).
+app-image extras="":
+    docker build -f deploy/app/Dockerfile --build-arg EXTRAS={{extras}} \
+        --build-arg REVISION="$(git rev-parse HEAD 2>/dev/null || echo unknown)" \
+        -t open-scheduler-app:{{ if extras == "" { "dev" } else { extras } }} .
+
+# Check the app's build context, build its image with and without PostgreSQL's driver, and run its smoke test
+# (deploy/app/smoke.sh: start, setup, sign-in, a restart on the same volume, and the refusals at start).
+app-smoke:
+    deploy/app/check-context.sh
+    just app-image
+    just app-image postgres
+    deploy/app/smoke.sh open-scheduler-app:dev open-scheduler-app:postgres
+
 # Run the engine's image on http://127.0.0.1:8080 with a development key pair (deploy/engine/dev/, made on first use,
 # git-ignored; never for production), its data in the Docker volume open-scheduler-engine-dev, scheduler-admins as
 # owners and everyone else as members. `just engine-token alice scheduler-admins` prints a token for it.

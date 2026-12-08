@@ -22,6 +22,11 @@ dependencies = [
     "jinja2>=3.1.6,<4",
 ]
 
+[project.optional-dependencies]
+# PostgreSQL's driver, as the library's extra: psycopg is LGPL-3.0, so the published image leaves it out and a build
+# argument adds it (part I plan, decision 2).
+postgres = ["open-scheduler[postgres]==0.1.0.dev0"]
+
 # `open-scheduler app …` and `open-scheduler admin …`, through the library's command-line extension point (M7 spec §3.3).
 [project.entry-points."open_scheduler.cli"]
 app = "open_scheduler_app.cli:extend"

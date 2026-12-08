@@ -1,0 +1,33 @@
+# An allowlist (part I plan, decision 3): the app's build sees the Python packages it installs and the JS packages
+# the web app is built from, and nothing else, so private files, local data, the engine's development key pair
+# (deploy/engine/dev/), built files and node_modules never reach the builder. deploy/app/check-context.sh lists it.
+*
+!python/pyproject.toml
+!python/uv.lock
+!python/open-scheduler/pyproject.toml
+!python/open-scheduler/src/
+!python/open-scheduler-app/pyproject.toml
+!python/open-scheduler-app/README.md
+!python/open-scheduler-app/hatch_build.py
+!python/open-scheduler-app/src/
+!js/package.json
+!js/pnpm-lock.yaml
+!js/pnpm-workspace.yaml
+!js/.npmrc
+!js/tsconfig.base.json
+!js/core/
+!js/elements/
+!js/react/
+!js/app-web/
+# A local web build would merge with the image's own (the hashed file names differ): the image builds its own.
+python/open-scheduler-app/src/open_scheduler_app/web_dist
+**/node_modules
+**/dist
+js/*/test
+js/react/react18
+**/coverage
+**/__pycache__
+**/*.py[co]
+**/*.db
+**/.DS_Store
+**/.env

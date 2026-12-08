@@ -749,14 +749,21 @@ dependencies = [
     { name = "segno" },
 ]
 
+[package.optional-dependencies]
+postgres = [
+    { name = "open-scheduler", extra = ["postgres"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "cryptography", specifier = ">=44" },
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "open-scheduler", extras = ["jwt", "server"], editable = "open-scheduler" },
+    { name = "open-scheduler", extras = ["postgres"], marker = "extra == 'postgres'", editable = "open-scheduler" },
     { name = "segno", specifier = ">=1.6" },
 ]
+provides-extras = ["postgres"]
 
 [[package]]
 name = "open-scheduler-workspace"

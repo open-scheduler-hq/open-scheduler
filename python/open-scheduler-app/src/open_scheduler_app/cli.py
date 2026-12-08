@@ -19,6 +19,7 @@ at every invocation of `open-scheduler`, so it imports the app only when one of 
 import argparse
 import os
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -147,6 +148,39 @@ def _installed(settings: "AppSettings", *, fingerprint: bool = True) -> "Databas
 # --- app -------------------------------------------------------------------------------------------------------------
 
 
+def _usable(settings: "AppSettings", *, make: bool) -> bool:
+    """Whether the database can be opened, else each reason printed as one line (part I plan, decision 2): a data
+    directory owned by another user, or PostgreSQL without its driver, would otherwise end in SQLAlchemy's traceback.
+    `make`: `serve` and `migrate` make the data directory first, as they would anyway, so a new one isn't a problem."""
+    from open_scheduler.server import database_problems
+
+    if make:
+        try:
+            settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError as error:
+            _error(f"OPEN_SCHEDULER_DATA_DIR: {settings.data_dir} can't be made: {error.strerror}")
+            return False
+    url = settings.engine.database_url
+    if not make and _sqlite_folder_missing(url):
+        return True  # the command's own check names the missing installation and says to migrate
+    problems = database_problems(url)
+    for problem in problems:
+        _error(problem)
+    return not problems
+
+
+def _sqlite_folder_missing(url: str) -> bool:
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+
+    try:
+        parsed = make_url(url)
+    except (ArgumentError, ValueError):
+        return False
+    database = parsed.database
+    return parsed.get_backend_name() == "sqlite" and bool(database) and not Path(database).parent.is_dir()
+
+
 def _serve(args: argparse.Namespace, context: "CommandContext") -> int:
     settings = _settings()
     if settings is None:
@@ -163,6 +197,8 @@ def _serve(args: argparse.Namespace, context: "CommandContext") -> int:
             _error(str(error))
             return 1
         return 0
+    if not _usable(settings, make=True):
+        return 1
     from .serve import serve
 
     return serve(settings)
@@ -175,7 +211,7 @@ def _migrate(args: argparse.Namespace, context: "CommandContext") -> int:
     from .start import migrate_app
 
     settings = _settings()
-    if settings is None:
+    if settings is None or not _usable(settings, make=True):
         return 1
     try:
         warnings = migrate_app(settings)
@@ -192,7 +228,7 @@ def _migrate(args: argparse.Namespace, context: "CommandContext") -> int:
 
 def _worker(args: argparse.Namespace, context: "CommandContext") -> int:
     settings = _settings()
-    if settings is None:
+    if settings is None or not _usable(settings, make=False):
         return 1
     from .serve import worker
 

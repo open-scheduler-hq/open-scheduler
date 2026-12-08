@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Smoke test of the app's image (M7 spec §11.1; part I plan, decision 4): start it as a deployment would, set it up
+# through its API, start it again on the same volume, and check that every refusal at start is one sentence.
+# Usage: deploy/app/smoke.sh IMAGE [POSTGRES_IMAGE] (e.g. open-scheduler-app:dev from `just app-image`, and an image
+# built with `just app-image postgres`). Needs Docker and curl. Prints the containers' logs when a check fails, and
+# always removes its containers and its volume.
+set -Eeuo pipefail
+
+image=${1:?usage: smoke.sh IMAGE [POSTGRES_IMAGE]}
+postgres_image=${2:-}
+volume="open-scheduler-app-smoke-$$"
+containers=()
+work=$(mktemp -d)
+
+cleanup() {
+    for container in "${containers[@]+"${containers[@]}"}"; do docker rm -f "$container" >/dev/null 2>&1 || true; done
+    docker volume rm -f "$volume" >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+    ((BASH_SUBSHELL == 0)) || exit 1 # in a subshell or a command substitution: the main shell reports it
+    echo "smoke: FAIL: $*" >&2
+    for container in "${containers[@]+"${containers[@]}"}"; do
+        echo "--- the log of $container ---" >&2
+        docker logs "$container" >&2 2>&1 || true
+    done
+    exit 1
+}
+
+pass() { echo "smoke: ok: $*"; }
+
+trap 'fail "a command failed at line $LINENO"' ERR
+
+free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+
+# The hardened way a deployment runs it: read-only, no capabilities, no privilege gain, /tmp in memory.
+hardened=(--read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp)
+
+# start PORT [docker run options...]: the image on the smoke volume, its public URL on localhost; prints the container.
+start() {
+    local port=$1
+    shift
+    docker run -d -p "127.0.0.1:$port:8080" "${hardened[@]}" -v "$volume:/data" \
+        -e "OPEN_SCHEDULER_PUBLIC_URL=http://localhost:$port" "$@" "$image"
+}
+
+# refused NAME [docker run options...]: the image must exit non-zero; prints what it wrote.
+refused() {
+    local name=$1 out code=0
+    shift
+    out=$(docker run --rm "${hardened[@]}" "$@" "$image" 2>&1) || code=$?
+    ((code != 0)) || fail "$name: the app started"
+    grep -q 'Traceback' <<<"$out" && fail "$name: a traceback instead of a sentence: $out"
+    printf '%s' "$out"
+}
+
+ready() {
+    local port=$1
+    for _ in $(seq 240); do
+        if curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; then return 0; fi
+        sleep 0.5
+    done
+    return 1
+}
+
+# app PORT JAR METHOD PATH [curl options...]: a request as a browser at the public URL sends it; prints the status.
+app() {
+    local port=$1 jar=$2 method=$3 path=$4
+    shift 4
+    curl -s -o "$work/body" -w '%{http_code}' --resolve "localhost:$port:127.0.0.1" -b "$jar" -c "$jar" \
+        -X "$method" -H "Origin: http://localhost:$port" "$@" "http://localhost:$port$path"
+}
+
+json() { python3 -c 'import json, sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "$@"; }
+
+docker image inspect "$image" >/dev/null 2>&1 || fail "there is no image $image: build it with just app-image"
+
+# --- (a) on 0.0.0.0 without a public URL: the app's own sentence ---
+out=$(refused "no public URL")
+grep -q 'OPEN_SCHEDULER_PUBLIC_URL is required' <<<"$out" || fail "no public URL: not the app's sentence: $out"
+pass "no public URL: refused in one sentence"
+
+# --- (b) a first start, read-only and unprivileged, set up through the API ---
+docker volume create "$volume" >/dev/null
+port=$(free_port)
+container=$(start "$port") || fail "the image didn't start"
+containers+=("$container")
+ready "$port" || fail "/readyz didn't answer 200 within 2 minutes"
+pass "/readyz"
+[[ $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/healthz") == 200 ]] || fail "/healthz isn't 200"
+pass "/healthz"
+
+[[ $(docker exec "$container" id -u) == 10001 ]] || fail "the app doesn't run as uid 10001"
+pass "uid 10001"
+
+headers=$(curl -s -D - -o "$work/index" "http://127.0.0.1:$port/")
+grep -q '^HTTP/1.1 200' <<<"$headers" || fail "/ isn't 200"
+grep -qi '^content-security-policy:' <<<"$headers" || fail "/ has no Content-Security-Policy"
+grep -qi '<script type="module"' "$work/index" || fail "/ isn't the web app's index.html"
+pass "/ serves the web app with a content security policy"
+
+code=$(docker logs "$container" 2>&1 | sed -n 's/.*enter the setup code \([0-9A-Z-]*\).*/\1/p' | tail -1)
+[[ -n $code ]] || fail "the log holds no setup code"
+pass "the setup code is in the log"
+
+password="smoke-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+email=admin@smoke.example
+setup=$(json code "$code" name "Smoke Admin" email "$email" password "$password" organization "Smoke")
+[[ $(app "$port" "$work/jar" POST /api/app/v1/setup -H 'Content-Type: application/json' -d "$setup") == 200 ]] ||
+    fail "the setup API didn't answer 200: $(cat "$work/body")"
+[[ $(app "$port" "$work/jar" GET /api/app/v1/session) == 200 ]] || fail "no session after setup"
+grep -q "$email" "$work/body" || fail "the session doesn't name the admin"
+pass "setup through the API signs the admin in"
+
+login=$(json email "$email" password "$password")
+sign_in() {
+    rm -f "$work/fresh"
+    [[ $(app "$1" "$work/fresh" POST /api/app/v1/auth/login -H 'Content-Type: application/json' -d "$login") == 200 ]]
+}
+sign_in "$port" || fail "sign-in didn't answer 200: $(cat "$work/body")"
+pass "sign-in"
+
+# --- (c) a new container on the same volume: the data and the key kept, no setup code ---
+docker rm -f "$container" >/dev/null
+port=$(free_port)
+container=$(start "$port") || fail "the image didn't start again"
+containers+=("$container")
+ready "$port" || fail "/readyz didn't answer 200 on the kept volume"
+sign_in "$port" || fail "sign-in failed on the kept volume: $(cat "$work/body")"
+if docker logs "$container" 2>&1 | grep -q 'setup code'; then fail "a set-up installation logged a setup code"; fi
+pass "a new container on the same volume keeps the data and the key"
+
+for _ in $(seq 60); do
+    [[ $(docker inspect -f '{{.State.Health.Status}}' "$container") == healthy ]] && break
+    sleep 1
+done
+[[ $(docker inspect -f '{{.State.Health.Status}}' "$container") == healthy ]] || fail "the HEALTHCHECK isn't healthy"
+pass "the HEALTHCHECK"
+
+if docker exec "$container" python -c 'import psycopg' >/dev/null 2>&1; then
+    fail "psycopg is in the image (LGPL-3.0: only with --build-arg EXTRAS=postgres)"
+fi
+pass "no psycopg"
+
+# --- (d) a misspelt setting ---
+out=$(refused "a misspelt setting" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 -e OPEN_SCHEDULER_SMTP_HSOT=x)
+grep -q 'OPEN_SCHEDULER_SMTP_HSOT' <<<"$out" || fail "a misspelt setting: not named: $out"
+pass "a misspelt setting: refused, named"
+
+# --- (e) a /data the app's user can't write ---
+out=$(refused "a root-owned /data" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
+    --tmpfs /data:uid=0,gid=0,mode=0755)
+grep -q "/data isn't writable by this process" <<<"$out" || fail "a root-owned /data: not the sentence: $out"
+pass "a root-owned /data: refused in one sentence"
+
+# --- (f) PostgreSQL without its driver ---
+out=$(refused "PostgreSQL without psycopg" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
+    -e OPEN_SCHEDULER_DATABASE_URL=postgresql+psycopg://user:hunter2@db.invalid/x --tmpfs /data:uid=10001,gid=10001)
+grep -q 'PostgreSQL needs psycopg' <<<"$out" || fail "PostgreSQL without psycopg: not the sentence: $out"
+grep -q 'hunter2' <<<"$out" && fail "PostgreSQL without psycopg: the password was printed"
+pass "PostgreSQL without psycopg: refused in one sentence"
+
+# --- (g) the image built with PostgreSQL's driver has it ---
+if [[ -n $postgres_image ]]; then
+    docker run --rm --entrypoint python "$postgres_image" -c 'import psycopg' ||
+        fail "$postgres_image has no psycopg"
+    pass "$postgres_image has psycopg"
+fi
+
+# --- (h) the size, unpacked, as the container sees it (as root, without the hardening, so du reads everything) ---
+kib=$(docker run --rm --user 0 --entrypoint du "$image" -sxk / | cut -f1)
+[[ $kib =~ ^[0-9]+$ ]] || fail "du gave no size: $kib"
+size=$((kib * 1024))
+((size < 270000000)) || fail "the image is $((size / 1000000)) MB unpacked, more than 270 MB"
+pass "$((size / 1000000)) MB unpacked"
+
+echo "smoke: all passed"

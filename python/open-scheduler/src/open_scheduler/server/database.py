@@ -242,8 +242,8 @@ def database_problems(url: str) -> list[str]:
     except ImportError:
         if parsed.get_driver_name() == "psycopg":  # postgresql://… too: SQLAlchemy 2.1's default driver
             return [
-                f"{name}: PostgreSQL needs psycopg: pip install 'open-scheduler[postgres]', or build the engine's "
-                "image with --build-arg EXTRAS=jwt,server,postgres"
+                f"{name}: PostgreSQL needs psycopg: pip install 'open-scheduler[postgres]', or build the image with "
+                "it: --build-arg EXTRAS=jwt,server,postgres for the engine's, --build-arg EXTRAS=postgres for the app's"
             ]
         return [f"{name}: the driver {parsed.get_driver_name()!r} isn't installed"]
     if backend == "sqlite":
@@ -262,6 +262,6 @@ def _sqlite_problems(name: str, database: str | None) -> list[str]:
         uid = getattr(os, "getuid", lambda: "?")()
         return [
             f"{name}: {directory} isn't writable by this process (uid {uid}): SQLite writes its file and journal "
-            f"there. The image runs the engine as uid {IMAGE_UID}: give that user the volume (chown {IMAGE_UID})"
+            f"there. The images run as uid {IMAGE_UID}: give that user the volume (chown {IMAGE_UID})"
         ]
     return []

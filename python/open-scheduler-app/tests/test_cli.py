@@ -397,3 +397,36 @@ def test_serve_starts_logs_the_setup_code_and_stops_on_sigterm(tmp_path: Path) -
         rf"open http://localhost:{port}/setup and enter the setup code [0-9A-Z]{{4}}(-[0-9A-Z]{{4}}){{3}}", text
     )
     assert (tmp_path / "data" / "secret-key").exists()
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a directory this user can't write")
+@pytest.mark.parametrize("command", ["serve", "migrate", "worker"])
+def test_a_data_directory_the_process_cant_write_is_one_sentence(
+    tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """Part I plan, decision 2: an image's `/data` owned by another user reads as what to do, not as a traceback."""
+    data = tmp_path / "data"
+    data.mkdir()
+    data.chmod(0o500)
+    try:
+        environ(fresh(tmp_path, SECRET_KEY=SECRET_KEY))
+        assert run("app", command) == 1
+    finally:
+        data.chmod(0o700)
+    err = capsys.readouterr().err
+    assert f"{data} isn't writable by this process" in err, err
+    assert "chown 10001" in err and "Traceback" not in err
+    assert not (data / "open-scheduler.db").exists()
+
+
+@pytest.mark.parametrize("command", ["serve", "migrate", "worker"])
+def test_postgresql_without_its_driver_is_one_sentence(
+    tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """Part I plan, decision 2: the published image has no psycopg (LGPL-3.0); a PostgreSQL URL says how to get it."""
+    monkeypatch.setitem(sys.modules, "psycopg", None)  # the import fails, as in the published image
+    environ(fresh(tmp_path, SECRET_KEY=SECRET_KEY, DATABASE_URL="postgresql+psycopg://scheduler:hunter2@db.invalid/x"))
+    assert run("app", command) == 1
+    err = capsys.readouterr().err
+    assert "PostgreSQL needs psycopg" in err and "--build-arg EXTRAS=postgres" in err, err
+    assert "hunter2" not in err and "Traceback" not in err
