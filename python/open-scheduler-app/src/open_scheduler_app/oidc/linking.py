@@ -31,6 +31,7 @@ from ..storage import IdentityRow, OneTimeCodeRow, SessionRow, UserRow, reading,
 from ..throttle import account_keys, second_factor_keys
 from .client import LEEWAY, Claims
 from .errors import OidcRefused
+from .groups import sync_groups
 from .identities import find_identity, has_identity_at, identity_used, link_identity
 from .providers import Provider
 from .registry import all_providers, usable_provider
@@ -69,6 +70,8 @@ def pending_link(state: "AppState", provider: Provider, claims: Claims, user_id:
         "subject": claims.subject,
         "email": claims.email,
         "next": next_path,
+        "groups": list(claims.groups) if claims.groups is not None else None,
+        "groups_cut": claims.groups_cut,
     }
     with writing(state.database) as s:
         return codes.issue(
@@ -83,6 +86,8 @@ class _Pending:
     issuer: str
     subject: str
     email: str | None
+    groups: tuple[str, ...] | None
+    groups_cut: bool
 
 
 def _pending(row: OneTimeCodeRow | None) -> _Pending | None:
@@ -93,7 +98,21 @@ def _pending(row: OneTimeCodeRow | None) -> _Pending | None:
     provider, issuer, subject, email = data.get("provider"), data.get("issuer"), data.get("subject"), data.get("email")
     if not isinstance(provider, str) or not isinstance(issuer, str) or not isinstance(subject, str):
         return None
-    return _Pending(row.user_id, provider, issuer, subject, email if isinstance(email, str) else None)
+    given = data.get("groups")
+    groups = (
+        tuple(name for name in cast("list[object]", given) if isinstance(name, str))
+        if isinstance(given, list)
+        else None
+    )
+    return _Pending(
+        row.user_id,
+        provider,
+        issuer,
+        subject,
+        email if isinstance(email, str) else None,
+        groups,
+        data.get("groups_cut") is True,
+    )
 
 
 def prove_link(
@@ -136,7 +155,7 @@ def prove_link(
         second_keys = second_factor_keys(user.id, address)
         second_at = state.throttle.check(second_keys)
         second = (check(state.database, user.id, proof, box=state.box, clock=state.clock), second_keys, second_at)
-    claims = Claims(found.subject, found.email, True, "", None, None, False, None)
+    claims = Claims(found.subject, found.email, True, "", None, found.groups, found.groups_cut, None)
     with outgoing(state.outbox) as mail, writing(state.database) as s:
         if codes.consume(s, "oidc_link", code, clock=state.clock) is None:
             raise expired
@@ -162,6 +181,7 @@ def prove_link(
         )
     if second is not None:
         state.throttle.succeeded(second[1], second[2])
+    sync_groups(state, provider, user.id, claims)  # only now: never before the link is proven (decision 24)
     if not isinstance(started, SessionStarted):  # the proof was given: never a pending sign-in
         raise AssertionError("a proved link asked for the second factor again")
     return started

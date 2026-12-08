@@ -15,7 +15,15 @@ from sqlalchemy import select
 
 from open_scheduler.storage import Database
 from open_scheduler_app.oidc.registry import delete_provider
-from open_scheduler_app.storage import GroupMemberRow, GroupRow, MembershipRow, OidcProviderRow, UserRow, reading, writing
+from open_scheduler_app.storage import (
+    GroupMemberRow,
+    GroupRow,
+    MembershipRow,
+    OidcProviderRow,
+    UserRow,
+    reading,
+    writing,
+)
 
 from ..conftest import FakeClock, Secrets
 from ..helpers import LOCAL, PASSWORD
@@ -48,7 +56,9 @@ class Groups:
     def synced(self) -> dict[str, set[uuid.UUID]]:
         """Acme's groups of the provider, by name, with their members."""
         with reading(self.world.database) as s:
-            rows = s.scalars(select(GroupRow).where(GroupRow.organization_id == self.acme.id, GroupRow.source == SOURCE))
+            rows = s.scalars(
+                select(GroupRow).where(GroupRow.organization_id == self.acme.id, GroupRow.source == SOURCE)
+            )
             return {
                 row.name: set(s.scalars(select(GroupMemberRow.user_id).where(GroupMemberRow.group_id == row.id)))
                 for row in rows

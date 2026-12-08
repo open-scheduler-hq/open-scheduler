@@ -102,3 +102,47 @@ def test_the_page_explains_the_second_factor_tokens_and_administration() -> None
         section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
         assert [phrase for phrase in phrases if phrase not in section] == [], heading
         assert all(len(line) <= 120 for line in section.splitlines()), heading
+
+
+PART_E = {
+    "## Email (SMTP)": (
+        "/api/app/v1/instance/smtp",
+        "POST /api/app/v1/instance/smtp/test",
+        "smtp.environment",
+        "smtp.off",
+        "/reset-link",
+        "`SMTPUTF8`",
+        "1, 10 and 60 minutes",
+    ),
+    "## Notification preferences": ("/api/app/v1/me/notifications", "`email.email`", "`inbox`"),
+    "## Signing in with OIDC": (
+        "/api/app/v1/auth/oidc/<slug>/callback",
+        "`OPEN_SCHEDULER_OIDC_PROVIDERS`",
+        "/api/app/v1/instance/oidc-providers",
+        "`email_verified_claim`",
+        "`xms_edov`",
+        "`link_by_email`",
+        "POST /api/app/v1/auth/oidc/link",
+        "identity.last_way",
+        "reauth.needs_provider",
+        "`checks_second_factor`",
+        "`sync_groups`",
+        "group.synced",
+        "`OPEN_SCHEDULER_THROTTLE_OIDC`",
+        "### Keycloak",
+        "### Authentik",
+        "### Microsoft Entra ID",
+        "### Google",
+    ),
+    "## Offboarding": ("disable", "`OPEN_SCHEDULER_SESSION_MAX`"),
+}
+
+
+def test_the_page_explains_email_and_signing_in_with_oidc() -> None:
+    """Part E plan, Task 15: each of part E's sections is on the page, with what a self-hoster needs from it."""
+    page = PAGE.read_text(encoding="utf-8")
+    for heading, phrases in PART_E.items():
+        assert f"\n{heading}\n" in page, heading
+        section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+        assert [phrase for phrase in phrases if phrase not in section] == [], heading
+        assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading

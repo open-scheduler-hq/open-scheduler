@@ -27,6 +27,7 @@ from ..storage import IdentityRow, OneTimeCodeRow, UserRow, reading, writing
 from .client import Claims, authorization_url, check_id_token, claims_of, exchange, fetch_userinfo, pkce
 from .discovery import endpoints, keys_for
 from .errors import OidcRefused, OidcUnavailable
+from .groups import sync_groups
 from .identities import (
     NewAccount,
     PendingLink,
@@ -282,7 +283,9 @@ def sign_in(
         resolved = create_account(state, provider, claims, resolved)
     if isinstance(resolved, PendingLink):
         return LinkNeeded(pending_link(state, provider, claims, resolved.user_id, next_path))
-    return _start(state, provider, claims, resolved, address=address, user_agent=user_agent, previous=previous)
+    started = _start(state, provider, claims, resolved, address=address, user_agent=user_agent, previous=previous)
+    sync_groups(state, provider, resolved.user_id, claims)
+    return started
 
 
 def _start(

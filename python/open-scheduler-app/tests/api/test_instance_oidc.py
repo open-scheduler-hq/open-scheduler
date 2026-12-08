@@ -204,6 +204,7 @@ def test_default_groups_are_the_organizations_manual_ones(admin: Admin) -> None:
     acme, _, groups = groups_world(admin)
     made = admin.create(organization_id=str(acme), default_groups=[str(groups["staff"])])
     assert made["default_groups"] == [str(groups["staff"])] and made["organization_id"] == str(acme)
+    admin.create(slug="other", issuer=OTHER)  # the synced group's provider
     for name, code in (("globex", "group.not_found"), ("synced", "group.synced")):
         body = provider(slug=f"x-{name}", organization_id=str(acme), default_groups=[str(groups[name])])
         invalid(admin.call("POST", "/v1/instance/oidc-providers", body), code, ["body", "default_groups", 0])

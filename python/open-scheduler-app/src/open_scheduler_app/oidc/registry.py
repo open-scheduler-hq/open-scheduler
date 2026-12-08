@@ -8,6 +8,7 @@ The saved client secret is sealed (`OIDC_CLIENT_SECRET`) and opened only to sign
 
 import logging
 import uuid
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import delete, select, update
@@ -29,7 +30,9 @@ __all__ = [
     "create_provider",
     "delete_provider",
     "group_source",
+    "provider_slugs",
     "shadowed_warnings",
+    "synced",
     "update_provider",
     "usable_provider",
 ]
@@ -42,6 +45,18 @@ _log: Final = logging.getLogger("open_scheduler_app.oidc")
 def group_source(slug: str) -> str:
     """The `source` of the groups a provider syncs (decision 24)."""
     return f"oidc:{slug}"
+
+
+def synced(group: GroupRow, providers: Collection[str]) -> bool:
+    """Whether a provider sets the group's members: its source names one of `providers` (slugs, those that exist).
+    A group of a provider that no longer exists counts as manual, without being rewritten (decision 24)."""
+    prefix = group_source("")
+    return group.source.startswith(prefix) and group.source[len(prefix) :] in providers
+
+
+def provider_slugs(s: Session, state: "AppState") -> set[str]:
+    """The slugs of the providers that exist, enabled or not, from either source."""
+    return {provider.slug for provider in all_providers(s, state)}
 
 
 def _of_row(row: OidcProviderRow, *, shadowed: bool, secret: str | None = None) -> Provider:
@@ -108,7 +123,7 @@ def shadowed_warnings(s: Session, state: "AppState") -> list[str]:
     ]
 
 
-def _check_organization(s: Session, given: ProviderIn) -> None:
+def _check_organization(s: Session, state: "AppState", given: ProviderIn) -> None:
     """`organization_id` names an organization, and `default_groups` its manual groups (as its own settings): 422
     `organization.not_found`, `group.not_found`, `group.synced` or `value.duplicate` at the field."""
     if given.organization_id is None:
@@ -118,8 +133,9 @@ def _check_organization(s: Session, given: ProviderIn) -> None:
             422, "organization.not_found", errors=[error_item("organization.not_found", ["body", "organization_id"])]
         )
     groups = check_group_ids(s, given.organization_id, list(given.default_groups), "default_groups")
+    slugs = provider_slugs(s, state)
     for position, group in enumerate(groups):
-        if group.source != MANUAL:
+        if synced(group, slugs):
             raise AppError(
                 422, "group.synced", errors=[error_item("group.synced", ["body", "default_groups", position])]
             )
@@ -139,7 +155,7 @@ def create_provider(s: Session, state: "AppState", body: ProviderIn, *, clock: C
     """A saved provider (its discovery checked by the caller, outside the transaction): 409 `oidc.slug_taken` for a
     slug either source has; 422 for an organization or groups it can't use."""
     _slug_free(s, state, body.slug)
-    _check_organization(s, body)
+    _check_organization(s, state, body)
     now = clock.now()
     row_id = uuid.uuid4()
     row = OidcProviderRow(
@@ -216,7 +232,7 @@ def update_provider(
     } | {field: getattr(body, field) for field in given if field != "client_secret"}
     result = ProviderIn.model_validate(merged)  # ValidationError: the caller's 422
     if {"organization_id", "default_groups"} & given:
-        _check_organization(s, result)
+        _check_organization(s, state, result)
     row.name = result.name
     row.client_id = result.client_id
     row.scopes = list(result.scopes)

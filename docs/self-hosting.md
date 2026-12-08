@@ -1,9 +1,9 @@
 # Self-hosting Open Scheduler
 
-> **Status:** M7 part C. This page covers the app's accounts, sessions and first-run setup, run from a checkout of
-> the repository. The web app comes with part F; email (SMTP) and sign-in with an OIDC provider with part E; the
-> Docker image, Compose and Helm with part I. Until then the app is an API: `/api/app/v1/…` for accounts and
-> sessions, `/api/v1/…` for scheduling (the library's API, see [getting started](getting-started.md)).
+> **Status:** M7 part E. This page covers the app's accounts, sessions, first-run setup, email and sign-in with an
+> OIDC provider, run from a checkout of the repository. The web app comes with part F; the Docker image, Compose and
+> Helm with part I. Until then the app is an API: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for
+> scheduling (the library's API, see [getting started](getting-started.md)).
 
 The Open Scheduler app is the library with what a host would otherwise build itself: people sign in with an email
 and a password, belong to organizations (each one a tenant of the library), and use the library's API with their
@@ -247,9 +247,136 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
   bookings keep its id. Refused while it's an organization's last admin (409 `member.last_admin`, naming the
   organization).
 
+## Email (SMTP)
+
+Without SMTP the app sends no email: invitations and password resets give admins links to pass on
+(`POST /api/app/v1/organization/invitations/{id}/link`, `POST /api/app/v1/instance/users/{id}/reset-link`), new
+accounts stay unverified until an instance admin verifies them, and nobody is offered notices by email.
+`GET /api/app/v1/status` says whether emails go out (`smtp`).
+
+Give the SMTP server in the environment (`OPEN_SCHEDULER_SMTP_HOST` and the others, above) or let an instance admin save
+it: `GET`/`PUT`/`DELETE /api/app/v1/instance/smtp` (`host`, `port`, `security`, `username`, `password`, `from`). The
+environment's settings win as a whole, and saving answers 409 `smtp.environment` while they're set. The password is
+sealed with the secret key and never answered: only whether there is one. A username with `security: none` is refused
+unless the host is this machine, since the password would cross the network in clear.
+
+`POST /api/app/v1/instance/smtp/test` sends a test email to the calling admin, and only to them, at once: 200 once the
+server took it, 409 `smtp.off` without SMTP, or 502 `smtp.failed` with the server's reply.
+
+Every email is a job, so no request waits on the server. A temporary failure (a 4xx, a timeout, a dropped connection,
+a refused login) is retried after 1, 10 and 60 minutes; a permanent one (a 5xx, a refused `STARTTLS`) gives up. A queued
+email is sealed with the secret key until it's sent. An address whose local part isn't ASCII (`jürgen@…`) needs a
+server that offers `SMTPUTF8`; domains are sent in their ASCII form. The app sends account emails (verification,
+reset, invitations, a changed email or password, a removed second factor, a provider linked) in the account's
+language, and notices to those who chose email for them.
+
+## Notification preferences
+
+Each member chooses, per organization, how they hear about each kind of notice: `GET`/`PUT
+/api/app/v1/me/notifications`, in the organization the request names. The channels are `inbox`, `email.email` while
+the installation sends email, and those of installed plugins; a `PUT` changes only the settings it gives (422 for a
+kind or a channel there's no such of).
+
+## Signing in with OIDC
+
+People can sign in through any OpenID Connect provider. Give providers in `OPEN_SCHEDULER_OIDC_PROVIDERS` (a JSON
+array, read-only in the app) or let an instance admin save them: `GET`/`POST /api/app/v1/instance/oidc-providers`,
+`PATCH`/`DELETE …/{id}`. Saving reads the provider's discovery document, so a wrong issuer is noticed at once (422
+`oidc.discovery_failed`). An environment provider wins over a saved one with the same `slug`, which is then listed as
+`shadowed`. Deleting a provider deletes its sign-ins and makes its groups manual.
+
+Register the app at the provider with this redirect URI, where `<slug>` is the provider's slug here:
+
+```
+<OPEN_SCHEDULER_PUBLIC_URL>/api/app/v1/auth/oidc/<slug>/callback
+```
+
+| Field | Default | What it does |
+|---|---|---|
+| `slug` | required | the provider's name in URLs: lowercase letters, digits and `-`; fixed once saved |
+| `name` | required | what the sign-in button says |
+| `issuer` | required | the provider's issuer URL, exactly as its discovery document gives it; https (http only on this machine); fixed once saved |
+| `client_id`, `client_secret` | required, none | the app's registration there; without a secret the app is a public client (PKCE only) |
+| `scopes` | `openid email profile` | the scopes asked for |
+| `email_verified_claim` | `email_verified` | the claim that says the email is verified |
+| `allow_sign_up` | `false` | whether someone without an account or an invitation gets one |
+| `link_by_email` | `false` | whether a verified email at the provider signs in to the account with that email |
+| `checks_second_factor` | `false` | the provider asks for a second factor itself, so the app doesn't, and `require_2fa` passes |
+| `enabled` | `true` | whether the button shows and sign-ins work |
+| `organization_id`, `default_groups` | none | the organization new accounts from this provider join, and its groups they join (else that organization's default groups) |
+| `groups_claim`, `sync_groups` | none, `false` | the claim with the person's groups (a path such as `realm_access.roles` works), and whether a sign-in sets their membership of the organization's groups from it |
+
+**Who gets in.** The app trusts only a verified email: a provider without one answers `oidc.email_unverified`. A
+sign-in whose email has no account makes one only when the provider has `allow_sign_up`, an invitation for that email
+is waiting, or an organization auto-joins its domain; otherwise `oidc.not_allowed` (ask for an invitation). An
+account is never linked to a provider by its email unless the provider has `link_by_email`, the account's own email
+is verified, and the account isn't an instance admin's (they link from their settings). An account with a password
+or a second factor is linked only after its owner proves it: the sign-in stops at `/sign-in/link`, where
+`POST /api/app/v1/auth/oidc/link` takes the password and, with a second factor, a code. Every link emails the account.
+
+**Linking from settings.** `GET /api/app/v1/me/identities` lists someone's sign-ins at providers;
+`POST /api/app/v1/me/identities/{slug}` (after a recent confirmation) answers the provider's address to link one, and
+`DELETE …/{id}` removes one, except an account's last way to sign in (409 `identity.last_way`). An account without a
+password confirms itself at a provider: `POST /api/app/v1/auth/confirm/oidc/{slug}` (`/auth/confirm` answers 409
+`reauth.needs_provider` naming them), which asks the provider to sign the person in again.
+
+**Groups.** With `sync_groups`, `groups_claim` and `organization_id`, each sign-in of a member of that organization
+sets their membership of its groups that come from this provider, by name; groups not there yet are made, up to 100
+per provider. Their members can't be set in the app (409 `group.synced`), and roles are given to them as to any group.
+A group of the same name made in the app is left alone. A missing claim changes nothing (Entra ID leaves `groups` out
+for someone in too many groups), and the last admin is never taken out of the group that makes them one.
+
+Sign-ins through providers start at most `OPEN_SCHEDULER_THROTTLE_OIDC` times from one address.
+
+### Keycloak
+
+1. In the realm: **Clients** → **Create client**, type OpenID Connect, a client ID; turn on **Client authentication**
+   and **Standard flow**; set **Valid redirect URIs** to the redirect URI above.
+2. Copy the secret from the client's **Credentials** tab.
+3. For groups: in **Client scopes** → `<client>-dedicated` → **Add mapper** → **By configuration** → **Group
+   Membership**, with **Token Claim Name** `groups` and **Full group path** off; then `groups_claim: "groups"`.
+4. The issuer is `https://keycloak.example.com/realms/<realm>`. Keycloak sends `email_verified` as each user's
+   **Email verified** flag.
+
+### Authentik
+
+1. **Applications** → **Providers** → **Create** → **OAuth2/OpenID Provider**: client type **Confidential**, the
+   redirect URI above (strict), and a **Signing Key**. Without a key Authentik signs with the client secret (HS256),
+   which the app refuses.
+2. Make an **Application** with that provider. The issuer is
+   `https://authentik.example.com/application/o/<application-slug>/`, with its trailing slash.
+3. Since 2025.10 Authentik's default `email` mapping sends `email_verified: false`, so the app refuses every
+   sign-in. Add a scope mapping for `email` that says whether the address is verified (Authentik's guide
+   "Verify email address" shows one), and use it in place of the default.
+4. Authentik's `profile` scope sends `groups`: `groups_claim: "groups"`.
+
+### Microsoft Entra ID
+
+1. **App registrations** → **New registration**, accounts in this organizational directory only, a **Web**
+   redirect URI as above. Under **Certificates & secrets** make a client secret.
+2. The issuer is `https://login.microsoftonline.com/<tenant-id>/v2.0`.
+3. Entra ID sends no `email_verified`. Under **Token configuration** add the optional ID-token claims `email` and
+   `xms_edov` (true when the email's domain is verified by the tenant), and set `email_verified_claim: "xms_edov"`.
+4. For groups, Entra ID sends group ids, not names. Give the app roles instead (**App roles**, assigned to groups in
+   **Enterprise applications**) and set `groups_claim: "roles"`: the app's groups are named after the roles.
+
+### Google
+
+1. In the Google Cloud console set up the OAuth consent screen, then **Credentials** → **Create credentials** →
+   **OAuth client ID** → **Web application**, with the redirect URI above under **Authorized redirect URIs**.
+2. The issuer is `https://accounts.google.com`. Google sends `email_verified`, and no groups.
+
+## Offboarding
+
+Someone removed at the provider keeps what they have here: their session and API tokens live until they end, or
+until they're disabled in the app. When someone leaves, disable them here too (`PATCH
+/api/app/v1/instance/users/{id}` with `disabled`, or remove them from the organization), or keep sessions short
+(`OPEN_SCHEDULER_SESSION_IDLE`, `OPEN_SCHEDULER_SESSION_MAX`). The provider can't end sessions here yet.
+
 ## The secret key
 
-The app seals the secrets it stores (from part D: second-factor secrets; from part E: sign-in data) with a key. Unless
+The app seals the secrets it stores (second-factor secrets, the SMTP password and providers' client secrets an
+instance admin saves, queued emails) with a key. Unless
 you give `OPEN_SCHEDULER_SECRET_KEY`, `app serve` or `app migrate` makes one at the first start and keeps it in the data
 folder as `secret-key` (mode 0600). The database records the key's fingerprint, and the app refuses to start with
 another key ("the database was set up with another secret key"), so a wrong folder or a lost key is noticed at once.

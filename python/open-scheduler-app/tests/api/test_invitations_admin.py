@@ -168,7 +168,8 @@ def test_an_invitation_is_checked_as_it_is_made(acme: Acme) -> None:
         theirs = GroupRow(id=uuid.uuid4(), organization_id=globex, name="Theirs", created_at=world.clock.now())
         s.add(theirs)
         theirs_id = theirs.id
-    synced = acme.group("Synced", source="oidc")
+    acme.provider("corp")
+    synced = acme.group("Synced", source="oidc:corp")
     team = acme.group("Team")
     lab = workspace(acme)
     unknown = uuid.uuid4()

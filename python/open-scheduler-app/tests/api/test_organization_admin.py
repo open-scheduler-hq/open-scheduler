@@ -34,6 +34,7 @@ from open_scheduler_app.storage import (
     GroupMemberRow,
     GroupRow,
     MembershipRow,
+    OidcProviderRow,
     OrganizationRow,
     SessionRow,
     UserRow,
@@ -74,6 +75,13 @@ class Acme:
 
     def call(self, user: UserRow, method: str, path: str, body: Any = None) -> Any:
         return self.world.call(method, APP + path, body, session=self.session(user), organization=self.id)
+
+    def provider(self, slug: str) -> None:
+        """A saved OIDC provider of this slug (written directly), so the groups whose source names it are synced."""
+        now = self.world.clock.now()
+        with writing(self.world.database) as s:
+            s.add(OidcProviderRow(slug=slug, name=slug, issuer="https://id.example.test", client_id="open-scheduler",
+                                  client_secret=None, created_at=now, updated_at=now))  # fmt: skip
 
     def group(self, name: str, *members: UserRow, role: uuid.UUID | None = None, source: str = "manual") -> uuid.UUID:
         """A group of Acme with these members (written directly), and `role` assigned to it tenant-wide."""
@@ -299,6 +307,7 @@ def test_default_groups_are_this_organizations_manual_groups_the_admin_can_give(
     with writing(world.database) as s:
         theirs = GroupRow(id=uuid.uuid4(), organization_id=globex, name="Theirs", created_at=world.clock.now())
         s.add(theirs)
+    acme.provider("corp")
     synced = acme.group("Synced", source="oidc:corp")
     private = acme.group("Private", role=acme.private_role)
     before = snapshot(acme)
@@ -406,6 +415,7 @@ def test_setting_a_members_groups(acme: Acme) -> None:
     assert changed.status_code == 200, changed.text
     assert sorted(changed.json()["groups"]) == sorted([str(lab), str(team)])
     assert acme.members_of(lab) == {acme.carol.id}
+    acme.provider("corp")
     synced = acme.group("Synced", source="oidc:corp")
     body = {"groups": [str(lab), str(synced)]}
     problem(acme.call(acme.bob, "PATCH", f"/organization/members/{acme.carol.id}", body), 409, "group.synced")
@@ -522,6 +532,7 @@ def test_a_groups_members_are_active_members(acme: Acme) -> None:
             "validation_failed",
         )
         assert answer["errors"][0]["path"][:2] == ["body", "user_ids"]
+    acme.provider("corp")
     synced = acme.group("Synced", source="oidc:corp")
     problem(
         acme.call(acme.alice, "PUT", f"/organization/groups/{synced}/members", {"user_ids": []}), 409, "group.synced"

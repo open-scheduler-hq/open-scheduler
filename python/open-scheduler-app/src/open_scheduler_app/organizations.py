@@ -502,17 +502,3 @@ def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
             joined.append(organization_id)
         s.flush()
     return joined
-    with writing(state.database) as s:
-        for organization_id in claiming:
-            organization = s.get(OrganizationRow, organization_id)
-            if organization is None or member(s, organization_id, user_id) is not None:
-                continue
-            add_member(s, organization_id, user_id, clock=state.clock)
-            for group_id in organization_settings(organization).default_groups:
-                group = s.get(GroupRow, group_id)
-                usable = group is not None and group.organization_id == organization_id and group.source == MANUAL
-                if usable and s.get(GroupMemberRow, (group_id, user_id)) is None:
-                    s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
-            joined.append(organization_id)
-        s.flush()
-    return joined

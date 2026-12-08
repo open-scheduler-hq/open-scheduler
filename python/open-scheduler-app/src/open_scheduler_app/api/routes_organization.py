@@ -27,6 +27,7 @@ from ..admins import admin_people, admin_principals, keep_an_admin, lock_organiz
 from ..codes import link
 from ..errors import AppError
 from ..giving import RoleGrant, check_groups, check_roles, group_assignments, library_user
+from ..oidc.registry import provider_slugs, synced
 from ..org_settings import OrganizationSettings, organization_settings, store_settings
 from ..organizations import (
     MANUAL,
@@ -130,8 +131,9 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
         with reading(state.database) as s:
             row = s.get(OrganizationRow, organization)
             current: set[uuid.UUID] = set(organization_settings(row).default_groups) if row is not None else set()
+            slugs = provider_slugs(s, state)
             for position, group in enumerate(check_group_ids(s, organization, body.default_groups, "default_groups")):
-                if group.source != MANUAL:
+                if synced(group, slugs):
                     raise AppError(422, "group.synced", errors=at("group.synced", "default_groups", position))
         added = set(body.default_groups) - current
         if added:
@@ -213,7 +215,8 @@ def set_member_groups(user_id: uuid.UUID, body: MemberPatchIn, state: State, cal
         wanted = {group.id: group for group in check_group_ids(s, organization, body.groups, "groups")}
         current = set(member_groups(s, organization, [user_id])[user_id])
         changed = set(wanted) ^ current
-        if any(find_group(s, organization, group_id).source != MANUAL for group_id in changed):
+        slugs = provider_slugs(s, state)
+        if any(synced(find_group(s, organization, group_id), slugs) for group_id in changed):
             raise AppError(409, "group.synced")
     added, removed = set(wanted) - current, current - set(wanted)
     if changed:
@@ -381,7 +384,7 @@ def set_group_members(group_id: uuid.UUID, body: GroupMembersIn, state: State, c
     wanted = _member_ids(state, organization, body.user_ids)
     with reading(state.database) as s:
         group = find_group(s, organization, group_id)
-        if group.source != MANUAL:
+        if synced(group, provider_slugs(s, state)):
             raise AppError(409, "group.synced")
         current = set(group_member_ids(s, group_id))
     if wanted != current:
@@ -505,8 +508,9 @@ def create_invitation(body: InvitationIn, state: State, caller: OrgAdmin) -> Inv
     address = check_email(body.email)
     roles = _role_grants(body.roles)
     with reading(state.database) as s:
+        slugs = provider_slugs(s, state)
         for position, group in enumerate(check_group_ids(s, organization, body.groups, "groups")):
-            if group.source != MANUAL:
+            if synced(group, slugs):
                 raise AppError(422, "group.synced", errors=at("group.synced", "groups", position))
         _not_invited_yet(s, organization, address, state)
     with _library(state, caller) as ss:
