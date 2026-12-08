@@ -1,4 +1,5 @@
 /** What the admin screens' tests share (part G): an organization admin's API, the answers' shapes, the confirmation. */
+import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, within } from '@testing-library/react';
 import type {
   GroupOut,
@@ -111,4 +112,49 @@ export async function cancelConfirmation() {
 /** The requests sent as `method` to `path` (a path, not a template). */
 export function sent(requests: readonly FakeRequest[], method: string, path: string): FakeRequest[] {
   return requests.filter((request) => request.method === method && request.path === path);
+}
+
+export function roleOut(overrides: Partial<Schemas['RoleOut']> & { id: string; name: string }): Schemas['RoleOut'] {
+  return {
+    permissions: ['workspace.view'],
+    preset: null,
+    description: null,
+    metadata: {},
+    external_id: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+export function workspaceOut(id: string, name: string) {
+  return {
+    id,
+    name,
+    time_zone: 'Europe/Berlin',
+    description: null,
+    metadata: {},
+    external_id: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  };
+}
+
+/** Acme's roles: the presets admin and member, and a role of its own. */
+export const ROLES = [
+  roleOut({ id: 'r-admin', name: 'Admin', preset: 'admin', permissions: ['tenant.admin', 'workspace.admin'] }),
+  roleOut({ id: 'r-member', name: 'Member', preset: 'member', permissions: ['workspace.view', 'booking.book_own'] }),
+  roleOut({ id: 'r-lab', name: 'Lab lead', permissions: ['workspace.view', 'booking.approve'] }),
+];
+
+/** Acme's workspaces the admin can see. */
+export const WORKSPACES = [workspaceOut('w-team', 'Team'), workspaceOut('w-lab', 'Lab')];
+
+/** The names' reads of an admin page: roles, workspaces (one page each) and `members`. */
+export function namesRoutes(members: MemberOut[] = []): Record<string, Handler> {
+  return {
+    'GET /api/v1/roles': () => json({ items: ROLES, next_cursor: null }),
+    'GET /api/v1/workspaces': () => json({ items: WORKSPACES, next_cursor: null, actions: {} }),
+    'GET /api/app/v1/organization/members': () => json({ items: members, next_cursor: null }),
+  };
 }

@@ -1050,3 +1050,37 @@ a {
 .person-picker-list [role="option"]:hover {
   background: var(--os-app-notice-bg);
 }
+
+.admin-section {
+  margin-top: 2rem;
+}
+
+.admin-search {
+  max-width: 24rem;
+}
+
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--os-app-border);
+}
+
+.role-row .field {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.role-row > .button {
+  margin-bottom: 1rem;
+}
