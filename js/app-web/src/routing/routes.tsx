@@ -11,11 +11,13 @@ import { InstanceSettingsPage } from '../admin/instance-settings';
 import { InstanceUsersPage } from '../admin/instance-users';
 import { InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
+import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
 import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
 import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
+import { AdminWorkspacePage, AdminWorkspacesPage } from '../admin/workspaces';
 import { useI18n } from '../i18n/provider';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
@@ -110,9 +112,9 @@ export function AppRoutes() {
               <Route path="roles" element={<RolesPage />} />
               <Route path="roles/:role" element={<RolePage />} />
               <Route path="assignments" element={<AssignmentsPage />} />
-              <Route path="workspaces" element={<Placeholder label="app.admin.workspaces" />} />
-              <Route path="workspaces/new" element={<Placeholder label="app.admin.workspaces" />} />
-              <Route path="workspaces/:workspace" element={<Placeholder label="app.admin.workspaces" />} />
+              <Route path="workspaces" element={<AdminWorkspacesPage />} />
+              <Route path="workspaces/new" element={<NewWorkspacePage />} />
+              <Route path="workspaces/:workspace" element={<AdminWorkspacePage />} />
               <Route path="resource-types" element={<ResourceTypesPage />} />
               <Route path="resource-types/new" element={<NewResourceTypePage />} />
               <Route path="resource-types/:type" element={<ResourceTypePage />} />

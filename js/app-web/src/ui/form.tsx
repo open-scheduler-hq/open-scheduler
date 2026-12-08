@@ -67,6 +67,8 @@ export function Form(props: {
   notes?: Readonly<Record<string, string>>;
   /** The form's name, when a page has more than one. */
   label?: string;
+  /** Whether its submit button is off (the page disables its fields itself: what the person may not change). */
+  disabled?: boolean;
 }) {
   const { translator } = useI18n();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -122,7 +124,12 @@ export function Form(props: {
         )}
         {props.children}
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy} aria-busy={busy || undefined}>
+          <button
+            type="submit"
+            className="button primary"
+            disabled={busy || props.disabled}
+            aria-busy={busy || undefined}
+          >
             {props.submit}
           </button>
           {props.actions}
