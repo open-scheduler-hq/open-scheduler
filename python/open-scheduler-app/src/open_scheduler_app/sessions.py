@@ -32,21 +32,25 @@ if TYPE_CHECKING:
     from .second_factor import Checked
 
 __all__ = [
+    "LOGIN_LIFETIME",
     "PENDING_LIFETIME",
     "PENDING_TRIES",
     "SecondFactorNeeded",
     "SessionStarted",
     "clear_cookie",
+    "clear_login_cookie",
     "clear_pending_cookie",
     "cookie_name",
     "end_session",
     "end_sessions",
     "ended",
     "find_session",
+    "login_cookie_name",
     "lookup",
     "pending_cookie_name",
     "seen",
     "set_cookie",
+    "set_login_cookie",
     "signed_in",
     "start_session",
 ]
@@ -54,6 +58,7 @@ __all__ = [
 SEEN_EVERY: Final = timedelta(minutes=1)
 PENDING_LIFETIME: Final = timedelta(minutes=5)  # a pending sign-in waits this long for the second factor
 PENDING_TRIES: Final = 5  # and takes at most this many guesses
+LOGIN_LIFETIME: Final = timedelta(minutes=10)  # a provider login's record and cookie (part E plan, decision 17)
 _ADDRESS: Final = 64
 _USER_AGENT: Final = 256
 
@@ -98,6 +103,7 @@ def start_session(
     clock: Clock,
     previous: str | None = None,
     proof: "Checked | None" = None,
+    provider_checked: bool = False,
 ) -> SessionStarted | SecondFactorNeeded:
     """Sign the user in: always a new session (no fixation); `previous`, the cookie the request came with, ends.
 
@@ -105,7 +111,9 @@ def start_session(
     the answer is a pending sign-in (`SecondFactorNeeded`), and `previous` stays until the second factor passes. A
     proof claimed meanwhile is 403 `second_factor.invalid`; one for a user who has since lost their second factor or
     been disabled, 401 `second_factor.expired`. A proof for another user is a programming error (ValueError). Every
-    session counts as a proof of who's there (`reauthenticated_at`), and notes the user's last sign-in."""
+    session counts as a proof of who's there (`reauthenticated_at`), and notes the user's last sign-in.
+    `provider_checked` (part E plan, decision 23): an identity provider that enforces a second factor signed them
+    in, so no code is asked, and the session counts as having passed one (`second_factor_by_provider`)."""
     from .second_factor import claim, has_second_factor  # it ends sessions itself: imported here, not at the top
 
     if proof is not None and proof.user_id != user_id:
@@ -113,7 +121,7 @@ def start_session(
     user = s.get(UserRow, user_id)
     if user is None:
         raise ValueError(f"no user {user_id}")
-    if has_second_factor(user):
+    if has_second_factor(user) and not provider_checked:
         if proof is None:
             pending = codes.issue(
                 s,
@@ -147,6 +155,7 @@ def start_session(
         last_seen_at=now,
         ends_at=now + settings.session_max,
         reauthenticated_at=now,
+        second_factor_by_provider=provider_checked,
     )
     s.add(row)
     s.flush()
@@ -255,3 +264,25 @@ def signed_in(
         return {"status": "second_factor"}
     set_cookie(response, settings, result, clock=clock)
     return {"status": "signed_in", "csrf_token": result.csrf_token}
+
+
+def login_cookie_name(settings: AppSettings) -> str:
+    """A provider login's cookie (part E plan, decision 17): `__Host-os_oidc` over https, else `os_oidc`."""
+    return "__Host-os_oidc" if settings.https else "os_oidc"
+
+
+def set_login_cookie(response: Response, settings: AppSettings, record_id: uuid.UUID) -> None:
+    """The login record's id, `SameSite=Lax`: the provider's redirect back is a cross-site navigation."""
+    response.set_cookie(
+        login_cookie_name(settings),
+        str(record_id),
+        max_age=int(LOGIN_LIFETIME.total_seconds()),
+        path="/",
+        secure=settings.https,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_login_cookie(response: Response, settings: AppSettings) -> None:
+    response.delete_cookie(login_cookie_name(settings), path="/", secure=settings.https, httponly=True, samesite="lax")

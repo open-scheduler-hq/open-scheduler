@@ -13,9 +13,9 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import AssignmentExists, NotFound, SchedulerError, ValidationFailed
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Grants",
     "accept",
+    "accept_by_email",
     "assign",
     "check_grants",
     "create",
@@ -43,9 +44,11 @@ __all__ = [
     "forget_leftovers",
     "forget_owner",
     "grants",
+    "grants_of",
     "inspect",
     "listed",
     "pending",
+    "pending_invitations",
     "renew",
     "stored_groups",
     "stored_roles",
@@ -325,6 +328,10 @@ def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipR
     handed = cast("dict[str, object]", row.data).get("handed") is True
     if codes.consume(s, "invitation", code, clock=clock) is None:
         raise AppError(409, "invitation.used")
+    return _join(s, invitation, user, verifies=not handed, clock=clock)
+
+
+def _join(s: Session, invitation: InvitationRow, user: UserRow, *, verifies: bool, clock: Clock) -> MembershipRow:
     now = clock.now()
     invitation.accepted_at = now
     membership = add_member(s, invitation.organization_id, user.id, clock=clock)
@@ -335,10 +342,87 @@ def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipR
         if s.get(GroupMemberRow, (group_id, user.id)) is None:
             s.add(GroupMemberRow(group_id=group_id, user_id=user.id))
     stored = s.get(UserRow, user.id)
-    if stored is not None and stored.email_verified_at is None and not handed:
+    if stored is not None and stored.email_verified_at is None and verifies:
         stored.email_verified_at = now
     s.flush()
     return membership
+
+
+# --- accepted through a provider's verified email (part E plan, decision 19) ------------------------------------------
+
+
+def _code_row(s: Session, invitation: InvitationRow, clock: Clock) -> OneTimeCodeRow | None:
+    """The invitation's current code, while it's usable."""
+    if invitation.code_hash is None:
+        return None
+    return s.scalar(
+        select(OneTimeCodeRow).where(
+            OneTimeCodeRow.kind == "invitation",
+            OneTimeCodeRow.code_hash == invitation.code_hash,
+            OneTimeCodeRow.used_at.is_(None),
+            OneTimeCodeRow.ends_at > clock.now(),
+        )
+    )
+
+
+def _open(s: Session, invitation: InvitationRow | None, clock: Clock) -> OneTimeCodeRow | None:
+    if invitation is None or invitation.accepted_at is not None or invitation.ends_at <= clock.now():
+        return None
+    return _code_row(s, invitation, clock)
+
+
+def pending_invitations(s: Session, key: str, *, clock: Clock) -> list[InvitationRow]:
+    """The invitations for the email whose key is `key` that can still be accepted, oldest first."""
+    rows = s.scalars(
+        select(InvitationRow)
+        .where(InvitationRow.email_key == key, InvitationRow.accepted_at.is_(None))
+        .order_by(InvitationRow.created_at, InvitationRow.id)
+    )
+    return [row for row in rows if _open(s, row, clock) is not None]
+
+
+def grants_of(s: Session, invitation_id: uuid.UUID, *, clock: Clock) -> Grants | None:
+    """What accepting the invitation gives, as `grants`, without its code; None when it can't be accepted."""
+    invitation = s.get(InvitationRow, invitation_id)
+    row = _open(s, invitation, clock)
+    if invitation is None or row is None:
+        return None
+    return Grants(
+        invitation_id=invitation.id,
+        organization_id=invitation.organization_id,
+        invited_by=invitation.invited_by,
+        groups=stored_groups(invitation),
+        roles=stored_roles(invitation),
+        owner=invitation.owner,
+        handed=cast("dict[str, object]", row.data).get("handed") is True,
+    )
+
+
+def accept_by_email(s: Session, invitation_id: uuid.UUID, user: UserRow, *, clock: Clock) -> MembershipRow | None:
+    """Accept the invitation for `user`, whose verified email (a provider's) is the invited one, without its code:
+    the code is used up by one conditional update (a racing acceptance loses), then as `accept`; the email counts as
+    verified. None, with nothing changed, when it can't be accepted (used, withdrawn, ended, another email)."""
+    invitation = s.get(InvitationRow, invitation_id)
+    if invitation is None or invitation.email_key != user.email_key or _open(s, invitation, clock) is None:
+        return None
+    now = clock.now()
+    result = cast(
+        "CursorResult[Any]",
+        s.execute(
+            update(OneTimeCodeRow)
+            .where(
+                OneTimeCodeRow.kind == "invitation",
+                OneTimeCodeRow.code_hash == invitation.code_hash,
+                OneTimeCodeRow.used_at.is_(None),
+                OneTimeCodeRow.ends_at > now,
+            )
+            .values(used_at=now)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    if result.rowcount != 1:
+        return None
+    return _join(s, invitation, user, verifies=True, clock=clock)
 
 
 def assign(state: "AppState", grants: Grants, user_id: uuid.UUID) -> None:

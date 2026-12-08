@@ -131,6 +131,11 @@ class Acme:
 
 @pytest.fixture
 def acme(world: World) -> Acme:
+    return make_acme(world)
+
+
+def make_acme(world: World) -> Acme:
+    """Acme in `world`: Alice its owner, Bob an admin, Carol a member, and its roles."""
     alice = world.user("alice@x.example", "Alice Acme")
     bob = world.user("bob@x.example", "Bob Acme")
     carol = world.user("carol@x.example", "Carol Acme")

@@ -262,7 +262,7 @@ class Identify:
             asked = None
             if user is not None and user.disabled_at is None and not ended(row, self.settings, now):
                 found = self._caller(s, row, user, named, address)
-                if found.caller.organization_id is not None:
+                if found.caller.organization_id is not None and not row.second_factor_by_provider:
                     asked = self._asked(s, found.caller.organization_id, user)
         if found is None:
             with writing(self.database) as s:

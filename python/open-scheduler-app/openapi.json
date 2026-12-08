@@ -2391,6 +2391,142 @@
           }
         }
       }
+    },
+    "/v1/auth/oidc/{slug}/start": {
+      "get": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "Oidc Start",
+        "description": "Begin a sign-in at the provider `slug`: a redirect to it, with the login's cookie. A start reached at another\nhost than `PUBLIC_URL`'s moves there first. Past the limit on starts per address (`THROTTLE_OIDC`), an unknown or\nunusable provider, the sign-in screen with `oidc_error`.",
+        "operationId": "oidc_start",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "next",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "A redirect: to the provider, or back to the app."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/oidc/{slug}/callback": {
+      "get": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "Oidc Callback",
+        "description": "Where the provider sends the browser back: the login checked (decision 18), the person signed in, and a\nredirect to `next`, or to the second factor's screen; any refusal lands with `oidc_error`.",
+        "operationId": "oidc_callback",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "A redirect: to the provider, or back to the app."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

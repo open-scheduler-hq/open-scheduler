@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -20,7 +20,7 @@ from open_scheduler.storage import Database
 from open_scheduler_app.oidc import flow
 from open_scheduler_app.oidc.providers import ProviderIn
 from open_scheduler_app.oidc.registry import create_provider, delete_provider
-from open_scheduler_app.org_settings import OrganizationSettings
+from open_scheduler_app.org_settings import OrganizationSettings, store_settings
 from open_scheduler_app.storage import (
     IdentityRow,
     OidcProviderRow,
@@ -43,7 +43,7 @@ SECRET = "client secret: 1%2"
 NEXT = "/o/somewhere/bookings?view=week"
 
 
-def env_provider(**changes: Any) -> dict[str, Any]:
+def env_provider() -> dict[str, Any]:
     return {"slug": "corp", "name": "Corp", "issuer": ISSUER, "client_id": "open-scheduler", "client_secret": SECRET}
 
 
@@ -61,10 +61,9 @@ class Flow:
         return response
 
     def approve(self, started: Any, **options: Any) -> dict[str, str]:
-        query = self.idp.approve(started.headers["location"], **options)
-        for value in query.values():
-            self.world.secrets.secret(value)
-        return query
+        # The code and the state travel in a URL, as OAuth has them (and an access log may hold them): both work
+        # once, and the code needs the verifier the app keeps sealed.
+        return self.idp.approve(started.headers["location"], **options)
 
     def callback(self, query: dict[str, str], slug: str = "corp") -> Any:
         response = self.world.client.get(f"{APP}/auth/oidc/{slug}/callback", params=query, follow_redirects=False)
@@ -110,7 +109,7 @@ def flow_world(
     secrets: Secrets,
     *,
     providers: list[dict[str, Any]] | None = None,
-    **values: str,
+    **values: Any,
 ) -> Any:
     secrets.secret(SECRET)
     fetches = Fetches()
@@ -215,14 +214,18 @@ def test_a_provider_that_checks_the_second_factor(
         with writing(world.database) as s:
             organization = s.get(OrganizationRow, acme)
             assert organization is not None
-            organization.settings = OrganizationSettings(require_2fa="everyone").model_dump(mode="json")
+            store_settings(organization, OrganizationSettings(require_2fa="everyone"))
         response = oidc.sign_in()
         assert response.headers["location"] == f"{LOCAL}{NEXT}"
         with reading(world.database) as s:
             assert s.scalars(select(SessionRow.second_factor_by_provider)).one() is True
-        # The organization asks everyone for a second factor: the provider's counts.
-        reached = world.client.get(f"{APP}/organization", headers={"X-Organization": str(acme)})
+        # The organization asks everyone for a second factor: the provider's counts; a password's session doesn't.
+        reached = world.client.get("/api/v1/workspaces", headers={"X-Organization": str(acme)})
         assert reached.status_code == 200, reached.text
+        world.client.cookies.clear()
+        world.sign_in(dave)
+        refused = world.client.get("/api/v1/workspaces", headers={"X-Organization": str(acme)})
+        assert refused.status_code == 403 and refused.json()["code"] == "second_factor.setup_required"
 
 
 # --- refusals ---------------------------------------------------------------------------------------------------------
@@ -266,7 +269,11 @@ def test_another_providers_callback(
 
 def test_the_providers_error_is_shown_as_a_code(oidc: Flow) -> None:
     started = oidc.start()
-    landed(oidc.callback(oidc.approve(started, error="access_denied")), "oidc.provider_error", provider_error="access_denied")
+    landed(
+        oidc.callback(oidc.approve(started, error="access_denied")),
+        "oidc.provider_error",
+        provider_error="access_denied",
+    )
     started = oidc.start()
     query = landed(oidc.callback(oidc.approve(started, error="<b>bad</b>")), "oidc.provider_error")
     assert "provider_error" not in query
@@ -289,7 +296,7 @@ def test_a_record_that_cant_be_opened(oidc: Flow) -> None:
     query = oidc.approve(oidc.start())
     with writing(oidc.world.database) as s:  # as if sealed under a key rotated away since
         row = s.scalars(select(OneTimeCodeRow).where(OneTimeCodeRow.kind == "oidc_login")).one()
-        row.data = {**row.data, "secrets": "v1.AAAA.BBBB"}
+        row.data = {**cast("dict[str, Any]", row.data), "secrets": "v1.AAAA.BBBB"}
     landed(oidc.callback(query), "oidc.expired")
     no_session(oidc)
 
@@ -308,7 +315,9 @@ def test_two_starts_the_older_callback_is_expired(oidc: Flow) -> None:
     dave = known(oidc.world)
     first = oidc.approve(oidc.start())
     second = oidc.approve(oidc.start())  # the cookie now names the second
-    landed(oidc.callback(first), "oidc.expired")
+    refused = oidc.callback(first)
+    assert parse_qs(urlsplit(refused.headers["location"]).query)["oidc_error"] == ["oidc.expired"]
+    assert not any(h.startswith("os_oidc=") for h in refused.headers.get_list("set-cookie"))  # the second runs on
     oidc.callback(second)
     assert oidc.session_user() == str(dave.id)
 
@@ -367,13 +376,15 @@ def test_an_unknown_provider_at_the_start(oidc: Flow) -> None:
     assert parse_qs(urlsplit(response.headers["location"]).query)["oidc_error"] == ["oidc.unavailable"]
 
 
-def test_anything_unexpected_is_failed(oidc: Flow, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+def test_anything_unexpected_is_failed(
+    oidc: Flow, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     known(oidc.world)
 
     def broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(flow, "find_identity", broken)
+    monkeypatch.setattr(flow, "resolve", broken)
     caplog.set_level(logging.ERROR)
     landed(oidc.sign_in(), "oidc.failed")
     no_session(oidc)

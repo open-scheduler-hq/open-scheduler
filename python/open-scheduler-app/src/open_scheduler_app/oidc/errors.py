@@ -6,11 +6,14 @@ __all__ = ["OidcRefused", "OidcUnavailable"]
 
 
 class OidcRefused(Exception):
-    def __init__(self, code: str, reason: str, *, provider_error: str | None = None) -> None:
+    """`keep_login`: the login cookie names another login, still running, which this refusal leaves alone."""
+
+    def __init__(self, code: str, reason: str, *, provider_error: str | None = None, keep_login: bool = False) -> None:
         super().__init__(f"{code}: {reason}")
         self.code = code
         self.reason = reason
         self.provider_error = provider_error
+        self.keep_login = keep_login
 
 
 class OidcUnavailable(OidcRefused):
@@ -18,4 +21,4 @@ class OidcUnavailable(OidcRefused):
     name endpoints the app won't use."""
 
     def __init__(self, reason: str) -> None:
-        super().__init__("oidc.unavailable", reason)
+        OidcRefused.__init__(self, "oidc.unavailable", reason)

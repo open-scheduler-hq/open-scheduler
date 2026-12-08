@@ -39,6 +39,7 @@ __all__ = [
     "check_domains",
     "check_group_ids",
     "check_group_name",
+    "claimed_by",
     "claiming",
     "create_organization",
     "email_domain",
@@ -46,6 +47,7 @@ __all__ = [
     "forget_leftovers",
     "group_ids",
     "group_member_ids",
+    "join_organization",
     "member",
     "member_count",
     "member_groups",
@@ -436,15 +438,43 @@ def add_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID)
         add_member(s, organization_id, user_id, clock=state.clock)
 
 
-def claiming(s: Session, user: UserRow) -> list[uuid.UUID]:
-    """The organizations whose auto-join domains hold the domain of the user's address, exactly, that they aren't a
-    member of, in id order."""
-    domain = email_domain(user.email)
+def claimed_by(s: Session, email: str) -> list[uuid.UUID]:
+    """The organizations whose auto-join domains hold the domain of `email`, exactly, in id order."""
+    domain = email_domain(email)
     if domain is None:
         return []
     rows = s.execute(select(OrganizationRow.id, OrganizationRow.auto_join_domains).order_by(OrganizationRow.id))
-    found = [organization for organization, domains in rows if isinstance(domains, list) and domain in domains]
-    return [organization for organization in found if member(s, organization, user.id) is None]
+    return [organization for organization, domains in rows if isinstance(domains, list) and domain in domains]
+
+
+def claiming(s: Session, user: UserRow) -> list[uuid.UUID]:
+    """The organizations whose auto-join domains hold the domain of the user's address, exactly, that they aren't a
+    member of, in id order."""
+    return [organization for organization in claimed_by(s, user.email) if member(s, organization, user.id) is None]
+
+
+def _join_groups(s: Session, organization_id: uuid.UUID, user_id: uuid.UUID, groups: Sequence[uuid.UUID]) -> None:
+    """The user joins those of `groups` that are the organization's manual groups."""
+    for group_id in groups:
+        group = s.get(GroupRow, group_id)
+        usable = group is not None and group.organization_id == organization_id and group.source == MANUAL
+        if usable and s.get(GroupMemberRow, (group_id, user_id)) is None:
+            s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
+
+
+def join_organization(
+    s: Session, organization_id: uuid.UUID, user_id: uuid.UUID, groups: Sequence[uuid.UUID], *, clock: Clock
+) -> bool:
+    """A new account joins the organization (a provider's, part E plan, decision 19), with `groups`, else the
+    organization's default groups, those that are its manual groups. False, with nothing changed, when the
+    organization is gone or the account is a member already."""
+    organization = s.get(OrganizationRow, organization_id)
+    if organization is None or member(s, organization_id, user_id) is not None:
+        return False
+    add_member(s, organization_id, user_id, clock=clock)
+    _join_groups(s, organization_id, user_id, groups or organization_settings(organization).default_groups)
+    s.flush()
+    return True
 
 
 def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
@@ -468,11 +498,7 @@ def auto_join(state: "AppState", user_id: uuid.UUID) -> list[uuid.UUID]:
             if organization is None or member(s, organization_id, user_id) is not None:
                 continue
             add_member(s, organization_id, user_id, clock=state.clock)
-            for group_id in organization_settings(organization).default_groups:
-                group = s.get(GroupRow, group_id)
-                usable = group is not None and group.organization_id == organization_id and group.source == MANUAL
-                if usable and s.get(GroupMemberRow, (group_id, user_id)) is None:
-                    s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
+            _join_groups(s, organization_id, user_id, organization_settings(organization).default_groups)
             joined.append(organization_id)
         s.flush()
     return joined

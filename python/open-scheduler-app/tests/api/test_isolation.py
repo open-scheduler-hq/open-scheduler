@@ -34,7 +34,7 @@ from open_scheduler_app.storage import (
 )
 from open_scheduler_app.tokens import create_token
 
-from ..helpers import PASSWORD
+from ..helpers import LOCAL, PASSWORD
 from .conftest import World, problem
 
 APP = "/api/app"
@@ -191,6 +191,25 @@ def _forgot(two: Two) -> None:
 def _reset(two: Two) -> None:
     body = {"code": "a guessed code", "password": "a long passphrase"}
     problem(two.call("POST", "/v1/auth/reset-password", body), 400, "code.invalid")
+    two.bob_still_signed_in()
+
+
+@probe("GET", "/v1/auth/oidc/{slug}/start", not_scoped="a sign-in at a provider; it starts in no organization")
+def _oidc_start(two: Two) -> None:
+    response = two.world.client.get(f"{APP}/v1/auth/oidc/corp/start", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == f"{LOCAL}/sign-in?oidc_error=oidc.unavailable"
+    two.reveals_nothing(response)
+
+
+@probe("GET", "/v1/auth/oidc/{slug}/callback", not_scoped="finishes the provider login its own cookie names")
+def _oidc_callback(two: Two) -> None:
+    two.world.client.cookies.set("os_oidc", str(uuid.uuid4()))
+    query = {"code": "a guessed code", "state": "a guessed state"}
+    response = two.world.client.get(f"{APP}/v1/auth/oidc/corp/callback", params=query, follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == f"{LOCAL}/sign-in?oidc_error=oidc.expired"
+    two.reveals_nothing(response)
     two.bob_still_signed_in()
 
 

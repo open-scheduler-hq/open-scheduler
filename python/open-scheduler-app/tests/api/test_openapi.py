@@ -22,6 +22,7 @@ def test_every_code_the_app_raises_is_listed() -> None:
         r'|problem_response\(\s*\d{3},\s*"([a-z_.]+)"'
         r'|SmtpProblem\(\s*"([a-z_.]+)"'  # the SMTP settings' field codes (part E)
         r'|error_item\(\s*"([a-z_.]+)"'  # an item of a 422 validation_failed
+        r'|OidcRefused(?:\.__init__)?\(\s*(?:self,\s*)?"([a-z_.]+)"'  # where a provider sign-in lands
     )
     found = {
         next(group for group in match.groups() if group)

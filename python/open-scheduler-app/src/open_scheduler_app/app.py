@@ -41,6 +41,7 @@ from .housekeeping import Housekeeper
 from .mail.plugin import EmailPlugin
 from .oidc.fetch import Fetch
 from .outbox import JobOutbox, Outbox
+from .paths import ASKED_AT
 from .settings import AppSettings
 from .start import ensure_started, finish_start, load_plugins, migrate_app, migrations
 from .state import STATE_KEY, AppState, app_state
@@ -70,6 +71,19 @@ def _needs_organization(api: FastAPI) -> Callable[[str], bool]:
         return not any(regex.match(inner) for regex in public)
 
     return needs
+
+
+class _AskedAt:
+    """Notes the scheme and `Host` a request came with (`paths.ASKED_AT`), before the public address replaces them."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            host = next((value for name, value in scope["headers"] if name == b"host"), b"")
+            scope = {**scope, ASKED_AT: (scope.get("scheme", "http"), host.decode("latin-1"))}
+        await self.app(scope, receive, send)
 
 
 class _Ready:
@@ -169,7 +183,7 @@ def create_app(
         Mount("/api/app", app=create_app_api(state)),
         Mount("/api", app=api),
     ]
-    middleware: list[Middleware] = []
+    middleware: list[Middleware] = [Middleware(_AskedAt)]
     if engine.public_url is not None:  # first, so that everything after sees the public address
         middleware.append(Middleware(PublicUrl, url=engine.public_url))
     middleware.append(Middleware(SecurityHeaders, https=settings.https))
