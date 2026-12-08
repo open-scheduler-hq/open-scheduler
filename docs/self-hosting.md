@@ -1,8 +1,8 @@
 # Self-hosting Open Scheduler
 
-> **Status:** M7 part F. This page covers the app's accounts, sessions, first-run setup, email, sign-in with an OIDC
-> provider and its web app, run from a checkout of the repository. The Docker image, Compose and Helm come with part
-> I. The web app uses the same APIs any client can: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for
+> **Status:** M7. This page covers installing the app (from a checkout, with Docker, Docker Compose or Helm), its
+> accounts, sessions, first-run setup, email, sign-in with an OIDC provider, its web app and its admin screens. The
+> web app uses the same APIs any client can: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for
 > scheduling (the library's API, see [getting started](getting-started.md)).
 
 The Open Scheduler app is the library with what a host would otherwise build itself: people sign in with an email
@@ -29,6 +29,148 @@ it looked at, so a command run in the wrong folder can't start a second installa
 
 `/healthz` answers 200 while the process runs; `/readyz` answers 200 once the database is migrated and the app has
 started, else 503 with the reason.
+
+## Docker
+
+The app's image holds the library, the app and its web app, and runs `open-scheduler app serve` on port 8080. Releases
+will publish it as `ghcr.io/open-scheduler-hq/open-scheduler:<version>`; until then, build it from a checkout with
+`just app-image` (or `docker build -f deploy/app/Dockerfile -t open-scheduler-app .` from the repository's root). It
+has no PostgreSQL driver: psycopg is LGPL-3.0, and the project never bundles it. `just app-image postgres`, which
+passes `--build-arg EXTRAS=postgres`, builds one with it.
+
+```sh
+docker run -d --name open-scheduler -p 127.0.0.1:8080:8080 -v open-scheduler-data:/data \
+  -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  open-scheduler-app:dev
+docker logs open-scheduler        # "… open http://localhost:8080/setup and enter the setup code …"
+```
+
+- `/data` holds the SQLite database and the secret key the app makes at its first start. Keep the volume: a new key
+  can't read what the old one sealed.
+- `OPEN_SCHEDULER_PUBLIC_URL` is required: the app listens on every address of the container, and refuses to start
+  without it.
+- The image sets `OPEN_SCHEDULER_HOST` (`0.0.0.0`) and `OPEN_SCHEDULER_DATA_DIR` (`/data`), and the app listens on
+  port 8080. Don't set those, `OPEN_SCHEDULER_PORT` or `OPEN_SCHEDULER_DATABASE_URL_DEFAULT` in a container: the
+  published port and the volume depend on them.
+- It runs as uid 10001. A host folder mounted on `/data` must belong to that user (`chown 10001`); if it doesn't, the
+  app says so in one line and stops. So does a PostgreSQL URL in an image without the driver.
+- It works with a read-only root filesystem (`--read-only`, with a `/tmp`), no capabilities and no privilege gain.
+- Its `HEALTHCHECK` asks `/readyz`, and allows five minutes for a first start. A worker run from the image
+  (`open-scheduler app worker`, with PostgreSQL) serves no HTTP: start it with `--no-healthcheck`.
+- Give settings with `-e` or `--env-file`, and secrets as files: `OPEN_SCHEDULER_SECRET_KEY_FILE` and the other
+  names ending in `_FILE` (see [Settings](#settings)).
+
+`just app-smoke` builds the image with and without the driver and runs `deploy/app/smoke.sh`: it starts the image as
+above, sets it up and signs in through the API, starts a new container on the same volume, and checks each refusal.
+
+## Docker Compose
+
+`deploy/compose` runs the app with Docker Compose 2.24 or later. From a checkout:
+
+```sh
+cd deploy/compose
+cp .env.example .env              # optional: every setting in it is commented out
+docker compose up -d --build
+docker compose logs app           # "… open http://localhost:8080/setup and enter the setup code …"
+```
+
+Open `http://localhost:8080/setup`, enter the code, and make the first admin and the organization. Until it is set up,
+the app logs a new code at each start: use the last one. Open `localhost`, not `127.0.0.1`: the app accepts changes
+only from its public URL's origin, `http://localhost:8080` unless you set another. `just app-compose …` runs
+`docker compose …` in that folder from anywhere in the checkout.
+
+- **`.env`:** Compose reads it for its own names (`APP_PORT`, the port on `127.0.0.1`; `POSTGRES_PASSWORD`;
+  `MAIL_PORT`) and passes every `OPEN_SCHEDULER_*` setting in it to the app. `.env.example` lists them all, commented,
+  and says which the image sets. Never commit `.env`.
+- **PostgreSQL:** `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build` adds PostgreSQL 17 and
+  builds the app with its driver. Set `POSTGRES_PASSWORD` in `.env` first, letters and digits only since it goes into
+  a URL (`openssl rand -hex 24` makes one); without it Compose refuses to start. Give the same `-f` options to every
+  command, `down` included.
+- **Email:** `-f compose.mail.yaml` adds Mailpit, which catches every email the app sends; its inbox is on
+  `http://localhost:8025`. For real email, set `OPEN_SCHEDULER_SMTP_HOST` and the other SMTP settings in `.env`
+  instead.
+- The app is published on `127.0.0.1` only, runs read-only without capabilities, and gets 75 seconds to stop.
+- To run a published image instead of a build, replace `build:` in `compose.yaml` with
+  `image: ghcr.io/open-scheduler-hq/open-scheduler:<version>` (with PostgreSQL, an image you built with the driver).
+
+**Behind a proxy with https.** Put a proxy with TLS on the same machine in front of the app, set
+`OPEN_SCHEDULER_PUBLIC_URL` to its address, and set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=*` in `.env`. The proxy reaches
+the container from Docker's network, not from `127.0.0.1`, and since the port is published on `127.0.0.1` only, the
+proxy is the only one that can reach it. With Caddy, which gets the certificate itself:
+
+```
+scheduler.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+Caddy 2.5 and later set `X-Forwarded-For` themselves and ignore a client's own (see [Throttling](#throttling)). For a
+proxy on another machine, publish the port on an address it reaches, and set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` to
+the proxy's address.
+
+**Backups.** With SQLite, copy the volume with the app stopped; it holds the database and the key:
+
+```sh
+docker compose stop app
+docker compose run --rm -T --no-deps --entrypoint tar app -czf - -C /data . > open-scheduler-data.tgz
+docker compose start app
+```
+
+With PostgreSQL, back up the database with `pg_dump` (`docker compose -f compose.yaml -f compose.postgres.yaml exec
+-T db pg_dump -U open_scheduler -Fc open_scheduler > open-scheduler.dump`), and the volume `open-scheduler_data` as
+above for the key. A backup without the key can't be restored: the key seals the secrets the app stores (see
+[The secret key](#the-secret-key)).
+
+**Upgrades.** Back up, then `git pull` and `docker compose up -d --build` (or a newer `image:` tag and `docker compose
+up -d`). The app migrates the database as it starts. There's no going back: an older app refuses a database a newer
+one migrated ("the database is newer than this engine"), so restore the backup instead.
+
+## Kubernetes (Helm)
+
+`deploy/helm/open-scheduler` runs the app on Kubernetes 1.29 or later. It isn't published to a chart repository yet:
+install it from a checkout. Until images are published, build one (`just app-image`), push it to your registry, and
+set `image.repository` and `image.tag`.
+
+```sh
+helm install scheduler deploy/helm/open-scheduler --namespace scheduler --create-namespace \
+  --set publicUrl=https://scheduler.example.com \
+  --set image.repository=registry.example.com/open-scheduler --set image.tag=0.1.0
+kubectl -n scheduler get secret scheduler-open-scheduler -o jsonpath='{.data.setupCode}' | base64 -d; echo
+```
+
+`publicUrl` is required. `helm install` prints how to read the setup code, as above: it's in the Secret, never in the
+log.
+
+- **SQLite** (the default): one web pod with the database in a claim (`persistence`), replaced rather than rolled on
+  upgrades. Keep SQLite off network storage (NFS, SMB, most `ReadWriteMany` classes): its locking needs a local disk.
+- **PostgreSQL:** `database.existingSecret` (a Secret holding the URL under `database.existingSecretKey`) or
+  `database.url`. It needs an image with the driver: build one with `--build-arg EXTRAS=postgres`, push it, and set
+  `image.repository` and `image.tag`. Then `replicaCount` can be more than 1, `worker.enabled` moves the jobs to a
+  worker, and `migrations.job` migrates in a Job before each install and upgrade instead of in the web pods.
+- **Secrets:** without `existingSecret`, the chart makes a Secret holding the secret key and the setup code, keeps
+  both on every upgrade, and keeps the Secret after `helm uninstall` (`helm.sh/resource-policy: keep`), as it keeps
+  the SQLite claim; delete them yourself to delete the data. With `helm template`, `--dry-run`, Argo CD, Flux or
+  another GitOps tool, the chart can't read the Secret it made and would make a new key every time: make your own and
+  name it in `existingSecret`. It must hold `secretKey` (at least 32 bytes) and `setupCode` (at least 16 digits and
+  letters A–Z but U); any other key in it becomes a file in `/run/secrets/open-scheduler/`, for a setting ending in
+  `_FILE` in `env`. `migrations.job` needs `existingSecret` and `database.existingSecret`, since the Job runs before
+  anything the chart makes.
+- **Ingress:** `ingress.enabled`, `ingress.className`, `ingress.hosts` and `ingress.tls`, and `forwardedAllowIps` set
+  to the ingress pods' addresses or their network: without it everyone shares the ingress's address and its sign-in
+  limits.
+- **Settings:** `env` takes any other setting by name, `extraEnv` whole entries. The pods read secrets from files,
+  never from `env` values.
+- **Upgrades:** back up, then `helm upgrade` with the new chart and image. With SQLite the old pod stops before the
+  new one starts. There's no going back to an older version.
+- **Backups:** the database (the claim, with the pod scaled to 0, or `pg_dump`) and the Secret holding the key: one
+  without the other can't be restored.
+- **PgBouncer** in transaction mode breaks the migration's advisory lock and the live updates' `LISTEN`/`NOTIFY`:
+  connect the app to PostgreSQL directly, or through PgBouncer in session mode.
+- Give each web pod at least 512 MiB (`resources`, see [Memory](#memory)).
+
+`values.yaml` describes every value, and the chart's README the rest. `just helm-check` lints and renders the chart,
+validates the manifests and tests each pod's environment, without a cluster.
 
 ## Settings
 

@@ -6,9 +6,23 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > **Status: early development.** Nothing is on PyPI or npm yet, but the library's engine, API and UI elements run:
 > see [Getting started](docs/getting-started.md) to try the demo, build it into your own app (FastAPI, Django or Flask),
 > use it from React, or run it as a service for a backend in any language (the Spring Boot example shows how).
-> The library v1 (M1–M6) is complete. The app built on it is under way: accounts, sign-in (passwords, any OIDC provider,
-> a second factor), email and its web app run from a checkout (see [Self-hosting](docs/self-hosting.md)).
+> The library v1 (M1–M6) is complete, and so is the app built on it: accounts, sign-in (passwords, any OIDC provider,
+> a second factor), email, its web app and admin screens, in one container, with Docker Compose or Helm (see
+> [Self-hosting](docs/self-hosting.md)). The templates and AI come next.
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
+
+## Quick start
+
+With Docker and Docker Compose 2.24 or later, from a checkout:
+
+```sh
+cd deploy/compose
+docker compose up -d --build
+docker compose logs app        # "… open http://localhost:8080/setup and enter the setup code …"
+```
+
+Open `http://localhost:8080/setup`, enter the setup code from the log, and make the first admin and the organization.
+[Self-hosting](docs/self-hosting.md) covers PostgreSQL, email, a proxy with https, Kubernetes, backups and upgrades.
 
 ## What it will be
 

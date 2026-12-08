@@ -269,3 +269,122 @@ def test_the_page_explains_a_workspace_s_screens() -> None:
     assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|"))
     words = " ".join(section.split())
     assert [phrase for phrase in PART_H2 if phrase not in words] == []
+
+
+PART_I = {
+    "## Docker": (
+        "just app-image",
+        "--build-arg EXTRAS=postgres",
+        "psycopg is LGPL-3.0",
+        "uid 10001",
+        "chown 10001",
+        "--read-only",
+        "`/data`",
+        "`OPEN_SCHEDULER_HOST`",
+        "`OPEN_SCHEDULER_PORT`",
+        "`OPEN_SCHEDULER_DATA_DIR`",
+        "`OPEN_SCHEDULER_DATABASE_URL_DEFAULT`",
+        "`/readyz`",
+        "just app-smoke",
+    ),
+    "## Docker Compose": (
+        "Compose 2.24 or later",
+        "docker compose up -d --build",
+        "docker compose logs app",
+        "the last one",  # a setup code, when the app restarted before setup
+        "Open `localhost`, not `127.0.0.1`",
+        "compose.postgres.yaml",
+        "compose.mail.yaml",
+        "`POSTGRES_PASSWORD`",
+        "Caddy",
+        "reverse_proxy 127.0.0.1:8080",
+        "`OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=*`",
+        "**Backups.**",
+        "pg_dump",
+        "**Upgrades.**",
+        "the database is newer than this engine",
+        "image: ghcr.io/open-scheduler-hq/open-scheduler:",
+        "just app-compose",
+    ),
+    "## Kubernetes (Helm)": (
+        "helm install",
+        "helm upgrade",
+        "`publicUrl`",
+        "--build-arg EXTRAS=postgres",
+        "`worker.enabled`",
+        "`migrations.job`",
+        "`database.existingSecret`",
+        "`existingSecret`",
+        "`secretKey`",
+        "`setupCode`",
+        "GitOps",
+        "jsonpath='{.data.setupCode}'",
+        "`helm.sh/resource-policy: keep`",
+        "`forwardedAllowIps`",
+        "network storage",
+        "PgBouncer",
+        "transaction mode",
+        "[Memory](#memory)",
+        "just helm-check",
+    ),
+}
+
+
+def section_of(page: str, heading: str) -> str:
+    assert f"\n{heading}\n" in page, heading
+    return page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_page_explains_docker_compose_and_kubernetes() -> None:
+    """Part I plan, decision 11: the image, Compose and the Helm chart, each in its own section."""
+    page = PAGE.read_text(encoding="utf-8")
+    for heading, phrases in PART_I.items():
+        section = section_of(page, heading)
+        words = " ".join(section.split())
+        assert [phrase for phrase in phrases if phrase not in section and phrase not in words] == [], heading
+        assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading
+
+
+def test_the_banner_no_longer_promises_part_i() -> None:
+    banner = " ".join(PAGE.read_text(encoding="utf-8").split("\n\n", 2)[1].replace("\n>", " ").split())
+    assert "part I" not in banner and "Docker" in banner, banner
+
+
+JUST = re.compile(r"\bjust ([a-z][a-z0-9-]*)")
+RECIPE = re.compile(r"^([a-z][a-z0-9-]*)(?:[ \t][^:\n]*)?:(?!=)", re.MULTILINE)
+
+
+def test_every_just_recipe_the_docs_name_exists() -> None:
+    recipes = set(RECIPE.findall((REPO / "justfile").read_text(encoding="utf-8")))
+    for path in (PAGE, *DEPLOY_PAGES):
+        named = set(JUST.findall(path.read_text(encoding="utf-8")))
+        assert named - recipes == set(), path
+
+
+REPO = PAGE.parents[1]
+CHART = REPO / "deploy" / "helm" / "open-scheduler"
+DEPLOY_PAGES = (
+    REPO / "deploy" / "app" / "README.md",
+    REPO / "deploy" / "compose" / "README.md",
+    CHART / "README.md",
+)
+VALUE = re.compile(r"`([a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)+)`")  # a dotted path, such as `image.repository`
+TOP = ("publicUrl", "existingSecret", "replicaCount", "forwardedAllowIps")
+
+
+def test_every_value_the_docs_name_is_in_the_chart() -> None:
+    import yaml
+
+    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    for text in (
+        section_of(PAGE.read_text(encoding="utf-8"), "## Kubernetes (Helm)"),
+        (CHART / "README.md").read_text(),
+    ):
+        for path in VALUE.findall(text):
+            if path.startswith(("helm.sh", "app.kubernetes")) or path.endswith((".yaml", ".md", ".sh", ".com")):
+                continue
+            node = values
+            for part in path.split("."):
+                assert isinstance(node, dict) and part in node, path
+                node = node[part]
+        assert all(f"`{name}`" in text for name in TOP), [name for name in TOP if f"`{name}`" not in text]

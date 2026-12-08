@@ -1,7 +1,7 @@
 # Every push and pull request (spec §9): Python on the oldest and the newest supported versions, on SQLite and on
 # PostgreSQL; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's
 # image, UI-only mode (M6 spec §4.3) and the Django and Flask examples' pages; service mode (the Spring Boot example and
-# the engine under compose); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in
+# the engine under compose); the app's image, its Compose files and its Helm chart (M7 part I); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in
 # a comment.
 name: CI
 
@@ -281,6 +281,64 @@ jobs:
           cache-to: type=gha,mode=max,scope=engine
       - name: Smoke test (a key pair, tokens, the probes, the user, the database from a file)
         run: bash deploy/engine/smoke.sh open-scheduler-engine:ci
+
+  app-image:
+    name: App image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: The build context holds only what the image is built from
+        run: bash deploy/app/check-context.sh
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/app/Dockerfile
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            REVISION=${{ github.sha }}
+          tags: open-scheduler-app:ci
+          load: true
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+      - name: Build it with PostgreSQL's driver
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/app/Dockerfile
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            REVISION=${{ github.sha }}
+            EXTRAS=postgres
+          tags: open-scheduler-app:ci-postgres
+          load: true
+          cache-from: type=gha,scope=app
+      - name: Smoke test (setup and sign-in through the API, a restart on the volume, the refusals at start)
+        run: bash deploy/app/smoke.sh open-scheduler-app:ci open-scheduler-app:ci-postgres
+
+  deploy-files:
+    name: Compose and Helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: "1.59.0"
+      - name: Docker Compose's four combinations of files, and their tests
+        run: just app-compose-check
+      - name: The Helm chart, without a cluster (lint, render, kubeconform, the expected failures, the pods' settings)
+        run: just helm-check
 
   ui-only:
     name: Pages · plain HTML against the engine, Django and Flask

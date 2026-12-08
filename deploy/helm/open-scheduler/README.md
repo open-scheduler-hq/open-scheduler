@@ -12,8 +12,8 @@ helm install scheduler deploy/helm/open-scheduler --namespace scheduler --create
 kubectl -n scheduler get secret scheduler-open-scheduler -o jsonpath='{.data.setupCode}' | base64 -d; echo
 ```
 
-Open `https://scheduler.example.com/setup` and enter that code. `helm install` prints the same commands with the
-release's names.
+`publicUrl` is required: the address people open. Open `https://scheduler.example.com/setup` and enter that code;
+`helm install` prints the same commands with the release's names.
 
 ## SQLite or PostgreSQL
 

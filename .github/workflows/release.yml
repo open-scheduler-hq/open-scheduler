@@ -1,7 +1,8 @@
 # A release (M6 spec §4.2; part B plan, decisions 22–23). On a tag v<version>: checks that every Python and TypeScript
-# package has that version and that CI passed for the tagged commit, builds the engine's image for linux/amd64 and
-# linux/arm64, pushes it to GHCR as <version> (and as latest unless it's a pre-release), attests its build
-# provenance, and makes the GitHub release with openapi.json attached. Run by hand, it's a dry run, even on a tag: it
+# package and the Helm chart have that version and that CI passed for the tagged commit, builds the engine's image and
+# the app's (M7 part I) for linux/amd64 and linux/arm64, pushes both to GHCR as <version> (and as latest unless it's a
+# pre-release), attests their build provenance, and makes the GitHub release with openapi.json attached. The chart
+# isn't published to a chart repository yet: people install it from the repository's folder. Run by hand, it's a dry run, even on a tag: it
 # checks that every package has one version and builds both architectures, pushing and releasing nothing. Nothing publishes to
 # PyPI or npm (spec decision 10). Actions are pinned to commit SHAs, with the release they belong to in a comment.
 name: Release
@@ -22,6 +23,7 @@ env:
   UV_LOCKED: "1"
   UV_VERSION: "0.13.12"
   IMAGE: ghcr.io/open-scheduler-hq/open-scheduler-engine
+  APP_IMAGE: ghcr.io/open-scheduler-hq/open-scheduler
 
 jobs:
   build:
@@ -80,6 +82,19 @@ jobs:
           push: false
           cache-from: type=gha,scope=release
           cache-to: type=gha,mode=max,scope=release
+      - name: Build the app's image for both architectures
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/app/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            VERSION=${{ steps.check.outputs.version }}
+            REVISION=${{ github.sha }}
+          push: false
+          cache-from: type=gha,scope=release-app
+          cache-to: type=gha,mode=max,scope=release-app
 
   publish:
     name: Publish
@@ -103,19 +118,22 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: The image's tags
+      - name: The images' tags
         id: tags
         env:
           VERSION: ${{ needs.build.outputs.version }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
-          {
-            echo "list<<TAGS"
-            echo "$IMAGE:$VERSION"
-            if [ "$PRERELEASE" = false ]; then echo "$IMAGE:latest"; fi
-            echo "TAGS"
-          } >> "$GITHUB_OUTPUT"
-      - name: Build (from the build job's cache) and push
+          for name in IMAGE APP_IMAGE; do
+            image=${!name}
+            {
+              echo "$name<<TAGS"
+              echo "$image:$VERSION"
+              if [ "$PRERELEASE" = false ]; then echo "$image:latest"; fi
+              echo "TAGS"
+            } >> "$GITHUB_OUTPUT"
+          done
+      - name: Build the engine's image (from the build job's cache) and push
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -126,13 +144,32 @@ jobs:
             UV_VERSION=${{ env.UV_VERSION }}
             VERSION=${{ needs.build.outputs.version }}
             REVISION=${{ github.sha }}
-          tags: ${{ steps.tags.outputs.list }}
+          tags: ${{ steps.tags.outputs.IMAGE }}
           push: true
           cache-from: type=gha,scope=release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Build the app's image (from the build job's cache) and push
+        id: push-app
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/app/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            UV_VERSION=${{ env.UV_VERSION }}
+            VERSION=${{ needs.build.outputs.version }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.tags.outputs.APP_IMAGE }}
+          push: true
+          cache-from: type=gha,scope=release-app
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.APP_IMAGE }}
+          subject-digest: ${{ steps.push-app.outputs.digest }}
           push-to-registry: true
       - name: The GitHub release, with openapi.json
         env:
