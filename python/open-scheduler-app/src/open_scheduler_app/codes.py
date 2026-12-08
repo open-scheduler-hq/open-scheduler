@@ -13,10 +13,25 @@ from sqlalchemy.orm import Session
 from .clock import Clock
 from .storage import OneTimeCodeRow
 
-__all__ = ["Kind", "consume", "data_text", "digest", "find", "invalidate", "issue", "link", "take_attempt"]
+__all__ = [
+    "Kind",
+    "claim_record",
+    "consume",
+    "data_text",
+    "digest",
+    "find",
+    "invalidate",
+    "issue",
+    "link",
+    "record",
+    "take_attempt",
+]
 
-# Part D adds a pending sign-in (`second_factor`) and a change of email; part E adds its own.
-Kind = Literal["verify_email", "reset_password", "invitation", "second_factor", "change_email"]
+# Part D adds a pending sign-in (`second_factor`) and a change of email; part E a provider login's record
+# (`oidc_login`, whose code is the `state`) and a link waiting for the account's proof (`oidc_link`).
+Kind = Literal[
+    "verify_email", "reset_password", "invitation", "second_factor", "change_email", "oidc_login", "oidc_link"
+]
 RESET_LIFETIME: Final = timedelta(hours=1)
 VERIFY_LIFETIME: Final = timedelta(days=1)
 INVITATION_LIFETIME: Final = timedelta(days=7)
@@ -54,6 +69,62 @@ def issue(
     )
     s.flush()
     return code
+
+
+def record(
+    s: Session,
+    kind: Kind,
+    *,
+    record_id: uuid.UUID,
+    data: dict[str, Any],
+    lifetime: timedelta,
+    clock: Clock,
+    user_id: uuid.UUID | None = None,
+) -> str:
+    """A new code of `kind` whose row is `record_id`, an id the caller made first, so `data` can hold values sealed for
+    that row (part E plan, decision 17); only the code's hash is stored. `claim_record` uses it."""
+    code = secrets.token_urlsafe(16)
+    now = clock.now()
+    s.add(
+        OneTimeCodeRow(
+            id=record_id,
+            kind=kind,
+            code_hash=digest(code),
+            user_id=user_id,
+            data=data,
+            created_at=now,
+            ends_at=now + lifetime,
+        )
+    )
+    s.flush()
+    return code
+
+
+def claim_record(s: Session, kind: Kind, record_id: uuid.UUID, code: str, *, clock: Clock) -> OneTimeCodeRow | None:
+    """Use the record `record_id` when `code` is its code: the row, now marked used, or None when it's unknown, of
+    another kind or code, used or ended. One conditional update decides, so a replay loses."""
+    now = clock.now()
+    result = cast(
+        "CursorResult[Any]",
+        s.execute(
+            update(OneTimeCodeRow)
+            .where(
+                OneTimeCodeRow.id == record_id,
+                OneTimeCodeRow.kind == kind,
+                OneTimeCodeRow.code_hash == digest(code),
+                OneTimeCodeRow.used_at.is_(None),
+                OneTimeCodeRow.ends_at > now,
+            )
+            .values(used_at=now)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    if result.rowcount != 1:
+        return None
+    row = s.get(OneTimeCodeRow, record_id)
+    if row is not None:
+        s.refresh(row)
+    return row
 
 
 def find(s: Session, kind: Kind, code: str, *, clock: Clock) -> OneTimeCodeRow | None:

@@ -188,10 +188,11 @@ def end_session(s: Session, row_id: uuid.UUID) -> None:
 
 
 def end_sessions(s: Session, user_id: uuid.UUID, *, except_id: uuid.UUID | None = None, clock: Clock) -> int:
-    """End the user's sessions, but `except_id`; how many ended. Their pending sign-ins and email changes stop too
-    (part D plan, decision 10): one asked by someone who knew the old password can't finish after the owner took the
-    account back."""
-    codes.invalidate(s, user_id, "second_factor", "change_email", clock=clock)
+    """End the user's sessions, but `except_id`; how many ended. Their pending sign-ins, email changes, links waiting
+    for the account's proof and provider logins started from a session stop too (part D plan, decision 10; part E
+    plan, decision 20): one asked by someone who knew the old password can't finish after the owner took the account
+    back."""
+    codes.invalidate(s, user_id, "second_factor", "change_email", "oidc_link", "oidc_login", clock=clock)
     statement = delete(SessionRow).where(SessionRow.user_id == user_id)
     if except_id is not None:
         statement = statement.where(SessionRow.id != except_id)

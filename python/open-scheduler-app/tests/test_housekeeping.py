@@ -13,7 +13,7 @@ from open_scheduler_app.app import app_state, migrate_app
 from open_scheduler_app.codes import consume, issue
 from open_scheduler_app.housekeeping import housekeeping
 from open_scheduler_app.sessions import SessionStarted, start_session
-from open_scheduler_app.storage import OneTimeCodeRow, SessionRow, ThrottleRow, reading, writing
+from open_scheduler_app.storage import EmailRow, OneTimeCodeRow, SessionRow, ThrottleRow, reading, writing
 from open_scheduler_app.throttle import account_keys
 
 from .conftest import FakeClock
@@ -71,6 +71,21 @@ def test_it_removes_what_counts_nothing_any_more_once_an_hour(
     clock.advance(timedelta(hours=2))  # every session has ended now
     assert housekeeping(state) is True
     assert count(database, SessionRow) == 0
+
+
+def test_it_deletes_queued_emails_after_seven_days(database: Database, clock: FakeClock, tmp_path: Path) -> None:
+    """A message the worker never sent or gave up on doesn't stay sealed in the database (part E plan, decision 3)."""
+    settings = read_app_settings(app_environ(database, tmp_path / "data"))[0]
+    state = app_state(create_app(settings, clock=clock))
+    with writing(database) as s:
+        s.add(EmailRow(kind="verify_email", message="v1.old", created_at=clock.now()))
+    clock.advance(timedelta(days=1))
+    with writing(database) as s:
+        s.add(EmailRow(kind="reset_password", message="v1.new", created_at=clock.now()))
+    clock.advance(timedelta(days=6, minutes=1))
+    assert housekeeping(state) is True
+    with reading(database) as s:
+        assert list(s.scalars(select(EmailRow.kind))) == ["reset_password"]
 
 
 def test_it_finishes_a_start_the_database_wasnt_ready_for(

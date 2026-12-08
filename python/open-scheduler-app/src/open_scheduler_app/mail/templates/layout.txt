@@ -1,0 +1,18 @@
+{{ title }}
+
+{% for paragraph in paragraphs %}
+{{ paragraph }}
+{% endfor %}
+{% if link %}
+
+{{ action }}: {{ link }}
+{% endif %}
+
+{{ outro }}
+{% if settings_link %}
+
+{{ settings_label }}: {{ settings_link }}
+{% endif %}
+
+-- 
+{{ footer }}

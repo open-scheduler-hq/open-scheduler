@@ -10,6 +10,7 @@ from sqlalchemy import select
 from starlette.responses import Response
 
 from open_scheduler.storage import Database
+from open_scheduler_app.codes import claim_record, consume, issue, record
 from open_scheduler_app.sessions import (
     SecondFactorNeeded,
     SessionStarted,
@@ -17,6 +18,7 @@ from open_scheduler_app.sessions import (
     clear_pending_cookie,
     cookie_name,
     end_session,
+    end_sessions,
     find_session,
     pending_cookie_name,
     seen,
@@ -216,3 +218,19 @@ def test_only_the_sessions_module_makes_session_rows_and_sets_the_cookie() -> No
                 setters.add(path.name)
     assert makers == {"sessions.py"}
     assert setters == {"sessions.py"}
+
+
+def test_ending_every_session_ends_pending_links_and_provider_logins(database: Database, clock: FakeClock) -> None:
+    """A link to a provider pending on the account's password, or a provider login started from a session, can't finish
+    after the owner took the account back (part E plan, decision 20)."""
+    alice = make_user(database, clock, "alice@x.example")
+    login_id = uuid.uuid4()
+    lifetime = timedelta(minutes=10)
+    with writing(database) as s:
+        pending = issue(s, "oidc_link", user_id=alice.id, data={"provider": "corp"}, lifetime=lifetime, clock=clock)
+        login = record(s, "oidc_login", record_id=login_id, user_id=alice.id, data={}, lifetime=lifetime, clock=clock)
+    with writing(database) as s:
+        end_sessions(s, alice.id, clock=clock)
+    with writing(database) as s:
+        assert consume(s, "oidc_link", pending, clock=clock) is None
+        assert claim_record(s, "oidc_login", login_id, login, clock=clock) is None

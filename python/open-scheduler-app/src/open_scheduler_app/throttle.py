@@ -10,7 +10,8 @@ them only locks, reads and writes the rows.
 - `a` (an account from anywhere): after `limit`, a minute between guesses. A pair that signed in within 30 days skips
   it, so an attacker rotating addresses slows sign-ins from new places, never from the owner's.
 - `ip` (an address, whatever it guesses): after `limit`, a quarter hour.
-- `mail` (emails to an address) and `inv` (invitations of an organization): at most `limit` a window, then refused.
+- `mail` (emails to an address), `inv` (invitations of an organization), `su` (accounts made without an invitation
+  from an address) and `oidc` (provider sign-ins started from an address): at most `limit` a window, then refused.
 
 A key's count starts over once its window has passed, and a window past its last block, so guesses timed to each
 block's end keep doubling the wait. Keys are stored as SHA-256 hashes."""
@@ -55,7 +56,7 @@ __all__ = [
     "sign_up_keys",
 ]
 
-KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su"]
+KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su", "oidc"]
 _log: Final = logging.getLogger("open_scheduler_app.throttle")
 _HOUR: Final = timedelta(hours=1)
 _REMEMBERED: Final = timedelta(days=30)  # how long a pair's success skips the account's key
@@ -155,6 +156,7 @@ RULES: Final[dict[str, Callable[[ThrottleLimits], Rule]]] = {
     "mail": lambda limits: Rule("mail", limits.emails, None),
     "inv": lambda limits: Rule("inv", limits.invitations, None),
     "su": lambda limits: Rule("su", limits.sign_ups, None),
+    "oidc": lambda limits: Rule("oidc", limits.oidc_start, None),
 }
 
 
@@ -219,6 +221,13 @@ def _state(row: ThrottleRow) -> State:
 def _store(row: ThrottleRow, state: State) -> None:
     row.window_start, row.failures = state.window_start, state.failures
     row.blocked_until, row.succeeded_at = state.blocked_until, state.succeeded_at
+
+
+def _refuse(wait: timedelta | None) -> None:
+    """429 `throttle.wait`, with `Retry-After`, when there is a `wait`."""
+    if wait is not None:
+        seconds = max(1, math.ceil(wait.total_seconds()))
+        raise AppError(429, "throttle.wait", params={"seconds": seconds}, headers={"Retry-After": str(seconds)})
 
 
 class Throttle:
@@ -307,10 +316,12 @@ class Throttle:
     def sign_up(self, address: str | None) -> None:
         """`allow_sign_up`, refusing with 429 `throttle.wait` and `Retry-After` (until the window ends) past the limit
         (part D plan, decision 23); never refunded."""
-        wait = self._spend(sign_up_keys(address)[0])
-        if wait is not None:
-            seconds = max(1, math.ceil(wait.total_seconds()))
-            raise AppError(429, "throttle.wait", params={"seconds": seconds}, headers={"Retry-After": str(seconds)})
+        _refuse(self._spend(sign_up_keys(address)[0]))
+
+    def oidc_start(self, address: str | None) -> None:
+        """Count a provider sign-in started from this address, refusing with 429 `throttle.wait` past the limit
+        (`oidc_start`, 300 in 10 minutes by default: an office behind one address); never refunded."""
+        _refuse(self._spend(Key("oidc", address_key(address))))
 
     def _allow(self, key: Key) -> bool:
         return self._spend(key) is None

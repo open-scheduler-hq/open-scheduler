@@ -14,6 +14,7 @@ from hypothesis import strategies as st
 from sqlalchemy import func, select
 
 from open_scheduler.storage import Database
+from open_scheduler_app.errors import AppError
 from open_scheduler_app.settings import Limit, ThrottleLimits
 from open_scheduler_app.storage import ThrottleRow, reading, writing
 from open_scheduler_app.throttle import (
@@ -276,3 +277,18 @@ def test_second_factor_keys_are_the_users_not_the_emails() -> None:
     assert [key.kind for key in keys] == ["aa", "a", "ip"]
     assert keys[1].value == f"2fa|{user}" and keys[0].value == f"2fa|{user}|{keys[2].value}"
     assert keys[2] == Key("ip", address_key("203.0.113.5"))
+
+
+def test_oidc_starts_from_an_address_are_limited_in_a_fixed_window(database: Database, clock: FakeClock) -> None:
+    """Starting a provider sign-in makes a row and a redirect, so one address may start at most `oidc_start` in its
+    window (part E plan, Task 3): 300 in 10 minutes by default, for an office behind one address."""
+    gate = throttle(database, clock, ThrottleLimits(oidc_start=Limit(3, timedelta(minutes=10))))
+    for _ in range(3):
+        gate.oidc_start("203.0.113.5")
+    with pytest.raises(AppError) as raised:
+        gate.oidc_start("203.0.113.5")
+    assert (raised.value.status, raised.value.code) == (429, "throttle.wait")
+    assert raised.value.params == {"seconds": 600} and raised.value.headers == {"Retry-After": "600"}
+    gate.oidc_start("203.0.113.6")  # another address
+    clock.advance(timedelta(minutes=10))
+    gate.oidc_start("203.0.113.5")

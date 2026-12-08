@@ -237,18 +237,31 @@ def test_reading_and_changing_the_settings(acme: Acme) -> None:
         "default_groups": [],
         "invitation_days": 7,
         "token_max_days": None,
+        "language": None,
     }
     lab = acme.group("Lab", role=acme.viewer_role)
     body = {"name": "Acme Inc", "default_groups": [str(lab)], "invitation_days": 30, "token_max_days": 3650}
     changed = acme.call(acme.bob, "PATCH", "/organization", body)
     assert changed.status_code == 200, changed.text
-    assert changed.json() == {"id": str(acme.id), "require_2fa": "off", **body}
+    assert changed.json() == {"id": str(acme.id), "require_2fa": "off", "language": None, **body}
     cleared = acme.call(acme.alice, "PATCH", "/organization", {"token_max_days": None, "default_groups": []})
     assert cleared.json()["token_max_days"] is None and cleared.json()["default_groups"] == []
     assert cleared.json()["invitation_days"] == 30
     required = acme.call(acme.bob, "PATCH", "/organization", {"require_2fa": "admins"})
     assert required.status_code == 200 and required.json()["require_2fa"] == "admins"
     problem(acme.call(acme.bob, "GET", "/organization"), 403, "second_factor.setup_required")  # he has none
+
+
+def test_the_organizations_language(acme: Acme) -> None:
+    """The language of its emails to people who chose none (part E plan, decision 7)."""
+    changed = acme.call(acme.bob, "PATCH", "/organization", {"language": "de"})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["language"] == "de"
+    assert acme.call(acme.alice, "GET", "/organization").json()["language"] == "de"
+    kept = acme.call(acme.bob, "PATCH", "/organization", {"invitation_days": 3})
+    assert kept.json()["language"] == "de"
+    cleared = acme.call(acme.bob, "PATCH", "/organization", {"language": None})
+    assert cleared.status_code == 200 and cleared.json()["language"] is None
 
 
 @pytest.mark.parametrize(
@@ -263,6 +276,7 @@ def test_reading_and_changing_the_settings(acme: Acme) -> None:
         ({"token_max_days": 0}, "token_max_days"),
         ({"token_max_days": 3651}, "token_max_days"),
         ({"default_groups": ["nonsense"]}, "default_groups"),
+        ({"language": "fr"}, "language"),
         ({"unknown": 1}, "unknown"),
     ],
 )

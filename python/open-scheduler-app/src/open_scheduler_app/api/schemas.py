@@ -110,6 +110,7 @@ Zone = Annotated[TimeZoneName, NoNul]
 QueryText = Annotated[str, StringConstraints(max_length=100), NoNul]  # a query's text: `q`, `cursor`
 Description = Annotated[str, StringConstraints(max_length=500), NoNul]
 Require2fa = Literal["off", "admins", "everyone"]
+Language = Literal["en", "de"]  # the languages of the app's emails
 
 
 class _In(BaseModel):
@@ -379,16 +380,19 @@ class OrganizationAdminOut(_Out):
     default_groups: list[uuid.UUID]  # the groups people who join by an email domain get (part D's auto-join)
     invitation_days: int  # how long an invitation lasts
     token_max_days: int | None  # the longest an API token may last; None: no limit
+    language: Language | None  # its emails' language for people who chose none; None: English
 
 
 class OrganizationPatchIn(_In):
-    """Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit."""
+    """Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit and
+    `language` null leaves emails in English for people who chose no language."""
 
     name: DisplayName | None = None
     require_2fa: Require2fa | None = None
     default_groups: list[uuid.UUID] | None = Field(default=None, max_length=100)
     invitation_days: Annotated[StrictInt, Field(ge=1, le=30)] | None = None
     token_max_days: Annotated[StrictInt, Field(ge=1, le=3650)] | None = None
+    language: Language | None = None
 
 
 class MemberOut(_Out):

@@ -8,8 +8,10 @@ from typing import Final, Literal, cast
 from .storage import OrganizationRow
 
 __all__ = [
+    "LANGUAGES",
     "MAX_INVITATION_DAYS",
     "MAX_TOKEN_DAYS",
+    "Language",
     "OrganizationSettings",
     "Require2fa",
     "organization_settings",
@@ -18,6 +20,9 @@ __all__ = [
 
 Require2fa = Literal["off", "admins", "everyone"]
 REQUIRE_2FA: Final[tuple[Require2fa, ...]] = ("off", "admins", "everyone")
+# The languages of the app's emails (part E): an organization's is used for people who chose none.
+Language = Literal["en", "de"]
+LANGUAGES: Final[tuple[Language, ...]] = ("en", "de")
 MAX_INVITATION_DAYS: Final = 30
 MAX_TOKEN_DAYS: Final = 3650
 
@@ -28,6 +33,7 @@ class OrganizationSettings:
     default_groups: tuple[uuid.UUID, ...] = ()
     invitation_days: int = 7
     token_max_days: int | None = None
+    language: Language | None = None
 
 
 def _days(value: object, most: int) -> int | None:
@@ -57,11 +63,13 @@ def organization_settings(row: OrganizationRow) -> OrganizationSettings:
     groups = _groups(value.get("default_groups"))
     invitation_days = _days(value.get("invitation_days"), MAX_INVITATION_DAYS)
     token_days = _days(value.get("token_max_days"), MAX_TOKEN_DAYS)
+    language = value.get("language")
     return OrganizationSettings(
         require_2fa=require if require in REQUIRE_2FA else defaults.require_2fa,
         default_groups=groups if groups is not None else defaults.default_groups,
         invitation_days=invitation_days if invitation_days is not None else defaults.invitation_days,
         token_max_days=token_days,
+        language=language if language in LANGUAGES else None,
     )
 
 
@@ -71,4 +79,5 @@ def store_settings(row: OrganizationRow, settings: OrganizationSettings) -> None
         "default_groups": [str(group) for group in settings.default_groups],
         "invitation_days": settings.invitation_days,
         "token_max_days": settings.token_max_days,
+        "language": settings.language,
     }

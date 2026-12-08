@@ -14,13 +14,14 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import TableClause, Text, Uuid, column, select, table, update
+from sqlalchemy.orm import Session
 
 from open_scheduler.server.settings import PREFIX
 from open_scheduler.storage import Database
@@ -29,8 +30,11 @@ from .settings import AppSettings
 from .storage import SettingRow, writing
 
 __all__ = [
+    "EMAIL_MESSAGE",
     "ENCRYPTED",
     "KEY_FILE",
+    "OIDC_CLIENT_SECRET",
+    "SEALED_SETTINGS",
     "EncryptedColumn",
     "SecretBox",
     "SecretError",
@@ -58,8 +62,19 @@ class EncryptedColumn:
     column: str
 
 
-# Every encrypted column, which `rotate-secrets` re-seals: part D's TOTP secrets; part E appends its own.
-ENCRYPTED: list[EncryptedColumn] = [EncryptedColumn("osa_user", "totp_secret")]
+OIDC_CLIENT_SECRET: Final = EncryptedColumn("osa_oidc_provider", "client_secret")
+EMAIL_MESSAGE: Final = EncryptedColumn("osa_email", "message")
+# Every encrypted column, which `rotate-secrets` re-seals: part D's TOTP secrets, part E's providers' client secrets and
+# queued emails. A provider login's secrets in `osa_one_time_code.data` aren't here: they live ten minutes.
+ENCRYPTED: list[EncryptedColumn] = [
+    EncryptedColumn("osa_user", "totp_secret"),
+    OIDC_CLIENT_SECRET,
+    EMAIL_MESSAGE,
+]
+# Fields of `osa_setting` values that are sealed, as (setting, field), which `rotate-secrets` re-seals too.
+SEALED_SETTINGS: list[tuple[str, str]] = [("smtp", "password")]
+# The row id a sealed setting is bound to: a setting's key is its primary key, so its field names the value instead.
+_SETTING_ROW: Final = uuid.UUID(int=0)
 
 
 def _derive(key: bytes, info: bytes, length: int) -> bytes:
@@ -110,6 +125,17 @@ class SecretBox:
             raise SecretError(
                 f"a value in {where.table}.{where.column} can't be opened: it was changed, or belongs to another row"
             ) from None
+
+    @staticmethod
+    def _setting(key: str, field: str) -> EncryptedColumn:
+        return EncryptedColumn("osa_setting", f"{key}.{field}")
+
+    def seal_setting(self, plain: bytes, key: str, field: str) -> str:
+        """`plain` sealed as the field `field` of the setting `key`: it opens as that field only."""
+        return self.seal(plain, where=self._setting(key, field), row_id=_SETTING_ROW)
+
+    def open_setting(self, sealed: str, key: str, field: str) -> bytes:
+        return self.open(sealed, where=self._setting(key, field), row_id=_SETTING_ROW)
 
     def needs_rotation(self, sealed: str) -> bool:
         parts = sealed.split(".")
@@ -198,6 +224,21 @@ def _table(where: EncryptedColumn) -> TableClause:
     return table(where.table, column("id", Uuid()), column(where.column, Text()))
 
 
+def _rotate_setting(s: Session, box: SecretBox, key: str, field: str) -> int:
+    """Re-seal the field `field` of the setting `key` when it's under another key: 1 when it changed, else 0."""
+    row = s.scalar(select(SettingRow).where(SettingRow.key == key).with_for_update())
+    stored: object = row.value if row is not None else None
+    if row is None or not isinstance(stored, dict):
+        return 0
+    value = cast("dict[str, object]", stored)
+    sealed = value.get(field)
+    if not isinstance(sealed, str) or not box.needs_rotation(sealed):
+        return 0
+    row.value = {**value, field: box.seal_setting(box.open_setting(sealed, key, field), key, field)}
+    s.flush()
+    return 1
+
+
 def rotate_secrets(database: Database, box: SecretBox) -> int:
     """Seal every encrypted value that isn't under the current key with it, in one transaction, then store the
     current key's fingerprint. Returns how many values changed; `SecretError`, changing nothing, for a value neither
@@ -219,5 +260,7 @@ def rotate_secrets(database: Database, box: SecretBox) -> int:
                 resealed = box.seal(plain, where=where, row_id=row_id)
                 s.execute(update(found).where(found.c.id == row_id).values({where.column: resealed}))
                 changed += 1
+        for key, field in SEALED_SETTINGS:
+            changed += _rotate_setting(s, box, key, field)
         s.execute(update(SettingRow).where(SettingRow.key == _SETTING).values(value=box.fingerprint))
     return changed

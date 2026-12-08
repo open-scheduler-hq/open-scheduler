@@ -3247,6 +3247,21 @@
               }
             ],
             "title": "Token Max Days"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           }
         },
         "type": "object",
@@ -3256,7 +3271,8 @@
           "require_2fa",
           "default_groups",
           "invitation_days",
-          "token_max_days"
+          "token_max_days",
+          "language"
         ],
         "title": "OrganizationAdminOut",
         "description": "`GET /v1/organization`: the organization's name and settings."
@@ -3351,12 +3367,27 @@
               }
             ],
             "title": "Token Max Days"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "OrganizationPatchIn",
-        "description": "Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit."
+        "description": "Any of the organization's settings; a field left out stays, `token_max_days` null clears the limit and\n`language` null leaves emails in English for people who chose no language."
       },
       "OwnerIn": {
         "properties": {

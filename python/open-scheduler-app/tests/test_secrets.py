@@ -12,7 +12,10 @@ from sqlalchemy import Column, MetaData, Table, Text, Uuid, select
 from open_scheduler.storage import Database
 from open_scheduler_app import secrets as secrets_module
 from open_scheduler_app.secrets import (
+    EMAIL_MESSAGE,
     ENCRYPTED,
+    OIDC_CLIENT_SECRET,
+    SEALED_SETTINGS,
     EncryptedColumn,
     SecretBox,
     SecretError,
@@ -21,9 +24,9 @@ from open_scheduler_app.secrets import (
     rotate_secrets,
 )
 from open_scheduler_app.settings import read_app_settings
-from open_scheduler_app.storage import SettingRow, reading
+from open_scheduler_app.storage import EmailRow, OidcProviderRow, OneTimeCodeRow, SettingRow, reading, writing
 
-from .conftest import Secrets
+from .conftest import FakeClock, Secrets
 
 WHERE = EncryptedColumn("osa_user", "totp_secret")
 ROW = uuid.UUID("01900000-0000-7000-8000-000000000001")
@@ -245,3 +248,95 @@ def test_rotating_stops_and_changes_nothing_on_a_value_of_an_unknown_key(
 
 def test_totp_secrets_are_sealed_columns() -> None:
     assert EncryptedColumn("osa_user", "totp_secret") in ENCRYPTED
+
+
+# --- part E's secrets (part E plan, Task 2) ---------------------------------------------------------------------------
+
+
+def test_part_es_sealed_columns_and_settings() -> None:
+    assert EncryptedColumn("osa_oidc_provider", "client_secret") == OIDC_CLIENT_SECRET in ENCRYPTED
+    assert EncryptedColumn("osa_email", "message") == EMAIL_MESSAGE in ENCRYPTED
+    assert ("smtp", "password") in SEALED_SETTINGS
+
+
+def test_a_sealed_setting_opens_only_as_the_field_it_was_sealed_as() -> None:
+    box = SecretBox(NEW)
+    sealed = box.seal_setting(b"hunter2", "smtp", "password")
+    assert box.open_setting(sealed, "smtp", "password") == b"hunter2"
+    with pytest.raises(SecretError):
+        box.open_setting(sealed, "smtp", "username")
+    with pytest.raises(SecretError):
+        box.open(sealed, where=EncryptedColumn("osa_setting", "smtp.password"), row_id=uuid.uuid4())
+
+
+def test_rotating_reseals_provider_secrets_queued_emails_and_the_smtp_password(
+    database: Database, clock: FakeClock
+) -> None:
+    old = SecretBox(OLD)
+    check_fingerprint(database, old)
+    provider_id, email_id, code_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    # A login record's secrets live ten minutes and aren't rotated: a rotation leaves them as they are.
+    code_data = {"secrets": old.seal(b"verifier", where=EncryptedColumn("osa_one_time_code", "data"), row_id=code_id)}
+    with writing(database) as s:
+        s.add(
+            OidcProviderRow(
+                id=provider_id,
+                slug="corp",
+                name="Corp",
+                issuer="https://idp.example",
+                client_id="app",
+                client_secret=old.seal(b"provider secret", where=OIDC_CLIENT_SECRET, row_id=provider_id),
+                created_at=clock.now(),
+                updated_at=clock.now(),
+            )
+        )
+        s.add(
+            EmailRow(
+                id=email_id,
+                kind="verify_email",
+                message=old.seal(b"a message", where=EMAIL_MESSAGE, row_id=email_id),
+                created_at=clock.now(),
+            )
+        )
+        s.add(
+            SettingRow(
+                key="smtp", value={"host": "smtp.x.example", "password": old.seal_setting(b"pw", "smtp", "password")}
+            )
+        )
+        s.add(
+            OneTimeCodeRow(
+                id=code_id,
+                kind="oidc_login",
+                code_hash="k" * 64,
+                data=code_data,
+                created_at=clock.now(),
+                ends_at=clock.now(),
+            )
+        )
+    box = SecretBox(NEW, OLD)
+    assert rotate_secrets(database, box) == 3
+    new = SecretBox(NEW)
+    with reading(database) as s:
+        provider, email = s.get(OidcProviderRow, provider_id), s.get(EmailRow, email_id)
+        smtp, code = s.get(SettingRow, "smtp"), s.get(OneTimeCodeRow, code_id)
+        assert provider is not None and email is not None and smtp is not None and code is not None
+        assert provider.client_secret is not None
+        assert new.open(provider.client_secret, where=OIDC_CLIENT_SECRET, row_id=provider_id) == b"provider secret"
+        assert new.open(email.message, where=EMAIL_MESSAGE, row_id=email_id) == b"a message"
+        stored: dict[str, str] = smtp.value or {}
+        assert stored["host"] == "smtp.x.example"
+        assert new.open_setting(stored["password"], "smtp", "password") == b"pw"
+        assert code.data == code_data
+    with pytest.raises(SecretError):
+        old.open(provider.client_secret, where=OIDC_CLIENT_SECRET, row_id=provider_id)
+    assert rotate_secrets(database, box) == 0
+
+
+def test_a_setting_without_its_sealed_field_is_left_alone(database: Database) -> None:
+    check_fingerprint(database, SecretBox(OLD))
+    with writing(database) as s:
+        s.add(SettingRow(key="smtp", value={"host": "smtp.x.example"}))
+    assert rotate_secrets(database, SecretBox(NEW, OLD)) == 0
+    with reading(database) as s:
+        found = s.get(SettingRow, "smtp")
+        assert found is not None and found.value == {"host": "smtp.x.example"}

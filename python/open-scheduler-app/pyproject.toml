@@ -19,6 +19,7 @@ dependencies = [
     "cryptography>=44",
     # QR codes as SVG for setting up a second factor (spec §5.3, part D). BSD-3-Clause.
     "segno>=1.6",
+    "jinja2>=3.1.6,<4",
 ]
 
 # `open-scheduler app …` and `open-scheduler admin …`, through the library's command-line extension point (M7 spec §3.3).

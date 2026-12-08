@@ -16,6 +16,9 @@ from open_scheduler.server.settings import KNOWN as ENGINE_NAMES
 from open_scheduler.server.settings import PREFIX
 from open_scheduler.server.settings import describe as describe_engine
 
+from .mail.config import SMTP_NAMES, SmtpConfig, smtp_from_environment
+from .oidc.providers import Provider, providers_from_environment
+
 __all__ = [
     "AppSettings",
     "Limit",
@@ -36,24 +39,19 @@ _THROTTLES: Final = {
     "THROTTLE_EMAILS": "emails",
     "THROTTLE_INVITATIONS": "invitations",
     "THROTTLE_SIGN_UPS": "sign_ups",
+    "THROTTLE_OIDC": "oidc_start",
 }
-_NAMES: Final = ("DATA_DIR", *_SECRETS, "SESSION_IDLE", "SESSION_MAX", *_THROTTLES)
-APP_NAMES: Final = frozenset({PREFIX + name for name in _NAMES} | {f"{PREFIX}{name}_FILE" for name in _SECRETS})
-# Read by a later version (email and OIDC sign-in, part E): known, so a deployment written against the guide starts.
-_LATER: Final = frozenset(
-    PREFIX + name
-    for name in (
-        "SMTP_HOST",
-        "SMTP_PORT",
-        "SMTP_SECURITY",
-        "SMTP_USERNAME",
-        "SMTP_PASSWORD",
-        "SMTP_PASSWORD_FILE",
-        "SMTP_FROM",
-        "OIDC_PROVIDERS",
-        "OIDC_PROVIDERS_FILE",
-    )
+_NAMES: Final = (
+    "DATA_DIR",
+    *_SECRETS,
+    "SESSION_IDLE",
+    "SESSION_MAX",
+    *_THROTTLES,
+    *SMTP_NAMES,
+    "OIDC_PROVIDERS",
+    "OIDC_PROVIDERS_FILE",
 )
+APP_NAMES: Final = frozenset({PREFIX + name for name in _NAMES} | {f"{PREFIX}{name}_FILE" for name in _SECRETS})
 # Names under these are the app's: an unknown one is a typo that would silently do nothing.
 _FAMILIES: Final = tuple(PREFIX + family for family in ("SMTP_", "OIDC_", "SESSION_", "THROTTLE_"))
 # The engine's settings the app has no use for: setting one means a misunderstanding.
@@ -90,6 +88,7 @@ class ThrottleLimits:
     emails: Limit = Limit(3, timedelta(hours=1))
     invitations: Limit = Limit(100, timedelta(hours=1))
     sign_ups: Limit = Limit(20, timedelta(hours=1))  # accounts made without an invitation, per address (part D)
+    oidc_start: Limit = Limit(300, timedelta(minutes=10))  # provider sign-ins started, per address (part E)
 
 
 @dataclass(frozen=True)
@@ -108,6 +107,8 @@ class AppSettings:
     session_idle: timedelta = timedelta(days=14)
     session_max: timedelta = timedelta(days=30)
     throttle: ThrottleLimits = field(default_factory=ThrottleLimits)
+    smtp: SmtpConfig | None = None  # the environment's; an instance admin may save other settings (part E)
+    oidc_providers: tuple[Provider, ...] = ()  # the environment's; the saved ones are rows
 
     @property
     def https(self) -> bool:
@@ -240,11 +241,8 @@ def _split(environ: Mapping[str, str]) -> tuple[dict[str, str], list[str], list[
             engine[name] = text
         elif name in APP_NAMES:
             continue
-        elif name in _LATER:
-            if text:
-                warnings.append(f"{name} isn't used yet: a later version reads it, for email and OIDC sign-in")
         else:
-            ours = APP_NAMES | _LATER
+            ours = APP_NAMES
             near = min(ours | ENGINE_NAMES, key=lambda known: (_distance(name, known), known))
             if near in ours and _distance(name, near) <= 2:
                 problems.append(f"{name} isn't a setting: did you mean {near}?")
@@ -284,6 +282,16 @@ def read_app_settings(environ: Mapping[str, str]) -> tuple[AppSettings, list[str
         **{field: read.parsed(name, _limit, getattr(defaults, field)) for name, field in _THROTTLES.items()}
     )
     problems.extend(read.problems)
+    smtp: SmtpConfig | None = None
+    oidc_providers: tuple[Provider, ...] = ()
+    try:
+        smtp = smtp_from_environment(environ)
+    except SettingsError as error:
+        problems.extend(error.problems)
+    try:
+        oidc_providers = providers_from_environment(environ)
+    except SettingsError as error:
+        problems.extend(error.problems)
 
     host = environ.get(PREFIX + "HOST") or "127.0.0.1"
     given = environ.get(PREFIX + "PUBLIC_URL")
@@ -325,6 +333,8 @@ def read_app_settings(environ: Mapping[str, str]) -> tuple[AppSettings, list[str
         session_idle=session_idle,
         session_max=session_max,
         throttle=throttle,
+        smtp=smtp,
+        oidc_providers=oidc_providers,
     )
     return settings, warnings
 
@@ -350,4 +360,18 @@ def describe(settings: AppSettings) -> list[tuple[str, str]]:
         (PREFIX + "SESSION_MAX", _span(settings.session_max)),
     ]
     lines += [(PREFIX + name, str(getattr(settings.throttle, field))) for name, field in _THROTTLES.items()]
+    smtp = settings.smtp
+    if smtp is None:
+        lines.append((PREFIX + "SMTP_HOST", "(none: emails are logged; an instance admin can set SMTP in the app)"))
+    else:
+        lines += [
+            (PREFIX + "SMTP_HOST", smtp.host),
+            (PREFIX + "SMTP_PORT", str(smtp.port)),
+            (PREFIX + "SMTP_SECURITY", smtp.security),
+            (PREFIX + "SMTP_USERNAME", smtp.username if smtp.username is not None else "(none)"),
+            (PREFIX + "SMTP_PASSWORD", "(set)" if smtp.password is not None else "(none)"),
+            (PREFIX + "SMTP_FROM", smtp.sender),
+        ]
+    providers = ", ".join(f"{provider.slug} ({provider.issuer})" for provider in settings.oidc_providers)
+    lines.append((PREFIX + "OIDC_PROVIDERS", providers or "(none)"))
     return lines

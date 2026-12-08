@@ -29,10 +29,14 @@ __all__ = [
     "SEED_SETTINGS",
     "ApiTokenRow",
     "Base",
+    "EmailRow",
     "GroupMemberRow",
     "GroupRow",
+    "IdentityRow",
     "InvitationRow",
     "MembershipRow",
+    "NotificationPrefRow",
+    "OidcProviderRow",
     "OneTimeCodeRow",
     "OrganizationRow",
     "RecoveryCodeRow",
@@ -51,6 +55,9 @@ NAMING_CONVENTION: Final = {
 }
 EMAIL: Final = 320  # RFC 5321's longest path
 HASH: Final = 64  # SHA-256, hex
+HOW: Final = 64  # how a session began: `password`, `oidc:<slug>`, … (part E widened it from 32)
+SLUG: Final = 40  # an OIDC provider's slug
+ISSUER: Final = 2048  # an OIDC issuer's URL
 
 # The rows of `osa_setting` the migration inserts, so the rows the app locks always exist (decision 13).
 SEED_SETTINGS: Final[dict[str, Any]] = {"setup": {"step": "none"}, "secret_key": None}
@@ -88,7 +95,7 @@ class UserRow(Base):
     totp_enabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     last_sign_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
-    last_sign_in_how: Mapped[str | None] = mapped_column(String(32))
+    last_sign_in_how: Mapped[str | None] = mapped_column(String(HOW))
 
 
 class RecoveryCodeRow(Base):
@@ -164,7 +171,7 @@ class SessionRow(Base):
     organization_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("osa_organization.id", ondelete="SET NULL")
     )
-    how: Mapped[str] = mapped_column(String(32))  # password, setup, reset, invitation, …
+    how: Mapped[str] = mapped_column(String(HOW))  # password, setup, reset, invitation, oidc:<slug>, …
     csrf_token: Mapped[str] = mapped_column(String(64))
     address: Mapped[str] = mapped_column(String(64))
     user_agent: Mapped[str] = mapped_column(String(256))
@@ -172,6 +179,8 @@ class SessionRow(Base):
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)  # the absolute end; the idle end is last_seen_at's
     reauthenticated_at: Mapped[datetime] = mapped_column(UTCDateTime)  # when the user last proved it's them
+    # A sign-in through a provider that checks the second factor itself (part E): it passes `require_2fa`.
+    second_factor_by_provider: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     def __repr__(self) -> str:
         return f"SessionRow(id={self.id}, user_id={self.user_id})"
@@ -247,6 +256,95 @@ class ApiTokenRow(Base):
 
     def __repr__(self) -> str:
         return f"ApiTokenRow(id={self.id}, user_id={self.user_id})"
+
+
+class OidcProviderRow(Base):
+    """An OIDC provider saved by the instance admin (part E plan, decision 10); the environment's are not rows. Its slug
+    and issuer are fixed once made: identities are bound to both. The client secret is sealed with the secret key."""
+
+    __tablename__ = "osa_oidc_provider"
+
+    id: Mapped[uuid.UUID] = _id()
+    slug: Mapped[str] = mapped_column(String(SLUG), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    issuer: Mapped[str] = mapped_column(String(ISSUER))
+    client_id: Mapped[str] = mapped_column(String(255))
+    client_secret: Mapped[str | None] = mapped_column(Text)  # sealed; None for a public client
+    scopes: Mapped[list[str]] = mapped_column(JSONType, default=lambda: ["openid", "email", "profile"])
+    email_verified_claim: Mapped[str] = mapped_column(String(255), default="email_verified")
+    allow_sign_up: Mapped[bool] = mapped_column(Boolean, default=False)
+    link_by_email: Mapped[bool] = mapped_column(Boolean, default=False)
+    checks_second_factor: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("osa_organization.id", ondelete="SET NULL")
+    )
+    default_groups: Mapped[list[str]] = mapped_column(JSONType, default=list)  # group ids, as text
+    groups_claim: Mapped[str | None] = mapped_column(String(255))
+    sync_groups: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+    def __repr__(self) -> str:
+        return f"OidcProviderRow(id={self.id}, slug={self.slug!r})"
+
+
+class IdentityRow(Base):
+    """An account's identity at a provider (M7 spec §7.3): the provider's slug, its issuer and the `sub` it gives.
+    One person per (provider, issuer, subject); one identity per account at a provider and issuer."""
+
+    __tablename__ = "osa_identity"
+    __table_args__ = (
+        UniqueConstraint("provider", "issuer", "subject"),
+        UniqueConstraint("user_id", "provider", "issuer"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("osa_user.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(SLUG))
+    issuer: Mapped[str] = mapped_column(String(ISSUER))
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(String(EMAIL))  # the provider's, as last seen; never the account's
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+    def __repr__(self) -> str:
+        return f"IdentityRow(id={self.id}, user_id={self.user_id}, provider={self.provider!r})"
+
+
+class NotificationPrefRow(Base):
+    """A member's choice for one kind of notice through one channel (M7 spec §8.4); without a row, the channel's
+    default holds. It belongs to the membership: removing the member deletes it."""
+
+    __tablename__ = "osa_notification_pref"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            ["osa_membership.organization_id", "osa_membership.user_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(64), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(64), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+
+
+class EmailRow(Base):
+    """A queued email (part E plan, decision 3): the whole message sealed with the secret key, since its links hold
+    codes. The `email.send` job names it by id and deletes it once sent or given up."""
+
+    __tablename__ = "osa_email"
+
+    id: Mapped[uuid.UUID] = _id()
+    kind: Mapped[str] = mapped_column(String(32))
+    message: Mapped[str] = mapped_column(Text)  # sealed
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+
+    def __repr__(self) -> str:
+        return f"EmailRow(id={self.id}, kind={self.kind!r})"
 
 
 class ThrottleRow(Base):

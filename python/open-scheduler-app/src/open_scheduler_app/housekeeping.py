@@ -1,6 +1,7 @@
 """Housekeeping (part C plan, decision 12): `housekeeping(state)`, run every ten minutes on a thread of its own by the
 serving process and by `app worker`. It finishes a start the database wasn't ready for, and once an hour removes
-ended sessions, codes used or ended more than a day ago, and throttle rows that count nothing any more."""
+ended sessions, codes used or ended more than a day ago, queued emails older than a week (part E: the worker sent or
+gave up on them long before), and throttle rows that count nothing any more."""
 
 import logging
 import threading
@@ -13,13 +14,14 @@ from .secrets import SecretError
 from .setup import log_setup_code, setup_required
 from .start import finish_start
 from .state import AppState
-from .storage import OneTimeCodeRow, SessionRow, writing
+from .storage import EmailRow, OneTimeCodeRow, SessionRow, writing
 
 __all__ = ["CLEAN_EVERY", "THREAD_NAME", "TICK", "Housekeeper", "housekeeping"]
 
 TICK: Final = timedelta(minutes=10)
 CLEAN_EVERY: Final = timedelta(hours=1)
 CODES_KEPT: Final = timedelta(days=1)
+EMAILS_KEPT: Final = timedelta(days=7)
 THREAD_NAME: Final = "open-scheduler-app housekeeping"
 _log: Final = logging.getLogger("open_scheduler_app.housekeeping")
 
@@ -56,6 +58,11 @@ def housekeeping(state: AppState) -> bool:
         s.execute(
             delete(OneTimeCodeRow)
             .where(or_(OneTimeCodeRow.used_at <= now - CODES_KEPT, OneTimeCodeRow.ends_at <= now - CODES_KEPT))
+            .execution_options(synchronize_session=False)
+        )
+        s.execute(
+            delete(EmailRow)
+            .where(EmailRow.created_at <= now - EMAILS_KEPT)
             .execution_options(synchronize_session=False)
         )
     state.throttle.prune()

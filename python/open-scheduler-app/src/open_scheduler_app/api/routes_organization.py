@@ -98,6 +98,7 @@ def _settings_out(row: OrganizationRow) -> OrganizationAdminOut:
         default_groups=list(settings.default_groups),
         invitation_days=settings.invitation_days,
         token_max_days=settings.token_max_days,
+        language=settings.language,
     )
 
 
@@ -151,6 +152,7 @@ def patch_organization(body: OrganizationPatchIn, state: State, caller: OrgAdmin
                 default_groups=defaults,
                 invitation_days=body.invitation_days if body.invitation_days is not None else settings.invitation_days,
                 token_max_days=body.token_max_days if "token_max_days" in given else settings.token_max_days,
+                language=body.language if "language" in given else settings.language,
             ),
         )
         if name is not None:

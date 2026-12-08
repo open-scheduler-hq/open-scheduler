@@ -38,6 +38,8 @@ def test_an_empty_value_reads_as_the_defaults() -> None:
         {"token_max_days": 0},
         {"token_max_days": 3651},
         {"token_max_days": 1.5},
+        {"language": "fr"},
+        {"language": 1},
     ],
 )
 def test_an_odd_value_reads_as_its_default(stored: dict[str, Any]) -> None:
@@ -46,7 +48,9 @@ def test_an_odd_value_reads_as_its_default(stored: dict[str, Any]) -> None:
 
 def test_settings_round_trip() -> None:
     group = uuid.uuid4()
-    wanted = OrganizationSettings(require_2fa="admins", default_groups=(group,), invitation_days=30, token_max_days=90)
+    wanted = OrganizationSettings(
+        require_2fa="admins", default_groups=(group,), invitation_days=30, token_max_days=90, language="de"
+    )
     found = row({})
     store_settings(found, wanted)
     assert found.settings == {
@@ -54,6 +58,7 @@ def test_settings_round_trip() -> None:
         "default_groups": [str(group)],
         "invitation_days": 30,
         "token_max_days": 90,
+        "language": "de",
     }
     assert organization_settings(found) == wanted
     store_settings(found, OrganizationSettings())

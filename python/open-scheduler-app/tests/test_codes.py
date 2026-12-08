@@ -10,7 +10,17 @@ from sqlalchemy import select
 
 from open_scheduler.storage import Database
 from open_scheduler_app.accounts import create_user
-from open_scheduler_app.codes import consume, digest, find, invalidate, issue, link, take_attempt
+from open_scheduler_app.codes import (
+    claim_record,
+    consume,
+    digest,
+    find,
+    invalidate,
+    issue,
+    link,
+    record,
+    take_attempt,
+)
 from open_scheduler_app.errors import AppError
 from open_scheduler_app.invitations import accept, create, inspect, renew
 from open_scheduler_app.organizations import group_ids, member
@@ -282,3 +292,62 @@ def test_invalidating_several_kinds(database: Database, clock: FakeClock) -> Non
         assert find(s, "change_email", mine["change_email"], clock=clock) is None
         assert find(s, "reset_password", mine["reset_password"], clock=clock) is not None
         assert find(s, "change_email", theirs, clock=clock) is not None
+
+
+# --- records: a code whose row id is known first (part E plan, decision 17) ------------------------------------------
+
+TEN_MINUTES = timedelta(minutes=10)
+
+
+def test_a_record_is_claimed_once_and_only_with_its_code(
+    database: Database, clock: FakeClock, secrets: Secrets
+) -> None:
+    record_id = uuid.uuid4()
+    with writing(database) as s:
+        made = record(
+            s, "oidc_login", record_id=record_id, data={"provider": "corp"}, lifetime=TEN_MINUTES, clock=clock
+        )
+        code = secrets.secret(made)
+    with reading(database) as s:
+        stored = s.get(OneTimeCodeRow, record_id)
+        assert stored is not None and stored.code_hash == digest(code) and stored.data == {"provider": "corp"}
+        assert stored.ends_at == clock.now() + TEN_MINUTES and stored.user_id is None
+    with writing(database) as s:
+        assert claim_record(s, "oidc_login", record_id, code + "x", clock=clock) is None  # another code
+        assert claim_record(s, "oidc_link", record_id, code, clock=clock) is None  # another kind
+        assert claim_record(s, "oidc_login", uuid.uuid4(), code, clock=clock) is None  # another record
+    with writing(database) as s:
+        claimed = claim_record(s, "oidc_login", record_id, code, clock=clock)
+        assert claimed is not None and claimed.id == record_id and claimed.used_at == clock.now()
+    with writing(database) as s:
+        assert claim_record(s, "oidc_login", record_id, code, clock=clock) is None  # once
+
+
+def test_a_record_ends(database: Database, clock: FakeClock) -> None:
+    record_id = uuid.uuid4()
+    with writing(database) as s:
+        code = record(s, "oidc_login", record_id=record_id, data={}, lifetime=TEN_MINUTES, clock=clock)
+    clock.advance(TEN_MINUTES)
+    with writing(database) as s:
+        assert claim_record(s, "oidc_login", record_id, code, clock=clock) is None
+
+
+def test_two_claims_at_once_make_one_winner(database: Database, clock: FakeClock) -> None:
+    record_id = uuid.uuid4()
+    with writing(database) as s:
+        code = record(s, "oidc_login", record_id=record_id, data={}, lifetime=TEN_MINUTES, clock=clock)
+    results: list[bool] = []
+    lock = threading.Lock()
+
+    def claim() -> None:
+        with writing(database) as s:
+            won = claim_record(s, "oidc_login", record_id, code, clock=clock) is not None
+        with lock:
+            results.append(won)
+
+    threads = [threading.Thread(target=claim) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(results) == [False, False, False, True]
