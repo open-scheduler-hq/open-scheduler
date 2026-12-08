@@ -21,3 +21,17 @@ export type SmtpOut = Schemas['SmtpOut'];
 export type OidcProviderOut = Schemas['OidcProviderOut'];
 export type InstanceOrganizationOut = Schemas['InstanceOrganizationOut'];
 export type InstanceUserOut = Schemas['InstanceUserOut'];
+
+// The library's types the admin screens for scheduling data use (part H1), from core's OpenAPI types.
+type Library = import('@open-scheduler/core').Schemas;
+export type WorkspaceOut = Library['WorkspaceOut'];
+export type ResourceTypeOut = Library['ResourceTypeOut'];
+export type ResourceOut = Library['ResourceOut'];
+export type CalendarOut = Library['CalendarOut'];
+export type CalendarIn = Library['CalendarIn'];
+export type CalendarPatch = Library['CalendarPatch'];
+export type WeekPatternIn = Library['WeekPatternIn'];
+export type WorkingTimeOut = Library['WorkingTimeOut'];
+export type WebhookOut = Library['WebhookOut'];
+export type EventTypeOut = Library['EventTypeOut'];
+export type PluginOut = Library['PluginOut'];

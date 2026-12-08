@@ -2376,6 +2376,28 @@
         "title": "EventPage",
         "description": "The events after `after` that the reader may see, and `last_seq`, the last seq looked at: the next call's\n`after`. Fewer than `limit` events may come back while more follow; the reader has caught up when `last_seq` comes\nback as the `after` it sent (M3 spec §5.3)."
       },
+      "EventTypeOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "actions"
+        ],
+        "title": "EventTypeOut",
+        "description": "A kind of the event log with the actions its writes append (`GET /v1/event-types`): an event's type is\n`<kind>.<action>`, and webhooks' and plugins' patterns name them."
+      },
       "ExpiringOut": {
         "properties": {
           "amount": {
@@ -7491,6 +7513,64 @@
         ],
         "title": "TemplateApplyIn",
         "description": "What to apply (M4 spec §13.3): a pack's template by id, or a whole document; the values of its parameters; the\nlocale its texts are picked in; `dry_run`, to check everything and keep nothing; `samples`, whether to make its\nsample bookings."
+      },
+      "TemplateDescriptionIn": {
+        "properties": {
+          "template": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Template"
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 35,
+            "minLength": 2,
+            "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+            "title": "Locale",
+            "default": "en"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template"
+        ],
+        "title": "TemplateDescriptionIn",
+        "description": "A template document to describe (M7 part H1 plan, decision 11), and the locale its texts are picked in."
+      },
+      "TemplateDescriptionOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/FieldDef"
+            },
+            "type": "array",
+            "title": "Parameters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "parameters"
+        ],
+        "title": "TemplateDescriptionOut",
+        "description": "A template document's name, description and parameters in the asked locale: what a UI shows before applying a\ntemplate file, as `TemplateSummaryOut` for a pack's."
       },
       "TemplateSummaryOut": {
         "properties": {
@@ -17618,6 +17698,72 @@
         }
       }
     },
+    "/v1/event-types": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "List Event Types",
+        "description": "The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and\nplugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). For any signed-in user: the library's\nvocabulary, the same for every tenant.",
+        "operationId": "list_event_types",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EventTypeOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Event Types"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/events": {
       "get": {
         "tags": [
@@ -19165,6 +19311,88 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/templates/describe": {
+      "post": {
+        "tags": [
+          "templates"
+        ],
+        "summary": "Describe Template",
+        "description": "A template document's name, description and parameters in `locale`, for any signed-in user: what a UI shows\nbefore applying a template file. The document is checked as applying checks it (422 with paths into\n`template`); nothing is read from or written to the tenant.",
+        "operationId": "describe_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateDescriptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDescriptionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
             "content": {
               "application/problem+json": {
                 "schema": {

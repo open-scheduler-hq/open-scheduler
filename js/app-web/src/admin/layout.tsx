@@ -13,20 +13,33 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { useTenantAdmin } from './use-me';
 
+/** The navigation's groups, in order (part H1 plan, decision 3): twelve links in one list are hard to scan. */
+export type SectionGroup = 'people' | 'scheduling' | 'integrations';
+
+const GROUPS: readonly SectionGroup[] = ['people', 'scheduling', 'integrations'];
+
 export interface AdminSection {
   path: string;
   label: string;
-  /** What the section needs in the organization (part H adds `workspace.admin` sections). */
+  /** What the section needs in the organization (part H2 adds a workspace's sections, which need `workspace.admin`). */
   needs: 'tenant.admin';
+  group: SectionGroup;
 }
 
-/** The organization's sections, by their path under `/o/<id>/admin/`. */
+/** The organization's sections, by their path under `/o/<id>/admin/`, in their groups' order. */
 export const ORGANIZATION_SECTIONS: readonly AdminSection[] = [
-  { path: 'organization', label: 'app.admin.organization', needs: 'tenant.admin' },
-  { path: 'members', label: 'app.admin.members', needs: 'tenant.admin' },
-  { path: 'groups', label: 'app.admin.groups', needs: 'tenant.admin' },
-  { path: 'roles', label: 'app.admin.roles', needs: 'tenant.admin' },
-  { path: 'assignments', label: 'app.admin.assignments', needs: 'tenant.admin' },
+  { path: 'organization', label: 'app.admin.organization', needs: 'tenant.admin', group: 'people' },
+  { path: 'members', label: 'app.admin.members', needs: 'tenant.admin', group: 'people' },
+  { path: 'groups', label: 'app.admin.groups', needs: 'tenant.admin', group: 'people' },
+  { path: 'roles', label: 'app.admin.roles', needs: 'tenant.admin', group: 'people' },
+  { path: 'assignments', label: 'app.admin.assignments', needs: 'tenant.admin', group: 'people' },
+  { path: 'workspaces', label: 'app.admin.workspaces', needs: 'tenant.admin', group: 'scheduling' },
+  { path: 'resource-types', label: 'app.admin.resourceTypes', needs: 'tenant.admin', group: 'scheduling' },
+  { path: 'resources', label: 'app.admin.resources', needs: 'tenant.admin', group: 'scheduling' },
+  { path: 'calendars', label: 'app.admin.calendars', needs: 'tenant.admin', group: 'scheduling' },
+  { path: 'webhooks', label: 'app.admin.webhooks', needs: 'tenant.admin', group: 'integrations' },
+  { path: 'plugins', label: 'app.admin.plugins', needs: 'tenant.admin', group: 'integrations' },
+  { path: 'data', label: 'app.admin.data', needs: 'tenant.admin', group: 'integrations' },
 ];
 
 /** The instance's sections, by their path under `/admin/`. */
@@ -76,13 +89,18 @@ export function OrganizationAdminLayout() {
       <div className="settings admin">
         <nav className="settings-nav" aria-label={t('app.admin.title')}>
           <h2>{session.organizations.find((item) => item.id === org)?.name}</h2>
-          <ul>
-            {ORGANIZATION_SECTIONS.map((section) => (
-              <li key={section.path}>
-                <NavLink to={`${base}/${section.path}`}>{t(section.label)}</NavLink>
-              </li>
-            ))}
-          </ul>
+          {GROUPS.map((group) => (
+            <div key={group} className="settings-nav-group">
+              <h3 id={`admin-group-${group}`}>{t(`app.admin.group.${group}`)}</h3>
+              <ul aria-labelledby={`admin-group-${group}`}>
+                {ORGANIZATION_SECTIONS.filter((section) => section.group === group).map((section) => (
+                  <li key={section.path}>
+                    <NavLink to={`${base}/${section.path}`}>{t(section.label)}</NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
         <div className="settings-body">
           <Outlet />

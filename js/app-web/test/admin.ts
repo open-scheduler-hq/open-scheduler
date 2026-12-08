@@ -162,3 +162,22 @@ export function namesRoutes(members: MemberOut[] = []): Record<string, Handler> 
     'GET /api/app/v1/organization/members': () => json({ items: members, next_cursor: null }),
   };
 }
+
+/** A server plugin as `GET /v1/plugins` gives it, adding nothing unless `overrides` say. */
+export function pluginOut(name: string, overrides: Partial<Schemas['PluginOut']> = {}): Schemas['PluginOut'] {
+  return {
+    name,
+    version: '1.0.0',
+    builtin: false,
+    routes: false,
+    permissions: [],
+    field_types: [],
+    rule_kinds: [],
+    templates: [],
+    messages: {},
+    notice_kinds: [],
+    channels: [],
+    ui: null,
+    ...overrides,
+  };
+}

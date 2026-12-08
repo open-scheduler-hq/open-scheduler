@@ -566,6 +566,25 @@ def _(b: TestClient, a: Seed) -> None:
     assert call(b, "GET", "/holidays/countries/DE", status=200)["code"] == "DE"
 
 
+@check("GET", "/event-types")
+def _(b: TestClient, a: Seed) -> None:
+    assert call(b, "GET", "/event-types", status=200)[0]["kind"] == "workspace"  # no tenant data: the same for all
+
+
+@check("POST", "/templates/describe")
+def _(b: TestClient, a: Seed) -> None:  # reads only the document it's given: nothing of either tenant
+    assert (
+        call(
+            b,
+            "POST",
+            "/templates/describe",
+            {"template": {"format": 1, "name": "T", "workspace": {"name": "W"}}},
+            status=200,
+        )["name"]
+        == "T"
+    )
+
+
 @check("POST", "/calendars")
 def _(b: TestClient, a: Seed) -> None:
     created = create(b, "/calendars", {"name": "Globex hours", "time_zone": "UTC", "external_id": "cal-1"})

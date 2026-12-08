@@ -657,6 +657,14 @@ a {
   text-transform: uppercase;
 }
 
+.settings-nav h3 {
+  margin: 0.75rem 0 0.25rem;
+  padding: 0 0.75rem;
+  color: var(--os-app-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
 .settings-nav ul {
   list-style: none;
   margin: 0;

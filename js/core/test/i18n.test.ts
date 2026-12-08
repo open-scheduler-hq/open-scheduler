@@ -785,3 +785,48 @@ describe('the pseudo-locale en-XA (M5 spec §15.3)', () => {
     expect(translator.language).toBe('en');
   });
 });
+
+describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
+  const item = (reason?: string, path: (string | number)[] = ['field_defs', 1, 'options']) =>
+    problem(422, 'validation_failed', {
+      errors: [{ code: 'value.invalid', path, params: reason === undefined ? {} : { reason } }],
+    });
+  const reasons = [
+    'duplicate_key',
+    'options_only_for_select',
+    'options_required',
+    'duplicate_option',
+    'settings_not_allowed',
+    'not_json',
+    'required_without_parent',
+    'missing_base_week',
+    'not_after_start',
+    'before_start_date',
+    'unknown_pattern',
+    'duplicate',
+    'date',
+    'out_of_range',
+    'not_finite',
+  ];
+
+  it.each(['en', 'de'])('gives each reason its own sentence in %s, and the generic one otherwise', (tag) => {
+    const translator = createTranslator(tag);
+    const generic = translator.formatProblem(item());
+    const sentences = reasons.map((reason) => translator.formatProblem(item(reason)));
+    for (const sentence of sentences) expect(sentence).not.toBe(generic);
+    expect(new Set(sentences).size).toBe(reasons.length);
+    expect(translator.formatProblem(item('something_new'))).toBe(generic);
+    expect(translator.formatProblem(item(undefined, []))).toBe(
+      tag === 'en' ? 'The request isn’t valid.' : 'Die Anfrage ist ungültig.',
+    );
+  });
+
+  it('says what is wrong in words a form’s reader understands', () => {
+    const { formatProblem } = createTranslator('en');
+    expect(formatProblem(item('duplicate_key'))).toBe('Two fields have the same key.');
+    expect(formatProblem(item('missing_base_week'))).toBe(
+      'Exactly one working week must apply from the start, without a “From” date.',
+    );
+    expect(formatProblem(item('generic' as string))).toBe('The value of “field_defs.1.options” isn’t valid.');
+  });
+});

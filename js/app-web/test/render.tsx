@@ -110,12 +110,17 @@ export function renderApp(
   return { ...result, location: where.location, current: where.current, how: where.how, visited: where.visited };
 }
 
-/** The app's providers around `routes` (a test's own route tree), at `path`. */
-export function renderTree(path: string, api: ReturnType<typeof fakeApi>, routes: ReactNode) {
+/** The app's providers around `routes` (a test's own route tree), at `path`; `plugins` as `renderApp`'s. */
+export function renderTree(
+  path: string,
+  api: ReturnType<typeof fakeApi>,
+  routes: ReactNode,
+  options: { plugins?: PluginHost } = {},
+) {
   const where = tracker();
   const result = render(
     <MemoryRouter initialEntries={[path]}>
-      <AppProviders fetchImpl={api.fetch} plugins={{ registry: createRegistry() }}>
+      <AppProviders fetchImpl={api.fetch} plugins={options.plugins ?? { registry: createRegistry() }}>
         {routes}
       </AppProviders>
       {where.probe}

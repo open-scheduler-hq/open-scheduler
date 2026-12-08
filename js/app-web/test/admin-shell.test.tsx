@@ -85,6 +85,13 @@ describe("the organization's administration", () => {
       'Groups',
       'Roles',
       'Assignments',
+      'Workspaces',
+      'Resource types',
+      'Resources',
+      'Calendars',
+      'Webhooks',
+      'Plugins',
+      'Data',
     ]);
     expect(within(nav).getByRole('link', { name: 'Organization' }).getAttribute('aria-current')).toBe('page');
   });

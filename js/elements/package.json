@@ -26,6 +26,10 @@
       "types": "./dist/plugins.d.ts",
       "import": "./dist/plugins.js"
     },
+    "./fields": {
+      "types": "./dist/fields.d.ts",
+      "import": "./dist/fields.js"
+    },
     "./standalone": "./dist/standalone/os-elements.js"
   },
   "scripts": {

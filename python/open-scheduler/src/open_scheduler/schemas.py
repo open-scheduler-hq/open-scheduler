@@ -67,6 +67,7 @@ __all__ = [
     "DurationRuleIn",
     "EventOut",
     "EventPage",
+    "EventTypeOut",
     "ExpiringOut",
     "FieldDef",
     "FieldOption",
@@ -153,6 +154,8 @@ __all__ = [
     "StatusChangeOut",
     "TemplateAppliedOut",
     "TemplateApplyIn",
+    "TemplateDescriptionIn",
+    "TemplateDescriptionOut",
     "TemplateName",
     "TemplateSummaryOut",
     "TemplateWarningOut",
@@ -1775,6 +1778,14 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
 `<kind>.<action>`, and the patterns of webhooks and of plugins' event handlers name them."""
 
 
+class EventTypeOut(_Out):
+    """A kind of the event log with the actions its writes append (`GET /v1/event-types`): an event's type is
+    `<kind>.<action>`, and webhooks' and plugins' patterns name them."""
+
+    kind: str
+    actions: list[str]
+
+
 def is_event_pattern(pattern: str) -> bool:
     """`*`, `<kind>.*` or `<kind>.<action>`, with a kind and an action of the event log: the patterns webhooks (M3 spec
     §5.2) and plugins' event handlers (M4 spec §4.2) take."""
@@ -1950,6 +1961,22 @@ class TemplateApplyIn(_In):
     locale: LocaleTag = "en"
     dry_run: bool = False
     samples: bool = True
+
+
+class TemplateDescriptionIn(_In):
+    """A template document to describe (M7 part H1 plan, decision 11), and the locale its texts are picked in."""
+
+    template: dict[str, Any]
+    locale: LocaleTag = "en"
+
+
+class TemplateDescriptionOut(_Out):
+    """A template document's name, description and parameters in the asked locale: what a UI shows before applying a
+    template file, as `TemplateSummaryOut` for a pack's."""
+
+    name: str
+    description: str | None
+    parameters: list[FieldDef]
 
 
 class TemplateWarningOut(_Out):

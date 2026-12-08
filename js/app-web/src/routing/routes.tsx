@@ -13,6 +13,7 @@ import { MembersPage } from '../admin/members';
 import { OrganizationPage } from '../admin/organization';
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
+import { useI18n } from '../i18n/provider';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';
@@ -40,6 +41,7 @@ import { SecondFactorPage } from '../settings/second-factor';
 import { SessionsPage } from '../settings/sessions';
 import { SignInMethodsPage } from '../settings/sign-in';
 import { TokensPage } from '../settings/tokens';
+import { Page } from '../ui/page';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 export function AppRoutes() {
@@ -105,6 +107,24 @@ export function AppRoutes() {
               <Route path="roles" element={<RolesPage />} />
               <Route path="roles/:role" element={<RolePage />} />
               <Route path="assignments" element={<AssignmentsPage />} />
+              <Route path="workspaces" element={<Placeholder label="app.admin.workspaces" />} />
+              <Route path="workspaces/new" element={<Placeholder label="app.admin.workspaces" />} />
+              <Route path="workspaces/:workspace" element={<Placeholder label="app.admin.workspaces" />} />
+              <Route path="resource-types" element={<Placeholder label="app.admin.resourceTypes" />} />
+              <Route path="resource-types/new" element={<Placeholder label="app.admin.resourceTypes" />} />
+              <Route path="resource-types/:type" element={<Placeholder label="app.admin.resourceTypes" />} />
+              <Route path="resources" element={<Placeholder label="app.admin.resources" />} />
+              <Route path="resources/new" element={<Placeholder label="app.admin.resources" />} />
+              <Route path="resources/:resource" element={<Placeholder label="app.admin.resources" />} />
+              <Route path="calendars" element={<Placeholder label="app.admin.calendars" />} />
+              <Route path="calendars/new" element={<Placeholder label="app.admin.calendars" />} />
+              <Route path="calendars/:calendar" element={<Placeholder label="app.admin.calendars" />} />
+              <Route path="webhooks" element={<Placeholder label="app.admin.webhooks" />} />
+              <Route path="webhooks/new" element={<Placeholder label="app.admin.webhooks" />} />
+              <Route path="webhooks/:webhook" element={<Placeholder label="app.admin.webhooks" />} />
+              <Route path="plugins" element={<Placeholder label="app.admin.plugins" />} />
+              <Route path="plugins/panels/:panel" element={<Placeholder label="app.admin.plugins" />} />
+              <Route path="data" element={<Placeholder label="app.admin.data" />} />
               <Route path="*" element={<NotFound />} />
             </Route>
             <Route path="*" element={<NotFound />} />
@@ -114,4 +134,10 @@ export function AppRoutes() {
       </Route>
     </Routes>
   );
+}
+
+/** A part H1 section until its task (part H1 plan, Task 1): its title in the admin area. */
+function Placeholder(props: { label: string }) {
+  const { t } = useI18n();
+  return <Page title={t(props.label)} />;
 }

@@ -11,12 +11,11 @@ import {
   type UiPlugin,
   type ViewContext,
 } from '@open-scheduler/core';
+import { attachmentName, csvQuery, saveDownload } from '../download';
 
 const NAME = 'csv-ui';
 /** The name of a file whose answer gives none (a proxy dropped the header, or CORS hides it). */
 const FALLBACK_NAME = 'bookings.csv';
-/** How long the saved file's object URL lives: long enough for any browser to start the download. */
-const REVOKE_AFTER_MS = 60_000;
 
 export const csvUi: UiPlugin = {
   name: NAME,
@@ -41,7 +40,6 @@ export const csvUi: UiPlugin = {
 async function exportBookings(ctx: ViewContext): Promise<void> {
   const range = ctx.range;
   if (!range) return;
-  const german = ctx.translator.locale === 'de';
   let file: { blob: Blob; name: string } | Problem;
   try {
     const answer = await ctx.client.GET('/v1/plugins/csv/bookings', {
@@ -50,9 +48,8 @@ async function exportBookings(ctx: ViewContext): Promise<void> {
           workspace_id: ctx.workspaceId,
           from: range.start.toISOString(),
           to: range.end.toISOString(),
-          locale: ctx.translator.locale,
+          ...csvQuery(ctx.translator.locale),
           time_zone: ctx.translator.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-          ...(german ? { delimiter: 'semicolon' as const } : {}),
         },
       },
       parseAs: 'blob',
@@ -69,34 +66,5 @@ async function exportBookings(ctx: ViewContext): Promise<void> {
     ctx.toast(ctx.translator.formatProblem(file), 'error');
     return;
   }
-  save(file.blob, file.name);
-}
-
-/** The file name in a `Content-Disposition` header (RFC 6266): `filename*` in UTF-8 over the ASCII `filename`. */
-export function attachmentName(header: string | null): string | undefined {
-  if (!header) return undefined;
-  const extended = /filename\*\s*=\s*UTF-8''([^;\s]+)/i.exec(header)?.[1];
-  if (extended) {
-    try {
-      return decodeURIComponent(extended);
-    } catch {
-      // not percent-encoded as it should be: the plain name below
-    }
-  }
-  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))/i.exec(header);
-  const name = plain?.[1]?.replace(/\\(.)/g, '$1') ?? plain?.[2];
-  return name || undefined;
-}
-
-/** Saves `blob` as `name` through a link the browser downloads. */
-function save(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.hidden = true;
-  document.body.append(link); // some browsers download only from a link in the document
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
+  saveDownload(file.blob, file.name);
 }

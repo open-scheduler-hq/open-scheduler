@@ -158,6 +158,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     // the other bookings a conflict names, those the user may see (M5 spec §4.5)
     hasBookings: Array.isArray(params.bookings) && params.bookings.length > 0 ? 'yes' : 'no',
   };
+  // `value.invalid` selects its sentence by the item's reason; one without a reason takes the generic sentence
+  if (code === 'value.invalid') values.reason = '';
   for (const [key, value] of Object.entries(params)) {
     if (typeof value === 'string' && DURATION_PARAMS.get(code) === key)
       values[key] = durationText(value, context.words);

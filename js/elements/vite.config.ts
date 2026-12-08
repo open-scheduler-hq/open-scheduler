@@ -18,15 +18,17 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       // `index` never loads Bryntum Calendar, an optional peer dependency; `calendar/index` adds `<os-calendar>`;
-      // `plugins` is the built-in UI plugins alone, without Bryntum. The standalone file holds the first two, with one
+      // `plugins` is the built-in UI plugins alone, without Bryntum; `fields` the form's field editors, without either. The standalone file holds the first two, with one
       // Bryntum.
       lib: {
         entry: (standalone
           ? { 'standalone/os-elements': 'src/standalone.ts' }
-          : { index: 'src/index.ts', 'calendar/index': 'src/calendar/index.ts', plugins: 'src/plugins.ts' }) as Record<
-          string,
-          string
-        >,
+          : {
+              index: 'src/index.ts',
+              'calendar/index': 'src/calendar/index.ts',
+              plugins: 'src/plugins.ts',
+              fields: 'src/fields.ts',
+            }) as Record<string, string>,
         formats: ['es'],
         fileName: (_format, name) => `${name}.js`,
       },

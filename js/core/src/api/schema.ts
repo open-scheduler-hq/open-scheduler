@@ -1060,6 +1060,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/event-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Event Types
+         * @description The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and
+         *     plugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). For any signed-in user: the library's
+         *     vocabulary, the same for every tenant.
+         */
+        get: operations["list_event_types"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/events": {
         parameters: {
             query?: never;
@@ -1365,6 +1387,28 @@ export interface paths {
         get: operations["get_template"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/templates/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Describe Template
+         * @description A template document's name, description and parameters in `locale`, for any signed-in user: what a UI shows
+         *     before applying a template file. The document is checked as applying checks it (422 with paths into
+         *     `template`); nothing is read from or written to the tenant.
+         */
+        post: operations["describe_template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2381,6 +2425,17 @@ export interface components {
             items: components["schemas"]["EventOut"][];
             /** Last Seq */
             last_seq: number;
+        };
+        /**
+         * EventTypeOut
+         * @description A kind of the event log with the actions its writes append (`GET /v1/event-types`): an event's type is
+         *     `<kind>.<action>`, and webhooks' and plugins' patterns name them.
+         */
+        EventTypeOut: {
+            /** Kind */
+            kind: string;
+            /** Actions */
+            actions: string[];
         };
         /**
          * ExpiringOut
@@ -4343,6 +4398,34 @@ export interface components {
              * @default true
              */
             samples?: boolean;
+        };
+        /**
+         * TemplateDescriptionIn
+         * @description A template document to describe (M7 part H1 plan, decision 11), and the locale its texts are picked in.
+         */
+        TemplateDescriptionIn: {
+            /** Template */
+            template: {
+                [key: string]: unknown;
+            };
+            /**
+             * Locale
+             * @default en
+             */
+            locale?: string;
+        };
+        /**
+         * TemplateDescriptionOut
+         * @description A template document's name, description and parameters in the asked locale: what a UI shows before applying a
+         *     template file, as `TemplateSummaryOut` for a pack's.
+         */
+        TemplateDescriptionOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Parameters */
+            parameters: components["schemas"]["FieldDef"][];
         };
         /**
          * TemplateSummaryOut
@@ -10893,6 +10976,62 @@ export interface operations {
             };
         };
     };
+    list_event_types: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventTypeOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_events: {
         parameters: {
             query?: {
@@ -12003,6 +12142,75 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    describe_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateDescriptionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDescriptionOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

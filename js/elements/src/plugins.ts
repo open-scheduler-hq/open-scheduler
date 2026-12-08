@@ -6,3 +6,4 @@
  */
 export { csvUi } from './builtin/csv-ui';
 export { icsUi } from './builtin/ics-ui';
+export { attachmentName, csvQuery, saveDownload } from './download';

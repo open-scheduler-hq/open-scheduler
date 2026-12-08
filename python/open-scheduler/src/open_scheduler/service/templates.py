@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from ..engine.fields import Issue
 from ..errors import NotFound, ValidationFailed
-from ..schemas import TemplateAppliedOut, TemplateApplyIn, TemplateSummaryOut
+from ..schemas import (
+    TemplateAppliedOut,
+    TemplateApplyIn,
+    TemplateDescriptionIn,
+    TemplateDescriptionOut,
+    TemplateSummaryOut,
+)
 from ..templates import check_document, localized, parameter_defs
 from .context import Context
 from .template_apply import Loader
@@ -46,6 +52,19 @@ class Templates:
         if document is None:
             raise NotFound(f"There's no template {template_id!r}.")
         return copy.deepcopy(document)
+
+    def describe(self, data: TemplateDescriptionIn) -> TemplateDescriptionOut:
+        """A document's name, description and parameters in `data.locale`, after the checks `apply` makes; asks no
+        permission and touches no tenant data."""
+        issues = check_document(data.template, field_types=self._ctx.plugins.field_types)
+        if issues:
+            raise ValidationFailed(issues)
+        description = localized(data.template.get("description"), data.locale)
+        return TemplateDescriptionOut(
+            name=str(localized(data.template["name"], data.locale)),
+            description=description if isinstance(description, str) else None,
+            parameters=parameter_defs(data.template, data.locale),
+        )
 
     def apply(self, data: TemplateApplyIn) -> TemplateAppliedOut:
         """Make a workspace from a template (M4 spec §13.3), a pack's by id or a whole document, in one write: all of

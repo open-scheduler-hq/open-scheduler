@@ -13,7 +13,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Send
 
 from ...hooks import CredentialsExpiry, Hooks
-from ...schemas import EventPage, LiveOps
+from ...schemas import EVENT_ACTIONS, EventPage, EventTypeOut, LiveOps
 from ...service import LiveStream
 from ...service.stream import StreamMessage
 from ..routing import Limit, Session, hooks_of, make_router, problems
@@ -26,6 +26,14 @@ After = Annotated[
     int | None,
     Query(ge=0, description="`last_seq` of the previous call. Left out: no events, and the log's `last_seq`."),
 ]
+
+
+@events.get("/event-types", responses=problems())
+def list_event_types(s: Session) -> list[EventTypeOut]:
+    """The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and
+    plugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). For any signed-in user: the library's
+    vocabulary, the same for every tenant."""
+    return [EventTypeOut(kind=kind, actions=list(actions)) for kind, actions in EVENT_ACTIONS.items()]
 
 
 @events.get("/events", responses=problems(410))

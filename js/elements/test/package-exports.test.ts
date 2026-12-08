@@ -64,6 +64,7 @@ describe('the package’s entries', () => {
       index: 'src/index.ts',
       'calendar/index': 'src/calendar/index.ts',
       plugins: 'src/plugins.ts',
+      fields: 'src/fields.ts',
     });
     expect(manifest.peerDependenciesMeta['@bryntum/calendar-community']).toEqual({ optional: true });
   });
@@ -75,11 +76,25 @@ describe('the package’s entries', () => {
     const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
     expect(manifest.exports['./plugins']).toEqual({ types: './dist/plugins.d.ts', import: './dist/plugins.js' });
     const entry = await import('../src/plugins');
-    expect(Object.keys(entry).sort()).toEqual(['csvUi', 'icsUi']);
+    expect(Object.keys(entry).sort()).toEqual(['attachmentName', 'csvQuery', 'csvUi', 'icsUi', 'saveDownload']);
     // The same modules as the index's, so a bundle that has both has one of each plugin.
     expect(graph('src/index.ts').modules.has(resolve(root, 'src/builtin/ics-ui.ts'))).toBe(true);
     expect(modules.has(resolve(root, 'src/builtin/ics-ui.ts'))).toBe(true);
     expect(modules.has(resolve(root, 'src/builtin/csv-ui.ts'))).toBe(true);
+  });
+
+  it('the fields entry gives the booking form’s field editors without Bryntum or an element', async () => {
+    // A host's own forms (an admin screen editing a resource's custom fields, M7 part H1) use the same editors.
+    const { modules, packages } = graph('src/fields.ts');
+    expect([...packages].filter((name) => name.startsWith('@bryntum/'))).toEqual([]);
+    expect([...modules].filter((file) => /\/src\/(os-|calendar\/|index\.ts)/.test(file))).toEqual([]);
+    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+    expect(manifest.exports['./fields']).toEqual({ types: './dist/fields.d.ts', import: './dist/fields.js' });
+    const entry = await import('../src/fields');
+    expect(Object.keys(entry).sort()).toEqual(['CORE_FIELD_TYPES', 'buildField']);
+    expect(entry.CORE_FIELD_TYPES).toEqual(['text', 'number', 'boolean', 'date', 'select']);
+    // The form's own module, so a bundle with both has one of each editor.
+    expect(modules.has(resolve(root, 'src/form/fields.ts'))).toBe(true);
   });
 
   it('builds the standalone file from both entries', () => {

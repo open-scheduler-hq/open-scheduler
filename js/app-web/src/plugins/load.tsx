@@ -97,6 +97,8 @@ export interface Plugins {
   retry(): void;
   /** Their user settings panels, in the registry's order. */
   readonly panels: readonly SettingsPanelContribution[];
+  /** Their settings panels of `scope` (spec §3.2: the tenant's in the admin screens, a workspace's in its own). */
+  panelsFor(scope: SettingsPanelContribution['scope']): readonly SettingsPanelContribution[];
 }
 
 /** The plugins of `organization` (null: none), read once per organization and language; their texts are applied. */
@@ -135,9 +137,14 @@ export function usePlugins(organization: string | null): Plugins {
   }, [layers, current, setLayers]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the registry is mutable; `version` counts its changes
-  const panels = useMemo(
-    () => (server ? host.registry.list('settingsPanels', server.names).filter((panel) => panel.scope === 'user') : []),
+  const all = useMemo(
+    () => (server ? host.registry.list('settingsPanels', server.names) : []),
     [server, host, version],
+  );
+  const panels = useMemo(() => all.filter((panel) => panel.scope === 'user'), [all]);
+  const panelsFor = useCallback(
+    (scope: SettingsPanelContribution['scope']) => all.filter((panel) => panel.scope === scope),
+    [all],
   );
   return {
     registry: host.registry,
@@ -146,6 +153,7 @@ export function usePlugins(organization: string | null): Plugins {
     failed: key !== null && failed.has(key),
     retry,
     panels,
+    panelsFor,
   };
 }
 

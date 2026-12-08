@@ -6,7 +6,15 @@ from typing import Annotated, Any
 
 from fastapi import Query, Response
 
-from ...schemas import LOCALE_PATTERN, TemplateAppliedOut, TemplateApplyIn, TemplateName, TemplateSummaryOut
+from ...schemas import (
+    LOCALE_PATTERN,
+    TemplateAppliedOut,
+    TemplateApplyIn,
+    TemplateDescriptionIn,
+    TemplateDescriptionOut,
+    TemplateName,
+    TemplateSummaryOut,
+)
 from ..routing import Session, make_router, problems
 
 __all__ = ["templates"]
@@ -41,6 +49,14 @@ def get_template(s: Session, template_id: TemplateName) -> dict[str, Any]:
     """A template as its pack gives it, in the template format: its texts in every language it has, its `$ref`,
     `$param` and `$relative` substitutions as they are."""
     return s.templates.get(template_id)
+
+
+@templates.post("/templates/describe", responses=problems(415))
+def describe_template(s: Session, body: TemplateDescriptionIn) -> TemplateDescriptionOut:
+    """A template document's name, description and parameters in `locale`, for any signed-in user: what a UI shows
+    before applying a template file. The document is checked as applying checks it (422 with paths into
+    `template`); nothing is read from or written to the tenant."""
+    return s.templates.describe(body)
 
 
 @templates.post("/templates/apply", status_code=201, responses={**problems(409, 415), **_DRY_RUN})
