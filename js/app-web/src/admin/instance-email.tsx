@@ -4,7 +4,7 @@
  * write-only; "Send a test email" sends one to the admin, whatever the source. Every write goes through the
  * confirmation the server may ask for; a save or removal rereads the status (the invitations' text depends on it).
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { SmtpOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -16,6 +16,7 @@ import { Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { useFocusLater } from './list';
 import { refusalText } from './refusal';
 
 export const SECURITIES = ['starttls', 'tls', 'none'] as const;
@@ -42,6 +43,17 @@ export function smtpBody(data: FormData): {
   };
 }
 
+/** The settings when none are saved and the environment sets none. */
+const NO_SMTP: SmtpOut = {
+  source: 'none',
+  host: null,
+  port: null,
+  security: null,
+  username: null,
+  password_set: false,
+  from: null,
+};
+
 export function InstanceEmailPage() {
   const { t, translator } = useI18n();
   const { app } = useClients();
@@ -52,6 +64,8 @@ export function InstanceEmailPage() {
   const [round, setRound] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
   const smtp = saved ?? state.data;
 
   const save = async (data: FormData) => {
@@ -61,6 +75,8 @@ export function InstanceEmailPage() {
     setSaved(answer);
     setRound((before) => before + 1);
     setNote(t('app.admin.saved'));
+    // The form is drawn again: the focus goes to what says it's saved (review I3).
+    later(() => statusLine.current?.focus());
     await reload();
   };
 
@@ -69,9 +85,11 @@ export function InstanceEmailPage() {
     setRefusal(null);
     try {
       await confirm(() => unwrap(app.DELETE('/v1/instance/smtp', {})));
-      setSaved(null);
+      // Nothing is saved now: the form shows nothing of what was (review M2), before the reread confirms it.
+      setSaved(NO_SMTP);
       setRound((before) => before + 1);
       setNote(t('app.email.removed'));
+      later(() => statusLine.current?.focus());
       state.reload();
       await reload();
     } catch (error) {
@@ -94,7 +112,7 @@ export function InstanceEmailPage() {
 
   return (
     <Page title={t('app.instance.email')}>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
       {refusal && (

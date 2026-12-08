@@ -260,9 +260,9 @@ that only its admins can. Its sections:
   workspace); without email the link shows at once, to pass on yourself. It's shown once: "New link" makes another,
   and the old one stops.
 - **Groups**: each group's members and where they come from ("Set here" or a provider's name). A group's page adds
-  and removes members, gives it roles, renames and deletes it. A group a provider syncs shows its members, but only
-  its roles change here. Disabled members leave the group when you save, since only active members can be put in one:
-  the page says so before.
+  and removes members, gives it roles, renames and deletes it. A group a provider syncs shows its members and name,
+  but only its description and roles change here. Disabled members leave the group with the next change to its
+  members, since only active members can be put in one: the page says so before.
 - **Roles**: "Add missing preset roles" creates the six presets the organization doesn't have yet and brings the
   others up to date. A role's page sets its permissions: core's, then each plugin's, named by the plugin's text
   `<plugin>.permission.<rest>` (else by the permission's own name). It lists where the role is given, and deletes a

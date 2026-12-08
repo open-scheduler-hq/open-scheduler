@@ -2,15 +2,29 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 
+/**
+ * Runs `handler` after each navigation (a new location), never when first drawn: a menu opened before the page's
+ * effects ran would close again.
+ */
+export function useOnNavigation(handler: () => void): void {
+  const location = useLocation();
+  const seen = useRef(location.key);
+  const run = useRef(handler);
+  run.current = handler;
+  useEffect(() => {
+    if (seen.current === location.key) return;
+    seen.current = location.key;
+    run.current();
+  }, [location.key]);
+}
+
 export function Disclosure(props: { label: ReactNode; ariaLabel?: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const location = useLocation();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a navigation (a new location) closes the panel.
-  useEffect(() => setOpen(false), [location.key]);
+  useOnNavigation(() => setOpen(false));
 
   useEffect(() => {
     if (!open) return;
@@ -19,14 +33,20 @@ export function Disclosure(props: { label: ReactNode; ariaLabel?: string; classN
       setOpen(false);
       button.current?.focus();
     };
+    // Read in the capture phase, before the click changes anything: a button the click replaces (a question asked in
+    // place) has left the page by the time the click bubbles to the document, but was in the panel (review I1). A
+    // click in an open modal dialog (one opened from the panel) isn't elsewhere either: the panel stays, so the
+    // dialog gives the focus back into it.
     const click = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && (root.current?.contains(target) || target.closest('dialog[open]'))) return;
+      setOpen(false);
     };
     document.addEventListener('keydown', key);
-    document.addEventListener('click', click);
+    document.addEventListener('click', click, true);
     return () => {
       document.removeEventListener('keydown', key);
-      document.removeEventListener('click', click);
+      document.removeEventListener('click', click, true);
     };
   }, [open]);
 

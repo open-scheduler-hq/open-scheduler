@@ -1,8 +1,8 @@
 /**
  * The instance's admin screens in the browser (part G plan, Task 10): Alice gives Judy a reset link from the Users
- * page, which Judy uses in her own browser; Alice disables Ken, whose sign-in is then refused; she makes an
- * organization for an email owner, whose link shows once; and the Email section shows the environment's server,
- * read-only, whose test email arrives.
+ * page, which Judy uses in her own browser; Alice disables Ken, whose sign-in is then refused, and deletes him from
+ * the row's folded menu; she makes an organization for an email owner, whose link shows once; and the Email section
+ * shows the environment's server, read-only, whose test email arrives.
  */
 import type { Page } from '@playwright/test';
 import { openFromMenu, openRowActions, openSection } from './admin';
@@ -59,7 +59,7 @@ test('Alice gives Judy a reset link, which Judy uses in her own browser', async 
   await judyContext.close();
 });
 
-test('Alice disables Ken, whose sign-in is then refused', async ({ page }) => {
+test('Alice disables Ken, whose sign-in is then refused, then deletes him', async ({ page }) => {
   const ken = personFor('ken', test.info().retry);
   await invite(await signedIn(PEOPLE.alice), readSeed().organization, ken);
 
@@ -73,6 +73,13 @@ test('Alice disables Ken, whose sign-in is then refused', async ({ page }) => {
   const refused = await request.post('/api/app/v1/auth/login', { data: { email: ken.email, password: ken.password } });
   expect(refused.ok()).toBe(false);
   await request.dispose();
+
+  // Deleting him through the folded menu: its question stays in the open menu (review I1).
+  await openRowActions(row);
+  await row.getByRole('button', { name: t('app.users.delete'), exact: true }).click();
+  await row.getByRole('button', { name: t('app.users.deleteConfirm', { name: ken.name }), exact: true }).click();
+  await expect(page.getByText(t('app.users.deleted', { name: ken.name }))).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test('Alice makes an organization for an email owner, whose link shows once', async ({ page }) => {

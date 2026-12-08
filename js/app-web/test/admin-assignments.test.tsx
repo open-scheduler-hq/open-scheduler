@@ -157,12 +157,29 @@ describe('the assignments', () => {
     expect(sent(app.requests, 'POST', '/api/v1/role-assignments')).toHaveLength(0);
   });
 
+  it('start without a role, and ask for one before adding', async () => {
+    // Review M5: the first role (often Admin, for the whole organization) was given when none was chosen.
+    const app = api();
+    renderApp('/o/a/admin/assignments', app);
+    await table();
+    fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
+    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const role = within(form).getByLabelText('Role') as HTMLSelectElement;
+    expect(role.value).toBe('');
+    expect(role.selectedOptions[0]?.textContent).toBe('Choose a role');
+    fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'everyone' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+    expect(await within(form).findByText('Choose a role.')).toBeTruthy();
+    expect(sent(app.requests, 'POST', '/api/v1/role-assignments')).toHaveLength(0);
+  });
+
   it("show a refusal to give what the admin doesn't hold in the form, and add nothing", async () => {
     renderApp('/o/a/admin/assignments', api({ 'POST /api/v1/role-assignments': () => refused(403, 'forbidden') }));
     const list = await table();
     await waitFor(() => expect(rows(list)).toHaveLength(5));
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
     const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
     fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'everyone' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
     expect((await within(form).findByRole('alert')).textContent).toMatch(/only give or take away what you hold/);
@@ -181,6 +198,9 @@ describe('the assignments', () => {
     fireEvent.click(within(crew).getByRole('button', { name: 'Yes, remove it' }));
     await waitFor(() => expect(rows(screen.getByRole('table', { name: 'Assignments' }))).toHaveLength(4));
     expect(sent(app.requests, 'DELETE', '/api/v1/role-assignments/a-3')).toHaveLength(1);
+    // Review I3: the focus goes on to a row next to the one removed.
+    await waitFor(() => expect(document.activeElement?.closest('tr[data-row]')).not.toBeNull());
+    expect(screen.getByRole('table', { name: 'Assignments' }).contains(document.activeElement)).toBe(true);
   });
 
   it.each([

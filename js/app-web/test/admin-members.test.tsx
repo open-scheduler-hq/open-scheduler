@@ -233,6 +233,22 @@ describe('the invitations', () => {
     }
   });
 
+  it('start a new role row without a role, and refuse it at the row until one is chosen', async () => {
+    // Review M5: the first role (often Admin, for the whole organization) was given when none was chosen.
+    const app = api();
+    renderApp('/o/a/admin/members', app);
+    fireEvent.change(await openInvite(), { target: { value: 'judy@x.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a role' }));
+    const row = screen.getByRole('group', { name: 'Role 1' });
+    const role = within(row).getByLabelText('Role') as HTMLSelectElement;
+    expect(role.value).toBe('');
+    expect(role.selectedOptions[0]?.textContent).toBe('Choose a role');
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+    await waitFor(() => expect(role.getAttribute('aria-invalid')).toBe('true'));
+    expect(within(row).getByText('Choose a role.')).toBeTruthy();
+    expect(sent(app.requests, 'POST', '/api/app/v1/organization/invitations')).toHaveLength(0);
+  });
+
   it('invite with groups set here and roles in a workspace and in the whole organization, emailed', async () => {
     const app = api({
       'POST /api/app/v1/organization/invitations': (request) =>
@@ -289,8 +305,22 @@ describe('the invitations', () => {
   });
 
   it.each([
-    ['invitation.pending', 409],
-    ['member.exists', 409],
+    ['invitation.pending', /has an invitation already/],
+    ['member.exists', /a member of the organization already/],
+  ])('show a refused address (%s) at the email field', async (code, text) => {
+    // The final review overturned Task 3's ruling: a refusal about the address belongs at its field.
+    renderApp('/o/a/admin/members', api({ 'POST /api/app/v1/organization/invitations': () => refused(409, code) }));
+    const email = await openInvite();
+    fireEvent.change(email, { target: { value: 'bob@x.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+    await waitFor(() => expect(email.getAttribute('aria-invalid')).toBe('true'));
+    expect(
+      document.getElementById(email.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '')?.textContent,
+    ).toMatch(text);
+    expect((email as HTMLInputElement).value).toBe('bob@x.example');
+  });
+
+  it.each([
     ['invitation.limit', 429],
     ['forbidden', 403],
   ])('show a refused invitation (%s) and keep what was typed', async (code, status) => {
@@ -362,5 +392,8 @@ describe('the invitations', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Yes, withdraw it' }));
     await waitFor(() => expect(screen.queryByText('hank@x.example')).toBeNull());
     expect(seen.map((request) => request.params.invitation_id)).toEqual(['i-hank']);
+    // Review I3: the focus goes on to a row next to the one withdrawn.
+    await waitFor(() => expect(document.activeElement?.closest('tr[data-row]')).not.toBeNull());
+    expect((await invitationsTable()).contains(document.activeElement)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
  * An admin list (part G plan, decision 3): a table that turns into cards when the list itself is narrow (a container
  * query, as the admin layout's navigation takes room beside it); each cell carries its column's label for the cards.
  */
-import { Children, isValidElement, type ReactNode } from 'react';
+import { Children, isValidElement, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { Disclosure } from '../shell/disclosure';
 
@@ -91,4 +91,23 @@ export function focusAfterRow(from: Element | null, fallback: HTMLElement | null
   const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
   const target = next?.querySelector<HTMLElement>('button, a[href]') ?? fallback;
   return () => target?.focus();
+}
+
+/** The row `key` of the admin list inside `scope`, for focusAfterRow. */
+export function rowIn(scope: ParentNode | null | undefined, key: string): Element | null {
+  return scope?.querySelector(`tr[data-row="${key}"]`) ?? null;
+}
+
+/**
+ * Moves the focus once the page has drawn what an action changed (decision 13; review I3): `later(focus)` after the
+ * action, with `focus` from `focusAfterRow` or a status line's.
+ */
+export function useFocusLater(): (focus: () => void) => void {
+  const [next, setNext] = useState<{ focus(): void } | null>(null);
+  useEffect(() => {
+    if (!next) return;
+    setNext(null);
+    next.focus();
+  }, [next]);
+  return useCallback((focus: () => void) => setNext({ focus }), []);
 }

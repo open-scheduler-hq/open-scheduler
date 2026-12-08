@@ -93,7 +93,7 @@ describe("a group's page", () => {
     const list = await membersList();
     expect(names(list)).toEqual(['Bob', 'Carol']);
     expect(within(within(list).getAllByRole('listitem')[1] as HTMLElement).getByText('Disabled')).toBeTruthy();
-    expect(screen.getByText('Disabled members leave the group when you save.')).toBeTruthy();
+    expect(screen.getByText('Disabled members leave the group with the next change to its members.')).toBeTruthy();
   });
 
   it('adds a member through the picker, sending the active members and the new one', async () => {
@@ -133,6 +133,47 @@ describe("a group's page", () => {
     expect(sent(app.requests, 'PUT', '/api/app/v1/organization/groups/g-crew/members').map((r) => r.body)).toEqual([
       { user_ids: [] },
     ]);
+    // Review I3: the page says so, and the focus goes on to the next member, else to the picker.
+    expect(screen.getByText('Bob was removed from the group.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Add a member' }));
+  });
+
+  it('moves the focus to the next member after removing one', async () => {
+    const two = { ...CREW, member_ids: ['u-bob', 'u-dave'] };
+    renderApp(
+      '/o/a/admin/groups/g-crew',
+      api(
+        {
+          'PUT /api/app/v1/organization/groups/{group_id}/members': (request) =>
+            json({ ...two, member_ids: (request.body as { user_ids: string[] }).user_ids }),
+        },
+        [two, ...GROUPS.slice(1)],
+      ),
+    );
+    const list = await membersList();
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove Bob' }));
+    await waitFor(() => expect(names(screen.getByRole('list', { name: 'Members of the group' }))).toEqual(['Dave']));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Dave' }));
+  });
+
+  it('names a member added who joined after the page was read', async () => {
+    // Review M6: someone the names didn't know yet read "Former member" right after being added.
+    const erin = { id: 'u-erin', display_name: 'Erin' };
+    renderApp(
+      '/o/a/admin/groups/g-crew',
+      api({
+        'GET /api/app/v1/organization/people': () => json({ items: [erin], next_cursor: null }),
+        'PUT /api/app/v1/organization/groups/{group_id}/members': (request) =>
+          json({ ...CREW, member_ids: (request.body as { user_ids: string[] }).user_ids }),
+      }),
+    );
+    await membersList();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Add a member' }), { target: { value: 'er' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Erin' }));
+    await waitFor(() =>
+      expect(names(screen.getByRole('list', { name: 'Members of the group' }))).toEqual(['Bob', 'Erin']),
+    );
+    expect(screen.getByText('Erin was added to the group.')).toBeTruthy();
   });
 
   it.each([
@@ -161,17 +202,31 @@ describe("a group's page", () => {
     expect(sent(app.requests, 'PATCH', '/api/app/v1/organization/groups/g-crew').map((r) => r.body)).toEqual([
       { name: 'Ground crew' },
     ]);
+    // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
   });
 
-  it('shows a synced group without renaming, adding or removing', async () => {
-    renderApp('/o/a/admin/groups/g-corp', api());
+  it('shows a synced group without renaming, adding or removing, but its description can change', async () => {
+    // Decision 8 (review M6): only a synced group's name and members are its provider's.
+    const app = api({
+      'PATCH /api/app/v1/organization/groups/{group_id}': (request) =>
+        json({ ...(GROUPS[1] as GroupOut), ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/groups/g-corp', app);
     await screen.findByRole('heading', { name: 'Corp', level: 1 });
     const list = await membersList();
     expect(names(list)).toEqual(['Bob']);
     expect(screen.getByText(/Test ID sets this group's members/)).toBeTruthy();
-    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).readOnly).toBe(true);
     expect(screen.queryByRole('combobox', { name: 'Add a member' })).toBeNull();
     expect(within(list).queryByRole('button')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'From the directory' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(sent(app.requests, 'PATCH', '/api/app/v1/organization/groups/g-corp').map((r) => r.body)).toEqual([
+        { description: 'From the directory' },
+      ]),
+    );
   });
 
   it('lists the roles given to the group and gives one', async () => {

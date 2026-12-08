@@ -1,11 +1,12 @@
 /**
  * An invitation's roles (part G plan, decision 10): rows of a role and where it applies (the whole organization or a
  * workspace), added and removed; one field of the form (`roles`), each select its own (`roles.<n>.role_id`), so a
- * refusal of one shows at it.
+ * refusal of one shows at it. A new row has no role until one is chosen (review M5): `unchosenRoles` refuses it.
  */
 import { useI18n } from '../i18n/provider';
 import { FieldGroup, SelectField } from '../ui/field';
 import type { AdminNames } from './names';
+import { formProblem } from './refusal';
 
 export interface RoleGrant {
   role_id: string;
@@ -17,8 +18,12 @@ export interface RoleRow extends RoleGrant {
   key: number;
 }
 
-/** The grants of `rows`, as the API takes them. */
+/** The grants of `rows`, as the API takes them; refused at each row with no role chosen. */
 export function grantsOf(rows: readonly RoleRow[]): RoleGrant[] {
+  const unchosen = rows.flatMap((row, index) =>
+    row.role_id ? [] : [{ path: ['roles', String(index), 'role_id'], code: 'app.roles.chooseRole' }],
+  );
+  if (unchosen.length > 0) throw formProblem(unchosen);
   return rows.map((row) => ({ role_id: row.role_id, workspace_id: row.workspace_id }));
 }
 
@@ -29,7 +34,6 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
   const { names, value } = props;
   const change = (index: number, grant: Partial<RoleGrant>) =>
     props.onChange(value.map((item, at) => (at === index ? { ...item, ...grant } : item)));
-  const first = names.roles[0];
   return (
     <FieldGroup name="roles" legend={t('app.invitations.roles')} hint={t('app.invitations.rolesHint')}>
       {value.map((grant, index) => (
@@ -40,7 +44,10 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
             label={t('app.invitations.role')}
             value={grant.role_id}
             onChange={(event) => change(index, { role_id: event.currentTarget.value })}
-            options={names.roles.map((role) => ({ value: role.id, label: role.name }))}
+            options={[
+              { value: '', label: t('app.roles.choose') },
+              ...names.roles.map((role) => ({ value: role.id, label: role.name })),
+            ]}
           />
           <SelectField
             name={`roles.${index}.workspace_id`}
@@ -61,13 +68,13 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
           </button>
         </fieldset>
       ))}
-      {first && (
+      {names.roles.length > 0 && (
         <button
           type="button"
           className="button"
           onClick={() => {
             nextKey += 1;
-            props.onChange([...value, { key: nextKey, role_id: first.id, workspace_id: null }]);
+            props.onChange([...value, { key: nextKey, role_id: '', workspace_id: null }]);
           }}
         >
           {t('app.invitations.addRole')}

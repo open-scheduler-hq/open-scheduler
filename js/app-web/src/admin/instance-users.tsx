@@ -6,7 +6,7 @@
  * organization's last admin names the organization.
  */
 import type { Problem } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InstanceUserOut } from '../api/types';
 import { usePaged } from '../api/use-paged';
@@ -18,7 +18,7 @@ import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { ShownOnce } from '../ui/shown-once';
 import { timeAgo } from '../ui/when';
-import { AdminList, RowActions } from './list';
+import { AdminList, focusAfterRow, RowActions, rowIn, useFocusLater } from './list';
 import { refusalText } from './refusal';
 import { SearchBox } from './search';
 
@@ -44,6 +44,8 @@ export function InstanceUsersPage() {
     (user) => user.id,
   );
   const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
   const [made, setMade] = useState<{ email: string; link: string } | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
 
@@ -98,18 +100,21 @@ export function InstanceUsersPage() {
       setNote(t('app.users.secondFactorRemoved', { name: nameOf(user) }));
     });
 
-  const remove = (user: InstanceUserOut) =>
-    act(user, async () => {
+  const remove = (user: InstanceUserOut) => {
+    const moveOn = focusAfterRow(rowIn(statusLine.current?.closest('main'), user.id), statusLine.current);
+    return act(user, async () => {
       await confirm(() =>
         unwrap(app.DELETE('/v1/instance/users/{user_id}', { params: { path: { user_id: user.id } } })),
       );
       paged.remove(user.id);
       setNote(t('app.users.deleted', { name: nameOf(user) }));
+      later(moveOn);
     });
+  };
 
   return (
     <Page title={t('app.instance.users')}>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
       {made && (

@@ -4,7 +4,7 @@
  * without a CSP violation or a page error (the fixture).
  */
 import type { Page } from '@playwright/test';
-import { openFromMenu, openSection } from './admin';
+import { openFromMenu, openRowActions, openSection } from './admin';
 import { PEOPLE, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
@@ -128,6 +128,18 @@ for (const viewport of [
       await stillFits(page, 'the new organization form', width);
       await openSection(page, INSTANCE, 'app.instance.users', t);
       await fits(page, t('app.instance.users'), width);
+
+      // A link shown once comes into view with the focus, wherever its row is (review I2).
+      const bobRow = page
+        .getByRole('table', { name: t('app.instance.users') })
+        .getByRole('row')
+        .filter({ hasText: PEOPLE.bob.email });
+      await openRowActions(bobRow);
+      await bobRow.getByRole('button', { name: t('app.users.resetLinkButton'), exact: true }).click();
+      const link = page.getByLabel(t('app.users.resetLink', { email: PEOPLE.bob.email }), { exact: true });
+      await expect(link).toBeFocused();
+      await expect(link).toBeInViewport();
+      await stillFits(page, 'the reset link', width);
     });
   });
 }

@@ -3,7 +3,7 @@
  * whole (the filter by `workspace_id` would need `workspace.admin` there) and filtered on the page by scope; "Add an
  * assignment" gives a role; removing asks first, and a refusal shows in its row.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -12,7 +12,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { AssignmentForm } from './assignment-form';
-import { AdminList } from './list';
+import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, scopeName } from './names';
 import { refusalText, useRereadOnForbidden } from './refusal';
 
@@ -53,6 +53,9 @@ export function AssignmentsPage() {
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const listArea = useRef<HTMLDivElement>(null);
+  const later = useFocusLater();
 
   const server = list.data?.items ?? [];
   const items = [...server, ...added.filter((item) => !server.some((other) => other.id === item.id))].filter(
@@ -69,6 +72,7 @@ export function AssignmentsPage() {
   const remove = async (assignment: RoleAssignmentOut) => {
     setRefusal(null);
     setNote(null);
+    const moveOn = focusAfterRow(rowIn(listArea.current, assignment.id), statusLine.current);
     try {
       await unwrap(
         library.DELETE('/v1/role-assignments/{role_assignment_id}', {
@@ -77,6 +81,7 @@ export function AssignmentsPage() {
       );
       setRemoved((before) => new Set([...before, assignment.id]));
       setNote(t('app.assignments.removed'));
+      later(moveOn);
     } catch (error) {
       const found = problemOf(error);
       if (found.handled) return;
@@ -90,7 +95,7 @@ export function AssignmentsPage() {
 
   return (
     <Page title={t('app.admin.assignments')}>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
       <Loaded
@@ -147,43 +152,45 @@ export function AssignmentsPage() {
               </section>
             )}
             {(list.data?.cut || known.cut) && <p className="notice">{t('app.admin.namesCut')}</p>}
-            <AdminList<RoleAssignmentOut>
-              caption={t('app.admin.assignments')}
-              empty={filter ? t('app.assignments.noneHere') : t('app.assignments.none')}
-              rows={items.filter((item) => inScope(item, filter))}
-              rowKey={(item) => item.id}
-              columns={[
-                {
-                  key: 'role',
-                  label: t('app.assignments.role'),
-                  cell: (item) => known.role(item.role_id)?.name ?? item.role?.name ?? t('app.names.formerRole'),
-                },
-                {
-                  key: 'who',
-                  label: t('app.assignments.who'),
-                  cell: (item) => principalName(t, known, item.principal),
-                },
-                {
-                  key: 'where',
-                  label: t('app.assignments.where'),
-                  cell: (item) => scopeName(t, known, item.workspace_id),
-                },
-              ]}
-              actions={(item) => (
-                <>
-                  <ConfirmButton
-                    label={t('app.assignments.remove')}
-                    confirm={t('app.assignments.removeConfirm')}
-                    onConfirm={() => void remove(item)}
-                  />
-                  {refusal?.id === item.id && (
-                    <p className="field-error" role="alert">
-                      {refusal.text}
-                    </p>
-                  )}
-                </>
-              )}
-            />
+            <div ref={listArea}>
+              <AdminList<RoleAssignmentOut>
+                caption={t('app.admin.assignments')}
+                empty={filter ? t('app.assignments.noneHere') : t('app.assignments.none')}
+                rows={items.filter((item) => inScope(item, filter))}
+                rowKey={(item) => item.id}
+                columns={[
+                  {
+                    key: 'role',
+                    label: t('app.assignments.role'),
+                    cell: (item) => known.role(item.role_id)?.name ?? item.role?.name ?? t('app.names.formerRole'),
+                  },
+                  {
+                    key: 'who',
+                    label: t('app.assignments.who'),
+                    cell: (item) => principalName(t, known, item.principal),
+                  },
+                  {
+                    key: 'where',
+                    label: t('app.assignments.where'),
+                    cell: (item) => scopeName(t, known, item.workspace_id),
+                  },
+                ]}
+                actions={(item) => (
+                  <>
+                    <ConfirmButton
+                      label={t('app.assignments.remove')}
+                      confirm={t('app.assignments.removeConfirm')}
+                      onConfirm={() => void remove(item)}
+                    />
+                    {refusal?.id === item.id && (
+                      <p className="field-error" role="alert">
+                        {refusal.text}
+                      </p>
+                    )}
+                  </>
+                )}
+              />
+            </div>
           </>
         )}
       </Loaded>

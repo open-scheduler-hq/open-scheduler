@@ -180,6 +180,20 @@ describe("the instance's sign-in providers", () => {
     ]);
   });
 
+  it("keep one provider's form to that provider: the others can't be edited or deleted while it's open", async () => {
+    renderApp('/admin/sign-in', api());
+    const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('heading', { name: 'Edit the provider Test ID', level: 2 })).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText('Client secret'), { target: { value: 'typed for Test ID' } });
+    const other = await card('Old SSO');
+    expect((within(other).getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(other).getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    const next = await openForm(within(await card('Old SSO')).getByRole('button', { name: 'Edit' }));
+    expect((within(next).getByLabelText('Name') as HTMLInputElement).value).toBe('Old SSO');
+    expect((within(next).getByLabelText('Client secret') as HTMLInputElement).value).toBe('');
+  });
+
   it('send a typed secret, and leave the field empty after the save', async () => {
     const app = api({
       'PATCH /api/app/v1/instance/oidc-providers/{provider_id}': (request) =>
@@ -278,5 +292,7 @@ describe("the instance's sign-in providers", () => {
     fireEvent.click(within(test).getByRole('button', { name: 'Yes, delete Test ID' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Test ID', level: 2 })).toBeNull());
     expect(sent(app.requests, 'DELETE', '/api/app/v1/instance/oidc-providers/p-test')).toHaveLength(1);
+    // Review I3: the focus goes to what says it's deleted.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Test ID was deleted.'));
   });
 });

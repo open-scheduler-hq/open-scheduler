@@ -103,10 +103,14 @@ export async function confirmPassword() {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
 }
 
-/** Cancels the confirmation dialog. */
+/**
+ * Cancels the confirmation dialog, once it has read what to ask (the password field): the Cancel shown while it reads
+ * is replaced, and a click on the one it replaced does nothing.
+ */
 export async function cancelConfirmation() {
   const dialog = await screen.findByRole('dialog', { name: 'Confirm it’s you' });
-  fireEvent.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
+  await within(dialog).findByLabelText('Password');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 }
 
 /** The requests sent as `method` to `path` (a path, not a template). */

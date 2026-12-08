@@ -3,7 +3,7 @@
  * once; the old one stops, an ended one is renewed) and "Withdraw"; "Invite someone" makes one with groups set here
  * and roles, emailed when the instance has email, else with its link made at once and shown once.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InvitationAdminOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -16,10 +16,13 @@ import { Loaded } from '../ui/loaded';
 import { ShownOnce } from '../ui/shown-once';
 import { Checkboxes, checked } from './checkboxes';
 import { groupProvider, groupSourceText, MANUAL } from './groups-text';
-import { AdminList, RowActions } from './list';
+import { AdminList, focusAfterRow, RowActions, rowIn, useFocusLater } from './list';
 import { type AdminNames, memberName, scopeName } from './names';
 import { adminNotes, refusalText } from './refusal';
 import { grantsOf, type RoleRow, RoleRows } from './role-rows';
+
+/** Refusals about the address, shown at its field (the final review overturned Task 3's ruling). */
+const ADDRESS_FIELDS = { 'invitation.pending': 'email', 'member.exists': 'email' };
 
 export function Invitations(props: { names: AdminNames }) {
   const { t, translator, tag, zone } = useI18n();
@@ -34,6 +37,9 @@ export function Invitations(props: { names: AdminNames }) {
   const [made, setMade] = useState<{ email: string; link: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string | null; text: string } | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
   const dates = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium' });
 
   const server = state.data?.items ?? [];
@@ -86,6 +92,7 @@ export function Invitations(props: { names: AdminNames }) {
 
   const withdraw = async (invitation: InvitationAdminOut) => {
     setRefusal(null);
+    const moveOn = focusAfterRow(rowIn(section.current, invitation.id), statusLine.current);
     try {
       await unwrap(
         app.DELETE('/v1/organization/invitations/{invitation_id}', {
@@ -95,6 +102,7 @@ export function Invitations(props: { names: AdminNames }) {
       setWithdrawn((before) => new Set([...before, invitation.id]));
       if (made?.email === invitation.email) setMade(null);
       setNote(t('app.invitations.withdrawn', { email: invitation.email }));
+      later(moveOn);
     } catch (error) {
       const found = problemOf(error);
       if (!found.handled) setRefusal({ id: invitation.id, text: refusalText(translator, found.problem) });
@@ -109,9 +117,9 @@ export function Invitations(props: { names: AdminNames }) {
   };
 
   return (
-    <section className="admin-section" aria-labelledby="invitations-heading">
+    <section className="admin-section" aria-labelledby="invitations-heading" ref={section}>
       <h2 id="invitations-heading">{t('app.invitations.title')}</h2>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
       {refusal?.id === null && (
@@ -131,6 +139,7 @@ export function Invitations(props: { names: AdminNames }) {
           onSubmit={invite}
           submit={t('app.invitations.invite')}
           notes={adminNotes(t)}
+          codeFields={ADDRESS_FIELDS}
           actions={
             <button
               type="button"

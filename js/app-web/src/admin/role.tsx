@@ -3,7 +3,7 @@
  * only what changed (a permission of a plugin removed since stays as it is); where it's assigned, to whom; deleting
  * it once it isn't assigned any more.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -15,7 +15,7 @@ import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
-import { AdminList } from './list';
+import { AdminList, useFocusLater } from './list';
 import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, scopeName } from './names';
 import { PermissionBoxes } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
@@ -55,6 +55,8 @@ export function RolePage() {
   const permissions = useRolePermissions();
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
 
   if (role.problem?.status === 404) {
     return (
@@ -78,6 +80,8 @@ export function RolePage() {
     setNote(null);
     await unwrap(library.PATCH('/v1/roles/{role_id}', { params: { path: { role_id: id } }, body: changes }));
     setNote(t('app.admin.saved'));
+    // The form is drawn again from the reread role: the focus goes to what says it's saved (review I3).
+    later(() => statusLine.current?.focus());
     role.reload();
   };
 
@@ -107,7 +111,7 @@ export function RolePage() {
       >
         {role.data && (
           <>
-            <p className="list-note" role="status">
+            <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
               {note}
             </p>
             <Form

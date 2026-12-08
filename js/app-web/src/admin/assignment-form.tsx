@@ -34,6 +34,15 @@ export function AssignmentForm(props: {
   const [person, setPerson] = useState<PersonOut | null>(null);
 
   const assign = async (data: FormData) => {
+    const role = String(data.get('role_id') ?? '');
+    // No role is given unchosen (review M5); a member to pick is asked for at the same time.
+    const missing = [
+      ...(role ? [] : [{ path: ['role_id'], code: 'app.roles.chooseRole' }]),
+      ...(!props.principal && kind === 'user' && !person
+        ? [{ path: ['person'], code: 'app.assignments.pickMember' }]
+        : []),
+    ];
+    if (missing.length > 0) throw formProblem(missing);
     let principal: { kind: Kind; id?: string };
     if (props.principal) {
       principal = props.principal.id ? { kind: props.principal.kind, id: props.principal.id } : { kind: 'everyone' };
@@ -49,7 +58,7 @@ export function AssignmentForm(props: {
     props.onAssigned(
       await unwrap(
         library.POST('/v1/role-assignments', {
-          body: { role_id: String(data.get('role_id') ?? ''), principal, workspace_id: workspace },
+          body: { role_id: role, principal, workspace_id: workspace },
         }),
       ),
     );
@@ -71,7 +80,10 @@ export function AssignmentForm(props: {
       <SelectField
         name="role_id"
         label={t('app.assignments.role')}
-        options={names.roles.map((role) => ({ value: role.id, label: role.name }))}
+        options={[
+          { value: '', label: t('app.roles.choose') },
+          ...names.roles.map((item) => ({ value: item.id, label: item.name })),
+        ]}
       />
       {!props.principal && (
         <>

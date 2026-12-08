@@ -166,6 +166,8 @@ describe("a role's page", () => {
     expect(sent(app.requests, 'PATCH', '/api/v1/roles/r-lab').map((request) => request.body)).toEqual([
       { permissions: ['workspace.view', 'booking.book_any', 'booking.approve'] },
     ]);
+    // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
   });
 
   it("shows the last admin's refusal when tenant.admin leaves the only role giving it", async () => {

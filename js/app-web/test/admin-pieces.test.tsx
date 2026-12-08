@@ -108,6 +108,30 @@ describe('RowActions', () => {
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Three' })).toBeTruthy();
   });
+
+  it('stays open when what was clicked in it is replaced during the click, as a question replaces its button', async () => {
+    // A browser commits React's change before the click reaches the document, so the clicked button is gone from
+    // the page by then (review I1); a listener on the button stands in for that commit here.
+    renderTree(
+      '/',
+      api(),
+      <RowActions name="Bob">
+        <button type="button">One</button>
+        <button type="button">Two</button>
+        <span data-testid="slot" />
+      </RowActions>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Bob' }));
+    const slot = screen.getByTestId('slot');
+    const replaced = document.createElement('button');
+    replaced.textContent = 'Delete';
+    replaced.addEventListener('click', () => replaced.replaceWith(document.createElement('span')));
+    slot.append(replaced);
+    fireEvent.click(replaced);
+    expect(screen.getByRole('button', { name: 'Actions for Bob' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(document.body);
+    expect(screen.getByRole('button', { name: 'Actions for Bob' }).getAttribute('aria-expanded')).toBe('false');
+  });
 });
 
 describe('Checkboxes', () => {
@@ -286,6 +310,19 @@ describe('PersonPicker', () => {
   });
 });
 
+/** A button that makes a link shown once, a new one at each click. */
+function MadeLink() {
+  const [value, setValue] = useState<string | null>(null);
+  return (
+    <>
+      <button type="button" onClick={() => setValue(`https://x.example/r#code=${value ? '2' : '1'}`)}>
+        Make a link
+      </button>
+      {value && <ShownOnce label="Reset link" value={value} note="Shown once." />}
+    </>
+  );
+}
+
 describe('ShownOnce', () => {
   it('copies its value', async () => {
     const writeText = vi.fn(async () => undefined);
@@ -296,6 +333,25 @@ describe('ShownOnce', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     await screen.findByText('Copied.');
     expect(writeText).toHaveBeenCalledWith('https://x.example/i#c=1');
+  });
+
+  it('takes the focus when it appears and with each new value, whose "Copied." is gone', async () => {
+    // Review I2: a link shown at the top of a long page, or a phone's, was out of view and unannounced; M1: "Copied."
+    // stayed beside a new, uncopied value.
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => undefined }, configurable: true });
+    renderTree('/', api(), <MadeLink />);
+    const make = await screen.findByRole('button', { name: 'Make a link' });
+    make.focus();
+    fireEvent.click(make);
+    const field = (await screen.findByLabelText('Reset link')) as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await screen.findByText('Copied.');
+    make.focus();
+    fireEvent.click(make);
+    await waitFor(() => expect((screen.getByLabelText('Reset link') as HTMLInputElement).value).toMatch(/code=2$/));
+    expect(document.activeElement).toBe(screen.getByLabelText('Reset link'));
+    expect(screen.queryByText('Copied.')).toBeNull();
   });
 
   it('selects the text and says so when the clipboard refuses', async () => {

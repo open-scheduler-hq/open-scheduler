@@ -2,9 +2,10 @@
  * The instance's sign-in providers (`/admin/sign-in`; part G plan, decision 12): each with its redirect URI to give
  * the provider, where it comes from and whether it's on; the environment's are read-only, and a saved one the
  * environment replaces says so. "Add a provider", "Edit" and "Delete" (after asking) go through the confirmation the
- * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show.
+ * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show. While a
+ * provider's form is open, the other providers can't be edited or deleted.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { InstanceOrganizationOut, OidcProviderOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -15,6 +16,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { CopyField } from '../ui/shown-once';
+import { useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { ProviderForm } from './provider-form';
 import { refusalText } from './refusal';
@@ -40,6 +42,8 @@ export function InstanceProvidersPage() {
   const [editing, setEditing] = useState<OidcProviderOut | 'new' | null>(null);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const later = useFocusLater();
   const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
   const known = organizations.data?.items ?? [];
   const items = (providers.data?.items ?? []).filter((provider) => !removed.has(provider.id));
@@ -55,6 +59,7 @@ export function InstanceProvidersPage() {
       );
       setRemoved((before) => new Set([...before, provider.id]));
       setNote(t('app.providers.deleted', { name: provider.name }));
+      later(() => statusLine.current?.focus());
       await reload();
     } catch (error) {
       const found = problemOf(error);
@@ -64,7 +69,7 @@ export function InstanceProvidersPage() {
 
   return (
     <Page title={t('app.instance.signIn')}>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
       <Loaded
@@ -76,8 +81,13 @@ export function InstanceProvidersPage() {
         }}
       >
         {editing ? (
-          <section className="admin-section">
+          <section className="admin-section" aria-labelledby="provider-form-title">
+            <h2 id="provider-form-title">
+              {editing === 'new' ? t('app.providers.newForm') : t('app.providers.editForm', { name: editing.name })}
+            </h2>
             <ProviderForm
+              // One form per provider: its fields' values are the provider's, never another's (review C1).
+              key={editing === 'new' ? 'new' : editing.id}
               provider={editing === 'new' ? undefined : editing}
               organizations={known}
               onCancel={() => setEditing(null)}
@@ -138,6 +148,7 @@ export function InstanceProvidersPage() {
                   <button
                     type="button"
                     className="button"
+                    disabled={editing !== null}
                     onClick={() => {
                       setNote(null);
                       setEditing(provider);
@@ -147,6 +158,7 @@ export function InstanceProvidersPage() {
                   </button>
                   <ConfirmButton
                     label={t('app.providers.delete')}
+                    disabled={editing !== null}
                     confirm={t('app.providers.deleteConfirm', { name: provider.name })}
                     onConfirm={() => void remove(provider)}
                   />

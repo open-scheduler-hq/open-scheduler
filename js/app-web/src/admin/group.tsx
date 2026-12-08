@@ -1,10 +1,11 @@
 /**
  * A group (`/o/<id>/admin/groups/<group>`; part G plan, decision 8): its name and description, its members (added
  * through the picker and removed, each change saved at once as the whole list of active members: a disabled member
- * leaves the group then, which the page says), the roles given to it, and deleting it. A group a provider syncs is
- * read-only here but for its roles. A group that's gone says so.
+ * leaves the group then, which the page says), the roles given to it, and deleting it. A group a provider syncs keeps
+ * its name and members as the provider sets them; its description and roles change here. A group that's gone says so.
+ * After a change the focus goes on: to the next member, the picker, or the line saying it's saved (review I3).
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { GroupOut } from '../api/types';
@@ -20,7 +21,7 @@ import { Page } from '../ui/page';
 import { AssignmentForm } from './assignment-form';
 import { GROUP_FIELDS } from './groups';
 import { groupProvider } from './groups-text';
-import { AdminList } from './list';
+import { AdminList, useFocusLater } from './list';
 import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, scopeName } from './names';
 import { PersonPicker } from './person-picker';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
@@ -81,6 +82,16 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
   const [note, setNote] = useState<string | null>(null);
   const [membersRefusal, setMembersRefusal] = useState<string | null>(null);
   const [deleteRefusal, setDeleteRefusal] = useState<string | null>(null);
+  // Those added here whom the page's names don't know yet (they joined after it read them; review M6).
+  const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const membersSection = useRef<HTMLElement>(null);
+  const later = useFocusLater();
+
+  const nameOf = (id: string) => {
+    const known = names.member(id);
+    return known ? memberName(known) : (picked.get(id) ?? t('app.names.formerMember'));
+  };
 
   /** A refusal's text, or null when it was the group being gone (the page says so) or the connection's to show. */
   const refusalOf = (error: unknown): string | null => {
@@ -110,6 +121,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
         ),
       );
       setNote(t('app.admin.saved'));
+      later(() => statusLine.current?.focus());
     } catch (error) {
       if (problemOf(error).problem.status === 404) {
         props.onGone();
@@ -119,17 +131,40 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
     }
   };
 
-  const setMembers = async (change: { add?: string; drop?: string }) => {
+  /**
+   * Where the focus goes when `member` leaves the list: the button of the next member still listed (disabled ones
+   * leave with the same change), else of the one before, else the picker. Found once the list is drawn again.
+   */
+  const focusAfter = (member: string): (() => void) => {
+    const order = group.member_ids;
+    const at = order.indexOf(member);
+    const candidates = [...order.slice(at + 1), ...order.slice(0, at).reverse()];
+    return () => {
+      const section = membersSection.current;
+      const button = candidates
+        .map((id) => section?.querySelector<HTMLElement>(`li[data-member="${id}"] button`))
+        .find((found) => found);
+      (button ?? section?.querySelector<HTMLElement>('input[role="combobox"]'))?.focus();
+    };
+  };
+
+  const setMembers = async (change: { add?: { id: string; name: string }; drop?: string }) => {
     setMembersRefusal(null);
     setNote(null);
+    const name = change.add ? change.add.name : change.drop ? nameOf(change.drop) : '';
+    const moveOn = change.drop ? focusAfter(change.drop) : null;
     try {
       const answer = await unwrap(
         app.PUT('/v1/organization/groups/{group_id}/members', {
           params: { path: { group_id: group.id } },
-          body: { user_ids: activeMembers(names, group.member_ids, change) },
+          body: { user_ids: activeMembers(names, group.member_ids, { add: change.add?.id, drop: change.drop }) },
         }),
       );
+      const added = change.add;
+      if (added) setPicked((before) => new Map(before).set(added.id, added.name));
       props.onSaved(answer);
+      setNote(t(change.add ? 'app.groups.memberAdded' : 'app.groups.memberRemoved', { name }));
+      if (moveOn) later(moveOn);
     } catch (error) {
       const text = refusalOf(error);
       if (text) setMembersRefusal(text);
@@ -152,29 +187,33 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
 
   return (
     <>
-      <p className="list-note" role="status">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
         {note}
       </p>
-      {synced ? (
-        <p className="notice">{t('app.groups.syncedNote', { provider: provider ?? group.source })}</p>
-      ) : (
-        <Form
-          key={`${group.name}\n${group.description}`}
-          onSubmit={rename}
-          submit={t('app.save')}
-          codeFields={GROUP_FIELDS}
-          notes={adminNotes(t)}
-        >
-          <Field name="name" label={t('app.groups.name')} required autoComplete="off" defaultValue={group.name} />
-          <TextAreaField
-            name="description"
-            label={t('app.groups.description')}
-            rows={2}
-            defaultValue={group.description}
-          />
-        </Form>
-      )}
-      <section className="admin-section" aria-labelledby="group-members-heading">
+      {synced && <p className="notice">{t('app.groups.syncedNote', { provider: provider ?? group.source })}</p>}
+      <Form
+        key={`${group.name}\n${group.description}`}
+        onSubmit={rename}
+        submit={t('app.save')}
+        codeFields={GROUP_FIELDS}
+        notes={adminNotes(t)}
+      >
+        <Field
+          name="name"
+          label={t('app.groups.name')}
+          required
+          autoComplete="off"
+          readOnly={synced}
+          defaultValue={group.name}
+        />
+        <TextAreaField
+          name="description"
+          label={t('app.groups.description')}
+          rows={2}
+          defaultValue={group.description}
+        />
+      </Form>
+      <section className="admin-section" aria-labelledby="group-members-heading" ref={membersSection}>
         <h2 id="group-members-heading">{t('app.groups.members')}</h2>
         {!synced && disabled && <p className="field-hint">{t('app.groups.disabledNote')}</p>}
         {membersRefusal && (
@@ -186,9 +225,9 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
         <ul className="plain-list group-members" aria-label={t('app.groups.membersOf')}>
           {group.member_ids.map((member) => {
             const known = names.member(member);
-            const name = known ? memberName(known) : t('app.names.formerMember');
+            const name = nameOf(member);
             return (
-              <li key={member}>
+              <li key={member} data-member={member}>
                 <strong>{name}</strong>
                 {known?.disabled && <span className="tag">{t('app.members.disabled')}</span>}
                 {!synced && (
@@ -208,7 +247,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
           <PersonPicker
             label={t('app.groups.addMember')}
             exclude={new Set(group.member_ids)}
-            onPick={(person) => void setMembers({ add: person.id })}
+            onPick={(person) => void setMembers({ add: { id: person.id, name: person.display_name } })}
           />
         )}
       </section>

@@ -43,9 +43,13 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
   const error = choice.person ? undefined : errors['owner.user_id'];
   const search = async (query: string, signal: AbortSignal): Promise<PersonOut[]> => {
     const page = await unwrap(app.GET('/v1/instance/users', { params: { query: { q: query, limit: 20 } }, signal }));
+    // Each with their email: two users may share a name, and the owner gets the organization (review M4).
     return page.items
       .filter((user) => !user.disabled)
-      .map((user) => ({ id: user.id, display_name: user.display_name || user.email }));
+      .map((user) => ({
+        id: user.id,
+        display_name: user.display_name ? `${user.display_name} (${user.email})` : user.email,
+      }));
   };
   return (
     <>

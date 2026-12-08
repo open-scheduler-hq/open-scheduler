@@ -146,6 +146,8 @@ describe("the instance's email", () => {
     fireEvent.change(await screen.findByLabelText('Host'), { target: { value: 'mail.x.example' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
+    // Review I3: the saved form is drawn again, so the focus goes to what says it's saved.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(app.requests, 'PUT', '/api/app/v1/instance/smtp')).toHaveLength(2));
@@ -222,6 +224,10 @@ describe("the instance's email", () => {
     await confirmPassword();
     await waitFor(() => expect(seen).toHaveLength(2));
     expect(await screen.findByText('The email settings were removed.')).toBeTruthy();
+    // Review M2: the form shows nothing of the removed settings, and I3: the focus is on what says so.
+    expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Username') as HTMLInputElement).value).toBe('');
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('The email settings were removed.'));
   });
 
   it('sends a test email to the admin', async () => {

@@ -6,14 +6,14 @@
  */
 import type { Workspace } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { ApprovalsLink, readApprovalsCount } from './approvals-count';
 import { Bell, useNoticesRead } from './bell';
-import { Disclosure } from './disclosure';
+import { Disclosure, useOnNavigation } from './disclosure';
 import { useNarrow } from './narrow';
 import { OrganizationSwitcher } from './organization-switcher';
 import { usePoll } from './poll';
@@ -28,7 +28,6 @@ export function Header(props: { organization: string | null }) {
   const { library } = useClients();
   const organization = props.organization;
   const narrow = useNarrow();
-  const location = useLocation();
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -40,8 +39,7 @@ export function Header(props: { organization: string | null }) {
   // Its own read (part G plan, decision 2): when it fails, only the link to the administration is missing.
   const admin = useTenantAdmin(organization).admin === true;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a navigation (a new location) closes the menu.
-  useEffect(() => setOpen(false), [location.key]);
+  useOnNavigation(() => setOpen(false));
 
   useEffect(() => {
     if (!open) return;
