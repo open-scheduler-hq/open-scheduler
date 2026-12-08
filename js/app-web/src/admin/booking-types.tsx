@@ -8,7 +8,7 @@
  * actions everything is off.
  */
 import type { ApiClient, FieldDef } from '@open-scheduler/core';
-import { type ReactNode, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeIn, BookingTypeOut, BookingTypePatch } from '../api/types';
@@ -23,6 +23,7 @@ import { Page } from '../ui/page';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
+import { RulesEditor, rulesOf, rulesTouched, sameRules, useRuleKinds } from './rules-editor';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 const BLOCKS = ['everywhere', 'shared', 'workspace'] as const;
@@ -77,21 +78,25 @@ function valuesOf(data: FormData, stored: BookingTypeOut | null): Values {
 /**
  * The `BookingTypeIn` of a new type (`stored` null), or the `BookingTypePatch` of what changed against `stored`: the
  * color compared without its case, `minute_step` only with whole minutes, `private_label` only when private, the
- * field definitions as `fieldDefsOf` reads them; unchanged keys are left out.
+ * field definitions as `fieldDefsOf` reads them, the rules as `rulesOf` reads them and only when one changed (`known`:
+ * the workspace's booking types, so an overlap rule's gone types are dropped then); unchanged keys are left out.
  */
 export function bookingTypeBody(
   data: FormData,
   stored: BookingTypeOut | null,
   workspaceId: string,
+  known: ReadonlySet<string> = new Set(),
 ): BookingTypeIn | BookingTypePatch {
   const values = valuesOf(data, stored);
   if (!stored) {
     const { minute_step, private_label, ...rest } = values;
+    const rules = rulesOf(data, 'rules', [], null, known);
     return {
       workspace_id: workspaceId,
       ...rest,
       ...(values.granularity === 'minute' ? { minute_step } : {}),
       ...(values.privacy === 'private' ? { private_label } : {}),
+      ...(rules.length > 0 ? { rules } : {}),
     };
   }
   const changes: BookingTypePatch = {};
@@ -111,6 +116,10 @@ export function bookingTypeBody(
     changes.private_label = values.private_label;
   }
   if (!sameFieldDefs(values.field_defs, stored.field_defs)) changes.field_defs = values.field_defs;
+  if (rulesTouched(data, 'rules', stored.rules.length)) {
+    const rules = rulesOf(data, 'rules', stored.rules, stored.id, known);
+    if (!sameRules(rules, stored.rules)) changes.rules = rules;
+  }
   return changes;
 }
 
@@ -147,9 +156,15 @@ function Choices<T extends string>(props: {
   );
 }
 
-function TypeFields(props: { type: BookingTypeOut | null; disabled: boolean; rules?: ReactNode }) {
+function TypeFields(props: {
+  type: BookingTypeOut | null;
+  disabled: boolean;
+  /** The workspace's booking types (for "No overlap"). */
+  types: readonly BookingTypeOut[];
+}) {
   const { t } = useI18n();
   const fieldTypes = useFieldTypes();
+  const ruleKinds = useRuleKinds();
   const { type, disabled } = props;
   const [granularity, setGranularity] = useState<string>(type?.granularity ?? 'any');
   const [privacy, setPrivacy] = useState<string>(type?.privacy ?? 'public');
@@ -264,11 +279,14 @@ function TypeFields(props: { type: BookingTypeOut | null; disabled: boolean; rul
         types={fieldTypes.types}
         disabled={disabled}
       />
-      {props.rules ?? (
-        <FieldGroup name="rules" legend={t('app.bookingTypes.rules')}>
-          <p className="field-hint">{t('app.bookingTypes.ruleCount', { count: type?.rules.length ?? 0 })}</p>
-        </FieldGroup>
-      )}
+      <RulesEditor
+        name="rules"
+        defaultValue={type?.rules ?? []}
+        self={type?.id ?? null}
+        types={props.types.filter((item) => item.id !== type?.id)}
+        ruleKinds={ruleKinds}
+        disabled={disabled}
+      />
     </>
   );
 }
@@ -403,10 +421,12 @@ export function NewBookingTypePage() {
   const { library } = useClients();
   const { workspace, admin, base } = useWorkspaceAdmin();
   const navigate = useNavigate();
+  const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
+  const known = new Set((types.data?.items ?? []).map((item) => item.id));
 
   const create = async (data: FormData) => {
     const type = await unwrap(
-      library.POST('/v1/booking-types', { body: bookingTypeBody(data, null, workspace.id) as BookingTypeIn }),
+      library.POST('/v1/booking-types', { body: bookingTypeBody(data, null, workspace.id, known) as BookingTypeIn }),
     );
     navigate(`${base}/booking-types/${type.id}`);
   };
@@ -417,14 +437,16 @@ export function NewBookingTypePage() {
         <Link to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</Link>
       </p>
       {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
-      <Form
-        onSubmit={create}
-        submit={t('app.bookingTypes.create')}
-        disabled={!admin}
-        notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
-      >
-        <TypeFields type={null} disabled={!admin} />
-      </Form>
+      <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
+        <Form
+          onSubmit={create}
+          submit={t('app.bookingTypes.create')}
+          disabled={!admin}
+          notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
+        >
+          <TypeFields type={null} disabled={!admin} types={types.data?.items ?? []} />
+        </Form>
+      </Loaded>
     </WorkspaceSection>
   );
 }
@@ -439,6 +461,9 @@ export function BookingTypePage() {
       unwrap(library.GET('/v1/booking-types/{booking_type_id}', { params: { path: { booking_type_id: id } }, signal })),
     [library, id],
   );
+  // The workspace's types, for "No overlap": the form waits for them, so a rule's other types aren't taken for gone.
+  const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
+  const known = new Set((types.data?.items ?? []).map((item) => item.id));
   const [saved, setSaved] = useState<BookingTypeOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -463,7 +488,7 @@ export function BookingTypePage() {
   const save = async (data: FormData) => {
     if (!type) return;
     setNote(null);
-    const changes = bookingTypeBody(data, type, workspace.id) as BookingTypePatch;
+    const changes = bookingTypeBody(data, type, workspace.id, known) as BookingTypePatch;
     if (Object.keys(changes).length === 0) {
       setNote(t('app.admin.unchanged'));
       return;
@@ -501,8 +526,15 @@ export function BookingTypePage() {
         {note}
       </p>
       {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
-      <Loaded loading={read.loading && !type} problem={read.problem} reload={read.reload}>
-        {type && (
+      <Loaded
+        loading={(read.loading && !type) || (types.loading && !types.data)}
+        problem={read.problem ?? types.problem}
+        reload={() => {
+          read.reload();
+          types.reload();
+        }}
+      >
+        {type && types.data && (
           <Form
             key={type.updated_at + JSON.stringify(type)}
             onSubmit={save}
@@ -510,7 +542,7 @@ export function BookingTypePage() {
             disabled={!admin}
             notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
           >
-            <TypeFields type={type} disabled={!admin} />
+            <TypeFields type={type} disabled={!admin} types={types.data.items} />
           </Form>
         )}
       </Loaded>

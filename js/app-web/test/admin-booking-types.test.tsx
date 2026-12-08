@@ -184,6 +184,18 @@ describe('a booking type’s page', () => {
     expect(await saveWith(fake, 2)).toEqual({ name: 'Vacation' });
   });
 
+  it('sends the rules only when one of them changed (part H2 plan, Task 4)', async () => {
+    const fake = api();
+    renderApp(`${BASE}/bt-vac`, fake);
+    const rule = within(await screen.findByRole('group', { name: 'Rule 1: Length' }));
+    const atLeast = within(rule.getByRole('group', { name: 'At least' }));
+    expect((atLeast.getByLabelText('Number') as HTMLInputElement).value).toBe('1');
+    fireEvent.change(atLeast.getByLabelText('Number'), { target: { value: '2' } });
+    expect(await saveWith(fake, 1)).toEqual({
+      rules: [{ kind: 'duration', min: 'P2D', max: null, on_violation: 'reject' }],
+    });
+  });
+
   it('shows its stored choices', async () => {
     renderApp(`${BASE}/bt-vac`, api());
     await screen.findByLabelText('Name');
