@@ -1,0 +1,181 @@
+/**
+ * The session (part F plan, Task 5): the instance's status, then who is signed in, read once at the start and again
+ * on `reload()`; the connection and both clients, made once per page. A reload never unmounts the pages under it.
+ */
+import type { ApiClient, Problem } from '@open-scheduler/core';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { type AppClient, createClients } from '../api/clients';
+import { Connection } from '../api/connection';
+import { problemOf, unwrap } from '../api/problems';
+import type { SessionOut, StatusOut } from '../api/types';
+import { signInPath } from '../routing/next';
+
+export interface SessionState {
+  status: StatusOut;
+  /** Null: signed out. */
+  session: SessionOut | null;
+  /** Read the status and the session again. */
+  reload(): Promise<void>;
+  /** After a sign-in, a sign-up, … : keep its CSRF token and read the session. */
+  signedIn(answer: { csrf_token?: string | null }): Promise<void>;
+  /** End the session at the server, then open the sign-in page (`stay`: stay on this page, signed out). */
+  signOut(options?: { stay?: boolean }): Promise<void>;
+  /** Take a session the server answered with (`PUT /session/organization`). */
+  adopt(session: SessionOut): void;
+}
+
+export interface ClientsState {
+  app: AppClient;
+  library: ApiClient;
+  connection: Connection;
+}
+
+interface Loading {
+  status: StatusOut | null;
+  session: SessionOut | null;
+  /** Why the status couldn't be read; the start page offers to try again. */
+  problem: Problem | null;
+}
+
+const SessionContext = createContext<(Omit<SessionState, 'status'> & Loading) | null>(null);
+const ClientsContext = createContext<ClientsState | null>(null);
+
+/** Where the notice of an organization asking for a second factor is carried, as the router's state. */
+export const NOTICE_SECOND_FACTOR = 'second_factor.setup_required';
+
+export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof fetch | undefined }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  // The connection reads the router's location at the moment of a request: updated while rendering, before any page
+  // under this provider renders or runs an effect, so a page's first request already names its organization.
+  const here = useRef(location);
+  here.current = location;
+  const go = useRef(navigate);
+  go.current = navigate;
+
+  const [state, setState] = useState<Loading>({ status: null, session: null, problem: null });
+
+  const [{ clients, readSession }] = useState(() => {
+    const read = async (): Promise<SessionOut | null> => {
+      try {
+        const session = await unwrap(clients.app.GET('/v1/session'));
+        connection.csrfToken = session.csrf_token;
+        setState((before) => ({ ...before, session }));
+        return session;
+      } catch (error) {
+        const found = problemOf(error);
+        if (found.problem.status !== 401) throw found;
+        connection.csrfToken = null;
+        setState((before) => ({ ...before, session: null }));
+        return null;
+      }
+    };
+    const connection: Connection = new Connection(
+      {
+        signedOut(next) {
+          setState((before) => ({ ...before, session: null }));
+          go.current(signInPath(next), { replace: true });
+        },
+        notMember() {
+          void read().finally(() => go.current('/', { replace: true }));
+        },
+        noOrganization() {
+          go.current('/welcome', { replace: true });
+        },
+        setupSecondFactor() {
+          go.current('/settings/second-factor', { replace: true, state: { notice: NOTICE_SECOND_FACTOR } });
+        },
+        async sessionStale(): Promise<boolean> {
+          const before: string | null = connection.csrfToken;
+          const session = await read().catch(() => null);
+          return session !== null && session.csrf_token !== before;
+        },
+      },
+      () => here.current,
+    );
+    const clients: ClientsState = { ...createClients(connection, props.fetchImpl), connection };
+    return { clients, readSession: read };
+  });
+
+  const reload = useCallback(async () => {
+    try {
+      const status = await unwrap(clients.app.GET('/v1/status'));
+      setState((before) => ({ ...before, status, problem: null }));
+      if (!status.setup_required) await readSession();
+    } catch (error) {
+      const found = problemOf(error);
+      if (!found.handled) setState((before) => ({ ...before, problem: found.problem }));
+    }
+  }, [clients, readSession]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return; // once, StrictMode's second run included
+    started.current = true;
+    void reload();
+  }, [reload]);
+
+  const signedIn = useCallback(
+    async (answer: { csrf_token?: string | null }) => {
+      if (answer.csrf_token) clients.connection.csrfToken = answer.csrf_token;
+      await reload();
+    },
+    [clients, reload],
+  );
+
+  const signOut = useCallback(
+    async (options: { stay?: boolean } = {}) => {
+      await clients.app.POST('/v1/auth/logout').catch(() => undefined);
+      clients.connection.csrfToken = null;
+      setState((before) => ({ ...before, session: null }));
+      if (!options.stay) go.current('/sign-in', { replace: true });
+    },
+    [clients],
+  );
+
+  const adopt = useCallback(
+    (session: SessionOut) => {
+      clients.connection.csrfToken = session.csrf_token;
+      setState((before) => ({ ...before, session }));
+    },
+    [clients],
+  );
+
+  const value = useMemo(
+    () => ({ ...state, reload, signedIn, signOut, adopt }),
+    [state, reload, signedIn, signOut, adopt],
+  );
+  return (
+    <ClientsContext.Provider value={clients}>
+      <SessionContext.Provider value={value}>{props.children}</SessionContext.Provider>
+    </ClientsContext.Provider>
+  );
+}
+
+/** The session while it may still be loading (the start gate). */
+export function useSessionLoading() {
+  const found = useContext(SessionContext);
+  if (!found) throw new Error('useSessionLoading needs a SessionProvider above it');
+  return found;
+}
+
+/** The session, once the status is read (every page is under the start gate). */
+export function useSession(): SessionState {
+  const { status, ...rest } = useSessionLoading();
+  if (!status) throw new Error('useSession before the status was read');
+  return { status, ...rest };
+}
+
+/** The session of a page that needs one (under `RequireSession`). */
+export function useSignedIn(): SessionState & { session: SessionOut } {
+  const state = useSession();
+  if (!state.session) throw new Error('useSignedIn without a session');
+  return state as SessionState & { session: SessionOut };
+}
+
+export function useClients(): ClientsState {
+  const found = useContext(ClientsContext);
+  if (!found) throw new Error('useClients needs a SessionProvider above it');
+  return found;
+}

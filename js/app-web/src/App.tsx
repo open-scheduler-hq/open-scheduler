@@ -1,18 +1,59 @@
-import { Route, Routes } from 'react-router';
+/** The app: the session, the texts in the person's language, then the routes. */
+import type { ReactNode } from 'react';
+import { chooseLocale } from './i18n';
+import { I18nProvider, useI18n } from './i18n/provider';
+import { AppRoutes } from './routing/routes';
+import { SessionProvider, useSessionLoading } from './session/session';
 
-/** The app's routes (M7 spec §9.2; part F plan, decision 1). Later tasks add the pages. */
-export function AppRoutes() {
+/** The providers every page is under; `fetchImpl` is the tests'. */
+export function AppProviders(props: { children: ReactNode; fetchImpl?: typeof fetch }) {
   return (
-    <Routes>
-      <Route path="*" element={<NotFound />} />
-    </Routes>
+    <SessionProvider fetchImpl={props.fetchImpl}>
+      <Localized>
+        <Started>{props.children}</Started>
+      </Localized>
+    </SessionProvider>
   );
 }
 
-function NotFound() {
+export function App(props: { fetchImpl?: typeof fetch }) {
   return (
-    <main>
-      <h1>Page not found</h1>
+    <AppProviders fetchImpl={props.fetchImpl}>
+      <AppRoutes />
+    </AppProviders>
+  );
+}
+
+/** The texts in the person's language and zone, else the browser's language. */
+function Localized(props: { children: ReactNode }) {
+  const { session } = useSessionLoading();
+  const browser = typeof navigator === 'undefined' ? [] : navigator.languages;
+  const tag = chooseLocale(session?.user.locale ?? null, browser);
+  return (
+    <I18nProvider tag={tag} timeZone={session?.user.time_zone ?? undefined}>
+      {props.children}
+    </I18nProvider>
+  );
+}
+
+/** Nothing but a loading line until the status is read; afterwards the pages stay mounted. */
+function Started(props: { children: ReactNode }) {
+  const { status, problem, reload } = useSessionLoading();
+  const { t, translator } = useI18n();
+  if (status) return <>{props.children}</>;
+  if (problem) {
+    return (
+      <main className="page start-problem">
+        <p role="alert">{translator.formatProblem(problem)}</p>
+        <button type="button" className="button" onClick={() => void reload()}>
+          {t('app.retry')}
+        </button>
+      </main>
+    );
+  }
+  return (
+    <main className="page start-loading" aria-busy="true">
+      <p>{t('app.loading')}</p>
     </main>
   );
 }

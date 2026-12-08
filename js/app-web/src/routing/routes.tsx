@@ -1,0 +1,50 @@
+/** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1). */
+import { Navigate, Route, Routes } from 'react-router';
+import { ForgotPassword } from '../pages/forgot-password';
+import { Invitation } from '../pages/invitation';
+import { LinkAccount } from '../pages/link';
+import { NotFound } from '../pages/not-found';
+import { ResetPassword } from '../pages/reset-password';
+import { SecondFactor } from '../pages/second-factor';
+import { Setup } from '../pages/setup';
+import { SignIn } from '../pages/sign-in';
+import { CheckEmail, SignUp } from '../pages/sign-up';
+import { VerifyEmail } from '../pages/verify-email';
+import { Welcome } from '../pages/welcome';
+import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<RequireStatus />}>
+        <Route path="/setup" element={<Setup />} />
+        <Route element={<SignedOutOnly />}>
+          <Route path="/sign-in" element={<SignIn />} />
+          <Route path="/sign-in/second-factor" element={<SecondFactor />} />
+          <Route path="/sign-in/link" element={<LinkAccount />} />
+          <Route path="/sign-up" element={<SignUp />} />
+          <Route path="/sign-up/check-email" element={<CheckEmail />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+        </Route>
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/invitation" element={<Invitation />} />
+        <Route element={<RequireSession />}>
+          <Route index element={<Home />} />
+          <Route element={<AccountLayout />}>
+            <Route path="/welcome" element={<Welcome />} />
+            <Route path="/settings">
+              <Route index element={<Navigate to="/settings/profile" replace />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Route>
+          <Route path="/o/:org" element={<OrganizationLayout />}>
+            <Route index element={<NotFound />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Route>
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}

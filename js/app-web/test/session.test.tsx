@@ -1,0 +1,149 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { Route, Routes } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { unwrap } from '../src/api/problems';
+import { AccountLayout, OrganizationLayout, RequireSession } from '../src/routing/guards';
+import { useClients, useSession } from '../src/session/session';
+import { json, refused } from './fake-api';
+import { apiFor, renderTree, sessionOut } from './render';
+
+const ORG = 'x-open-scheduler-organization';
+
+/** An organization page that reads the workspaces once, as a real one would. */
+function Reader() {
+  const { library } = useClients();
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    unwrap(library.GET('/v1/workspaces')).then(
+      (page) => setCount(page.items.length),
+      () => setCount(-1),
+    );
+  }, [library]);
+  return <p>read {count ?? '…'}</p>;
+}
+
+/** A page with its own state, and a button that rereads the session. */
+function Counter() {
+  const { reload } = useSession();
+  const [count, setCount] = useState(0);
+  return (
+    <>
+      <button type="button" onClick={() => setCount((value) => value + 1)}>
+        count {count}
+      </button>
+      <button type="button" onClick={() => void reload()}>
+        reload
+      </button>
+    </>
+  );
+}
+
+function SignOut() {
+  const { signOut } = useSession();
+  return (
+    <button type="button" onClick={() => void signOut()}>
+      sign out
+    </button>
+  );
+}
+
+const tree = (
+  <Routes>
+    <Route element={<RequireSession />}>
+      <Route path="/o/:org" element={<OrganizationLayout />}>
+        <Route index element={<Reader />} />
+        <Route path="counter" element={<Counter />} />
+      </Route>
+      <Route element={<AccountLayout />}>
+        <Route path="/settings/second-factor" element={<p>second factor page</p>} />
+        <Route path="/welcome" element={<p>welcome page</p>} />
+      </Route>
+      <Route path="/" element={<p>start page</p>} />
+    </Route>
+    <Route path="/sign-in" element={<p>sign-in page</p>} />
+  </Routes>
+);
+
+describe('the session', () => {
+  it("makes an organization entered the session's current one, once, and its page's first request names it", async () => {
+    const api = apiFor(sessionOut({ current_organization: 'a' }), undefined, {
+      'PUT /api/app/v1/session/organization': (request) =>
+        json(sessionOut({ current_organization: (request.body as { organization_id: string }).organization_id })),
+      'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null }),
+    });
+    renderTree('/o/b', api, tree);
+    expect(await screen.findByText('read 0')).toBeTruthy();
+    const switches = api.requests.filter((request) => request.path === '/api/app/v1/session/organization');
+    expect(switches.map((request) => request.body)).toEqual([{ organization_id: 'b' }]);
+    expect(switches[0]?.headers.get('x-csrf-token')).toBe('token-1');
+    expect(switches[0]?.headers.get(ORG)).toBeNull();
+    const read = api.requests.find((request) => request.path === '/api/v1/workspaces');
+    expect(read?.headers.get(ORG)).toBe('b');
+  });
+
+  it("keeps a page's state when the session is read again", async () => {
+    const api = apiFor(sessionOut());
+    renderTree('/o/a/counter', api, tree);
+    fireEvent.click(await screen.findByRole('button', { name: 'count 0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'reload' }));
+    await waitFor(() => expect(api.requests.filter((r) => r.path === '/api/app/v1/session')).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'count 1' })).toBeTruthy();
+  });
+
+  it('sends a person whose organization asks for a second factor to set one up, with the reason', async () => {
+    const api = apiFor(sessionOut(), undefined, {
+      'GET /api/v1/workspaces': () => refused(403, 'second_factor.setup_required'),
+    });
+    const app = renderTree('/o/a', api, tree);
+    await waitFor(() => expect(app.location()).toBe('/settings/second-factor'));
+    expect(await screen.findByText('Your organization asks you to set up a second factor first.')).toBeTruthy();
+  });
+
+  it('sends a person without an organization to the welcome page', async () => {
+    const api = apiFor(sessionOut(), undefined, { 'GET /api/v1/workspaces': () => refused(403, 'organization.none') });
+    const app = renderTree('/o/a', api, tree);
+    await waitFor(() => expect(app.location()).toBe('/welcome'));
+  });
+
+  it('rereads the session and goes to the start page when the person left the organization', async () => {
+    let member = true;
+    const api = apiFor(null, undefined, {
+      'GET /api/app/v1/session': () =>
+        json(sessionOut(member ? {} : { organizations: [{ id: 'b', name: 'Beta' }], current_organization: 'b' })),
+      'GET /api/v1/workspaces': () => {
+        member = false;
+        return refused(403, 'organization.not_member');
+      },
+    });
+    const app = renderTree('/o/a', api, tree);
+    await waitFor(() => expect(app.location()).toBe('/'));
+    expect(api.requests.filter((r) => r.path === '/api/app/v1/session')).toHaveLength(2);
+  });
+
+  it('sends a person whose session ended to sign in, once, coming back to the page', async () => {
+    const api = apiFor(sessionOut(), undefined, { 'GET /api/v1/workspaces': () => refused(401, 'auth.required') });
+    const app = renderTree('/o/a?view=list', api, tree);
+    await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fa%3Fview%3Dlist'));
+    expect(app.current()?.key).toBeTruthy();
+  });
+
+  it('signs out: the session ends at the server and the sign-in page opens', async () => {
+    const api = apiFor(sessionOut(), undefined, {
+      'POST /api/app/v1/auth/logout': () => new Response(null, { status: 204 }),
+    });
+    const app = renderTree(
+      '/o/a',
+      api,
+      <Routes>
+        <Route path="/o/:org" element={<SignOut />} />
+        <Route path="/sign-in" element={<p>sign-in page</p>} />
+      </Routes>,
+    );
+    const button = await screen.findByRole('button', { name: 'sign out' });
+    await act(async () => fireEvent.click(button));
+    await waitFor(() => expect(app.location()).toBe('/sign-in'));
+    const out = api.requests.find((request) => request.path === '/api/app/v1/auth/logout');
+    expect(out?.headers.get('x-csrf-token')).toBe('token-1');
+  });
+});

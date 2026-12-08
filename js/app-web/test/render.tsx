@@ -1,0 +1,103 @@
+/** Rendering the app, or a tree of its parts, in a memory router over the fake API. */
+import { render } from '@testing-library/react';
+import { type ReactNode, StrictMode } from 'react';
+import { type Location, MemoryRouter, useLocation } from 'react-router';
+import { App, AppProviders } from '../src/App';
+import type { SessionOut, StatusOut } from '../src/api/types';
+import { fakeApi, type Handler, json, refused } from './fake-api';
+
+export function statusOut(overrides: Partial<StatusOut> = {}): StatusOut {
+  return {
+    setup_required: false,
+    instance_name: 'Open Scheduler',
+    sign_up: false,
+    providers: [],
+    smtp: true,
+    locales: ['en', 'de'],
+    ...overrides,
+  };
+}
+
+export function sessionOut(overrides: Partial<SessionOut> = {}): SessionOut {
+  return {
+    user: {
+      id: 'u-alice',
+      email: 'alice@x.example',
+      display_name: 'Alice',
+      locale: 'en',
+      time_zone: null,
+      email_verified: true,
+    },
+    organizations: [
+      { id: 'a', name: 'Acme' },
+      { id: 'b', name: 'Beta' },
+    ],
+    current_organization: 'a',
+    csrf_token: 'token-1',
+    instance_admin: false,
+    totp: false,
+    second_factor_required: false,
+    may_create_organization: false,
+    ...overrides,
+  };
+}
+
+/** The fake API of a person signed in with `session` (null: signed out), and the instance's `status`. */
+export function apiFor(
+  session: SessionOut | null,
+  status: StatusOut = statusOut(),
+  routes: Record<string, Handler> = {},
+) {
+  return fakeApi({
+    'GET /api/app/v1/status': () => json(status),
+    'GET /api/app/v1/session': () => (session ? json(session) : refused(401, 'auth.required')),
+    ...routes,
+  });
+}
+
+/** Reports the router's location to `seen`. */
+function Probe(props: { seen(location: Location): void }) {
+  props.seen(useLocation());
+  return null;
+}
+
+/** Where the router is: `location()` as `path?query`, `current()` the whole location. */
+function tracker() {
+  let current: Location | null = null;
+  return {
+    probe: (
+      <Probe
+        seen={(location) => {
+          current = location;
+        }}
+      />
+    ),
+    location: () => (current ? `${current.pathname}${current.search}` : ''),
+    current: () => current,
+  };
+}
+
+/** The whole app at `path`; `strict`: under React's StrictMode, as `main.tsx` renders it. */
+export function renderApp(path: string, api: ReturnType<typeof fakeApi>, options: { strict?: boolean } = {}) {
+  const where = tracker();
+  const tree = (
+    <MemoryRouter initialEntries={[path]}>
+      <App fetchImpl={api.fetch} />
+      {where.probe}
+    </MemoryRouter>
+  );
+  const result = render(options.strict ? <StrictMode>{tree}</StrictMode> : tree);
+  return { ...result, location: where.location, current: where.current };
+}
+
+/** The app's providers around `routes` (a test's own route tree), at `path`. */
+export function renderTree(path: string, api: ReturnType<typeof fakeApi>, routes: ReactNode) {
+  const where = tracker();
+  const result = render(
+    <MemoryRouter initialEntries={[path]}>
+      <AppProviders fetchImpl={api.fetch}>{routes}</AppProviders>
+      {where.probe}
+    </MemoryRouter>,
+  );
+  return { ...result, location: where.location, current: where.current };
+}

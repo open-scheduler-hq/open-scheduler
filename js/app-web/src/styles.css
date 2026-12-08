@@ -1,0 +1,214 @@
+/* The app's styles: a file, as the content security policy wants (no <style>, no inline styles). */
+:root {
+  color-scheme: light dark;
+  --os-app-bg: #f7f8fa;
+  --os-app-surface: #ffffff;
+  --os-app-text: #1b1f24;
+  --os-app-muted: #5b6470;
+  --os-app-border: #d4d9e0;
+  --os-app-accent: #2563eb;
+  --os-app-accent-text: #ffffff;
+  --os-app-danger: #b42318;
+  --os-app-danger-bg: #fdecea;
+  --os-app-notice-bg: #eaf1fe;
+  --os-app-focus: #1d4ed8;
+  --os-app-radius: 6px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  background: var(--os-app-bg);
+  color: var(--os-app-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --os-app-bg: #111418;
+    --os-app-surface: #1a1e24;
+    --os-app-text: #e8eaee;
+    --os-app-muted: #a2abb7;
+    --os-app-border: #333a44;
+    --os-app-accent: #5b8def;
+    --os-app-danger: #f97066;
+    --os-app-danger-bg: #3a1c1a;
+    --os-app-notice-bg: #1c2840;
+    --os-app-focus: #8db1ff;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--os-app-focus);
+  outline-offset: 2px;
+}
+
+h1:focus {
+  outline: none;
+}
+
+a {
+  color: var(--os-app-accent);
+}
+
+.page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.page h1 {
+  font-size: 1.5rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.form {
+  display: grid;
+  gap: 1rem;
+  max-width: 28rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  width: 100%;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--os-app-danger);
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--os-app-danger);
+  font-size: 0.875rem;
+}
+
+.form-summary {
+  padding: 0.75rem 1rem;
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-danger-bg);
+  color: var(--os-app-danger);
+}
+
+.form-summary p {
+  margin: 0;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.button {
+  font: inherit;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.button.primary {
+  background: var(--os-app-accent);
+  border-color: var(--os-app-accent);
+  color: var(--os-app-accent-text);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.notice {
+  max-width: 72rem;
+  margin: 1rem auto 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-notice-bg);
+}
+
+.link-list {
+  padding-left: 1.25rem;
+}
+
+.page.narrow {
+  max-width: 30rem;
+}
+
+.link-button {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--os-app-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  justify-self: start;
+}
+
+.providers {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 28rem;
+  margin-top: 1.5rem;
+}
+
+.providers .or {
+  margin: 0;
+  color: var(--os-app-muted);
+  text-align: center;
+}
+
+.button.provider {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+.notice.problem {
+  background: var(--os-app-danger-bg);
+  color: var(--os-app-danger);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.link-list.plain {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
