@@ -398,6 +398,7 @@ def _deliverer(channel: str) -> Callable[[jobs.Running], None]:
         found.deliver(
             Delivery(
                 notice_id=notice.id,
+                tenant_id=tenant,
                 kind=notice.kind,
                 recipient=user,
                 level=view.level,

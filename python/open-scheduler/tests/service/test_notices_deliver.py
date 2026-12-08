@@ -78,6 +78,17 @@ def test_each_recipient_gets_a_delivery_through_each_channel(db: Database, offic
     assert built_in.texts("en", "Europe/Berlin").title == "A booking was made for you"
 
 
+def test_a_delivery_names_the_notices_tenant(db: Database, office: Office) -> None:
+    """A channel links into the notice's organization and reads the host's data for it (M7 part E, Task 1)."""
+    pings = Pings(("people", "approvers"))
+    host = scheduler(db, pings)
+    with as_user(host, "dana") as dana:
+        book(dana, office.leave, office.bob, booked_for="bob")
+    nb.make_notices(host)
+    nb.deliver(host)
+    assert {d.tenant_id for d in pings.delivered} == {nb.TENANT}
+
+
 def test_the_jobs_are_one_per_recipient_and_channel_in_their_lane(db: Database, office: Office) -> None:
     host = scheduler(db, Pings(("people",)))
     with as_user(host, "dana") as dana:

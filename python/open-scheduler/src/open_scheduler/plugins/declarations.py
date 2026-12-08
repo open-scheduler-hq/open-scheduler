@@ -312,9 +312,11 @@ class RenderedTexts:
 class Delivery:
     """One notice for one recipient, as a channel delivers it (M7 spec §2.5, §2.6). `level` says what the recipient may
     see now: `full`, the subject as the API gives it to them; `private`, its private block; `ids`, nothing but ids.
-    `subject`, `comment`, the workspace's and actor's names and `texts(locale, time_zone)` are cut to that level."""
+    `subject`, `comment`, the workspace's and actor's names and `texts(locale, time_zone)` are cut to that level.
+    `tenant_id`: the notice's tenant, so a channel can link into it and read the host's own data for it."""
 
     notice_id: uuid.UUID
+    tenant_id: str
     kind: str
     recipient: User
     level: Literal["full", "private", "ids"]

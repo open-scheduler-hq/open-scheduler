@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final, cast
 
 from ..hooks import User, reserved_user_id
+from .claims import claim_value
 from .keys import KeyRing, fits
 from .settings import JwtSettings
 
@@ -206,7 +207,7 @@ class TokenChecker:
         if issued is not None and issued > time.time() + settings.leeway.total_seconds():
             raise _Refused(NOT_YET)  # PyJWT checks it too, though not on every version the floor allows
         for name, wanted in settings.required_claims.items():
-            if not _holds(_claim(claims, name), wanted, split=name == "scope"):
+            if not _holds(claim_value(claims, name), wanted, split=name == "scope"):
                 raise _Refused(REQUIRED)
         user = self._user(claims)
         tenant = self._tenant(claims)
@@ -221,14 +222,14 @@ class TokenChecker:
 
     def _user(self, claims: dict[str, object]) -> User:
         settings = self.settings
-        sub = _claim(claims, settings.user_claim)
+        sub = claim_value(claims, settings.user_claim)
         if isinstance(sub, str) and _CONTROL.search(sub):
             raise _Refused(MALFORMED)
         if not isinstance(sub, str) or not 1 <= len(sub) <= MAX_TEXT or reserved_user_id(sub):
             raise _Refused(NO_USER)
         name = ""
         for claim in settings.name_claims:
-            value = _claim(claims, claim)
+            value = claim_value(claims, claim)
             if isinstance(value, str) and value:
                 # Only shown, never matched: a control character becomes a space instead of refusing the token.
                 name = _CONTROL.sub(" ", value[:MAX_TEXT])
@@ -236,7 +237,7 @@ class TokenChecker:
         return User(id=sub, display_name=name, groups=self._groups(claims))
 
     def _groups(self, claims: dict[str, object]) -> tuple[str, ...]:
-        value = _claim(claims, self.settings.groups_claim)
+        value = claim_value(claims, self.settings.groups_claim)
         if isinstance(value, str):
             entries: list[object] = [value]
         elif isinstance(value, list):
@@ -259,7 +260,7 @@ class TokenChecker:
         settings = self.settings
         if settings.tenant_claim is None:
             return settings.fixed_tenant or "default"
-        tenant = _claim(claims, settings.tenant_claim)
+        tenant = claim_value(claims, settings.tenant_claim)
         if isinstance(tenant, str) and _CONTROL.search(tenant):
             raise _Refused(MALFORMED)
         if not isinstance(tenant, str) or not 1 <= len(tenant) <= MAX_TENANT:
@@ -302,23 +303,6 @@ def _time(claims: dict[str, object], name: str, *, required: bool = False) -> fl
     if not (math.isfinite(value) and 0 <= value <= _LATEST):
         raise _Refused(MALFORMED)
     return float(value)
-
-
-def _claim(claims: dict[str, object], name: str) -> object:
-    """A claim by its exact name; when there's none and the name holds dots, a path into nested objects."""
-    if name in claims:
-        return claims[name]
-    if "." not in name:
-        return None
-    node: object = claims
-    for piece in name.split("."):
-        if not isinstance(node, dict):
-            return None
-        entries = cast(dict[object, object], node)
-        if piece not in entries:
-            return None
-        node = entries[piece]
-    return node
 
 
 def _holds(value: object, wanted: str, *, split: bool) -> bool:
@@ -385,5 +369,5 @@ class _RefusalLog:
                 _shown(seen.header.get("kid")),
                 _shown(seen.claims.get("iss")),
                 user_claim,
-                _shown(_claim(seen.claims, user_claim)),
+                _shown(claim_value(seen.claims, user_claim)),
             )

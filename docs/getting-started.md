@@ -2453,7 +2453,8 @@ minute one by one, then how many more there were.
 **Claims.** `user_claim` (default `sub`) is the user's id, the first of `name_claims` (default `name`, then
 `preferred_username`) their name, and `groups_claim` (default `groups`) their groups: a list, or one string. A claim
 name with dots that no claim has is read as a path, as `realm_access.roles`; a path can't reach a key that holds a dot
-itself. A control character in the id, a group or the tenant refuses the token; in the name, which is only shown, it
+itself. `open_scheduler.identity.claim_value(claims, path)` reads a claim the same way, without PyJWT, for a host's own
+tokens. A control character in the id, a group or the tenant refuses the token; in the name, which is only shown, it
 becomes a space. The tenant is `tenant` (default
 `"default"`), or each token's `tenant_claim` for an engine shared by several organizations. Settings for some
 providers (the keys come from each one's discovery document):
@@ -2928,9 +2929,10 @@ only with the booking itself.
 
 **Channels** are plugins: `notification_channels()` returns `NotificationChannel(name, deliver, retries)`, named
 `<plugin>.<channel>`. `deliver` gets a `Delivery` per notice and recipient, as a job of its own (`notices.<channel>`),
-so one slow channel holds up no other: the recipient (`User`), the `level` (`full`, `private` or `ids`), the `subject`,
-the workspace's and the actor's names, the `comment`, and `texts(locale, time_zone)`, the notice's title and lines in
-English or German. It may raise `Retry` or `GiveUp`, as job kinds do.
+so one slow channel holds up no other: the notice's `tenant_id` (to link into it, and to read your own data for that
+tenant), the recipient (`User`), the `level` (`full`, `private` or `ids`), the `subject`, the workspace's and the
+actor's names, the `comment`, and `texts(locale, time_zone)`, the notice's title and lines in English or German. It may
+raise `Retry` or `GiveUp`, as job kinds do.
 
 **Kinds of your own:** `notice_kinds()` returns `NoticeKind(name, events, make, email_default, values)`; `make` gets
 the event and the other events of its write and returns `NoticeDraft`s naming the subject and the audiences

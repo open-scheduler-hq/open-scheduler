@@ -8,6 +8,7 @@ tokens (the key sources, the token checks and `JwtHooks`) needs it: those names 
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
+from .claims import claim_value
 from .roles import EVERYONE, RoleMap
 from .settings import JwtSettings
 from .users import KnownUsers
@@ -45,6 +46,7 @@ __all__ = [
     "SecretKey",
     "StaticKeys",
     "TokenChecker",
+    "claim_value",
     "default_fetch",
     "http_problem",
     "key_ring",
