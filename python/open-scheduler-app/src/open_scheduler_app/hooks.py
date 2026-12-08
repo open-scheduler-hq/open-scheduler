@@ -6,7 +6,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import select
 from starlette.requests import Request
@@ -17,6 +17,9 @@ from open_scheduler.storage import Database
 
 from .storage import GroupMemberRow, GroupRow, MembershipRow, UserRow, reading
 from .web import caller_of
+
+if TYPE_CHECKING:
+    from .state import AppState
 
 __all__ = ["INSTANCE_TENANT", "AppHooks"]
 
@@ -37,11 +40,15 @@ def _organization(tenant_id: str) -> uuid.UUID | None:
 
 
 class AppHooks:
-    """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge and CredentialsExpiry, for the app's accounts.
-    Notification preferences come with part E, `forget_user` with part D (an admin removes a member in the app)."""
+    """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry and NotificationPreferences,
+    for the app's accounts. `attach` gives it the app's state, which is made after it."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
+        self._state: AppState | None = None
+
+    def attach(self, state: "AppState") -> None:
+        self._state = state
 
     # --- the request's ----------------------------------------------------------------------------------------------
 
@@ -131,3 +138,17 @@ class AppHooks:
                 .where(MembershipRow.organization_id == organization, UserRow.disabled_at.is_(None))
             )
             return [str(user_id) for user_id in found]
+
+    # --- notification preferences -------------------------------------------------------------------------------------
+
+    def notice_channels(self, tenant_id: str, user_id: str, kind: str) -> Collection[str] | None:
+        """The channels the member wants `kind` through, from their preferences (part E plan, decision 27); None (every
+        channel) outside an organization or before the app is attached."""
+        from .preferences import enabled  # preferences read the SMTP settings, which read the storage
+
+        state = self._state
+        organization, user = _organization(tenant_id), _uuid(user_id)
+        if state is None or organization is None or user is None:
+            return None
+        with reading(self._database) as s:
+            return enabled(s, state, organization, user, kind)

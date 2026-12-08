@@ -23,8 +23,10 @@ from open_scheduler_app.storage import (
     GroupRow,
     InvitationRow,
     MembershipRow,
+    NotificationPrefRow,
     OrganizationRow,
     SessionRow,
+    SettingRow,
     UserRow,
     reading,
     writing,
@@ -376,6 +378,28 @@ def _people(two: Two) -> None:
             assert {item["id"] for item in response.json()["items"]} <= {str(two.alice.id)}
 
 
+@probe("GET", "/v1/me/notifications")
+def _notifications(two: Two) -> None:
+    not_member(two, "GET", "/v1/me/notifications")
+    with writing(two.world.database) as s:  # Bob's choice in Globex
+        s.add(NotificationPrefRow(organization_id=two.globex, user_id=two.bob.id, kind="booking.changed",
+                                  channel="inbox", enabled=False))  # fmt: skip
+    kinds = two.call("GET", "/v1/me/notifications").json()["kinds"]
+    assert all(found["channels"]["inbox"] for found in kinds)  # Alice's own, in Acme
+
+
+@probe("PUT", "/v1/me/notifications")
+def _notifications_put(two: Two) -> None:
+    body = {"settings": [{"kind": "booking.changed", "channel": "inbox", "enabled": False}]}
+    not_member(two, "PUT", "/v1/me/notifications", body)
+    with reading(two.world.database) as s:
+        assert s.scalars(select(NotificationPrefRow)).all() == []
+    assert two.call("PUT", "/v1/me/notifications", body).status_code == 200
+    with reading(two.world.database) as s:
+        rows = s.scalars(select(NotificationPrefRow)).all()
+    assert [(row.organization_id, row.user_id) for row in rows] == [(two.acme, two.alice.id)]
+
+
 # --- the organization's admin (part D) -----------------------------------------------------------------------------
 
 
@@ -647,6 +671,29 @@ def _instance_10(two: Two) -> None:
         two.call("DELETE", instance_path(two, "/v1/instance/users/{user_id}"), None), 403, "instance.admin_required"
     )
     assert two.bob.id in two.globex_members()
+
+
+SMTP_PROBES: list[tuple[str, str, Any]] = [
+    ("GET", "/v1/instance/smtp", None),
+    ("PUT", "/v1/instance/smtp", {"host": "localhost", "security": "none", "from": "s@x.example"}),
+    ("DELETE", "/v1/instance/smtp", None),
+    ("POST", "/v1/instance/smtp/test", None),
+]
+
+
+def _smtp_probe(method: str, path: str, body: Any) -> None:
+    @probe(
+        method, path, not_scoped="an instance admin's (the installation's email): Alice, without the flag, is refused"
+    )
+    def _check(two: Two) -> None:
+        problem(two.call(method, path, body), 403, "instance.admin_required")
+        with reading(two.world.database) as s:
+            assert s.get(SettingRow, "smtp") is None
+        assert two.bob.id in two.globex_members()
+
+
+for _method, _path, _body in SMTP_PROBES:
+    _smtp_probe(_method, _path, _body)
 
 
 # --- the registry ---------------------------------------------------------------------------------------------------

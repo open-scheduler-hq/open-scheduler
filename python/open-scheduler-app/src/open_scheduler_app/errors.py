@@ -33,6 +33,8 @@ CODES: Final[Mapping[str, str]] = {
     "member.last_admin": "That would leave the organization without an admin.",
     "member.not_found": "There's no such member of this organization.",
     "name.invalid": "A name has 1 to 100 characters, without control characters.",
+    "notice.unknown_channel": "There's no such way of getting notices here.",
+    "notice.unknown_kind": "There's no such kind of notice.",
     "organization.creation_refused": "Only an instance admin can create organizations here.",
     "organization.none": "You aren't a member of any organization yet: ask for an invitation.",
     "organization.not_found": "There's no such organization.",
@@ -53,6 +55,19 @@ CODES: Final[Mapping[str, str]] = {
     "setup.code_invalid": "The setup code is wrong.",
     "setup.done": "Open Scheduler is set up already.",
     "sign_up.closed": "Sign-up is closed: ask for an invitation.",
+    "smtp.environment": "The environment sets this installation's SMTP server: change it there.",
+    "smtp.failed": "The SMTP server didn't take the email: see its reply, then check the settings.",
+    "smtp.from_invalid": "An address, optionally with a name, such as Scheduler <scheduler@example.com>.",
+    "smtp.host_invalid": "A host name or address, such as smtp.example.com, without a scheme, a port or spaces.",
+    "smtp.in_clear": (
+        "With security none, the username and password would cross the network in clear: use starttls or tls, or a "
+        "relay on this machine."
+    ),
+    "smtp.off": "No SMTP server is set, so the installation sends no email.",
+    "smtp.password_invalid": "A password has 1 to 1024 characters, and needs a username.",
+    "smtp.port_invalid": "A port from 1 to 65535.",
+    "smtp.security_invalid": "Security is starttls, tls or none.",
+    "smtp.username_invalid": "A username has 1 to 255 characters, without control characters.",
     "throttle.wait": "Too many tries: wait a little, then try again.",
     "token.ends_invalid": "A token ends in the future, and no later than the organization allows.",
     "token.invalid": "This API token isn't valid.",
@@ -95,6 +110,13 @@ class AppError(Exception):
         self.errors = [dict(item) for item in errors]
         self.headers = dict(headers or {})
         super().__init__(f"{status} {code}: {self.detail}")
+
+
+def error_item(code: str, path: Sequence[str | int], **params: Any) -> dict[str, Any]:
+    """One item of a 422 `validation_failed`'s `errors`: `code` (one of CODES) at `path` in the request."""
+    if code not in CODES:
+        raise ValueError(f"{code!r} isn't one of the app's problem codes")
+    return {"code": code, "path": list(path), "params": params}
 
 
 def field_error(code: str, field: str, **params: Any) -> AppError:

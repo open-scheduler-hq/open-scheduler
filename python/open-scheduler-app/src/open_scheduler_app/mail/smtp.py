@@ -24,6 +24,8 @@ from .render import envelope_address
 __all__ = ["SendFailed", "send"]
 
 _ADDRESS: Final = re.compile(r"<?[^\s<>@]+@[^\s<>]+>?")
+TIMEOUT: Final = 30.0  # seconds for each socket operation
+DEADLINE: Final = 60.0  # seconds for the whole conversation: well within a job's 5-minute lease
 
 
 class SendFailed(Exception):

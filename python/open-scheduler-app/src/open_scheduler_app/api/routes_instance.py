@@ -15,14 +15,26 @@ from ..admins import lock_organization
 from ..codes import INVITATION_LIFETIME, RESET_LIFETIME, issue, link
 from ..errors import AppError
 from ..instance import Instance, instance, store_instance
+from ..mail.config import (
+    DEFAULT_PORTS,
+    SMTP_KEY,
+    SmtpConfig,
+    check_sender,
+    read_saved,
+    saved_value,
+    smtp_config,
+    smtp_problems,
+)
+from ..mail.plugin import send_now
+from ..mail.smtp import SendFailed
 from ..organizations import add_owner, check_domains, create_organization, member_count, organizations_page
 from ..outbox import OutgoingEmail, outgoing
 from ..second_factor import has_second_factor
 from ..state import AppState
-from ..storage import InvitationRow, OrganizationRow, UserRow, reading, writing
+from ..storage import InvitationRow, OrganizationRow, SettingRow, UserRow, reading, writing
 from ..users import delete_user, find_user, remove_second_factor, set_flags, user_organizations, users_page
 from ..web import Caller
-from .deps import InstanceAdmin, InstanceWrite, State
+from .deps import InstanceAdmin, InstanceWrite, State, user_id
 from .schemas import (
     InstanceOrganizationCreatedOut,
     InstanceOrganizationIn,
@@ -39,6 +51,9 @@ from .schemas import (
     OwnerIn,
     OwnerOut,
     QueryText,
+    SmtpIn,
+    SmtpOut,
+    SmtpTestOut,
 )
 
 __all__ = ["instance_routes"]
@@ -117,6 +132,113 @@ def patch_instance(body: InstancePatchIn, state: State, caller: InstanceWrite) -
         )
         store_instance(s, changed)
     return _instance_out(changed)
+
+
+# --- email -----------------------------------------------------------------------------------------------------------
+
+
+def _smtp_out(config: SmtpConfig | None) -> SmtpOut:
+    if config is None:
+        return SmtpOut(
+            source="none", host=None, port=None, security=None, username=None, password_set=False, sender=None
+        )
+    return SmtpOut(
+        source=config.source,
+        host=config.host,
+        port=config.port,
+        security=config.security,
+        username=config.username,
+        password_set=config.password is not None,
+        sender=config.sender,
+    )
+
+
+def _not_from_the_environment(state: AppState) -> None:
+    if state.settings.smtp is not None:
+        raise AppError(409, "smtp.environment")
+
+
+@instance_routes.get("/instance/smtp")
+def get_smtp(state: State, caller: InstanceAdmin) -> SmtpOut:
+    """The SMTP server the installation sends email through: the environment's settings, which win as a whole, else
+    those an instance admin saved, else none. Never the password: only whether there is one."""
+    return _smtp_out(state.settings.smtp or read_saved(state))
+
+
+@instance_routes.put("/instance/smtp")
+def put_smtp(body: SmtpIn, state: State, caller: InstanceWrite) -> SmtpOut:
+    """Save the SMTP settings (409 `smtp.environment` while the environment sets them). `port` left out follows
+    `security`; `password` left out keeps the saved one (with a username), null removes it. A username with security
+    `none` is refused unless the host is this machine: the password would cross the network in clear."""
+    _not_from_the_environment(state)
+    port = body.port if body.port is not None else DEFAULT_PORTS[body.security]
+    if "password" in body.model_fields_set:
+        password = body.password
+    else:
+        current = read_saved(state)
+        password = current.password if current is not None and body.username is not None else None
+    problems = smtp_problems(
+        host=body.host,
+        port=port,
+        security=body.security,
+        username=body.username,
+        password=password,
+        sender=body.sender,
+    )
+    if problems:
+        errors: list[dict[str, object]] = [
+            {"code": found.code, "path": ["body", field], "params": {}} for field, found in problems.items()
+        ]
+        raise AppError(422, "validation_failed", errors=errors)
+    config = SmtpConfig(
+        host=body.host,
+        port=port,
+        security=body.security,
+        username=body.username,
+        password=password,
+        sender=check_sender(body.sender),
+        source="saved",
+    )
+    sealed = state.box.seal_setting(password.encode(), SMTP_KEY, "password") if password is not None else None
+    with writing(state.database) as s:
+        row = s.get(SettingRow, SMTP_KEY)
+        if row is None:
+            s.add(SettingRow(key=SMTP_KEY, value=saved_value(config, sealed)))
+        else:
+            row.value = saved_value(config, sealed)
+    state.saved_smtp.forget()
+    return _smtp_out(config)
+
+
+@instance_routes.delete("/instance/smtp", status_code=204)
+def delete_smtp(state: State, caller: InstanceWrite) -> None:
+    """Remove the saved SMTP settings: the installation sends no email until there are others (409
+    `smtp.environment` while the environment sets them)."""
+    _not_from_the_environment(state)
+    with writing(state.database) as s:
+        s.execute(delete(SettingRow).where(SettingRow.key == SMTP_KEY))
+    state.saved_smtp.forget()
+
+
+@instance_routes.post("/instance/smtp/test")
+def test_smtp(state: State, caller: InstanceWrite) -> SmtpTestOut:
+    """Send a test email to the calling admin, and only to them, now: 200 once the server took it, 409 `smtp.off`
+    without SMTP, 502 `smtp.failed` with the server's reply (its code and first line, addresses left out) when it
+    didn't, within a minute."""
+    config = smtp_config(state)
+    if config is None:
+        raise AppError(409, "smtp.off")
+    with reading(state.database) as s:
+        admin = s.get(UserRow, user_id(caller))
+        if admin is None:
+            raise AppError(401, "auth.required")
+        name = instance(s).name
+    message = OutgoingEmail("smtp_test", admin.email, {}, admin.locale, to_name=admin.display_name)
+    try:
+        send_now(state, config, message, instance_name=name, fallback_locale=None)
+    except SendFailed as failure:
+        raise AppError(502, "smtp.failed", params={"reply": failure.reply}) from None
+    return SmtpTestOut(to=admin.email)
 
 
 # --- organizations ----------------------------------------------------------------------------------------------------

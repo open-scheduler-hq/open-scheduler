@@ -18,6 +18,8 @@ from pydantic import (
 
 from open_scheduler.schemas import TimeZoneName
 
+from ..mail.config import Security
+
 __all__ = [
     "AcceptedOut",
     "CheckEmailOut",
@@ -46,6 +48,7 @@ __all__ = [
     "InvitationIn",
     "InvitationOut",
     "InvitationsOut",
+    "KindPreferencesOut",
     "LinkOut",
     "LoginIn",
     "MeOut",
@@ -53,6 +56,7 @@ __all__ = [
     "MemberOut",
     "MemberPatchIn",
     "MembersOut",
+    "NoticeName",
     "OrganizationAdminOut",
     "OrganizationOut",
     "OrganizationPatchIn",
@@ -61,6 +65,9 @@ __all__ = [
     "PasswordChangeIn",
     "PeopleOut",
     "PersonOut",
+    "PreferenceIn",
+    "PreferencesIn",
+    "PreferencesOut",
     "ProviderOut",
     "QueryText",
     "RecoveryCodesOut",
@@ -74,6 +81,9 @@ __all__ = [
     "SetupIn",
     "SignUpIn",
     "SignedInOut",
+    "SmtpIn",
+    "SmtpOut",
+    "SmtpTestOut",
     "StatusOut",
     "SwitchOrganizationIn",
     "TokenCreatedOut",
@@ -507,6 +517,60 @@ class InstancePatchIn(_In):
     instance_name: DisplayName | None = None
     sign_up: SignUpMode | None = None
     organization_creation: CreationMode | None = None
+
+
+class SmtpIn(_In):
+    """An instance admin's SMTP settings (part E plan, decision 9). `port` left out follows `security` (587, 465, 25);
+    `password` is write-only: left out, the saved one stays (with a username); null, there's none."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    host: Annotated[str, StringConstraints(max_length=253), NoNul]
+    port: StrictInt | None = None
+    security: Security = "starttls"
+    username: Annotated[str, StringConstraints(max_length=255), NoNul] | None = None
+    password: _PasswordText | None = Field(default=None, repr=False)
+    sender: Annotated[str, StringConstraints(max_length=400), NoNul] = Field(alias="from")
+
+
+class SmtpOut(_Out):
+    """The SMTP settings in use: the environment's, the saved ones, or none; never the password."""
+
+    source: Literal["environment", "saved", "none"]
+    host: str | None
+    port: int | None
+    security: Security | None
+    username: str | None
+    password_set: bool
+    sender: str | None = Field(serialization_alias="from")
+
+
+class SmtpTestOut(_Out):
+    to: str  # the calling admin's address, which the test email went to
+
+
+NoticeName = Annotated[str, StringConstraints(min_length=1, max_length=64), NoNul]
+
+
+class PreferenceIn(_In):
+    kind: NoticeName  # a kind of notice, such as booking.requested
+    channel: NoticeName  # inbox, email.email, or another plugin's channel
+    enabled: StrictBool
+
+
+class PreferencesIn(_In):
+    settings: Annotated[list[PreferenceIn], Field(max_length=1000)]
+
+
+class KindPreferencesOut(_Out):
+    kind: str
+    email_default: bool  # whether it's emailed unless the member says otherwise
+    channels: dict[str, bool]  # by channel, whether the member gets it through it
+
+
+class PreferencesOut(_Out):
+    channels: list[str]  # every channel, in order: inbox, then the plugins' (email.email only while SMTP is set)
+    kinds: list[KindPreferencesOut]
 
 
 class OwnerIn(_In):

@@ -8,7 +8,7 @@ from datetime import timedelta
 from email import message_from_bytes
 from email.policy import default
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
@@ -127,7 +127,7 @@ def test_a_password_left_out_stays_and_null_removes_it(admin: Admin, smtp: SmtpS
     assert admin.ok("PUT", "/instance/smtp", saved(smtp, password=None))["password_set"] is False
     with reading(admin.world.database) as s:
         stored = s.get(SettingRow, "smtp")
-        assert stored is not None and stored.value["password"] is None
+        assert stored is not None and cast("dict[str, Any]", stored.value)["password"] is None
 
 
 def test_a_password_left_out_with_nothing_saved_is_none(admin: Admin, smtp: SmtpServer) -> None:
@@ -151,8 +151,8 @@ def test_a_password_left_out_with_nothing_saved_is_none(admin: Admin, smtp: Smtp
 def test_settings_that_dont_work_are_refused(
     admin: Admin, smtp: SmtpServer, change: dict[str, Any], field: str, code: str
 ) -> None:
-    body = problem(admin.call("PUT", "/instance/smtp", saved(smtp, **change)), 422, code)
-    assert [item["path"] for item in body["errors"]] == [["body", field]]
+    body = problem(admin.call("PUT", "/instance/smtp", saved(smtp, **change)), 422, "validation_failed")
+    assert [(item["code"], item["path"]) for item in body["errors"]] == [(code, ["body", field])]
     assert admin.ok("GET", "/instance/smtp") == NOTHING
 
 
@@ -187,7 +187,7 @@ def test_the_test_email_goes_to_the_calling_admin(admin: Admin, smtp: SmtpServer
     [received] = smtp.received
     assert (received.rcpt_to, received.user, received.tls) == (("ivan@x.example",), "mailer", True)
     message = message_from_bytes(received.data, policy=default)
-    assert message["To"] == "Ivan Admin <ivan@x.example>" and message["Subject"] == "Open Scheduler can send email"
+    assert message["To"] == "Ivan Admin <ivan@x.example>" and message["Subject"] == "Test email from Open Scheduler"
 
 
 def test_a_refused_test_email_is_502_with_the_reply(admin: Admin, smtp: SmtpServer) -> None:
@@ -245,5 +245,5 @@ def test_a_saved_password_opens_after_a_key_rotation(admin: Admin, smtp: SmtpSer
     with reading(admin.world.database) as s:
         row = s.scalar(select(SettingRow).where(SettingRow.key == "smtp"))
         assert row is not None
-        sealed = row.value["password"]
+        sealed = cast("dict[str, Any]", row.value)["password"]
     assert admin.world.state.box.open_setting(sealed, "smtp", "password") == SMTP_PASSWORD.encode()

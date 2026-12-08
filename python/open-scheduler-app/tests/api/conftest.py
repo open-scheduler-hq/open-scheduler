@@ -5,9 +5,10 @@ helpers that make users and sign them in through the routes."""
 import base64
 import json
 import re
+import ssl
 import threading
 import uuid
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -274,6 +275,8 @@ def make_world(
     secrets: Secrets,
     *,
     smtp: SmtpServer | None = None,
+    tls: Callable[[], ssl.SSLContext] | None = None,
+    plugins: Sequence[object] = (),
     **values: str,
 ) -> Generator[World]:
     """The app on `database` (`values`: more settings, without the prefix), as `world` and `mail_world` make it."""
@@ -285,9 +288,9 @@ def make_world(
     secrets.allow_line("enter the setup code")  # the one line that holds a secret, by design (decision 13)
     outbox = RecordingOutbox(on_code=secrets.secret)
     if smtp is None:
-        app = create_app(settings, clock=clock, outbox=outbox)
+        app = create_app(settings, clock=clock, outbox=outbox, tls=tls, plugins=plugins)
     else:  # the app's own outbox: the emails go to the test server, whose codes count as secrets at the end
-        app = create_app(settings, clock=clock, tls=lambda: smtp.client_context)
+        app = create_app(settings, clock=clock, tls=lambda: smtp.client_context, plugins=plugins)
     state = app_state(app)
     hasher.watch(state.database.engine)
     writers = WriterWatch()

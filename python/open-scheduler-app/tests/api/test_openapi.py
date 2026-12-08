@@ -20,6 +20,8 @@ def test_every_code_the_app_raises_is_listed() -> None:
     raised = re.compile(
         r'AppError\(\s*\d{3},\s*"([a-z_.]+)"|field_error\(\s*"([a-z_.]+)"|_refuse\([^)]*?\d{3},\s*"([a-z_.]+)"'
         r'|problem_response\(\s*\d{3},\s*"([a-z_.]+)"'
+        r'|SmtpProblem\(\s*"([a-z_.]+)"'  # the SMTP settings' field codes (part E)
+        r'|error_item\(\s*"([a-z_.]+)"'  # an item of a 422 validation_failed
     )
     found = {
         next(group for group in match.groups() if group)

@@ -18,6 +18,7 @@ from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
 from .clock import Clock
+from .mail.config import SavedSmtp
 from .oidc.fetch import Fetch
 from .outbox import Outbox
 from .secrets import SecretBox
@@ -54,6 +55,7 @@ class AppState:
     started: Started = field(default_factory=Started)
     tls: Callable[[], ssl.SSLContext] = field(default=ssl.create_default_context)  # SMTP's TLS (decision 5)
     fetch: Fetch = field(default=default_fetch)  # how the app reaches identity providers (decision 13)
+    saved_smtp: SavedSmtp = field(default_factory=SavedSmtp)  # the instance admin's, cached (decision 9)
 
     @property
     def ready(self) -> bool:

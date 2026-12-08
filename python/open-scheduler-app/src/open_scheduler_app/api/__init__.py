@@ -13,6 +13,7 @@ from .. import __version__
 from ..errors import CODES, AppError
 from ..state import STATE_KEY, AppState
 from .routes_instance import instance_routes
+from .routes_notifications import notification_routes
 from .routes_organization import organization_routes
 from .routes_public import public
 from .routes_session import signed_in_routes
@@ -49,6 +50,7 @@ def create_app_api(state: AppState | None) -> FastAPI:
     app.include_router(signed_in_routes)
     app.include_router(organization_routes)
     app.include_router(instance_routes)
+    app.include_router(notification_routes)
     return app
 
 

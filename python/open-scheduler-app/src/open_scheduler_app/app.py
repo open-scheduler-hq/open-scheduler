@@ -110,9 +110,10 @@ def create_app(
     given = [email, *plugins, *load_plugins(settings)]
     database = open_database(engine.database_url)
     try:
+        hooks = AppHooks(database)
         api = create_library_app(
             database,
-            AppHooks(database),
+            hooks,
             plugins=given,
             disabled_plugins=engine.disabled_plugins,
             clock=clock.now,
@@ -138,6 +139,7 @@ def create_app(
         database.engine.dispose()
         raise
     email.attach(state)
+    hooks.attach(state)
     if isinstance(state.outbox, JobOutbox):
         state.outbox.attach(state)
     probe = ReadinessProbe(database, state.migrations, extra=[APP_HISTORY])

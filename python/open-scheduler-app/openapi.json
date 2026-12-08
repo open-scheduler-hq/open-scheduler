@@ -1606,6 +1606,103 @@
         }
       }
     },
+    "/v1/instance/smtp": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Get Smtp",
+        "description": "The SMTP server the installation sends email through: the environment's settings, which win as a whole, else\nthose an instance admin saved, else none. Never the password: only whether there is one.",
+        "operationId": "get_smtp",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Put Smtp",
+        "description": "Save the SMTP settings (409 `smtp.environment` while the environment sets them). `port` left out follows\n`security`; `password` left out keeps the saved one (with a username), null removes it. A username with security\n`none` is refused unless the host is this machine: the password would cross the network in clear.",
+        "operationId": "put_smtp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmtpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Delete Smtp",
+        "description": "Remove the saved SMTP settings: the installation sends no email until there are others (409\n`smtp.environment` while the environment sets them).",
+        "operationId": "delete_smtp",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/instance/smtp/test": {
+      "post": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Test Smtp",
+        "description": "Send a test email to the calling admin, and only to them, now: 200 once the server took it, 409 `smtp.off`\nwithout SMTP, 502 `smtp.failed` with the server's reply (its code and first line, addresses left out) when it\ndidn't, within a minute.",
+        "operationId": "test_smtp",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmtpTestOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/instance/organizations": {
       "get": {
         "tags": [
@@ -2070,6 +2167,68 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Get Notifications",
+        "description": "Every channel (`inbox`, `email.email` while the installation sends email, the plugins' own), and for every\nkind of notice whether you get it through each, here.",
+        "operationId": "get_notifications",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Put Notifications",
+        "description": "Switch channels on or off for kinds of notice, here; the settings left out stay. 422 for a kind or a channel\nthere's no such of.",
+        "operationId": "put_notifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -2915,6 +3074,32 @@
         ],
         "title": "InvitationsOut"
       },
+      "KindPreferencesOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "email_default": {
+            "type": "boolean",
+            "title": "Email Default"
+          },
+          "channels": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Channels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "email_default",
+          "channels"
+        ],
+        "title": "KindPreferencesOut"
+      },
       "LinkOut": {
         "properties": {
           "link": {
@@ -3510,6 +3695,76 @@
         ],
         "title": "PersonOut"
       },
+      "PreferenceIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "channel": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Channel"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "channel",
+          "enabled"
+        ],
+        "title": "PreferenceIn"
+      },
+      "PreferencesIn": {
+        "properties": {
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/PreferenceIn"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Settings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "settings"
+        ],
+        "title": "PreferencesIn"
+      },
+      "PreferencesOut": {
+        "properties": {
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindPreferencesOut"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channels",
+          "kinds"
+        ],
+        "title": "PreferencesOut"
+      },
       "ProviderOut": {
         "properties": {
           "slug": {
@@ -3913,6 +4168,176 @@
         ],
         "title": "SignedInOut",
         "description": "Signed in (the cookie is set, `csrf_token` goes with every write), or, with a second factor, asked for it\n(part D)."
+      },
+      "SmtpIn": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 253,
+            "title": "Host"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "starttls",
+              "tls",
+              "none"
+            ],
+            "title": "Security",
+            "default": "starttls"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "from": {
+            "type": "string",
+            "maxLength": 400,
+            "title": "From"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "from"
+        ],
+        "title": "SmtpIn",
+        "description": "An instance admin's SMTP settings (part E plan, decision 9). `port` left out follows `security` (587, 465, 25);\n`password` is write-only: left out, the saved one stays (with a username); null, there's none."
+      },
+      "SmtpOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "environment",
+              "saved",
+              "none"
+            ],
+            "title": "Source"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "starttls",
+                  "tls",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "password_set": {
+            "type": "boolean",
+            "title": "Password Set"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "host",
+          "port",
+          "security",
+          "username",
+          "password_set",
+          "from"
+        ],
+        "title": "SmtpOut",
+        "description": "The SMTP settings in use: the environment's, the saved ones, or none; never the password."
+      },
+      "SmtpTestOut": {
+        "properties": {
+          "to": {
+            "type": "string",
+            "title": "To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "title": "SmtpTestOut"
       },
       "StatusOut": {
         "properties": {

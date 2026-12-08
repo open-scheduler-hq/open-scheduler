@@ -117,6 +117,10 @@ ROUTES: list[tuple[str, str, Any]] = [
     ("POST", "/instance/users/{user}/reset-link", None),
     ("DELETE", "/instance/users/{user}/second-factor", None),
     ("DELETE", "/instance/users/{user}", None),
+    ("GET", "/instance/smtp", None),
+    ("PUT", "/instance/smtp", {"host": "localhost", "security": "none", "from": "s@x.example"}),
+    ("DELETE", "/instance/smtp", None),
+    ("POST", "/instance/smtp/test", None),
 ]
 WRITES = [route for route in ROUTES if route[0] != "GET"]
 
