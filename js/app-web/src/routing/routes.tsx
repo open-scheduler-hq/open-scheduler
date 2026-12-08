@@ -2,6 +2,7 @@
 import { Navigate, Route, Routes } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
 import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars';
+import { DataPage } from '../admin/data';
 import { GroupPage } from '../admin/group';
 import { GroupsPage } from '../admin/groups';
 import { InstanceEmailPage } from '../admin/instance-email';
@@ -13,13 +14,13 @@ import { InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
+import { AdminPluginsPage, TenantPanelPage } from '../admin/plugins';
 import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
 import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
 import { NewWebhookPage, WebhookPage, WebhooksPage } from '../admin/webhooks';
 import { AdminWorkspacePage, AdminWorkspacesPage } from '../admin/workspaces';
-import { useI18n } from '../i18n/provider';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';
@@ -47,7 +48,6 @@ import { SecondFactorPage } from '../settings/second-factor';
 import { SessionsPage } from '../settings/sessions';
 import { SignInMethodsPage } from '../settings/sign-in';
 import { TokensPage } from '../settings/tokens';
-import { Page } from '../ui/page';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 export function AppRoutes() {
@@ -128,9 +128,9 @@ export function AppRoutes() {
               <Route path="webhooks" element={<WebhooksPage />} />
               <Route path="webhooks/new" element={<NewWebhookPage />} />
               <Route path="webhooks/:webhook" element={<WebhookPage />} />
-              <Route path="plugins" element={<Placeholder label="app.admin.plugins" />} />
-              <Route path="plugins/panels/:panel" element={<Placeholder label="app.admin.plugins" />} />
-              <Route path="data" element={<Placeholder label="app.admin.data" />} />
+              <Route path="plugins" element={<AdminPluginsPage />} />
+              <Route path="plugins/panels/:panel" element={<TenantPanelPage />} />
+              <Route path="data" element={<DataPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
             <Route path="*" element={<NotFound />} />
@@ -140,10 +140,4 @@ export function AppRoutes() {
       </Route>
     </Routes>
   );
-}
-
-/** A part H1 section until its task (part H1 plan, Task 1): its title in the admin area. */
-function Placeholder(props: { label: string }) {
-  const { t } = useI18n();
-  return <Page title={t(props.label)} />;
 }

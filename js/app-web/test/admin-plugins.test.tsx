@@ -1,0 +1,127 @@
+/**
+ * The server's plugins in the admin area (part H1 plan, Task 10, decision 12): a card per plugin with what it adds; the
+ * tenant settings panels under the plugin each requires (or "Other panels"), each mounted on its own page without a
+ * workspace and unmounted on leaving.
+ */
+import {
+  createRegistry,
+  type Registry,
+  type SettingsPanelContext,
+  type SettingsPanelContribution,
+} from '@open-scheduler/core';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { adminApi, pluginOut } from './admin';
+import { type Handler, json } from './fake-api';
+import { renderApp } from './render';
+
+const DEMO_UI = '/v1/plugins/demo/ui.js?v=0123456789abcdef';
+const DEMO = pluginOut('demo', {
+  version: '1.2.0',
+  ui: DEMO_UI,
+  permissions: ['demo.audit'],
+  field_types: ['demo.ticket', 'demo.note'],
+  messages: { 'demo.title': 'Demo settings' },
+});
+const CSV = pluginOut('csv', { version: '0.1.0', builtin: true });
+
+function host() {
+  const mounted: { context: SettingsPanelContext; cleaned: boolean }[] = [];
+  const panel = (overrides: Partial<SettingsPanelContribution>) =>
+    ({
+      id: 'demo.tenant',
+      plugin: 'demo-ui',
+      requires: 'demo',
+      scope: 'tenant',
+      title: 'demo.title',
+      mount(element: HTMLElement, context: SettingsPanelContext) {
+        element.textContent = 'Demo panel body';
+        const record = { context, cleaned: false };
+        mounted.push(record);
+        return () => {
+          record.cleaned = true;
+        };
+      },
+      ...overrides,
+    }) as SettingsPanelContribution;
+  const registry = createRegistry();
+  registry.add(
+    'settingsPanels',
+    panel({ id: 'loose.tenant', plugin: 'loose-ui', requires: undefined, title: 'Loose settings' }),
+  );
+  const module = {
+    default: {
+      name: 'demo-ui',
+      register(target: Registry) {
+        target.add('settingsPanels', panel({}));
+        target.add('settingsPanels', panel({ id: 'demo.user', scope: 'user', title: 'Demo for me' }));
+        target.add('settingsPanels', panel({ id: 'demo.space', scope: 'workspace', title: 'Demo per workspace' }));
+      },
+    },
+  };
+  return { plugins: { registry, importModule: async () => module }, mounted };
+}
+
+function api(routes: Record<string, Handler> = {}) {
+  return adminApi({ 'GET /api/v1/plugins': () => json([CSV, DEMO]), ...routes });
+}
+
+describe('the plugins in the admin area', () => {
+  it('shows a card per plugin with its version, whether it’s built in, and what it adds', async () => {
+    const { plugins } = host();
+    renderApp('/o/a/admin/plugins', api(), { plugins });
+    const demo = within(await screen.findByRole('region', { name: 'demo' }));
+    expect(demo.getByText('Version 1.2.0')).toBeTruthy();
+    expect(demo.queryByText('Built in')).toBeNull();
+    expect(demo.getByText('Field types (2): demo.ticket, demo.note')).toBeTruthy();
+    expect(demo.getByText('Permissions (1): demo.audit')).toBeTruthy();
+    expect(demo.getByText('A user interface module')).toBeTruthy();
+    const csv = within(screen.getByRole('region', { name: 'csv' }));
+    expect(csv.getByText('Built in')).toBeTruthy();
+    expect(csv.getByText('Adds nothing to these lists.')).toBeTruthy();
+  });
+
+  it('links the tenant panels under the plugin they need, the rest under “Other panels”, and no others', async () => {
+    const { plugins } = host();
+    renderApp('/o/a/admin/plugins', api(), { plugins });
+    const demo = within(await screen.findByRole('region', { name: 'demo' }));
+    const link = await demo.findByRole('link', { name: 'Demo settings' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin/plugins/panels/demo.tenant');
+    const other = within(screen.getByRole('region', { name: 'Other panels' }));
+    expect(other.getByRole('link', { name: 'Loose settings' }).getAttribute('href')).toBe(
+      '/o/a/admin/plugins/panels/loose.tenant',
+    );
+    expect(screen.queryByRole('link', { name: 'Demo for me' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Demo per workspace' })).toBeNull();
+  });
+
+  it('mounts a tenant panel without a workspace, and unmounts it on leaving', async () => {
+    const { plugins, mounted } = host();
+    renderApp('/o/a/admin/plugins/panels/demo.tenant', api(), { plugins });
+    expect(await screen.findByText('Demo panel body')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Demo settings' })).toBeTruthy();
+    expect(mounted).toHaveLength(1);
+    expect(mounted[0]?.context.workspaceId).toBeUndefined();
+    expect(mounted[0]?.context.locale).toBe('en');
+    fireEvent.click(screen.getByRole('link', { name: 'Plugins' }));
+    await waitFor(() => expect(mounted[0]?.cleaned).toBe(true));
+  });
+
+  it('says a panel it doesn’t know isn’t there', async () => {
+    const { plugins } = host();
+    renderApp('/o/a/admin/plugins/panels/demo.user', api(), { plugins });
+    expect(await screen.findByText("There's nothing at this address.")).toBeTruthy();
+  });
+
+  it('offers to try again when the plugins can’t be read', async () => {
+    let fail = true;
+    const fake = api({
+      'GET /api/v1/plugins': () => (fail ? new Response('down', { status: 503 }) : json([CSV])),
+    });
+    renderApp('/o/a/admin/plugins', fake, { plugins: host().plugins });
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    fail = false;
+    fireEvent.click(again);
+    expect(await screen.findByRole('region', { name: 'csv' })).toBeTruthy();
+  });
+});
