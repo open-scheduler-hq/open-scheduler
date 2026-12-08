@@ -1,0 +1,3 @@
+# expect: SQLite allows one web pod
+publicUrl: https://scheduler.example.com
+replicaCount: 2

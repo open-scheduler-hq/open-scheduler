@@ -15,6 +15,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts" / "check-release-tag.py"
 PACKAGES = ["python/open-scheduler/pyproject.toml", "js/core/package.json", "js/elements/package.json"]
+CHART = "deploy/helm/open-scheduler/Chart.yaml"
 
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
@@ -32,7 +33,7 @@ def load() -> ModuleType:
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
     """The manifests the check reads, copied, with the workspace root and a private package it leaves out."""
-    for path in [*PACKAGES, "js/react/package.json", "js/e2e/package.json", "python/pyproject.toml"]:
+    for path in [*PACKAGES, CHART, "js/react/package.json", "js/e2e/package.json", "python/pyproject.toml"]:
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / path, tmp_path / path)
     return tmp_path
@@ -54,6 +55,7 @@ def test_another_version_fails_naming_each_package() -> None:
     assert done.returncode == 1
     for name in ("open-scheduler", "@open-scheduler/core", "@open-scheduler/elements", "@open-scheduler/react"):
         assert name in done.stderr, done.stderr
+    assert "the chart's version" in done.stderr and "the chart's appVersion" in done.stderr, done.stderr
     assert done.stdout == ""
 
 
@@ -75,12 +77,14 @@ def test_npm_and_python_spellings_of_one_version_match(copy: Path) -> None:
         ("js/react/package.json", "1.2.0-rc.1"),
     ):
         set_version(copy / path, version)
+    set_chart(copy / CHART, version="1.2.0-rc.1", app_version="1.2.0rc1")
     done = run("--root", str(copy), "v1.2.0-rc.1")
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines() == ["version=1.2.0rc1", "prerelease=true"]
     for path in ("python/open-scheduler/pyproject.toml", "js/core/package.json", "js/elements/package.json"):
         set_version(copy / path, "1.2.0")
     set_version(copy / "js/react/package.json", "1.2.0")
+    set_chart(copy / CHART, version="1.2.0", app_version="1.2.0")
     done = run("--root", str(copy), "v1.2.0")
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines() == ["version=1.2.0", "prerelease=false"]
@@ -100,7 +104,36 @@ def test_private_packages_and_the_workspace_roots_dont_count(copy: Path) -> None
     set_version(copy / "python/pyproject.toml", "9.9.9")  # the uv workspace's root, never published
     assert run("--root", str(copy), "--same-version").returncode == 0
     names = [name for name, _ in load().versions(copy)]
-    assert names == ["open-scheduler", "@open-scheduler/core", "@open-scheduler/elements", "@open-scheduler/react"]
+    assert names == [
+        "open-scheduler",
+        "@open-scheduler/core",
+        "@open-scheduler/elements",
+        "@open-scheduler/react",
+        "the chart's version",
+        "the chart's appVersion",
+    ]
+
+
+@pytest.mark.parametrize("field", ["version", "app_version"])
+def test_the_chart_moves_with_the_packages(copy: Path, field: str) -> None:
+    """Part I plan, decision 6: the Helm chart's version (npm's spelling) and appVersion (the image's tag, Python's)
+    are the packages' version, so a release can't publish a chart naming another image."""
+    chart = (copy / CHART).read_text()
+    assert "\nversion: 0.1.0-dev.0\n" in chart and '\nappVersion: "0.1.0.dev0"\n' in chart
+    set_chart(copy / CHART, **{field: "0.2.0"})
+    done = run("--root", str(copy), "--same-version")
+    assert done.returncode == 1
+    name = "the chart's version" if field == "version" else "the chart's appVersion"
+    assert name in done.stderr and "0.2.0" in done.stderr, done.stderr
+
+
+def set_chart(path: Path, *, version: str | None = None, app_version: str | None = None) -> None:
+    lines = path.read_text().splitlines()
+    for key, value in (("version", version), ("appVersion", app_version)):
+        if value is not None:
+            index = next(i for i, line in enumerate(lines) if line.startswith(f"{key}: "))
+            lines[index] = f'{key}: "{value}"'
+    path.write_text("\n".join(lines) + "\n")
 
 
 def test_a_version_that_isnt_one_is_named(copy: Path) -> None:

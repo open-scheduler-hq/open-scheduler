@@ -1,0 +1,32 @@
+{{- include "open-scheduler.validate" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "open-scheduler.fullname" . }}
+  labels:
+    {{- include "open-scheduler.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    {{- if include "open-scheduler.postgres" . }}
+    type: RollingUpdate
+    {{- else }}
+    # One process owns the SQLite file: the old pod stops before the new one starts.
+    type: Recreate
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "open-scheduler.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        {{- include "open-scheduler.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "open-scheduler.pod" (dict "root" . "role" "web") | nindent 6 }}

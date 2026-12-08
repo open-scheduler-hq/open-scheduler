@@ -1,0 +1,5 @@
+# expect: give database.url or database.existingSecret, not both
+publicUrl: https://scheduler.example.com
+database:
+  url: postgresql+psycopg://open_scheduler:ci-only@db.example.com:5432/open_scheduler
+  existingSecret: scheduler-database

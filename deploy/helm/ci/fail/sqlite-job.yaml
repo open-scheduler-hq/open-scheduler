@@ -1,0 +1,4 @@
+# expect: migrations.job needs PostgreSQL
+publicUrl: https://scheduler.example.com
+migrations:
+  job: true

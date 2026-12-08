@@ -1,0 +1,14 @@
+# PostgreSQL from existing Secrets, migrated by the Job.
+publicUrl: https://scheduler.example.com
+image:
+  repository: registry.example.com/open-scheduler
+  tag: 0.1.0-postgres
+replicaCount: 2
+existingSecret: scheduler-secrets
+database:
+  existingSecret: scheduler-database
+  existingSecretKey: url
+worker:
+  enabled: true
+migrations:
+  job: true

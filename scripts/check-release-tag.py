@@ -1,7 +1,8 @@
 """Checks a release against the packages' versions (M6 spec §4.2; part B plan, decision 22).
 
 Python's and TypeScript's packages move together (`CLAUDE.md` §4.10): a release's tag, `v<version>`, must be the
-version of every package that is published, after normalizing (npm's `0.1.0-dev.0` is Python's `0.1.0.dev0`).
+version of every package that is published, and the Helm chart's `version` and `appVersion` (the image's tag), after
+normalizing (npm's `0.1.0-dev.0` is Python's `0.1.0.dev0`).
 
     python scripts/check-release-tag.py v0.1.0          # a tag: every package is 0.1.0
     python scripts/check-release-tag.py --same-version  # a dry run: every package has one version
@@ -12,6 +13,7 @@ stderr, and exits 1. It needs `packaging` (run it with `uv run`, from `python/`)
 
 import argparse
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -19,11 +21,15 @@ from pathlib import Path
 from packaging.version import InvalidVersion, Version
 
 ROOT = Path(__file__).resolve().parent.parent
+CHART = Path("deploy/helm/open-scheduler/Chart.yaml")
+# Chart.yaml's two top-level lines, quoted or not (it holds nothing else this needs, so no YAML parser).
+CHART_LINE = re.compile(r'^(version|appVersion):[ \t]*"?([^"\s#]+)"?[ \t]*(?:#.*)?$', re.MULTILINE)
 
 
 def versions(root: Path) -> list[tuple[str, str]]:
     """Each published package's name and version as its manifest spells it: Python's (`python/*/pyproject.toml`), then
-    TypeScript's (`js/*/package.json`), by folder. The uv workspace's root and private npm packages aren't published."""
+    TypeScript's (`js/*/package.json`), by folder, then the chart's two. The uv workspace's root and private npm
+    packages aren't published."""
     found: list[tuple[str, str]] = []
     for path in sorted((root / "python").glob("*/pyproject.toml")):
         project = tomllib.loads(path.read_text("utf-8"))["project"]
@@ -32,6 +38,10 @@ def versions(root: Path) -> list[tuple[str, str]]:
         manifest = json.loads(path.read_text("utf-8"))
         if not manifest.get("private"):
             found.append((str(manifest["name"]), str(manifest["version"])))
+    chart = root / CHART
+    if chart.is_file():
+        given = dict(CHART_LINE.findall(chart.read_text("utf-8")))
+        found += [(f"the chart's {key}", given.get(key, "(missing)")) for key in ("version", "appVersion")]
     return found
 
 

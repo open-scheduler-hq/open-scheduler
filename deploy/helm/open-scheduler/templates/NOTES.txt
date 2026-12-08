@@ -1,0 +1,38 @@
+{{- $name := include "open-scheduler.fullname" . }}
+Open Scheduler is starting at {{ .Values.publicUrl }}
+{{- if not .Values.ingress.enabled }}
+(no ingress: `kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }} 8080` reaches it on localhost:8080,
+but publicUrl must be the address people open, and the app accepts changes only from its origin)
+{{- end }}
+
+First run: open {{ .Values.publicUrl }}/setup and enter the setup code. It is in the Secret, not in the log (the
+app never logs a code it is given):
+
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.existingSecret | default $name }} -o jsonpath='{.data.setupCode}' | base64 -d; echo
+
+{{- $kept := list }}
+{{- if include "open-scheduler.chartSecret" . }}
+{{- $kept = append $kept (printf "the Secret %s" $name) }}
+{{- end }}
+{{- if and (not (include "open-scheduler.postgres" .)) .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
+{{- $kept = append $kept (printf "the claim %s-data" $name) }}
+{{- end }}
+{{- if $kept }}
+
+`helm uninstall` keeps {{ join " and " $kept }}, so a reinstall finds its data and its key. Delete them yourself
+when you mean to delete the data.
+{{- end }}
+{{- if and (include "open-scheduler.postgres" .) (eq .Values.image.repository "ghcr.io/open-scheduler-hq/open-scheduler") }}
+
+WARNING: PostgreSQL with the published image, which has no PostgreSQL driver (psycopg is LGPL-3.0). The pods will
+stop saying so. Build the image with `--build-arg EXTRAS=postgres`, push it, and set image.repository and image.tag.
+{{- end }}
+{{- if and .Values.ingress.enabled (not .Values.forwardedAllowIps) }}
+
+WARNING: an ingress without forwardedAllowIps: the app sees every person at the ingress's address, so they all share
+its sign-in limits. Set forwardedAllowIps to the ingress pods' addresses or their network.
+{{- end }}
+{{- if and (not (include "open-scheduler.postgres" .)) (not .Values.persistence.enabled) }}
+
+WARNING: SQLite without persistence: the database is lost whenever the pod is replaced.
+{{- end }}

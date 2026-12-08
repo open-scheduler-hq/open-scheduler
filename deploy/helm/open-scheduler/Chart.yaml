@@ -1,0 +1,17 @@
+apiVersion: v2
+name: open-scheduler
+description: Open Scheduler, self-hosted scheduling for people and things, as one web app with SQLite or PostgreSQL
+type: application
+# The chart's version is SemVer: the packages' 0.1.0.dev0 in npm's spelling. scripts/check-release-tag.py keeps both
+# versions in step with the packages'.
+version: 0.1.0-dev.0
+appVersion: "0.1.0.dev0"
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/open-scheduler-hq/open-scheduler
+sources:
+  - https://github.com/open-scheduler-hq/open-scheduler
+keywords:
+  - scheduling
+  - booking
+  - vacation
+  - self-hosted

@@ -1,0 +1,28 @@
+{{- if .Values.worker.enabled }}
+# The jobs (notices, webhooks) in a process of their own: it serves no HTTP, so it has no probes, and it restarts
+# until the web pods or the Job have migrated the database.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "open-scheduler.fullname" . }}-worker
+  labels:
+    {{- include "open-scheduler.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "open-scheduler.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "open-scheduler.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "open-scheduler.pod" (dict "root" . "role" "worker") | nindent 6 }}
+{{- end }}

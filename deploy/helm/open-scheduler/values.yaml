@@ -1,0 +1,101 @@
+# Open Scheduler's chart. Every value is described here and typed in values.schema.json; a name the schema doesn't
+# know is refused. docs/self-hosting.md ("Kubernetes") explains the choices.
+
+# Required: the address people open, without a path, such as https://scheduler.example.com. Links in emails use it,
+# and the app accepts changes only from its origin.
+publicUrl: ""
+
+image:
+  # The published image has no PostgreSQL driver (psycopg is LGPL-3.0): for PostgreSQL, build the image with
+  # `--build-arg EXTRAS=postgres`, push it to your registry, and name it here.
+  repository: ghcr.io/open-scheduler-hq/open-scheduler
+  # Default: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Web pods. With SQLite (no database below) only 1: one process owns the file.
+replicaCount: 1
+
+# PostgreSQL: give its URL (postgresql+psycopg://user:password@host:5432/db), or better a Secret holding it. Both
+# empty: SQLite in the volume below.
+database:
+  url: ""
+  existingSecret: ""
+  existingSecretKey: databaseUrl
+
+# A Secret you made, holding `secretKey` (at least 32 bytes) and `setupCode` (at least 16 digits and letters A-Z but
+# U). Empty: the chart makes one and keeps it on upgrades and after `helm uninstall`. Use one with `helm template`,
+# `--dry-run` or a GitOps tool, which can't read the Secret the chart made, and would make a new key every time. Any
+# other key in it becomes a file in /run/secrets/open-scheduler, for a setting ending in _FILE in `env`, such as
+# OPEN_SCHEDULER_SMTP_PASSWORD_FILE: /run/secrets/open-scheduler/smtpPassword.
+existingSecret: ""
+
+# A separate process for the jobs (notices, webhooks); the web pods then leave them to it. PostgreSQL only.
+worker:
+  enabled: false
+  replicaCount: 1
+  resources: {}
+
+# Migrate the database in a Job before each install and upgrade, instead of in the web pods as they start.
+# PostgreSQL only, with existingSecret and database.existingSecret: the Job runs before the chart's own Secret exists.
+migrations:
+  job: false
+
+# The volume on /data with SQLite: the database file. (With PostgreSQL /data is an emptyDir: the key is in the Secret.)
+# The chart's claim is kept after `helm uninstall`.
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  existingClaim: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Host names, each routed whole to the app.
+  hosts: []
+  # - secretName: scheduler-tls
+  #   hosts: [scheduler.example.com]
+  tls: []
+
+# The proxies whose X-Forwarded-For and X-Forwarded-Proto the app trusts: behind an ingress, its pods' addresses or
+# their network (such as 10.0.0.0/8). Unset, every person shares the ingress's address, and its sign-in limits.
+forwardedAllowIps: ""
+
+# More settings for every pod, by name: OPEN_SCHEDULER_SMTP_HOST: smtp.example.com, …
+env: {}
+# More environment entries, as in a container's `env`.
+extraEnv: []
+
+# How long a web pod may take to start (a first migration included) before it's restarted.
+startupSeconds: 300
+# The app finishes its requests for 30 seconds, then its jobs.
+terminationGracePeriodSeconds: 75
+
+resources: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

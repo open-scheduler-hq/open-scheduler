@@ -1,0 +1,4 @@
+# expect: worker.enabled needs PostgreSQL
+publicUrl: https://scheduler.example.com
+worker:
+  enabled: true

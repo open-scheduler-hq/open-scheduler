@@ -1,0 +1,2 @@
+# expect: publicUrl is required
+replicaCount: 1

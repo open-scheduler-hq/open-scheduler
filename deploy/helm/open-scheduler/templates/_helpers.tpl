@@ -1,0 +1,221 @@
+{{/* The chart's name, and the release's name for its objects (at most 63 characters, as Kubernetes' names). */}}
+{{- define "open-scheduler.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "open-scheduler.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "open-scheduler.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "open-scheduler.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "open-scheduler.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{ include "open-scheduler.selectorLabels" . }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/* "true" with PostgreSQL (a database URL or a Secret holding one), "" with SQLite. */}}
+{{- define "open-scheduler.postgres" -}}
+{{- if or .Values.database.url .Values.database.existingSecret }}true{{ end }}
+{{- end }}
+
+{{/* Every rule across values, each with its own message (the schema checks the types). */}}
+{{- define "open-scheduler.validate" -}}
+{{- $postgres := include "open-scheduler.postgres" . }}
+{{- if not .Values.publicUrl }}
+{{- fail "publicUrl is required: the address people open, such as https://scheduler.example.com" }}
+{{- end }}
+{{- if and (not $postgres) (ne (int .Values.replicaCount) 1) }}
+{{- fail "SQLite allows one web pod: set replicaCount to 1, or use PostgreSQL (database.existingSecret or database.url)" }}
+{{- end }}
+{{- if and (not $postgres) .Values.worker.enabled }}
+{{- fail "worker.enabled needs PostgreSQL: with SQLite the web pod runs the jobs itself" }}
+{{- end }}
+{{- if and (not $postgres) .Values.migrations.job }}
+{{- fail "migrations.job needs PostgreSQL: with SQLite the web pod migrates its own database as it starts" }}
+{{- end }}
+{{- if and .Values.database.url .Values.database.existingSecret }}
+{{- fail "give database.url or database.existingSecret, not both" }}
+{{- end }}
+{{- if and .Values.migrations.job (or (not .Values.existingSecret) (not .Values.database.existingSecret)) }}
+{{- fail "migrations.job runs before the chart's own Secret exists: give existingSecret and database.existingSecret" }}
+{{- end }}
+{{- end }}
+
+{{- define "open-scheduler.image" -}}
+{{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- end }}
+
+{{/* The Secret the chart makes: always without existingSecret (the key and the setup code), and with it only to hold
+database.url. */}}
+{{- define "open-scheduler.chartSecret" -}}
+{{- if or (not .Values.existingSecret) .Values.database.url }}true{{ end }}
+{{- end }}
+
+{{/* One pod spec for the web pods, the worker and the Job; `role` is web, worker or migrate. */}}
+{{- define "open-scheduler.pod" -}}
+{{- $ := .root }}
+{{- $role := .role }}
+{{- $postgres := include "open-scheduler.postgres" $ }}
+{{- $secrets := "/run/secrets/open-scheduler" }}
+{{- with $.Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+# A Service named like the app would otherwise put OPEN_SCHEDULER_PORT=tcp://… into the environment.
+enableServiceLinks: false
+automountServiceAccountToken: false
+terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
+{{- if eq $role "migrate" }}
+restartPolicy: Never
+{{- end }}
+{{- with $.Values.podSecurityContext }}
+securityContext:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+containers:
+  - name: {{ ternary "open-scheduler" $role (eq $role "web") }}
+    image: {{ include "open-scheduler.image" $ | quote }}
+    imagePullPolicy: {{ $.Values.image.pullPolicy }}
+    args: ["app", {{ ternary "serve" $role (eq $role "web") | quote }}]
+    {{- with $.Values.securityContext }}
+    securityContext:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    env:
+      - name: OPEN_SCHEDULER_PUBLIC_URL
+        value: {{ $.Values.publicUrl | quote }}
+      - name: OPEN_SCHEDULER_SECRET_KEY_FILE
+        value: {{ printf "%s/secretKey" $secrets }}
+      - name: OPEN_SCHEDULER_SETUP_CODE_FILE
+        value: {{ printf "%s/setupCode" $secrets }}
+      {{- if $postgres }}
+      - name: OPEN_SCHEDULER_DATABASE_URL_FILE
+        value: {{ printf "%s/database-url" $secrets }}
+      {{- end }}
+      {{- with $.Values.forwardedAllowIps }}
+      - name: OPEN_SCHEDULER_FORWARDED_ALLOW_IPS
+        value: {{ . | quote }}
+      {{- end }}
+      {{- if and $.Values.migrations.job (ne $role "migrate") }}
+      - name: OPEN_SCHEDULER_MIGRATE
+        value: "false"
+      {{- end }}
+      {{- if and $.Values.worker.enabled (eq $role "web") }}
+      - name: OPEN_SCHEDULER_RUN_JOBS
+        value: "false"
+      {{- end }}
+      {{- range $name, $value := $.Values.env }}
+      - name: {{ $name }}
+        value: {{ ternary $value ($value | toJson) (kindIs "string" $value) | quote }}
+      {{- end }}
+      {{- with $.Values.extraEnv }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+    {{- if eq $role "web" }}
+    ports:
+      - name: http
+        containerPort: 8080
+        protocol: TCP
+    startupProbe:
+      httpGet:
+        path: /readyz
+        port: http
+      periodSeconds: 5
+      failureThreshold: {{ div $.Values.startupSeconds 5 }}
+    readinessProbe:
+      httpGet:
+        path: /readyz
+        port: http
+      periodSeconds: 10
+      failureThreshold: 3
+    livenessProbe:
+      httpGet:
+        path: /healthz
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+    {{- end }}
+    {{- with (eq $role "worker" | ternary $.Values.worker.resources $.Values.resources) }}
+    resources:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    volumeMounts:
+      - name: data
+        mountPath: /data
+      - name: tmp
+        mountPath: /tmp
+      - name: secrets
+        mountPath: {{ $secrets }}
+        readOnly: true
+volumes:
+  - name: data
+    {{- if and (not $postgres) $.Values.persistence.enabled }}
+    persistentVolumeClaim:
+      claimName: {{ $.Values.persistence.existingClaim | default (printf "%s-data" (include "open-scheduler.fullname" $)) }}
+    {{- else }}
+    emptyDir: {}
+    {{- end }}
+  - name: tmp
+    emptyDir: {}
+  - name: secrets
+    projected:
+      defaultMode: 0440
+      sources:
+        {{- if $.Values.existingSecret }}
+        - secret:
+            name: {{ $.Values.existingSecret }}
+        {{- else }}
+        - secret:
+            name: {{ include "open-scheduler.fullname" $ }}
+            items:
+              - key: secretKey
+                path: secretKey
+              - key: setupCode
+                path: setupCode
+              {{- if $.Values.database.url }}
+              - key: databaseUrl
+                path: database-url
+              {{- end }}
+        {{- end }}
+        {{- if $.Values.database.existingSecret }}
+        - secret:
+            name: {{ $.Values.database.existingSecret }}
+            items:
+              - key: {{ $.Values.database.existingSecretKey }}
+                path: database-url
+        {{- else if and $.Values.existingSecret $.Values.database.url }}
+        - secret:
+            name: {{ include "open-scheduler.fullname" $ }}
+            items:
+              - key: databaseUrl
+                path: database-url
+        {{- end }}
+{{- with $.Values.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $.Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $.Values.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

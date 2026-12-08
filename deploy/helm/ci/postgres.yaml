@@ -1,0 +1,10 @@
+# PostgreSQL from a URL (in the chart's Secret), two web pods and the worker, an image built with the driver.
+publicUrl: https://scheduler.example.com
+image:
+  repository: registry.example.com/open-scheduler
+  tag: 0.1.0-postgres
+replicaCount: 2
+database:
+  url: postgresql+psycopg://open_scheduler:ci-only@db.example.com:5432/open_scheduler
+worker:
+  enabled: true

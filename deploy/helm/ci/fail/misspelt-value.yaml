@@ -1,0 +1,2 @@
+# expect: additional properties 'publicURL' not allowed
+publicURL: https://scheduler.example.com

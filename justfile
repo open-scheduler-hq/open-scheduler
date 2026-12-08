@@ -239,6 +239,11 @@ app-compose-check:
     done
     cd ../../python && uv run pytest open-scheduler-app/tests/test_compose.py -p no:cacheprovider
 
+# Check the Helm chart without a cluster (deploy/helm/check.sh): lint, render and validate it with each values file in
+# deploy/helm/ci/, check that each file in deploy/helm/ci/fail/ fails with its message, and test the rendered pods.
+helm-check:
+    deploy/helm/check.sh
+
 # Run the engine's image on http://127.0.0.1:8080 with a development key pair (deploy/engine/dev/, made on first use,
 # git-ignored; never for production), its data in the Docker volume open-scheduler-engine-dev, scheduler-admins as
 # owners and everyone else as members. `just engine-token alice scheduler-admins` prints a token for it.
