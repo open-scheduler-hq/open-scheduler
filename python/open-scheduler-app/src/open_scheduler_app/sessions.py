@@ -14,7 +14,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.orm import Session
@@ -51,6 +51,7 @@ __all__ = [
     "login_cookie_name",
     "lookup",
     "pending_cookie_name",
+    "pending_proved_at",
     "seen",
     "set_cookie",
     "set_link_cookie",
@@ -109,6 +110,7 @@ def start_session(
     previous: str | None = None,
     proof: "Checked | None" = None,
     provider_checked: bool = False,
+    proved_at: "datetime | Literal['now'] | None" = "now",
 ) -> SessionStarted | SecondFactorNeeded:
     """Sign the user in: always a new session (no fixation); `previous`, the cookie the request came with, ends.
 
@@ -118,7 +120,10 @@ def start_session(
     been disabled, 401 `second_factor.expired`. A proof for another user is a programming error (ValueError). Every
     session counts as a proof of who's there (`reauthenticated_at`), and notes the user's last sign-in.
     `provider_checked` (part E plan, decision 23): an identity provider that enforces a second factor signed them
-    in, so no code is asked, and the session counts as having passed one (`second_factor_by_provider`)."""
+    in, so no code is asked, and the session counts as having passed one (`second_factor_by_provider`).
+    `proved_at`: when the user last proved who they are, for a recent confirmation (`reauthenticated_at`): now (a
+    password), or for a sign-in through a provider its `auth_time`, None when it didn't say (review I2); a pending
+    sign-in keeps it until its code passes."""
     from .second_factor import claim, has_second_factor  # it ends sessions itself: imported here, not at the top
 
     if proof is not None and proof.user_id != user_id:
@@ -135,7 +140,7 @@ def start_session(
                 "second_factor",
                 user_id=user_id,
                 organization_id=organization_id,
-                data={"how": how},
+                data={"how": how} if proved_at == "now" else {"how": how, "proved_at": _iso(proved_at)},
                 lifetime=PENDING_LIFETIME,
                 clock=clock,
             )
@@ -160,12 +165,30 @@ def start_session(
         created_at=now,
         last_seen_at=now,
         ends_at=now + settings.session_max,
-        reauthenticated_at=now,
+        reauthenticated_at=now if proved_at == "now" else proved_at,
         second_factor_by_provider=provider_checked,
     )
     s.add(row)
     s.flush()
     return SessionStarted(session_id=session_id, csrf_token=row.csrf_token, ends_at=row.ends_at, row_id=row.id)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment is not None else None
+
+
+def pending_proved_at(data: object) -> "datetime | Literal['now'] | None":
+    """A pending sign-in's `proved_at` (`start_session`), from its code's data: now unless a provider began it."""
+    found = cast("dict[str, object]", data) if isinstance(data, dict) else {}
+    if "proved_at" not in found:
+        return "now"
+    value = found["proved_at"]
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def lookup(s: Session, session_id: str) -> SessionRow | None:

@@ -530,9 +530,16 @@ def test_groups_are_cut_and_cleaned(setup: Setup) -> None:
     many = [f"group {index}" for index in range(5000)]
     found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=many), never)
     assert found.groups == tuple(many[:1000]) and found.groups_cut is True
-    junk: list[object] = ["Staff", 7, "", "x" * 101, "bad\nname", None, " Lab ", "Staff"]
+    junk: list[object] = ["Staff", 7, "", "x" * 101, "bad\nname", None, " Lab ", "Staff", "lone \ud800"]
     found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=junk), never)
-    assert found.groups == ("Staff", "Lab") and found.groups_cut is False
+    # Review I4: unreadable entries make the list partial (the sync adds, removes nothing); duplicates don't.
+    assert found.groups == ("Staff", "Lab") and found.groups_cut is True
+    found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=["Staff", " Staff "]), never)
+    assert found.groups == ("Staff",) and found.groups_cut is False
+    found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=[{"name": "Staff"}, 7]), never)
+    assert found.groups is None  # nothing readable: absent, not empty
+    found = claims_of(provider, token_claims(email="d@x.example", name="D", groups=[]), never)
+    assert found.groups == () and found.groups_cut is False  # empty is empty
 
 
 def test_userinfo_is_read_for_missing_groups_only_when_asked(setup: Setup) -> None:
@@ -560,3 +567,13 @@ def test_the_whole_flow_reads_userinfo_through_the_endpoint(setup: Setup) -> Non
     )
     assert (found.email, found.email_verified, found.name) == ("dave@x.example", True, "Dave")
     assert setup.idp.userinfo_reads == 1
+
+
+def test_auth_time_comes_from_the_id_token_only(setup: Setup) -> None:
+    """Review M5: `auth_time` decides a recent confirmation, so it's read from the signed ID token, never userinfo."""
+    provider = setup.provider()
+    info = {"sub": "subject-1", "email": "d@x.example", "auth_time": 1_700_000_000}
+    found = claims_of(provider, token_claims(), lambda: info)
+    assert found.email == "d@x.example" and found.auth_time is None
+    found = claims_of(provider, token_claims(email="d@x.example", name="D", auth_time=1_700_000_000), never)
+    assert found.auth_time is not None and found.auth_time.timestamp() == 1_700_000_000

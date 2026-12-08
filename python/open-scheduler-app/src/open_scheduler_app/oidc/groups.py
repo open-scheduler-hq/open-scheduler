@@ -42,7 +42,16 @@ def _name(name: str) -> str | None:
 
 def sync_groups(state: "AppState", provider: Provider, user_id: uuid.UUID, claims: Claims) -> None:
     """Set the user's membership of the provider's groups in its organization from the claim (decision 24). Call it
-    after the sign-in's write, with none open: it reads the organization's admins from the library first."""
+    after the sign-in's write, with none open: it reads the organization's admins from the library first. The groups
+    are a side effect of the sign-in, which has begun its session: a failure here is logged, never raised (review
+    M2)."""
+    try:
+        _sync(state, provider, user_id, claims)
+    except Exception:
+        _log.exception("the groups from %r couldn't be set for %s", provider.slug, user_id)
+
+
+def _sync(state: "AppState", provider: Provider, user_id: uuid.UUID, claims: Claims) -> None:
     if not provider.sync_groups or provider.groups_claim is None or provider.organization_id is None:
         return
     if claims.groups is None:
@@ -66,9 +75,11 @@ def sync_groups(state: "AppState", provider: Provider, user_id: uuid.UUID, claim
         by_name = {row.name.lower(): row for row in rows}
         made = sum(1 for row in rows if row.source == source)
         wanted: dict[uuid.UUID, GroupRow] = {}
+        partial = claims.groups_cut  # the list may lack some of the member's groups: add, never remove
         for given in claims.groups:
             name = _name(given)
             if name is None:
+                partial = True
                 continue
             row = by_name.get(name.lower())
             if row is None:
@@ -107,8 +118,11 @@ def sync_groups(state: "AppState", provider: Provider, user_id: uuid.UUID, claim
         )
         for group_id in wanted.keys() - current:
             s.add(GroupMemberRow(group_id=group_id, user_id=user_id))
-        if claims.groups_cut:
-            _log.info("the groups claim at %r was cut at 1,000: groups are joined, none left", provider.slug)
+        if partial:
+            _log.info(
+                "the groups claim at %r was cut or held names that can't be groups: groups are joined, none left",
+                provider.slug,
+            )
             return
         for group_id in current - wanted.keys():
             s.execute(

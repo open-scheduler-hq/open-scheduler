@@ -326,3 +326,45 @@ def test_reauthenticating_needs_an_identity_there(linking: Linking) -> None:
     world = linking.world
     alice = world.user("alice@x.example", "Alice")
     problem(confirm_at_provider(linking, world.sign_in(alice)), 409, "identity.not_linked")
+
+
+@pytest.mark.parametrize(
+    ("signed_in", "confirmed"),
+    [(None, False), (timedelta(hours=2), False), (timedelta(minutes=1), True)],
+    ids=["no auth_time", "two hours ago", "a minute ago"],
+)
+def test_a_sign_in_through_a_provider_confirms_only_a_fresh_sign_in_there(
+    linking: Linking, signed_in: timedelta | None, confirmed: bool
+) -> None:
+    """Review I2: a provider may sign someone in from a session of its own hours old, without asking anything. Such a
+    sign-in begins a session here, but counts as a recent confirmation only when the ID token's `auth_time` says the
+    person signed in there just now, as confirming at the provider requires."""
+    world = linking.world
+    known(world)
+    if signed_in is not None:
+        linking.oidc.idp.claims["auth_time"] = int((world.clock.now() - signed_in).timestamp())
+    world.client.cookies.clear()
+    response = linking.oidc.sign_in()
+    assert response.headers["location"] == f"{LOCAL}{NEXT}", response.headers["location"]
+    csrf = world.client.get(f"{APP}/session").json()["csrf_token"]
+    answer = world.client.post(f"{APP}/me/totp", headers={"X-CSRF-Token": csrf})
+    if confirmed:
+        assert answer.status_code == 200, answer.text
+    else:
+        problem(answer, 403, "reauth.required")
+
+
+def test_a_second_factor_after_a_provider_keeps_its_sign_in_time(linking: Linking) -> None:
+    """Review I2: with the app's second factor, the session begins when the code passes, and still counts as
+    confirmed only as recently as the provider's sign-in."""
+    world = linking.world
+    dave = known(world)
+    world.totp_for(dave)
+    linking.oidc.idp.claims["auth_time"] = int((world.clock.now() - timedelta(hours=2)).timestamp())
+    world.client.cookies.clear()
+    response = linking.oidc.sign_in()
+    assert urlsplit(response.headers["location"]).path == "/sign-in/second-factor"
+    passed = world.client.post(f"{APP}/auth/login/second-factor", json={"code": world.next_code(dave)})
+    assert passed.status_code == 200, passed.text
+    csrf = passed.json()["csrf_token"]
+    problem(world.client.delete(f"{APP}/me/totp", headers={"X-CSRF-Token": csrf}), 403, "reauth.required")

@@ -1264,7 +1264,7 @@
           "organization"
         ],
         "summary": "Patch Group",
-        "description": "Rename a group or change its description: that gives nothing, so `tenant.admin` is enough.",
+        "description": "Rename a group or change its description: that gives nothing, so `tenant.admin` is enough. A synced group's\nname is its provider's (409 `group.synced`): the sync matches by name, so a new name would hand the group, and\nwhat it gives, to whoever the provider gives that name (review I3).",
         "operationId": "patch_group",
         "parameters": [
           {

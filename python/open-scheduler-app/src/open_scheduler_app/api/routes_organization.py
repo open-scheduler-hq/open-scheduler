@@ -316,13 +316,18 @@ def create_group(body: GroupIn, state: State, caller: OrgAdmin) -> GroupOut:
 
 @organization_routes.patch("/organization/groups/{group_id}")
 def patch_group(group_id: uuid.UUID, body: GroupPatchIn, state: State, caller: OrgAdmin) -> GroupOut:
-    """Rename a group or change its description: that gives nothing, so `tenant.admin` is enough."""
+    """Rename a group or change its description: that gives nothing, so `tenant.admin` is enough. A synced group's
+    name is its provider's (409 `group.synced`): the sync matches by name, so a new name would hand the group, and
+    what it gives, to whoever the provider gives that name (review I3)."""
     organization = _organization(caller)
     with writing(state.database) as s:
         lock_organization(s, organization)
         group = find_group(s, organization, group_id)
         if body.name is not None:
-            group.name = check_group_name(s, organization, body.name, other_than=group.id)
+            name = check_group_name(s, organization, body.name, other_than=group.id)
+            if name != group.name and synced(group, provider_slugs(s, state)):
+                raise AppError(409, "group.synced")
+            group.name = name
         if body.description is not None:
             group.description = body.description.strip()
         s.flush()

@@ -37,6 +37,7 @@ from ..sessions import (
     SecondFactorNeeded,
     clear_pending_cookie,
     pending_cookie_name,
+    pending_proved_at,
     signed_in,
     start_session,
 )
@@ -172,13 +173,13 @@ def login_second_factor(
     with writing(state.database) as s:
         slot = take_attempt(s, "second_factor", pending, clock=state.clock, tries=PENDING_TRIES)
         found = (
-            (slot.user_id, slot.organization_id, data_text(slot, "how"))
+            (slot.user_id, slot.organization_id, data_text(slot, "how"), pending_proved_at(slot.data))
             if slot is not None and slot.user_id is not None
             else None
         )
     if found is None:
         raise AppError(401, "second_factor.expired")
-    user_id, organization_id, how = found
+    user_id, organization_id, how, proved_at = found
     keys = second_factor_keys(user_id, caller.address)
     attempted_at = throttled(state, keys)
     proof = Proof(code=body.code, recovery_code=body.recovery_code)
@@ -197,6 +198,7 @@ def login_second_factor(
             settings=state.settings,
             clock=state.clock,
             proof=checked,
+            proved_at=proved_at,
         )
     state.throttle.succeeded(keys, attempted_at)
     clear_pending_cookie(response, state.settings)

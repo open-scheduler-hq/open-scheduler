@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from open_scheduler.storage import Database
+from open_scheduler_app.oidc import groups as oidc_groups
 from open_scheduler_app.oidc.registry import delete_provider
 from open_scheduler_app.storage import (
     GroupMemberRow,
@@ -189,3 +190,68 @@ def test_a_synced_groups_members_are_its_providers_until_it_goes(groups: Groups)
         delete_provider(s, groups.world.state, str(provider_id))
     put = acme.call(acme.alice, "PUT", f"/organization/groups/{lab}/members", body)
     assert put.status_code == 200, put.text
+
+
+def test_a_synced_group_keeps_its_name(groups: Groups) -> None:
+    """Review I3: the sync matches by name, so a rename would hand the group (and its roles) to whoever the provider
+    gives the new name: a synced group's name is its provider's; its description stays the admins'."""
+    acme = groups.acme
+    groups.claim("Lab")
+    groups.sign_in()
+    with reading(groups.world.database) as s:
+        lab = s.scalars(select(GroupRow.id).where(GroupRow.name == "Lab")).one()
+    problem(acme.call(acme.alice, "PATCH", f"/organization/groups/{lab}", {"name": "HR"}), 409, "group.synced")
+    described = acme.call(acme.alice, "PATCH", f"/organization/groups/{lab}", {"name": "Lab", "description": "Ours"})
+    assert described.status_code == 200, described.text
+    assert described.json()["name"] == "Lab" and described.json()["description"] == "Ours"
+    gone = acme.group("Gone", source="oidc:gone")  # a provider no longer configured: its group is manual
+    renamed = acme.call(acme.alice, "PATCH", f"/organization/groups/{gone}", {"name": "Kept"})
+    assert renamed.status_code == 200, renamed.text
+
+
+def test_a_claim_of_junk_counts_as_absent(groups: Groups) -> None:
+    """Review I4: a mapper that changes shape (objects for names) leaves every group as it is."""
+    dave = groups.dave.id
+    groups.claim("Lab", "Admins")
+    groups.sign_in()
+    groups.oidc.idp.claims["groups"] = [{"name": "Lab"}, {"name": "Admins"}]
+    groups.sign_in()
+    assert groups.synced() == {"Lab": {dave}, "Admins": {dave}}
+
+
+def test_a_claim_with_some_junk_adds_but_removes_nothing(groups: Groups) -> None:
+    """Review I4: a list partly unreadable may lack a group the member is in, so it only adds."""
+    dave = groups.dave.id
+    groups.claim("Lab")
+    groups.sign_in()
+    groups.oidc.idp.claims["groups"] = ["Admins", 7, None, "L" * 101, "Team \ud800"]
+    groups.sign_in()
+    assert groups.synced() == {"Lab": {dave}, "Admins": {dave}}
+
+
+def test_the_groups_claim_may_be_a_path(groups: Groups) -> None:
+    """Review I5: `groups_claim` reads a path, as `realm_access.roles` (Keycloak's realm roles)."""
+    with writing(groups.world.database) as s:
+        s.scalars(select(OidcProviderRow)).one().groups_claim = "realm_access.roles"
+    groups.oidc.idp.claims["realm_access"] = {"roles": ["Lab", "Admins"]}
+    groups.sign_in()
+    assert groups.synced() == {"Lab": {groups.dave.id}, "Admins": {groups.dave.id}}
+
+
+def test_a_failing_sync_still_signs_in(
+    groups: Groups, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review M2: the groups are a side effect of the sign-in: when setting them fails, it's logged, and the person
+    is signed in with the session the sign-in began."""
+    world = groups.world
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the library couldn't be read")
+
+    monkeypatch.setattr(oidc_groups, "admin_principals", broken)
+    groups.claim("Lab")
+    caplog.set_level(logging.INFO)
+    groups.sign_in()  # lands on NEXT, not on oidc.failed
+    assert world.client.get(f"{APP}/session").status_code == 200
+    assert groups.synced() == {}
+    assert any("couldn't be set" in record.getMessage() for record in caplog.records)

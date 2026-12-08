@@ -178,7 +178,9 @@ class SessionRow(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime)  # the absolute end; the idle end is last_seen_at's
-    reauthenticated_at: Mapped[datetime] = mapped_column(UTCDateTime)  # when the user last proved it's them
+    # When the user last proved it's them: the sign-in, a confirmation, or the provider's `auth_time` (None when a
+    # provider didn't say: review I2).
+    reauthenticated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # A sign-in through a provider that checks the second factor itself (part E): it passes `require_2fa`.
     second_factor_by_provider: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 

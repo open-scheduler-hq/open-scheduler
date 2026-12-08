@@ -15,7 +15,15 @@ from open_scheduler.storage import Database
 from open_scheduler_app.oidc import flow
 from open_scheduler_app.oidc.registry import delete_provider
 from open_scheduler_app.org_settings import OrganizationSettings, organization_settings, store_settings
-from open_scheduler_app.storage import IdentityRow, OidcProviderRow, OrganizationRow, UserRow, reading, writing
+from open_scheduler_app.storage import (
+    IdentityRow,
+    MembershipRow,
+    OidcProviderRow,
+    OrganizationRow,
+    UserRow,
+    reading,
+    writing,
+)
 
 from ..conftest import FakeClock, Secrets
 from ..helpers import LOCAL
@@ -120,6 +128,27 @@ def test_a_provider_open_to_sign_ups_makes_an_account_in_its_organization(up: Si
     assert dave.id in acme.member_ids() and dave.locale == "de"
     joined = team if groups_from == "provider" else others
     assert acme.members_of(joined) == {dave.id} and acme.members_of(team if joined == others else others) == set()
+
+
+def test_an_invitation_elsewhere_doesnt_join_the_providers_organization(up: SignUp) -> None:
+    """Review I1: a provider closed to sign-ups joins its organization only for that organization's own invitations;
+    another organization's invitation lets the account into that organization alone."""
+    acme, world = up.acme, up.world
+    team = acme.group("Everyone at Acme")
+    up.provider(organization_id=str(acme.id), default_groups=[str(team)])  # closed to sign-ups
+    mallory = world.user("mallory@other.example", "Mallory")
+    other = world.organization("Other", mallory)
+    world.state.scheduler.bootstrap_owner(str(other), str(mallory.id))
+    body = {"email": DAVE, "groups": [], "roles": []}
+    invited = world.call(
+        "POST", f"{APP}/organization/invitations", body, session=world.sign_in(mallory, other), organization=other
+    )
+    assert invited.status_code == 201, invited.text
+    dave = up.signed_up()
+    with reading(world.database) as s:
+        joined = set(s.scalars(select(MembershipRow.organization_id).where(MembershipRow.user_id == dave.id)))
+    assert joined == {other}
+    assert acme.members_of(team) == set()
 
 
 def test_a_provider_open_to_sign_ups_without_an_organization(up: SignUp) -> None:

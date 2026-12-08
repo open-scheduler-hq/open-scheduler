@@ -102,6 +102,7 @@ def upgrade() -> None:
         batch.add_column(
             sa.Column("second_factor_by_provider", sa.Boolean(), server_default=sa.false(), nullable=False)
         )
+        batch.alter_column("reauthenticated_at", existing_type=_TIME(), nullable=True)
     with op.batch_alter_table("osa_user") as batch:
         batch.alter_column(
             "last_sign_in_how", existing_type=sa.String(length=32), type_=sa.String(length=64), existing_nullable=True
@@ -116,7 +117,10 @@ def downgrade() -> None:
         batch.alter_column(
             "last_sign_in_how", existing_type=sa.String(length=64), type_=sa.String(length=32), existing_nullable=True
         )
+    # A session whose provider didn't say when the person signed in there counts as confirmed when it began.
+    op.execute(sa.text("UPDATE osa_session SET reauthenticated_at = created_at WHERE reauthenticated_at IS NULL"))
     with op.batch_alter_table("osa_session") as batch:
+        batch.alter_column("reauthenticated_at", existing_type=_TIME(), nullable=False)
         batch.drop_column("second_factor_by_provider")
         batch.alter_column(
             "how", existing_type=sa.String(length=64), type_=sa.String(length=32), existing_nullable=False

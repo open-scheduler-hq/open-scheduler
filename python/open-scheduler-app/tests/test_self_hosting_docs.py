@@ -129,6 +129,8 @@ PART_E = {
         "`sync_groups`",
         "group.synced",
         "`OPEN_SCHEDULER_THROTTLE_OIDC`",
+        "`auth_time`",
+        "Google supports neither",
         "### Keycloak",
         "### Authentik",
         "### Microsoft Entra ID",

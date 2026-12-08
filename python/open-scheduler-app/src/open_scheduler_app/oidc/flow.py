@@ -15,6 +15,7 @@ import re
 import secrets
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from sqlalchemy import select
@@ -24,7 +25,7 @@ from ..outbox import outgoing
 from ..secrets import EncryptedColumn, SecretError
 from ..sessions import LOGIN_LIFETIME, SecondFactorNeeded, SessionStarted, start_session
 from ..storage import IdentityRow, OneTimeCodeRow, UserRow, reading, writing
-from .client import Claims, authorization_url, check_id_token, claims_of, exchange, fetch_userinfo, pkce
+from .client import LEEWAY, Claims, authorization_url, check_id_token, claims_of, exchange, fetch_userinfo, pkce
 from .discovery import endpoints, keys_for
 from .errors import OidcRefused, OidcUnavailable
 from .groups import sync_groups
@@ -323,4 +324,14 @@ def _start(
             settings=state.settings,
             clock=state.clock,
             provider_checked=provider.checks_second_factor,
+            proved_at=_proved_at(claims, state.clock.now()),
         )
+
+
+def _proved_at(claims: Claims, now: datetime) -> datetime | None:
+    """When the person signed in at the provider, as its ID token says (`auth_time`): the session counts as a recent
+    confirmation only that recently, never on a provider's say-so of an older sign-in, or of none (review I2)."""
+    signed_in = claims.auth_time
+    if signed_in is None or signed_in > now + LEEWAY:
+        return None
+    return min(signed_in, now)

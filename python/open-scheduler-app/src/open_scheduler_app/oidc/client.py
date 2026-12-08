@@ -31,7 +31,7 @@ from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 
 import jwt
 
-from open_scheduler.identity import DiscoveredKeys
+from open_scheduler.identity import DiscoveredKeys, claim_value
 from open_scheduler.identity.keys import FetchError, KeysUnavailable, fits
 
 from ..accounts import check_email
@@ -345,21 +345,41 @@ def _name(claims: Mapping[str, object], email: str | None) -> str:
     return (_plain(email.split("@")[0], MAX_NAME) or "") if email is not None else ""
 
 
+def _group_name(entry: object) -> str | None:
+    """A group's name from the claim, trimmed, or None when it can't be one: not text, too long, empty, with control
+    characters, or not encodable (a lone surrogate, which JSON may carry)."""
+    if not isinstance(entry, str) or len(entry) > MAX_NAME:
+        return None
+    name = entry.strip()
+    if not name or any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in name):
+        return None
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return name
+
+
 def _groups(value: object) -> tuple[tuple[str, ...] | None, bool]:
+    """The claim's group names, and whether the list may lack some of the person's groups: it was cut at MAX_GROUPS,
+    or an entry couldn't be read (then the sync adds but removes nothing, review I4). A claim that isn't a string or
+    a list, or a list none of whose entries can be read (a mapper that changed shape), is absent."""
     if isinstance(value, str):
         value = [value]
     if not isinstance(value, list):
         return None, False
     entries = cast(list[object], value)
     found: list[str] = []
+    unreadable = False
     for entry in entries[:MAX_GROUPS]:
-        if not isinstance(entry, str) or len(entry) > MAX_NAME:
-            continue
-        name = entry.strip()
-        if not name or any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in name) or name in found:
-            continue
-        found.append(name)
-    return tuple(found), len(entries) > MAX_GROUPS
+        name = _group_name(entry)
+        if name is None:
+            unreadable = True
+        elif name not in found:
+            found.append(name)
+    if entries and not found:
+        return None, False
+    return tuple(found), unreadable or len(entries) > MAX_GROUPS
 
 
 def _has_name(claims: Mapping[str, object]) -> bool:
@@ -376,7 +396,7 @@ def claims_of(
     it only when the email is missing (`OidcUnavailable`)."""
     groups_claim = provider.groups_claim
     wanted = "email" not in token_claims or not _has_name(token_claims)
-    wanted = wanted or (groups_claim is not None and groups_claim not in token_claims)
+    wanted = wanted or (groups_claim is not None and claim_value(token_claims, groups_claim) is None)
     info: Mapping[str, object] = {}
     failure: OidcRefused | None = None
     if wanted and userinfo is not None:
@@ -391,9 +411,9 @@ def claims_of(
     else:
         email, verified = _email(info, provider)
     merged = {**info, **token_claims}
-    groups, cut = _groups(merged.get(groups_claim)) if groups_claim is not None else (None, False)
+    groups, cut = _groups(claim_value(merged, groups_claim)) if groups_claim is not None else (None, False)
     locale = merged.get("locale")
-    auth_time = merged.get("auth_time")
+    auth_time = token_claims.get("auth_time")  # signed: never userinfo's (review M5)
     return Claims(
         subject=str(token_claims["sub"]),
         email=email,

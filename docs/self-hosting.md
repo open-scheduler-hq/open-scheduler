@@ -320,6 +320,13 @@ or a second factor is linked only after its owner proves it: the sign-in stops a
 password confirms itself at a provider: `POST /api/app/v1/auth/confirm/oidc/{slug}` (`/auth/confirm` answers 409
 `reauth.needs_provider` naming them), which asks the provider to sign the person in again.
 
+**Confirming at a provider** needs the provider to say when the person signed in there: the ID token's `auth_time`,
+within five minutes. The app asks with `prompt=login` and `max_age=0`. Keycloak and Authentik send it; Microsoft Entra
+ID does once `auth_time` is added as an optional claim (below). Google supports neither `prompt=login` nor `max_age`,
+so an account that signs in only through Google can't confirm there: it sets a password with a reset (or an instance
+admin's reset link) and confirms with that. A sign-in through a provider counts as a recent confirmation in the same
+way: only when its `auth_time` is that recent, never on a provider's session of hours ago.
+
 **Groups.** With `sync_groups`, `groups_claim` and `organization_id`, each sign-in of a member of that organization
 sets their membership of its groups that come from this provider, by name; groups not there yet are made, up to 100
 per provider. Their members can't be set in the app (409 `group.synced`), and roles are given to them as to any group.
@@ -355,8 +362,9 @@ Sign-ins through providers start at most `OPEN_SCHEDULER_THROTTLE_OIDC` times fr
 1. **App registrations** → **New registration**, accounts in this organizational directory only, a **Web**
    redirect URI as above. Under **Certificates & secrets** make a client secret.
 2. The issuer is `https://login.microsoftonline.com/<tenant-id>/v2.0`.
-3. Entra ID sends no `email_verified`. Under **Token configuration** add the optional ID-token claims `email` and
-   `xms_edov` (true when the email's domain is verified by the tenant), and set `email_verified_claim: "xms_edov"`.
+3. Entra ID sends no `email_verified`. Under **Token configuration** add the optional ID-token claims `email`,
+   `xms_edov` (true when the email's domain is verified by the tenant) and `auth_time`, and set
+   `email_verified_claim: "xms_edov"`.
 4. For groups, Entra ID sends group ids, not names. Give the app roles instead (**App roles**, assigned to groups in
    **Enterprise applications**) and set `groups_claim: "roles"`: the app's groups are named after the roles.
 
@@ -364,7 +372,8 @@ Sign-ins through providers start at most `OPEN_SCHEDULER_THROTTLE_OIDC` times fr
 
 1. In the Google Cloud console set up the OAuth consent screen, then **Credentials** → **Create credentials** →
    **OAuth client ID** → **Web application**, with the redirect URI above under **Authorized redirect URIs**.
-2. The issuer is `https://accounts.google.com`. Google sends `email_verified`, and no groups.
+2. The issuer is `https://accounts.google.com`. Google sends `email_verified`, no groups, and no `auth_time`, so
+   people confirm with a password here (above).
 
 ## Offboarding
 

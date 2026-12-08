@@ -185,7 +185,8 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
     """Make the account a verified email of no account stands for (decision 19): no password, its email verified,
     its identity at the provider. It joins each invitation's organization through part D's acceptance (the owner
     invitation's role first; the roles after the commit), the organizations auto-joining its domain, and the
-    provider's organization with the provider's default groups, else that organization's. `OidcRefused`
+    provider's organization, with the provider's default groups, else that organization's, when the provider is open
+    to sign-ups or that organization invited it (not when another organization did). `OidcRefused`
     `oidc.failed` when another request made an account of that email (or that identity) meanwhile."""
     if claims.email is None:
         raise ValueError("an account needs the provider's verified email")
@@ -208,8 +209,11 @@ def create_account(state: "AppState", provider: Provider, claims: Claims, plan: 
                     _log.warning("invitation %s was used or withdrawn meanwhile", grants.invitation_id)
                     continue
                 joined.append(grants)
-            if provider.organization_id is not None:
-                join_organization(s, provider.organization_id, user.id, provider.default_groups, clock=state.clock)
+            home = provider.organization_id
+            # The provider's organization takes in whom the provider admits on its own (allow_sign_up), or whom that
+            # organization invited: never someone another organization invited (review I1).
+            if home is not None and (provider.allow_sign_up or any(g.organization_id == home for g in joined)):
+                join_organization(s, home, user.id, provider.default_groups, clock=state.clock)
             identity_id = identity.id
     except (AppError, IntegrityError) as error:
         for organization_id in owners:  # the account wasn't made: its owner roles name nobody
