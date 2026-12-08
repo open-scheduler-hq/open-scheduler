@@ -532,7 +532,7 @@ def create_invitation(body: InvitationIn, state: State, caller: OrgAdmin) -> Inv
             "invited_by": caller.display_name,
         }
         locale = inviter.locale if inviter is not None else None
-        mail.queue(OutgoingEmail("invitation", invitation.email, values, locale))
+        mail.queue(OutgoingEmail("invitation", invitation.email, values, locale, organization_id=organization))
         return _invitation_out(invitation, state.clock.now())
 
 

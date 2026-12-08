@@ -1,7 +1,10 @@
 """What the app is made of (part C plan, Task 7): its settings, its one database, the library's scheduler, the
-throttle, the outbox and the clock, and what its start found (decision 18). Routes, hooks and housekeeping read it."""
+throttle, the outbox and the clock, what its start found (decision 18), and how it reaches SMTP servers and identity
+providers (part E). Routes, hooks, jobs and housekeeping read it."""
 
+import ssl
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Final
@@ -9,11 +12,13 @@ from typing import Final
 from starlette.applications import Starlette
 from starlette.requests import HTTPConnection
 
+from open_scheduler.identity import default_fetch
 from open_scheduler.plugins import Plugins
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
 from .clock import Clock
+from .oidc.fetch import Fetch
 from .outbox import Outbox
 from .secrets import SecretBox
 from .settings import AppSettings
@@ -47,6 +52,8 @@ class AppState:
     outbox: Outbox
     clock: Clock
     started: Started = field(default_factory=Started)
+    tls: Callable[[], ssl.SSLContext] = field(default=ssl.create_default_context)  # SMTP's TLS (decision 5)
+    fetch: Fetch = field(default=default_fetch)  # how the app reaches identity providers (decision 13)
 
     @property
     def ready(self) -> bool:

@@ -146,6 +146,7 @@ def test_making_an_invitation(acme: Acme) -> None:
     [mail] = [m for m in world.outbox.sent if m.kind == "invitation"]
     assert mail.to == DAVE and set(mail.values) == {"link", "organization", "invited_by"}
     assert (mail.values["organization"], mail.values["invited_by"]) == ("Acme", "Alice Acme")
+    assert (mail.organization_id, mail.to_name) == (acme.id, None)  # in the organization's language (part E)
     code = emailed(world)
     assert code not in str(body)
     found = inspect(world, code)

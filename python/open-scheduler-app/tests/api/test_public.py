@@ -107,6 +107,7 @@ def test_forgot_and_reset(world: World) -> None:
     assert [(m.kind, m.to) for m in world.outbox.sent] == [("reset_password", "alice@x.example")]
     link = world.outbox.last("reset_password").values["link"]
     assert link.startswith(f"{LOCAL}/reset-password#code=")
+    assert world.outbox.last("reset_password").to_name == alice.display_name  # the To header's name (part E)
     code = fragment_code(link)
     world.client.cookies.clear()
     reset = world.call("POST", "/api/app/v1/auth/reset-password", {"code": code, "password": NEW_PASSWORD})

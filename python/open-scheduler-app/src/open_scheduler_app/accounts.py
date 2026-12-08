@@ -177,6 +177,13 @@ def change_password(
     end_sessions(s, stored.id, except_id=keep_session_id, clock=clock)
 
 
+def password_changed(user: UserRow, public_url: str) -> OutgoingEmail:
+    """The email that tells an account its password changed (spec §4.5; part E plan, decision 30)."""
+    return OutgoingEmail(
+        "password_changed", user.email, {"link": f"{public_url}/sign-in"}, user.locale, to_name=user.display_name
+    )
+
+
 def set_password(s: Session, user: UserRow, new: NewPassword, *, clock: Clock) -> None:
     """The user's new password, without the current one (a reset): ends every session and reset code, and deletes
     every API token of the user (spec §4.5): whoever took the account back holds it alone."""
@@ -247,7 +254,11 @@ def request_email_change(state: "AppState", user_id: uuid.UUID, email: str) -> N
             return
         if existing is not None:
             values = {"link": f"{state.settings.public_url}/sign-in"}
-            mail.queue(OutgoingEmail("change_email_taken", existing.email, values, existing.locale))
+            mail.queue(
+                OutgoingEmail(
+                    "change_email_taken", existing.email, values, existing.locale, to_name=existing.display_name
+                )
+            )
             return
         with writing(state.database) as s:
             code = codes.issue(
@@ -260,7 +271,7 @@ def request_email_change(state: "AppState", user_id: uuid.UUID, email: str) -> N
                 clock=state.clock,
             )
         values = {"link": codes.link(state.settings.public_url, "verify-email", code)}
-        mail.queue(OutgoingEmail("change_email", email, values, user.locale))
+        mail.queue(OutgoingEmail("change_email", email, values, user.locale, to_name=user.display_name))
 
 
 def change_email(s: Session, code: str, *, clock: Clock) -> tuple[UserRow, str]:

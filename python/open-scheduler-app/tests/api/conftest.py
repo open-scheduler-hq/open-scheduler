@@ -7,9 +7,12 @@ import json
 import re
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
+from email import message_from_bytes
+from email.policy import default
 from pathlib import Path
 from typing import Any, cast
 
@@ -35,8 +38,10 @@ from ..helpers import (
     make_organization,
     make_user,
     signed_in_client,
+    smtp_environ,
     writes,
 )
+from ..smtp_server import SmtpServer
 
 ORG = "X-Open-Scheduler-Organization"
 ADDRESS = "X-Test-Address"
@@ -260,19 +265,29 @@ class World:
                 found.value = value
 
 
-@pytest.fixture
-def world(
-    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
-) -> Iterator[World]:
-    """The app on `database`, its client from the app's own origin; every password, code, session cookie and CSRF
-    token that passes is recorded, so a log line holding one fails the test."""
+@contextmanager
+def make_world(
+    database: Database,
+    clock: FakeClock,
+    data: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: Secrets,
+    *,
+    smtp: SmtpServer | None = None,
+    **values: str,
+) -> Generator[World]:
+    """The app on `database` (`values`: more settings, without the prefix), as `world` and `mail_world` make it."""
     hasher = CountingHasher(passwords.HASHER)
     monkeypatch.setattr(passwords, "HASHER", hasher)
-    settings = read_app_settings(app_environ(database, tmp_path / "data"))[0]
+    environ = {**(smtp_environ(smtp.port) if smtp else {}), **values}
+    settings = read_app_settings(app_environ(database, data, **environ))[0]
     secrets.secret(PASSWORD)
     secrets.allow_line("enter the setup code")  # the one line that holds a secret, by design (decision 13)
     outbox = RecordingOutbox(on_code=secrets.secret)
-    app = create_app(settings, clock=clock, outbox=outbox)
+    if smtp is None:
+        app = create_app(settings, clock=clock, outbox=outbox)
+    else:  # the app's own outbox: the emails go to the test server, whose codes count as secrets at the end
+        app = create_app(settings, clock=clock, tls=lambda: smtp.client_context)
     state = app_state(app)
     hasher.watch(state.database.engine)
     writers = WriterWatch()
@@ -283,6 +298,40 @@ def world(
     assert writers.violations == [], (
         f"a writer was nested in another connection of the same thread: {writers.violations}"
     )
+    if smtp is not None:
+        for received in smtp.received:
+            for code in re.findall(r"#code=([A-Za-z0-9_-]+)", email_text(received.data)):
+                secrets.secret(code)
+
+
+@pytest.fixture
+def world(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secrets: Secrets
+) -> Iterator[World]:
+    """The app on `database`, its client from the app's own origin; every password, code, session cookie and CSRF
+    token that passes is recorded, so a log line holding one fails the test."""
+    with make_world(database, clock, tmp_path / "data", monkeypatch, secrets) as found:
+        yield found
+
+
+@pytest.fixture
+def mail_world(
+    database: Database,
+    clock: FakeClock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: Secrets,
+    smtp: SmtpServer,
+) -> Iterator[World]:
+    """`world` sending through the test server `smtp` with the app's own outbox; its `outbox` records nothing."""
+    with make_world(database, clock, tmp_path / "data", monkeypatch, secrets, smtp=smtp) as found:
+        yield found
+
+
+def email_text(data: bytes) -> str:
+    """Every text part of a received email, decoded (quoted-printable would hide `=` in a link)."""
+    message = message_from_bytes(data, policy=default)
+    return "\n".join(part.get_content() for part in message.walk() if part.get_content_maintype() == "text")
 
 
 def problem(response: Any, status: int, code: str) -> dict[str, Any]:

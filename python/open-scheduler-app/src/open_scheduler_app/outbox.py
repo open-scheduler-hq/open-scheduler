@@ -1,14 +1,56 @@
-"""Emails (part C plan, decision 11). A request queues them and they go after its transaction commits, so an email
-never tells of something that was rolled back, and sending never holds the database's write lock. Without SMTP
-(this part), the outbox logs that an email wasn't sent, naming its kind and a masked address, never what it holds."""
+"""Emails (part C plan, decision 11; part E plan, decisions 3 and 4). A request queues them and they go after its
+transaction commits, so an email never tells of something that was rolled back, and sending never holds the
+database's write lock. With SMTP set, `JobOutbox` seals each one into `osa_email` and queues the `email` plugin's job,
+which sends it; without, it logs that an email wasn't sent, naming its kind and a masked address, never what it
+holds."""
 
+import contextlib
+import json
 import logging
+import uuid
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, get_args
 
-__all__ = ["LoggingOutbox", "Outbox", "OutgoingEmail", "Pending", "masked_email", "outgoing"]
+from sqlalchemy import delete
+
+from .secrets import EMAIL_MESSAGE
+from .storage import EmailRow, writing
+
+if TYPE_CHECKING:
+    from .state import AppState
+
+__all__ = [
+    "KINDS",
+    "JobOutbox",
+    "Kind",
+    "LoggingOutbox",
+    "Outbox",
+    "OutgoingEmail",
+    "Pending",
+    "masked_email",
+    "outgoing",
+    "sealed_form",
+    "unsealed",
+]
+
+# Every kind of email the app sends; `mail/messages` has each one's texts in every language (part E plan, decision 7).
+Kind = Literal[
+    "verify_email",
+    "reset_password",
+    "invitation",
+    "change_email",
+    "change_email_taken",
+    "email_changed",
+    "second_factor_removed",
+    "sign_up_existing",
+    "password_changed",
+    "identity_linked",
+    "smtp_test",
+    "notice",
+]
+KINDS: Final[tuple[Kind, ...]] = get_args(Kind)
 
 _log: Final = logging.getLogger("open_scheduler_app.outbox")
 
@@ -21,13 +63,16 @@ def masked_email(address: str) -> str:
 
 @dataclass(frozen=True)
 class OutgoingEmail:
-    """An email to send: its `kind` (the template part E renders), the stored address `to`, the recipient's locale,
-    and the `values` it fills in (links with codes among them). Its `repr` shows neither the address nor a value."""
+    """An email to send: its `kind`, the stored address `to`, the `values` it fills in (links with codes among them),
+    the recipient's locale and display name, and the organization it's about, whose language it's in when the
+    recipient chose none. Its `repr` shows neither the address nor a value."""
 
-    kind: str
+    kind: Kind
     to: str
     values: Mapping[str, str] = field(default_factory=dict[str, str])
     locale: str | None = None
+    to_name: str | None = None
+    organization_id: uuid.UUID | None = None
 
     def __repr__(self) -> str:
         return f"OutgoingEmail(kind={self.kind!r}, to={masked_email(self.to)!r}, values={sorted(self.values)})"
@@ -42,6 +87,98 @@ class LoggingOutbox:
 
     def send(self, message: OutgoingEmail) -> None:
         _log.info("email not sent (no SMTP): %s to %s", message.kind, masked_email(message.to))
+
+
+_NOT_SENT: Final = LoggingOutbox()
+
+
+def sealed_form(message: OutgoingEmail) -> bytes:
+    """What `osa_email` seals: the message as JSON."""
+    found = {
+        "kind": message.kind,
+        "to": message.to,
+        "values": dict(message.values),
+        "locale": message.locale,
+        "to_name": message.to_name,
+        "organization_id": str(message.organization_id) if message.organization_id is not None else None,
+    }
+    return json.dumps(found, ensure_ascii=False).encode()
+
+
+def unsealed(data: bytes) -> OutgoingEmail:
+    """The message `sealed_form` gave; ValueError for anything else."""
+    try:
+        found = cast("dict[str, Any]", json.loads(data))
+        kind = found["kind"]
+        if kind not in KINDS:
+            raise ValueError(f"no kind of email is called {kind!r}")
+        values = cast("dict[str, str]", found["values"])
+        organization = found["organization_id"]
+        return OutgoingEmail(
+            kind=kind,
+            to=str(found["to"]),
+            values={str(name): str(value) for name, value in values.items()},
+            locale=found["locale"],
+            to_name=found["to_name"],
+            organization_id=uuid.UUID(organization) if organization is not None else None,
+        )
+    except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
+        raise ValueError(f"a queued email that doesn't read ({type(error).__name__})") from None
+
+
+class JobOutbox:
+    """The app's outbox: with SMTP set (`mail.config.smtp_config`), each email is sealed into `osa_email` (an app
+    write), then the `email.send` job naming only its row is queued (a library write), each committing on its own;
+    without, it logs as `LoggingOutbox`. A failure is logged with the email's kind only, and raises nothing: what the
+    request did stands. `attach` gives it the app's state, which is made after it."""
+
+    def __init__(self) -> None:
+        self._state: AppState | None = None
+
+    def attach(self, state: "AppState") -> None:
+        self._state = state
+
+    def send(self, message: OutgoingEmail) -> None:
+        from .mail.config import smtp_config  # the mail package renders `OutgoingEmail`s: imported when used
+
+        state = self._state
+        if state is None or smtp_config(state) is None:
+            _NOT_SENT.send(message)
+            return
+        try:
+            email_id = self._store(message)
+        except Exception:
+            _log.exception("an email (%s) couldn't be queued", message.kind)
+            return
+        try:
+            self._queue(email_id)
+        except Exception:
+            _log.exception("an email (%s) couldn't be queued", message.kind)
+            with contextlib.suppress(Exception), writing(state.database) as s:  # housekeeping deletes it otherwise
+                s.execute(delete(EmailRow).where(EmailRow.id == email_id))
+
+    def _store(self, message: OutgoingEmail) -> uuid.UUID:
+        state = self._attached()
+        email_id = uuid.uuid4()
+        sealed = state.box.seal(sealed_form(message), where=EMAIL_MESSAGE, row_id=email_id)
+        with writing(state.database) as s:
+            s.add(EmailRow(id=email_id, kind=message.kind, message=sealed, created_at=state.clock.now()))
+        return email_id
+
+    def _queue(self, email_id: uuid.UUID) -> None:
+        from open_scheduler.plugins import queue
+
+        from .hooks import INSTANCE_TENANT
+        from .mail.plugin import APP_USER, SEND
+
+        state = self._attached()
+        with state.scheduler.session(INSTANCE_TENANT, APP_USER) as session, session.write() as s:
+            queue(s, SEND, {"email_id": str(email_id)})
+
+    def _attached(self) -> "AppState":
+        if self._state is None:
+            raise RuntimeError("the outbox isn't attached to an app")
+        return self._state
 
 
 class Pending:

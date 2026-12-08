@@ -57,7 +57,7 @@ def test_every_kind_renders_in_both_languages(kind: str, locale: str) -> None:
     found = rendered(kind, locale)
     assert found.subject and found.text and found.html
     for part in (found.subject, found.text, found.html):
-        assert "{" not in part and "}" not in part.replace("}}", ""), part
+        assert "{" not in part and "}" not in part, part
     for name, value in VALUES[kind].items():
         if name == "title":
             assert found.subject == value
@@ -112,7 +112,8 @@ def test_a_value_is_filled_in_once_not_read_as_a_placeholder() -> None:
 
 def test_a_missing_value_is_an_error_naming_it() -> None:
     with pytest.raises(ValueError, match="organization"):
-        render(OutgoingEmail("invitation", "a@example.test", {"link": LINK}), instance_name="X", fallback_locale=None)
+        values = {"link": LINK, "invited_by": "Alice"}
+        render(OutgoingEmail("invitation", "a@example.test", values), instance_name="X", fallback_locale=None)
 
 
 def test_every_kind_the_app_queues_is_known_and_has_every_text() -> None:

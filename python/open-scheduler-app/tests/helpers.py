@@ -119,6 +119,14 @@ def app_environ(database: Database, data_dir: Path, **values: str) -> dict[str, 
     }
 
 
+SENDER = "Open Scheduler <scheduler@example.test>"
+
+
+def smtp_environ(port: int, **values: str) -> dict[str, str]:
+    """The SMTP settings (names without the prefix) of an app sending through the test server on `port`."""
+    return {"SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(port), "SMTP_FROM": SENDER, **values}
+
+
 def signed_in_client(
     client: TestClient,
     database: Database,

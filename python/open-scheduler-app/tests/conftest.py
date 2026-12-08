@@ -24,6 +24,8 @@ from open_scheduler.storage import Database
 from open_scheduler_app import passwords
 from open_scheduler_app.storage import APP_HISTORY, SEED_SETTINGS
 
+from .smtp_server import SmtpServer, smtp_server
+
 POSTGRES_URL = os.environ.get("OS_TEST_POSTGRES_URL")
 SETTING = table("osa_setting", column("key", String()), column("value", JSON()))
 
@@ -250,3 +252,10 @@ def secrets(caplog: pytest.LogCaptureFixture) -> Iterator[Secrets]:
     records = [record for phase in ("setup", "call", "teardown") for record in caplog.get_records(phase)]
     leaked = recorded.leaks_in(records)
     assert not leaked, f"a secret reached the log: {leaked}"
+
+
+@pytest.fixture
+def smtp() -> Iterator[SmtpServer]:
+    """A test SMTP server on 127.0.0.1 offering STARTTLS, with a certificate from a CA of the test's own."""
+    with smtp_server() as server:
+        yield server

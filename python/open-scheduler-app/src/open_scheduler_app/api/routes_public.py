@@ -16,6 +16,7 @@ from ..accounts import (
     create_user,
     email_key,
     new_password,
+    password_changed,
     prepare_reset,
     reset_password,
     user_by_email,
@@ -25,6 +26,7 @@ from ..clock import Clock
 from ..codes import RESET_LIFETIME, VERIFY_LIFETIME, consume, data_text, find, issue, link, take_attempt
 from ..errors import AppError
 from ..instance import instance, setup_step
+from ..mail.config import smtp_config
 from ..organizations import auto_join, claiming, memberships
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
@@ -80,7 +82,7 @@ def get_status(state: State) -> StatusOut:
         instance_name=found.name,
         sign_up=found.sign_up,
         providers=[],
-        smtp=False,
+        smtp=smtp_config(state) is not None,
         locales=LOCALES,
     )
 
@@ -239,12 +241,18 @@ def sign_up(
             else:
                 if allowed:
                     values = {"link": link(public_url, "verify-email", code)}
-                    mail.queue(OutgoingEmail("verify_email", user.email, values, user.locale))
+                    mail.queue(
+                        OutgoingEmail("verify_email", user.email, values, user.locale, to_name=user.display_name)
+                    )
                 return CheckEmailOut()
         else:
             if existing.disabled_at is None and state.throttle.allow_email(existing.email_key):
                 values = {"link": f"{public_url}/sign-in"}
-                mail.queue(OutgoingEmail("sign_up_existing", existing.email, values, existing.locale))
+                mail.queue(
+                    OutgoingEmail(
+                        "sign_up_existing", existing.email, values, existing.locale, to_name=existing.display_name
+                    )
+                )
     return CheckEmailOut()
 
 
@@ -326,7 +334,7 @@ def verify(body: CodeIn, state: State, caller: CallerDep) -> VerifiedOut:
         if changing:
             user, old = change_email(s, body.code, clock=state.clock)
             values = {"link": f"{state.settings.public_url}/sign-in"}
-            mail.queue(OutgoingEmail("email_changed", old, values, user.locale))
+            mail.queue(OutgoingEmail("email_changed", old, values, user.locale, to_name=user.display_name))
         else:
             user, first = verify_email(s, body.code, clock=state.clock)
     state.throttle.succeeded(keys, attempted_at)
@@ -353,7 +361,7 @@ def _send_reset_link(state: AppState, email: str) -> None:
                     s, "reset_password", user_id=user.id, email=user.email, lifetime=RESET_LIFETIME, clock=state.clock
                 )
             values = {"link": link(state.settings.public_url, "reset-password", code)}
-            mail.queue(OutgoingEmail("reset_password", user.email, values, user.locale))
+            mail.queue(OutgoingEmail("reset_password", user.email, values, user.locale, to_name=user.display_name))
 
 
 @public.post("/auth/reset-password", response_model_exclude_none=True)
@@ -366,7 +374,7 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
     attempted_at = throttled(state, keys)
     password = prepare_reset(state.database, body.code, body.password, clock=state.clock)
     checked = _reset_proof(state, body, caller.address)
-    with writing(state.database) as s:
+    with outgoing(state.outbox) as mail, writing(state.database) as s:
         user = reset_password(s, body.code, password, clock=state.clock)
         started = start_session(
             s,
@@ -382,6 +390,7 @@ def reset(body: ResetIn, request: Request, response: Response, state: State, cal
         )
         if isinstance(started, SecondFactorNeeded):  # a second factor set up since it was read: no reset without it
             raise AppError(403, "second_factor.required")
+        mail.queue(password_changed(user, state.settings.public_url))
     state.throttle.succeeded(keys, attempted_at)
     if checked is not None:
         state.throttle.succeeded(checked[1], checked[2])

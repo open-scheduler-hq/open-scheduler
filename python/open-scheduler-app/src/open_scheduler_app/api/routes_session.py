@@ -10,7 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import invitations
-from ..accounts import change_password, check_email, check_name, prepare_change, request_email_change
+from ..accounts import (
+    change_password,
+    check_email,
+    check_name,
+    password_changed,
+    prepare_change,
+    request_email_change,
+)
 from ..codes import VERIFY_LIFETIME, issue, link
 from ..errors import AppError, field_error
 from ..instance import instance
@@ -263,8 +270,9 @@ def change_my_password(body: PasswordChangeIn, state: State, caller: SignedIn) -
             for item in error.errors
         ]
         raise AppError(error.status, error.code, params=error.params, errors=renamed) from None
-    with writing(state.database) as s:
+    with outgoing(state.outbox) as mail, writing(state.database) as s:
         change_password(s, user_id(caller), password, keep_session_id=caller.session_id, clock=state.clock)
+        mail.queue(password_changed(_user(s, caller), state.settings.public_url))
     state.throttle.succeeded(keys, attempted_at)
 
 
@@ -282,7 +290,7 @@ def send_verification(state: State, caller: SignedIn) -> CheckEmailOut:
                     s, "verify_email", user_id=user.id, email=user.email, lifetime=VERIFY_LIFETIME, clock=state.clock
                 )
             values = {"link": link(state.settings.public_url, "verify-email", code)}
-            mail.queue(OutgoingEmail("verify_email", user.email, values, user.locale))
+            mail.queue(OutgoingEmail("verify_email", user.email, values, user.locale, to_name=user.display_name))
     return CheckEmailOut()
 
 

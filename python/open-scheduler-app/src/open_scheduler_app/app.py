@@ -11,6 +11,7 @@ under another ASGI server the lifespan finishes it once the database is ready.
 
 import contextlib
 import logging
+import ssl
 from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import Final
 
@@ -28,6 +29,7 @@ from open_scheduler.api import create_app as create_library_app
 from open_scheduler.api import scheduler_of
 from open_scheduler.api.plugin_routes import PublicRoute
 from open_scheduler.api.problems import problem_response
+from open_scheduler.identity import default_fetch
 from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware
 
 from .api import create_app_api
@@ -35,7 +37,9 @@ from .clock import SYSTEM_CLOCK, Clock
 from .errors import CODES
 from .hooks import AppHooks
 from .housekeeping import Housekeeper
-from .outbox import LoggingOutbox, Outbox
+from .mail.plugin import EmailPlugin
+from .oidc.fetch import Fetch
+from .outbox import JobOutbox, Outbox
 from .settings import AppSettings
 from .start import ensure_started, finish_start, load_plugins, migrate_app, migrations
 from .state import STATE_KEY, AppState, app_state
@@ -91,14 +95,19 @@ def create_app(
     clock: Clock | None = None,
     outbox: Outbox | None = None,
     plugins: Sequence[object] = (),
+    tls: Callable[[], ssl.SSLContext] | None = None,
+    fetch: Fetch | None = None,
 ) -> Starlette:
     """The app for `settings`. `clock`: the time, for tests and demos (the library's API gets it too); `outbox`:
-    where emails go (until part E, logged); `plugins`: plugin objects in code, besides those the settings name and the
-    installed ones. Raises `ValueError` naming the setting for a plugin that won't load, and what the library's
-    `create_app` raises."""
+    where emails go (default: sent through SMTP by the `email` plugin's job when it's set, else logged); `plugins`:
+    plugin objects in code, besides the app's own (`email`), those the settings name and the installed ones; `tls`:
+    the TLS context SMTP connections use (default: the system's CAs); `fetch`: how the app reaches identity providers
+    (default: the library's `default_fetch`). Raises `ValueError` naming the setting for a plugin that won't load, and
+    what the library's `create_app` raises."""
     clock = clock or SYSTEM_CLOCK
     engine = settings.engine
-    given = [*plugins, *load_plugins(settings)]
+    email = EmailPlugin()
+    given = [email, *plugins, *load_plugins(settings)]
     database = open_database(engine.database_url)
     try:
         api = create_library_app(
@@ -120,12 +129,17 @@ def create_app(
             scheduler=scheduler_of(api),
             migrations=migrations(settings, plugins),
             throttle=Throttle(database, settings.throttle, clock),
-            outbox=outbox or LoggingOutbox(),
+            outbox=outbox or JobOutbox(),
             clock=clock,
+            tls=tls or ssl.create_default_context,
+            fetch=fetch or default_fetch,
         )
     except BaseException:
         database.engine.dispose()
         raise
+    email.attach(state)
+    if isinstance(state.outbox, JobOutbox):
+        state.outbox.attach(state)
     probe = ReadinessProbe(database, state.migrations, extra=[APP_HISTORY])
 
     async def healthz(request: Request) -> Response:

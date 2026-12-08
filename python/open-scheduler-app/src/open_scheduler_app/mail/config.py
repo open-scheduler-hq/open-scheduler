@@ -7,11 +7,14 @@ import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from email.utils import parseaddr
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from open_scheduler import env
 from open_scheduler.server import SettingsError
 from open_scheduler.server.settings import PREFIX
+
+if TYPE_CHECKING:
+    from ..state import AppState
 
 __all__ = [
     "DEFAULT_PORTS",
@@ -21,6 +24,7 @@ __all__ = [
     "SmtpConfig",
     "check_sender",
     "is_loopback",
+    "smtp_config",
     "smtp_from_environment",
     "smtp_problems",
 ]
@@ -192,3 +196,15 @@ def smtp_from_environment(environ: Mapping[str, str]) -> SmtpConfig | None:
         sender=check_sender(sender),
         source="environment",
     )
+
+
+EMAIL_PLUGIN: Final = "email"
+
+
+def smtp_config(state: "AppState") -> SmtpConfig | None:
+    """How the app sends email now: the environment's settings, else None (an instance admin's saved settings come
+    with Task 7). None too while the `email` plugin is switched off (`DISABLED_PLUGINS`): `/status.smtp`, the outbox
+    and the job all read this."""
+    if EMAIL_PLUGIN in state.settings.engine.disabled_plugins:
+        return None
+    return state.settings.smtp

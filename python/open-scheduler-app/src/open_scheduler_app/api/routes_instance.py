@@ -175,7 +175,7 @@ def _owner_invitation(
     )
     found = link(state.settings.public_url, "invitation", code)
     values = {"link": found, "organization": organization.name, "invited_by": caller.display_name}
-    mail.queue(OutgoingEmail("invitation", address, values, None))
+    mail.queue(OutgoingEmail("invitation", address, values, None, organization_id=organization.id))
     return found
 
 
@@ -328,7 +328,9 @@ def remove_users_second_factor(user_id: uuid.UUID, state: State, caller: Instanc
         user = find_user(s, user_id)
         if was_on:
             values = {"link": f"{state.settings.public_url}/sign-in"}
-            mail.queue(OutgoingEmail("second_factor_removed", user.email, values, user.locale))
+            mail.queue(
+                OutgoingEmail("second_factor_removed", user.email, values, user.locale, to_name=user.display_name)
+            )
 
 
 @instance_routes.delete("/instance/users/{user_id}", status_code=204)
