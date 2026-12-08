@@ -65,7 +65,7 @@ export {
   type UiModuleFailure,
 } from './registry/ui-modules';
 export { alignEdit, finestGrid, type Grid, gridOf, onGrid, roundToGrid } from './time/grid';
-export { browserZone, displayZone, fromWallClock, isZone, wallClock } from './time/zone';
+export { browserZone, displayZone, fromWallClock, instantOf, isZone, naiveMs, wallClock } from './time/zone';
 export {
   type EditResult,
   type Failure,

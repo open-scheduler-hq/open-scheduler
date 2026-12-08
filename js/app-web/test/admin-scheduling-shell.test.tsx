@@ -49,8 +49,16 @@ describe('the organization’s administration', () => {
   });
 
   it('shows the new sections only to the organization’s administrators', async () => {
-    renderApp('/o/a/admin/resources', apiFor(sessionOut()));
-    expect(await screen.findByText("Only the organization's administrators can open this.")).toBeTruthy();
+    // Part H2 plan, decision 3: who administers a workspace is read from its actions; here, nobody.
+    renderApp(
+      '/o/a/admin/resources',
+      apiFor(sessionOut(), undefined, {
+        'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null, actions: {} }),
+      }),
+    );
+    expect(
+      await screen.findByText("Only the organization's administrators and a workspace's administrators can open this."),
+    ).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Resources' })).toBeNull();
   });
 });

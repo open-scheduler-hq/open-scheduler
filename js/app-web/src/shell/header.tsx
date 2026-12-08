@@ -32,12 +32,14 @@ export function Header(props: { organization: string | null }) {
   const menuButton = useRef<HTMLButtonElement>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [approver, setApprover] = useState(false);
+  const [workspaceAdmin, setWorkspaceAdmin] = useState(false);
   const [unread, setUnread] = useState<number | null>(null);
   const [approvals, setApprovals] = useState<string | null>(null);
   const [nudge, setNudge] = useState(0);
   useNoticesRead(() => setNudge((value) => value + 1));
-  // Its own read (part G plan, decision 2): when it fails, only the link to the administration is missing.
-  const admin = useTenantAdmin(organization).admin === true;
+  // Its own read (part G plan, decision 2): when it fails, only the link to the administration is missing. A
+  // workspace's admins get the link too, from the first page of workspaces below (part H2 plan, decision 3).
+  const admin = useTenantAdmin(organization).admin === true || workspaceAdmin;
 
   useOnNavigation(() => setOpen(false));
 
@@ -59,7 +61,9 @@ export function Header(props: { organization: string | null }) {
       (page) => {
         if (!current) return;
         setWorkspaces(page.items);
-        setApprover(Object.values(page.actions ?? {}).some((actions) => actions.includes('approve')));
+        const allowed = Object.values(page.actions ?? {});
+        setApprover(allowed.some((actions) => actions.includes('approve')));
+        setWorkspaceAdmin(allowed.some((actions) => actions.includes('admin')));
       },
       () => undefined,
     );

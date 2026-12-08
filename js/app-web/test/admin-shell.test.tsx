@@ -98,7 +98,10 @@ describe("the organization's administration", () => {
 
   it('says who may open it to anyone else, and shows no section', async () => {
     renderApp('/o/a/admin/members', adminApi({ tenantAdmin: false }));
-    expect(await screen.findByText("Only the organization's administrators can open this.")).toBeTruthy();
+    // Part H2 plan, decision 3: a workspace's administrators may open it too.
+    expect(
+      await screen.findByText("Only the organization's administrators and a workspace's administrators can open this."),
+    ).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Members' })).toBeNull();
   });

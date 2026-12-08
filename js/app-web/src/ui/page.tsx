@@ -1,13 +1,17 @@
-/** A page: its title in the tab, and its main heading, which gets the focus after a navigation. */
+/**
+ * A page: its title in the tab (or `documentTitle`, when the tab should say more than the heading), and its main
+ * heading, which gets the focus after a navigation.
+ */
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useSession } from '../session/session';
 
-export function Page(props: { title: string; children?: ReactNode; className?: string }) {
+export function Page(props: { title: string; documentTitle?: string; children?: ReactNode; className?: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { status } = useSession();
+  const tab = props.documentTitle ?? props.title;
   useEffect(() => {
-    document.title = `${props.title} · ${status.instance_name}`;
-  }, [props.title, status.instance_name]);
+    document.title = `${tab} · ${status.instance_name}`;
+  }, [tab, status.instance_name]);
   useEffect(() => {
     heading.current?.focus();
   }, []);

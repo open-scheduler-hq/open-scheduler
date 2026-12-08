@@ -11,7 +11,7 @@ import { InstanceOrganizationsPage } from '../admin/instance-organizations';
 import { InstanceProvidersPage } from '../admin/instance-providers';
 import { InstanceSettingsPage } from '../admin/instance-settings';
 import { InstanceUsersPage } from '../admin/instance-users';
-import { InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
+import { AdminIndex, InstanceAdminLayout, OrganizationAdminLayout, TenantOnly } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
@@ -21,7 +21,9 @@ import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
 import { NewWebhookPage, WebhookPage, WebhooksPage } from '../admin/webhooks';
-import { AdminWorkspacePage, AdminWorkspacesPage } from '../admin/workspaces';
+import { WorkspaceAdminLayout, WorkspaceSection } from '../admin/workspace-layout';
+import { WorkspaceSettingsPage } from '../admin/workspace-settings';
+import { AdminWorkspacesPage } from '../admin/workspaces';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';
@@ -50,6 +52,11 @@ import { SessionsPage } from '../settings/sessions';
 import { SignInMethodsPage } from '../settings/sign-in';
 import { TokensPage } from '../settings/tokens';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
+
+/** An organization section, for the organization's admins only (part H2 plan, decision 3). */
+function tenant(page: ReactNode) {
+  return <TenantOnly>{page}</TenantOnly>;
+}
 
 /**
  * An item's page drawn afresh for each item (part H1 review M7): React Router keeps a route's element when only its
@@ -115,35 +122,59 @@ export function AppRoutes() {
               <Route path="*" element={<NotFound />} />
             </Route>
             <Route path="admin" element={<OrganizationAdminLayout />}>
-              <Route index element={<Navigate to="organization" replace />} />
-              <Route path="organization" element={<OrganizationPage />} />
-              <Route path="members" element={<MembersPage />} />
-              <Route path="groups" element={<GroupsPage />} />
-              <Route path="groups/:group" element={<GroupPage />} />
-              <Route path="roles" element={<RolesPage />} />
-              <Route path="roles/:role" element={<RolePage />} />
-              <Route path="assignments" element={<AssignmentsPage />} />
+              <Route index element={<AdminIndex />} />
+              <Route path="organization" element={tenant(<OrganizationPage />)} />
+              <Route path="members" element={tenant(<MembersPage />)} />
+              <Route path="groups" element={tenant(<GroupsPage />)} />
+              <Route path="groups/:group" element={tenant(<GroupPage />)} />
+              <Route path="roles" element={tenant(<RolesPage />)} />
+              <Route path="roles/:role" element={tenant(<RolePage />)} />
+              <Route path="assignments" element={tenant(<AssignmentsPage />)} />
               <Route path="workspaces" element={<AdminWorkspacesPage />} />
-              <Route path="workspaces/new" element={<NewWorkspacePage />} />
+              <Route path="workspaces/new" element={tenant(<NewWorkspacePage />)} />
               <Route
                 path="workspaces/:workspace"
-                element={<PerItem param="workspace" page={<AdminWorkspacePage />} />}
+                element={<PerItem param="workspace" page={<WorkspaceAdminLayout />} />}
+              >
+                <Route index element={<WorkspaceSettingsPage />} />
+                <Route path="tree" element={<WorkspaceSection label="app.workspaceAdmin.tree" />} />
+                <Route path="booking-types" element={<WorkspaceSection label="app.workspaceAdmin.bookingTypes" />} />
+                <Route path="quotas" element={<WorkspaceSection label="app.workspaceAdmin.quotas" />} />
+                <Route
+                  path="blocked-periods"
+                  element={<WorkspaceSection label="app.workspaceAdmin.blockedPeriods" />}
+                />
+                <Route path="assignments" element={<WorkspaceSection label="app.workspaceAdmin.assignments" />} />
+                <Route path="data" element={<WorkspaceSection label="app.workspaceAdmin.data" />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+              <Route path="resource-types" element={tenant(<ResourceTypesPage />)} />
+              <Route path="resource-types/new" element={tenant(<NewResourceTypePage />)} />
+              <Route
+                path="resource-types/:type"
+                element={tenant(<PerItem param="type" page={<ResourceTypePage />} />)}
               />
-              <Route path="resource-types" element={<ResourceTypesPage />} />
-              <Route path="resource-types/new" element={<NewResourceTypePage />} />
-              <Route path="resource-types/:type" element={<PerItem param="type" page={<ResourceTypePage />} />} />
-              <Route path="resources" element={<ResourcesPage />} />
-              <Route path="resources/new" element={<NewResourcePage />} />
-              <Route path="resources/:resource" element={<PerItem param="resource" page={<ResourcePage />} />} />
-              <Route path="calendars" element={<CalendarsPage />} />
-              <Route path="calendars/new" element={<NewCalendarPage />} />
-              <Route path="calendars/:calendar" element={<PerItem param="calendar" page={<CalendarPage />} />} />
-              <Route path="webhooks" element={<WebhooksPage />} />
-              <Route path="webhooks/new" element={<NewWebhookPage />} />
-              <Route path="webhooks/:webhook" element={<PerItem param="webhook" page={<WebhookPage />} />} />
-              <Route path="plugins" element={<AdminPluginsPage />} />
-              <Route path="plugins/panels/:panel" element={<PerItem param="panel" page={<TenantPanelPage />} />} />
-              <Route path="data" element={<DataPage />} />
+              <Route path="resources" element={tenant(<ResourcesPage />)} />
+              <Route path="resources/new" element={tenant(<NewResourcePage />)} />
+              <Route
+                path="resources/:resource"
+                element={tenant(<PerItem param="resource" page={<ResourcePage />} />)}
+              />
+              <Route path="calendars" element={tenant(<CalendarsPage />)} />
+              <Route path="calendars/new" element={tenant(<NewCalendarPage />)} />
+              <Route
+                path="calendars/:calendar"
+                element={tenant(<PerItem param="calendar" page={<CalendarPage />} />)}
+              />
+              <Route path="webhooks" element={tenant(<WebhooksPage />)} />
+              <Route path="webhooks/new" element={tenant(<NewWebhookPage />)} />
+              <Route path="webhooks/:webhook" element={tenant(<PerItem param="webhook" page={<WebhookPage />} />)} />
+              <Route path="plugins" element={tenant(<AdminPluginsPage />)} />
+              <Route
+                path="plugins/panels/:panel"
+                element={tenant(<PerItem param="panel" page={<TenantPanelPage />} />)}
+              />
+              <Route path="data" element={tenant(<DataPage />)} />
               <Route path="*" element={<NotFound />} />
             </Route>
             <Route path="*" element={<NotFound />} />

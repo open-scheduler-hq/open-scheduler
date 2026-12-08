@@ -820,6 +820,15 @@ describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
     'date',
     'out_of_range',
     'not_finite',
+    // M7 part H2 plan, decision 13: a workspace's booking types, quotas and their grants
+    'min_or_max_required',
+    'not_a_divisor',
+    'shorter_than_min',
+    'duration',
+    'before_start',
+    'fixed',
+    'subject',
+    'nul_character',
   ];
 
   it.each(['en', 'de'])('gives each reason its own sentence in %s, and the generic one otherwise', (tag) => {

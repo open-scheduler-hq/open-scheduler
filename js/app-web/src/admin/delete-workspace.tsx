@@ -10,6 +10,7 @@ import type { WorkspaceOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Dialog } from '../ui/dialog';
+import { useAdminAccess } from './layout';
 
 /** What the list reads from the location's state after a deletion. */
 export interface DeletedState {
@@ -21,6 +22,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
+  const access = useAdminAccess();
   const id = useId();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
@@ -45,6 +47,8 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
       }
     }
     const state: DeletedState = { deleted: workspace.name };
+    // Whom the person administers may have changed with it (part H2 plan, decision 3).
+    access.reread();
     navigate(`/o/${org}/admin/workspaces`, { state });
   };
 
