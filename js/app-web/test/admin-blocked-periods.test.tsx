@@ -143,6 +143,7 @@ describe('the blocked periods list', () => {
   it('lists current and coming periods by start, in the workspace’s zone, with types and entries by name', async () => {
     renderApp(BASE, api());
     const table = await screen.findByRole('table', { name: 'Blocked periods' });
+    expect(screen.getByText('Times are in this workspace’s time zone, America/New_York.')).toBeTruthy();
     expect(rowsOf(table)).toEqual([
       ['Maintenance', formatWhen(NOW.start, NOW.end, 'en', NY), 'Lab booking', 'Microscope', 'Warns'],
       [
@@ -183,6 +184,7 @@ describe('a new blocked period', () => {
     const app = renderApp(`${BASE}/new`, fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Inventory' } });
     expect((screen.getByLabelText('All day') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('Times are in this workspace’s time zone, America/New_York.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-11-01' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-11-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
@@ -269,6 +271,35 @@ describe('a blocked period’s page', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Audit (moved)' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patches(fake)).toEqual([{ name: 'Audit (moved)' }]));
+  });
+
+  it('fills the days from the stored times when "All day" is ticked, and the times from the days when it isn’t (review I1)', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-gone`, fake);
+    fireEvent.click(await screen.findByLabelText('All day'));
+    expect((screen.getByLabelText('First day') as HTMLInputElement).value).toBe('2026-08-10');
+    expect((screen.getByLabelText('Last day') as HTMLInputElement).value).toBe('2026-08-10');
+    fireEvent.click(screen.getByLabelText('All day'));
+    expect((screen.getByLabelText('Start') as HTMLInputElement).value).toBe('2026-08-10T13:30');
+    expect((screen.getByLabelText('End') as HTMLInputElement).value).toBe('2026-08-10T15:00');
+  });
+
+  it('gives a timed period that ends at midnight the day before as its last day (review I1)', async () => {
+    const late = period({ id: 'p-late', name: 'Late', start: '2026-03-10T13:00:00Z', end: '2026-03-12T04:00:00Z' });
+    const fake = api({ 'GET /api/v1/blocked-periods/{blocked_period_id}': () => json(late) });
+    renderApp(`${BASE}/p-late`, fake);
+    expect(((await screen.findByLabelText('End')) as HTMLInputElement).value).toBe('2026-03-12T00:00');
+    fireEvent.click(screen.getByLabelText('All day'));
+    expect((screen.getByLabelText('First day') as HTMLInputElement).value).toBe('2026-03-10');
+    expect((screen.getByLabelText('Last day') as HTMLInputElement).value).toBe('2026-03-11');
+  });
+
+  it('opens a whole-day period’s times at its first and after its last day when "All day" is unticked (review I1)', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-summer`, fake);
+    fireEvent.click(await screen.findByLabelText('All day'));
+    expect((screen.getByLabelText('Start') as HTMLInputElement).value).toBe('2026-07-01T00:00');
+    expect((screen.getByLabelText('End') as HTMLInputElement).value).toBe('2026-07-04T00:00');
   });
 
   it('sends a changed end alone, in the workspace’s zone', async () => {

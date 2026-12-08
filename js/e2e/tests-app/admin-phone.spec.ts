@@ -5,7 +5,7 @@
  * violation or a page error (the fixture).
  */
 import type { Page } from '@playwright/test';
-import { misplacedChoices, openFromMenu, openRowActions, openSection, unstyledButtons } from './admin';
+import { misplacedChoices, openFromMenu, openRowActions, openSection, unstyledButtons, wrappedHeaders } from './admin';
 import { PEOPLE, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
@@ -373,6 +373,9 @@ for (const viewport of [
       await fits(page, quota.name, width);
       await expect(page.getByLabel(t('app.quotas.on'), { exact: true })).toBeVisible();
       await expect(page.getByRole('table', { name: t('app.quotas.balances') })).toBeVisible();
+      if (width >= 600) {
+        expect(await wrappedHeaders(page.getByRole('table', { name: t('app.quotas.balances') }))).toEqual([]);
+      }
       await laidOut('a quota’s page');
 
       await section('app.workspaceAdmin.blockedPeriods');

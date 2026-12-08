@@ -337,8 +337,34 @@ describe('the tree page', () => {
     drag(row('Lab 1'), row('Lab 1'));
     drag(row('Site A'), row('Microscope 1'));
     expect(await screen.findByText('An entry can’t be moved below itself.')).toBeTruthy();
-    dragOnto(row('Lab 1'), 'Into Lab 1');
+    dragOnto(row('Lab 1'), 'Into Microscope 1');
     expect(patches(fake.requests)).toEqual([]);
+  });
+
+  it('moves nothing on the page when a drag starts: each "Into" target lies on its entry, "At the end" below the tree (review I2)', async () => {
+    renderApp(PATH, api());
+    await screen.findByText('Microscope 1', { selector: '.tree-name' });
+    const items = () => [...document.querySelectorAll('ul.tree li')];
+    const before = items();
+    const transfer = dataTransfer();
+    fireEvent.dragStart(row('Microscope 2'), { dataTransfer: transfer });
+    // The only new row is the last one: nothing above it moves.
+    expect(items().slice(0, -1)).toEqual(before);
+    expect(items().at(-1)?.textContent).toBe('At the end');
+    const into = screen.getByText('Into Lab 1', { selector: '.drop-target' });
+    expect(into.closest('.tree-entry')).toBe(row('Lab 1'));
+    // None for the entry being dragged: a drop into itself would do nothing.
+    expect(screen.queryByText('Into Microscope 2', { selector: '.drop-target' })).toBeNull();
+    // The target under the pointer is marked, and only that one.
+    fireEvent.dragOver(into, { dataTransfer: transfer });
+    expect([...document.querySelectorAll('.drop-over')]).toEqual([into]);
+    fireEvent.dragOver(row('Centrifuge'), { dataTransfer: transfer });
+    expect([...document.querySelectorAll('.drop-over')]).toEqual([row('Centrifuge')]);
+    // Marked as the pointer enters it, before the browser's next "over" (Chromium sends that later).
+    fireEvent.dragEnter(row('Spare'), { dataTransfer: transfer });
+    expect([...document.querySelectorAll('.drop-over')]).toEqual([row('Spare')]);
+    fireEvent.dragEnd(row('Microscope 2'), { dataTransfer: transfer });
+    expect(document.querySelectorAll('.drop-target, .drop-over')).toHaveLength(0);
   });
 
   it('adds a resource under the chosen place, a resource entry too, and doesn’t offer one already there', async () => {

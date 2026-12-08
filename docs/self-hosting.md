@@ -249,8 +249,9 @@ accounts disabled, say), an instance admin gives it one: `POST /api/app/v1/insta
 ### The screens
 
 The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds
-`tenant.admin` in the organization, or `workspace.admin` in one of its workspaces (the library's `GET /api/v1/me` says
-so). Anyone else who opens the address reads that only the admins can. Its sections come in three groups. **People**:
+`tenant.admin` in the organization (the library's `GET /api/v1/me` says so) or `workspace.admin` in one of its
+workspaces (the workspaces' `actions` say where). Anyone else who opens the address reads that only the admins can.
+Its sections come in three groups. **People**:
 
 - **Organization**: the settings above. Default groups offer only groups set here: a group a provider syncs is
   shown, but can't be chosen.

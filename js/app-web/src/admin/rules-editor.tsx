@@ -69,6 +69,7 @@ function Bound(props: { at: string; legend: string; value: string | null; unit: 
           aria-label={t('app.rules.number')}
           defaultValue={split?.amount ?? ''}
           disabled={props.disabled || unit === 'saved'}
+          hidden={unit === 'saved'}
         />
         <select
           name={`${props.at}.unit`}

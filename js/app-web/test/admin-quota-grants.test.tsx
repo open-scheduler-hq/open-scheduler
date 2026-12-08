@@ -153,6 +153,8 @@ describe('a quota’s grants', () => {
     );
     await waitFor(() => expect(rowsOf(screen.getByRole('table', { name: 'Grants' }))).toHaveLength(3));
     await waitFor(() => expect(balanceReads(fake)).toBe(2));
+    // Said, and the focus on the saying, since the form it was in starts again (review I3).
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Grant added.'));
   });
 
   it('adds one for a resource of the tree', async () => {
@@ -218,6 +220,23 @@ describe('a quota’s grants', () => {
     );
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit the grant of Bob' })).toBeNull());
     expect(rowsOf(grants)[1]?.slice(0, 4)).toEqual(['Bob', '4', 'Jan 1, 2026', 'Jun 30, 2026']);
+    // Said, and the focus back on the row's Edit (review I3).
+    expect(screen.getByText('Grant saved.')).toBeTruthy();
+    const edited = [...grants.querySelectorAll('tbody tr')][1] as HTMLElement;
+    await waitFor(() => expect(document.activeElement).toBe(within(edited).getByRole('button', { name: 'Edit' })));
+  });
+
+  it('puts the focus back on the row’s Edit when an edit is cancelled (review I3)', async () => {
+    renderApp(`${BASE}/q-days`, api());
+    const grants = await table('Grants');
+    await waitFor(() => expect(rowsOf(grants)).toHaveLength(2));
+    fireEvent.click(
+      within([...grants.querySelectorAll('tbody tr')][0] as HTMLElement).getByRole('button', { name: 'Edit' }),
+    );
+    const edit = await form('Edit the grant of Ann');
+    fireEvent.click(within(edit).getByRole('button', { name: 'Cancel' }));
+    const ann = [...grants.querySelectorAll('tbody tr')][0] as HTMLElement;
+    await waitFor(() => expect(document.activeElement).toBe(within(ann).getByRole('button', { name: 'Edit' })));
   });
 
   it('asks before deleting one', async () => {
@@ -230,6 +249,10 @@ describe('a quota’s grants', () => {
     fireEvent.click(within(ann).getByRole('button', { name: 'Delete this grant' }));
     await waitFor(() => expect(rowsOf(grants)).toHaveLength(1));
     expect(sent(fake.requests, 'DELETE', '/api/v1/quota-grants/g-ann')).toHaveLength(1);
+    // Said, and the focus on the next row (review I3).
+    expect(screen.getByText('Grant deleted.')).toBeTruthy();
+    const bob = grants.querySelector('tbody tr') as HTMLElement;
+    await waitFor(() => expect(document.activeElement).toBe(within(bob).getByRole('button', { name: 'Edit' })));
   });
 
   it('shows an end before the start at “Until”', async () => {
@@ -363,6 +386,8 @@ describe('a quota’s allowances', () => {
     await waitFor(() =>
       expect(screen.getByText('No allowances of their own: the quota’s allowance applies.')).toBeTruthy(),
     );
+    // The last one gone: the focus on the saying (review I3).
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Allowance deleted.'));
   });
 });
 

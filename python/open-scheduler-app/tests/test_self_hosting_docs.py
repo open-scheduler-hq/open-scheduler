@@ -256,6 +256,8 @@ PART_H2 = (
     "A group",
     "**Data**",
     "a workspace's settings panels",
+    # `GET /api/v1/me` says only `tenant_admin`; a workspace's admins come from the workspaces' actions (review M9).
+    "the workspaces' `actions` say where",
 )
 
 

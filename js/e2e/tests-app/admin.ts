@@ -67,3 +67,15 @@ export function unstyledButtons(page: Page): Promise<string[]> {
     .locator('main button:not(.button, .menu-button, .disclosure-button)')
     .evaluateAll((buttons) => buttons.map((button) => button.textContent?.trim() ?? ''));
 }
+
+/** The headers of `table` that take more than one line, as `text: lines` (a word broken inside reads as two). */
+export function wrappedHeaders(table: Locator): Promise<string[]> {
+  return table.locator('thead th').evaluateAll((cells) =>
+    cells.flatMap((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => rect.top));
+      return tops.size > 1 ? [`${cell.textContent}: ${tops.size}`] : [];
+    }),
+  );
+}

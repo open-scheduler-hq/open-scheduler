@@ -176,6 +176,8 @@ export function TreePage() {
   const [status, setStatus] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  /** The drop target under the pointer while dragging: `before:<id>`, `into:<id>` or `end`. */
+  const [over, setOver] = useState<string | null>(null);
   const [focusAfter, setFocusAfter] = useState<FocusAfter | null>(null);
   const [place, setPlace] = useState('');
   const [groupRound, setGroupRound] = useState(0);
@@ -287,13 +289,18 @@ export function TreePage() {
     read.reload();
   };
 
+  const endDrag = () => {
+    setDragging(null);
+    setOver(null);
+  };
+
   const drop = (event: DragEvent, target: string | null, into: boolean) => {
     event.preventDefault();
     event.stopPropagation();
-    const moving = dragging ?? event.dataTransfer.getData('text/plain');
-    setDragging(null);
-    const row = rowOf.get(moving);
-    if (!admin || !row) return;
+    const moving = dragging;
+    endDrag();
+    const row = moving === null ? undefined : rowOf.get(moving);
+    if (!admin || !row || moving === null) return;
     const answer = dropTarget(nodes, moving, target, into);
     if (answer === null) return;
     if ('cycle' in answer) {
@@ -303,11 +310,16 @@ export function TreePage() {
     void send(row, answer, null);
   };
 
-  const allowDrop = (event: DragEvent) => {
+  /** Lets the drag drop on the target `key`, and marks it as the one under the pointer: on entering it and on each
+   * "over" after (Chromium sends the first "over" only later). */
+  const allowDrop = (key: string) => (event: DragEvent) => {
     if (dragging === null) return;
     event.preventDefault();
+    event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
+    setOver(key);
   };
+  const marked = (key: string, className: string) => (over === key ? `${className} drop-over` : className);
 
   const entry = (node: NodeOut) => {
     const row = rowOf.get(node.id);
@@ -318,15 +330,16 @@ export function TreePage() {
       <li key={node.id} data-node={node.id}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is the mouse's way; each entry's actions are the keyboard's. */}
         <div
-          className={row.group ? 'tree-entry tree-group' : 'tree-entry'}
+          className={marked(`before:${node.id}`, row.group ? 'tree-entry tree-group' : 'tree-entry')}
           draggable={admin}
           onDragStart={(event) => {
             event.dataTransfer.setData('text/plain', node.id);
             event.dataTransfer.effectAllowed = 'move';
             setDragging(node.id);
           }}
-          onDragEnd={() => setDragging(null)}
-          onDragOver={allowDrop}
+          onDragEnd={endDrag}
+          onDragEnter={allowDrop(`before:${node.id}`)}
+          onDragOver={allowDrop(`before:${node.id}`)}
           onDrop={(event) => drop(event, node.id, false)}
         >
           <span className="tree-name">{name}</span>
@@ -367,6 +380,19 @@ export function TreePage() {
               onConfirm={() => void remove(row)}
             />
           </RowActions>
+          {/* Laid over the entry's end, so that starting a drag moves nothing on the page (part H2 review); none on
+              the entry being dragged, where a drop would do nothing. */}
+          {dragging !== null && dragging !== node.id && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: dropping is the mouse's way; each entry's actions are the keyboard's.
+            <span
+              className={marked(`into:${node.id}`, 'drop-target drop-into')}
+              onDragEnter={allowDrop(`into:${node.id}`)}
+              onDragOver={allowDrop(`into:${node.id}`)}
+              onDrop={(event) => drop(event, node.id, true)}
+            >
+              {t('app.tree.into', { name })}
+            </span>
+          )}
         </div>
         {renaming === node.id && (
           <Form
@@ -388,16 +414,7 @@ export function TreePage() {
             />
           </Form>
         )}
-        {(kids.length > 0 || dragging !== null) && (
-          <ul className="tree-children">
-            {kids.map(entry)}
-            {dragging !== null && (
-              <li className="drop-target" onDragOver={allowDrop} onDrop={(event) => drop(event, node.id, true)}>
-                {t('app.tree.into', { name })}
-              </li>
-            )}
-          </ul>
-        )}
+        {kids.length > 0 && <ul className="tree-children">{kids.map(entry)}</ul>}
       </li>
     );
   };
@@ -417,7 +434,12 @@ export function TreePage() {
             <ul className="tree" ref={list}>
               {(shape.children.get(null) ?? []).map(entry)}
               {dragging !== null && (
-                <li className="drop-target" onDragOver={allowDrop} onDrop={(event) => drop(event, null, false)}>
+                <li
+                  className={marked('end', 'drop-target')}
+                  onDragEnter={allowDrop('end')}
+                  onDragOver={allowDrop('end')}
+                  onDrop={(event) => drop(event, null, false)}
+                >
                   {t('app.tree.atEnd')}
                 </li>
               )}

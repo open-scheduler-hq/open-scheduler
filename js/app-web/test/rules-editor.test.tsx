@@ -257,6 +257,11 @@ describe('stored rules the editor can’t show (Review Focus 2)', () => {
     const min = bound(1, 'Length', 'At least');
     expect((min.getByLabelText('Unit') as HTMLSelectElement).value).toBe('saved');
     expect(min.getByRole('option', { name: 'As saved: P1DT2H' })).toBeTruthy();
+    // No empty number beside "As saved" (part H2 review): the stored value is the whole bound until a unit is chosen.
+    expect(min.queryByRole('spinbutton')).toBeNull();
+    fireEvent.change(min.getByLabelText('Unit'), { target: { value: 'hours' } });
+    expect(min.getByRole('spinbutton', { name: 'Number' })).toBeTruthy();
+    fireEvent.change(min.getByLabelText('Unit'), { target: { value: 'saved' } });
     expect((bound(1, 'Length', 'At most').getByLabelText('Number') as HTMLInputElement).value).toBe('1');
     expect((bound(1, 'Length', 'At most').getByLabelText('Unit') as HTMLSelectElement).value).toBe('months');
     expect((bound(2, 'Notice', 'Book at least … ahead').getByLabelText('Number') as HTMLInputElement).value).toBe('12');

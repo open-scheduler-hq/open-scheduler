@@ -8,7 +8,7 @@
  * `onChanged`, so the balances are read again.
  */
 import type { Problem, Schemas } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { PersonOut, QuotaOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -18,6 +18,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Field, SelectField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
 import { Loaded } from '../ui/loaded';
+import { focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount, formatDay } from './numbers';
 import { PersonPicker } from './person-picker';
@@ -94,6 +95,10 @@ interface EntryKind<T extends Entry> {
   caption: string;
   empty: string;
   deleteConfirm: string;
+  /** What the status line says after an add, a save and a delete. */
+  added: string;
+  saved: string;
+  deleted: string;
   addTitle: string;
   editTitle(name: string): string;
   columns: readonly { key: string; label: string; cell(entry: T): ReactNode }[];
@@ -124,9 +129,16 @@ function Entries<T extends Entry>(props: {
   const [editing, setEditing] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
   const [round, setRound] = useState(0);
+  const [status, setStatus] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const later = useFocusLater();
   useEffect(() => {
     if (read.data) setRows(read.data);
   }, [read.data]);
+  // After an edit is saved or cancelled: back to the row's Edit, where it began (part H2 review).
+  const toEdit = (id: string) => () =>
+    rowIn(area.current, id)?.querySelector<HTMLElement>('[data-action="edit"]')?.focus();
   const notes = props.privateType ? { forbidden: t('app.grants.forbiddenPrivate') } : undefined;
   const adjusted = async <R,>(work: Promise<R>): Promise<R> => {
     try {
@@ -159,24 +171,33 @@ function Entries<T extends Entry>(props: {
       });
     }
     if (problems.length > 0) throw formProblem(problems);
+    setStatus(null);
     const created = await adjusted(kind.create(subjects.per === 'workspace' ? body : { subject, ...body }));
     setRows((before) => [...(before ?? []), created]);
     setRound((value) => value + 1);
+    setStatus(kind.added);
+    // The form starts again, so the focus goes to what it says.
+    later(() => statusLine.current?.focus());
     props.onChanged();
   };
 
   const save = async (data: FormData, entry: T) => {
     const changes = kind.patchOf(data, entry);
+    setStatus(null);
     if (Object.keys(changes).length > 0) {
       const saved = await adjusted(kind.update(entry.id, changes));
       setRows((before) => (before ?? []).map((item) => (item.id === saved.id ? saved : item)));
+      setStatus(kind.saved);
       props.onChanged();
     }
     setEditing(null);
+    later(toEdit(entry.id));
   };
 
   const remove = async (entry: T) => {
     setRefusal(null);
+    setStatus(null);
+    const moveOn = focusAfterRow(rowIn(area.current, entry.id), statusLine.current);
     try {
       await kind.remove(entry.id);
     } catch (error) {
@@ -188,16 +209,21 @@ function Entries<T extends Entry>(props: {
       }
     }
     setRows((before) => (before ?? []).filter((item) => item.id !== entry.id));
+    setStatus(kind.deleted);
+    later(moveOn);
     props.onChanged();
   };
 
   const span = kind.columns.length + 2;
   return (
     <>
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
+        {status}
+      </p>
       <Loaded loading={read.loading && !rows} problem={read.problem} reload={read.reload}>
         {rows && sorted.length === 0 && <p className="admin-empty">{kind.empty}</p>}
         {sorted.length > 0 && (
-          <div className="admin-list">
+          <div className="admin-list" ref={area}>
             <table>
               <caption className="visually-hidden">{kind.caption}</caption>
               <thead>
@@ -225,7 +251,14 @@ function Entries<T extends Entry>(props: {
                             disabled={disabled}
                             notes={notes}
                             actions={
-                              <button type="button" className="button" onClick={() => setEditing(null)}>
+                              <button
+                                type="button"
+                                className="button"
+                                onClick={() => {
+                                  setEditing(null);
+                                  later(toEdit(entry.id));
+                                }}
+                              >
                                 {t('app.cancel')}
                               </button>
                             }
@@ -250,6 +283,7 @@ function Entries<T extends Entry>(props: {
                         <button
                           type="button"
                           className="button"
+                          data-action="edit"
                           disabled={disabled}
                           onClick={() => setEditing(entry.id)}
                         >
@@ -299,6 +333,9 @@ function useKinds(quota: QuotaOut) {
       caption: t('app.grants.title'),
       empty: t('app.grants.none'),
       deleteConfirm: t('app.grants.deleteConfirm'),
+      added: t('app.grants.added'),
+      saved: t('app.grants.saved'),
+      deleted: t('app.grants.deleted'),
       addTitle: t('app.grants.add'),
       editTitle: (name) => t('app.grants.edit', { name }),
       columns: [
@@ -406,6 +443,9 @@ function useKinds(quota: QuotaOut) {
       caption: t('app.allowances.title'),
       empty: t('app.allowances.none'),
       deleteConfirm: t('app.allowances.deleteConfirm'),
+      added: t('app.allowances.added'),
+      saved: t('app.allowances.saved'),
+      deleted: t('app.allowances.deleted'),
       addTitle: t('app.allowances.add'),
       editTitle: (name) => t('app.allowances.edit', { name }),
       columns: [

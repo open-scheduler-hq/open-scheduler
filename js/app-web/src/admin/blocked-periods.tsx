@@ -210,7 +210,9 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
   const nodes = new Set(choices.tree.map((row) => row.node.id));
   const goneTypes = (period?.booking_type_ids ?? []).filter((id) => !types.has(id)).length;
   const goneNodes = (period?.node_ids ?? []).filter((id) => !nodes.has(id)).length;
-  const days = period ? (stored ?? { first: dayIn(period.start, zone), last: dayIn(period.end, zone) }) : null;
+  // A timed period's days: its start's, and the day of its last instant (an end at midnight ends the day before).
+  const lastInstant = period ? new Date(Date.parse(period.end) - 1).toISOString() : '';
+  const days = period ? (stored ?? { first: dayIn(period.start, zone), last: dayIn(lastInstant, zone) }) : null;
 
   return (
     <>
@@ -222,9 +224,12 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
         disabled={disabled}
         onChange={setAllDay}
       />
+      {/* Keyed: without keys React keeps the same inputs and only changes their type, and a browser then drops the
+          value a date can't hold, so ticking "All day" would blank the days (review I1). */}
       {allDay ? (
         <>
           <Field
+            key="first_day"
             name="first_day"
             label={t('app.blocked.firstDay')}
             type="date"
@@ -233,6 +238,7 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
             disabled={disabled}
           />
           <Field
+            key="last_day"
             name="last_day"
             label={t('app.blocked.lastDay')}
             type="date"
@@ -244,6 +250,7 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
       ) : (
         <>
           <Field
+            key="start"
             name="start"
             label={t('app.blocked.start')}
             type="datetime-local"
@@ -252,6 +259,7 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
             disabled={disabled}
           />
           <Field
+            key="end"
             name="end"
             label={t('app.blocked.end')}
             type="datetime-local"
@@ -261,6 +269,7 @@ function PeriodFields(props: { period: BlockedPeriodOut | null; choices: Choices
           />
         </>
       )}
+      <p className="field-hint">{t('app.blocked.inZone', { zone })}</p>
       <FieldGroup name="booking_type_ids" legend={t('app.blocked.types')}>
         <Mode
           name="types_mode"
@@ -468,6 +477,7 @@ export function BlockedPeriodsPage() {
       ) : (
         <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>
       )}
+      <p className="field-hint">{t('app.blocked.inZone', { zone: workspace.time_zone })}</p>
       <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
         {read.data?.periods.cut && <p className="notice">{t('app.admin.catalogCut')}</p>}
         <div ref={listArea}>

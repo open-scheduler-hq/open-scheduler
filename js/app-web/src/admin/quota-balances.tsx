@@ -69,7 +69,7 @@ export function Balances(props: {
           <p className="admin-empty">{t('app.quotas.noBalances')}</p>
         )}
         {subjects && paged.items && paged.items.length > 0 && (
-          <div className="admin-list">
+          <div className="admin-list wide">
             <table>
               <caption className="visually-hidden">{t('app.quotas.balances')}</caption>
               <thead>
@@ -77,7 +77,7 @@ export function Balances(props: {
                   <th scope="col">{t('app.quotas.subject')}</th>
                   <th scope="col">{t('app.quotas.period')}</th>
                   {NUMBERS.map((key) => (
-                    <th key={key} scope="col">
+                    <th key={key} scope="col" className="number">
                       {t(`app.quotas.balance.${key}`)}
                     </th>
                   ))}

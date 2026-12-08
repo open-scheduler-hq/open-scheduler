@@ -9,7 +9,7 @@
  * one workspace only, opens Administration: only Workspaces, that workspace's sections, and not the members.
  */
 import type { Page } from '@playwright/test';
-import { openFromMenu, openSection } from './admin';
+import { openFromMenu, openSection, wrappedHeaders } from './admin';
 import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
 import { bookToday } from './booking';
 import { expect, test } from './fixtures';
@@ -160,13 +160,21 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await addResource(deskB);
   const entry = (name: string) =>
     page.locator('.tree-entry', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) });
-  // In steps, as a hand does: the drop targets appear once the drag starts, so the target is found after that.
-  await entry(deskA).hover();
+  // In steps, as a hand does: starting the drag shows the drop targets and moves no entry (review I2), so the
+  // place a hand aimed at before it pressed is still the place it drops on.
+  const tops = () =>
+    page.locator('.tree-entry').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+  const before = await tops();
+  await entry(deskA).locator('.tree-name').hover();
   await page.mouse.down();
-  const box = await entry(deskA).boundingBox();
+  const box = await entry(deskA).locator('.tree-name').boundingBox();
   await page.mouse.move((box?.x ?? 0) + 10, (box?.y ?? 0) + 10, { steps: 3 });
   await expect(page.getByText(t('app.tree.atEnd'), { exact: true })).toBeVisible();
-  await entry(deskB).hover();
+  await expect(page.getByText(t('app.tree.into', { name: groupName }), { exact: true })).toBeVisible();
+  expect(await tops()).toEqual(before);
+  await entry(deskB).locator('.tree-name').hover();
+  await expect(entry(deskB)).toHaveClass(/drop-over/);
+  await expect(page.locator('.drop-over')).toHaveCount(1);
   await page.mouse.up();
   await expect(page.getByText(t('app.tree.moved', { name: deskA }), { exact: true })).toBeVisible();
   const nodes = await alice.library<Node[]>('GET', `/workspaces/${workspaceId}/nodes`, undefined, organization);
@@ -216,6 +224,14 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await page.getByLabel(t('app.blocked.lastDay'), { exact: true }).fill(`${year}-11-10`);
   await page.getByRole('button', { name: t('app.blocked.create'), exact: true }).click();
   await expect(heading(page)).toHaveText(closing);
+  // On its page, the times follow the days when "All day" is unticked, and the days come back when it's ticked
+  // (nothing saved): a browser blanks a reused input whose type changes (review I1).
+  await page.getByLabel(t('app.blocked.allDay'), { exact: true }).uncheck();
+  await expect(page.getByLabel(t('app.blocked.start'), { exact: true })).toHaveValue(`${year}-11-06T00:00`);
+  await expect(page.getByLabel(t('app.blocked.end'), { exact: true })).toHaveValue(`${year}-11-11T00:00`);
+  await page.getByLabel(t('app.blocked.allDay'), { exact: true }).check();
+  await expect(page.getByLabel(t('app.blocked.firstDay'), { exact: true })).toHaveValue(`${year}-11-06`);
+  await expect(page.getByLabel(t('app.blocked.lastDay'), { exact: true })).toHaveValue(`${year}-11-10`);
 
   // Mia gets the member role in this workspace.
   await openWorkspaceSection(page, workspaceName, 'app.workspaceAdmin.assignments');
@@ -256,6 +272,10 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await page.goto(`/o/${organization}/admin/workspaces/${workspaceId}/quotas/${quotaId}`);
   await expect(heading(page)).toHaveText(quotaName);
   await expect(page.getByLabel(t('app.quotas.on'), { exact: true })).toHaveValue(today);
+  // Every header of the balances on one line, never broken inside a word, and the numbers right-aligned (review).
+  const balancesTable = page.getByRole('table', { name: t('app.quotas.balances') });
+  expect(await wrappedHeaders(balancesTable)).toEqual([]);
+  await expect(balancesTable.locator('td.number').first()).toHaveCSS('text-align', 'right');
   const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: miaDesk, exact: true }) });
   await expect(row.locator(`td[data-label="${t('app.quotas.balance.requested')}"]`)).toHaveText(
     new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(requested ?? -1),

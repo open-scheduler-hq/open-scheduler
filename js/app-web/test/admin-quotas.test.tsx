@@ -108,7 +108,7 @@ describe('the quotas list', () => {
     await screen.findByRole('link', { name: 'Lab hours' });
     expect(screen.getByRole('heading', { level: 1, name: 'Quotas' })).toBeTruthy();
     const cells = (name: string) => [...rowOf(name).querySelectorAll('td')].slice(1, 6).map((cell) => cell.textContent);
-    expect(cells('Vacation days')).toEqual(['Vacation', 'Days', 'Each person who books', 'Year', '25']);
+    expect(cells('Vacation days')).toEqual(['Vacation', 'Days', 'Each person booked for', 'Year', '25']);
     expect(cells('Lab hours')).toEqual(['Lab booking', 'Hours', 'Each resource', 'Month', 'Only grants']);
     expect(screen.getByRole('link', { name: 'Vacation days' }).getAttribute('href')).toBe(`${BASE}/q-days`);
   });

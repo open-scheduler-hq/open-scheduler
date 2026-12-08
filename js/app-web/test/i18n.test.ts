@@ -26,6 +26,12 @@ function problem(code: string, params: Record<string, unknown> = {}): Problem {
 }
 
 describe('the message files', () => {
+  it('name blocked periods and private details one way in German (part H2 review)', () => {
+    const values = Object.values(de as Record<string, string>);
+    expect(values.filter((text) => /Sperrzeit/.test(text))).toEqual([]);
+    expect(values.filter((text) => /Einzelheiten/.test(text))).toEqual([]);
+  });
+
   it('have the same keys', () => {
     expect(Object.keys(de).sort()).toEqual(Object.keys(en).sort());
     expect(appMessages.en).toBe(en);

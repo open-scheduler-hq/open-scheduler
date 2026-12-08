@@ -949,6 +949,20 @@ a {
   white-space: nowrap;
 }
 
+/* A wide table of numbers (a quota's balances): its headers stay on one line and the table scrolls sideways, rather
+   than the table squeezing every header down to a letter a line (part H2 review); its numbers line up on the right. */
+.admin-list.wide {
+  overflow-x: auto;
+}
+
+.admin-list.wide thead th {
+  white-space: nowrap;
+}
+
+.admin-list .number {
+  text-align: right;
+}
+
 .row-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1014,6 +1028,53 @@ a {
 .field-group > legend {
   margin-bottom: 0.25rem;
   font-weight: 600;
+}
+
+/* A booking type's rules (part H2 review): each rule framed on its own; a bound's number and unit side by side; the
+   new rule's kind beside its button; a nested list of choices indented under its choice. */
+.rules > .rule {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+}
+
+.rule > legend {
+  padding: 0 0.25rem;
+}
+
+.rule-bound-controls,
+.rule-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.rule-add select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}
+
+.field .rule-bound-controls input {
+  flex: 0 1 7rem;
+  width: auto;
+  min-width: 0;
+}
+
+.field .rule-bound-controls select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}
+
+.choices.nested {
+  padding-inline-start: 1.75rem;
+}
+
+.past-periods {
+  margin-top: 1rem;
 }
 
 .field-group[aria-invalid="true"] {
@@ -1333,6 +1394,7 @@ a {
 }
 
 .tree-entry {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1361,6 +1423,25 @@ a {
   border-radius: var(--os-app-radius);
   color: var(--os-app-muted);
   font-size: 0.875rem;
+}
+
+/* "Into …" lies over an entry's end (its actions' place), so starting a drag moves nothing on the page. */
+.drop-into {
+  position: absolute;
+  inset-block: 0.125rem;
+  inset-inline-end: 0.25rem;
+  max-width: 50%;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--os-app-surface);
+}
+
+.drop-over {
+  outline: 2px solid var(--os-app-accent);
+  outline-offset: -2px;
+  color: inherit;
 }
 
 .confirm-question {
