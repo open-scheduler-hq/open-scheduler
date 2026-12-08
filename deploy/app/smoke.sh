@@ -155,6 +155,13 @@ out=$(refused "a root-owned /data" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost
 grep -q "/data isn't writable by this process" <<<"$out" || fail "a root-owned /data: not the sentence: $out"
 pass "a root-owned /data: refused in one sentence"
 
+# --- (e2) the same /data with the database elsewhere: the key would be made there, after migrating (the review) ---
+out=$(refused "a root-owned /data, the database elsewhere" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
+    -e OPEN_SCHEDULER_DATABASE_URL=sqlite:////tmp/elsewhere.db --tmpfs /data:uid=0,gid=0,mode=0755)
+grep -q "/data isn't writable by this process, and the app keeps its secret key there" <<<"$out" ||
+    fail "a root-owned /data, the database elsewhere: not the sentence: $out"
+pass "a root-owned /data, the database elsewhere: refused before migrating"
+
 # --- (f) PostgreSQL without its driver ---
 out=$(refused "PostgreSQL without psycopg" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
     -e OPEN_SCHEDULER_DATABASE_URL=postgresql+psycopg://user:hunter2@db.invalid/x --tmpfs /data:uid=10001,gid=10001)

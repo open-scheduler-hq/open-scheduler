@@ -15,6 +15,9 @@ kubectl -n scheduler get secret scheduler-open-scheduler -o jsonpath='{.data.set
 `publicUrl` is required: the address people open. Open `https://scheduler.example.com/setup` and enter that code;
 `helm install` prints the same commands with the release's names.
 
+Until the first release, no image is published: build it (`just app-image`), push it to a registry the cluster can
+pull from, and add `--set image.repository=registry.example.com/open-scheduler --set image.tag=…` to the install.
+
 ## SQLite or PostgreSQL
 
 | | SQLite (the default) | PostgreSQL |
@@ -62,6 +65,20 @@ env:
 
 The pods read every secret from files (`OPEN_SCHEDULER_SECRET_KEY_FILE`, `…_SETUP_CODE_FILE`,
 `…_DATABASE_URL_FILE`), never from `env` values, so `kubectl describe` shows none of them.
+
+**An installation that's already running** has its key in the chart's Secret. Copy that key into yours, never a new
+one, or the app refuses the database the old key sealed:
+
+```sh
+kubectl -n scheduler create secret generic scheduler-secrets \
+  --from-literal=secretKey="$(kubectl -n scheduler get secret scheduler-open-scheduler \
+    -o jsonpath='{.data.secretKey}' | base64 -d)" \
+  --from-literal=setupCode="$(kubectl -n scheduler get secret scheduler-open-scheduler \
+    -o jsonpath='{.data.setupCode}' | base64 -d)"
+```
+
+Name a Secret of your own here, not the chart's: with `database.url` the chart rewrites its Secret to hold the URL
+alone, so it refuses `existingSecret` set to its own Secret's name.
 
 `migrations.job` runs before anything the chart makes exists, so it needs both `existingSecret` and
 `database.existingSecret`.

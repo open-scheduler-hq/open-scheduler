@@ -340,3 +340,18 @@ def test_a_setting_without_its_sealed_field_is_left_alone(database: Database) ->
     with reading(database) as s:
         found = s.get(SettingRow, "smtp")
         assert found is not None and found.value == {"host": "smtp.x.example"}
+
+
+def test_a_key_that_cant_be_written_is_a_secret_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The M7 part I review: a folder the process can't write ended in a PermissionError's traceback."""
+    settings = settings_in(tmp_path)
+
+    def refuse(*args: object, **kwargs: object) -> int:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("open_scheduler_app.secrets.os.open", refuse)
+    with pytest.raises(SecretError) as raised:
+        load_secret_key(settings, create=True)
+    message = str(raised.value)
+    assert str(settings.data_dir) in message and "Permission denied" in message
+    assert "OPEN_SCHEDULER_SECRET_KEY" in message

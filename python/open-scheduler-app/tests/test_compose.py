@@ -80,6 +80,9 @@ def test_the_postgresql_override_has_its_own_image_and_a_url_that_cant_be_forgot
     assert db["environment"]["POSTGRES_PASSWORD"].startswith("${POSTGRES_PASSWORD:?")
     assert "ports" not in db
     assert db["healthcheck"]["test"][:2] == ["CMD", "pg_isready"]
+    # Over TCP: the image's first-start server answers on its socket only, while it runs the init and before it
+    # restarts; a socket check passed then, and the app met "the database system is starting up".
+    assert db["healthcheck"]["test"][2:4] == ["-h", "127.0.0.1"]
 
 
 def test_the_mail_override_points_the_app_at_mailpit() -> None:
@@ -149,3 +152,16 @@ def test_every_name_in_the_example_is_read() -> None:
 def test_the_example_assigns_nothing_live() -> None:
     """Every setting is commented: copied as it is, `.env` changes nothing but compose's own names."""
     assert re.search(r"^OPEN_SCHEDULER_", example(), re.MULTILINE) is None
+
+
+def test_the_example_warns_that_compose_reads_a_dollar_sign() -> None:
+    """Compose interpolates `.env`: `pa$word` arrives as `pa`, with only a warning (the M7 part I review)."""
+    assert "$$" in example() and "single quotes" in example()
+
+
+def test_a_published_image_replaces_the_build_and_the_image_name() -> None:
+    """Replacing `build:` with `image:` left two `image:` keys, which Compose refuses (the M7 part I review)."""
+    for text in ((COMPOSE / "compose.yaml").read_text(encoding="utf-8"), GUIDE.read_text(encoding="utf-8")):
+        flat = " ".join(text.replace("#", " ").split())
+        assert "replace `build:`" not in flat
+        assert "remove `build:`" in flat.lower() or "delete `build:`" in flat.lower(), flat[:200]

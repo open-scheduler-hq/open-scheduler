@@ -54,6 +54,36 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if and .Values.migrations.job (or (not .Values.existingSecret) (not .Values.database.existingSecret)) }}
 {{- fail "migrations.job runs before the chart's own Secret exists: give existingSecret and database.existingSecret" }}
 {{- end }}
+{{- if and .Values.existingSecret .Values.database.url (eq .Values.existingSecret (include "open-scheduler.fullname" .)) }}
+{{- fail (printf "existingSecret %s is the Secret the chart makes for database.url, which would then hold only databaseUrl and lose secretKey: copy secretKey into a Secret of your own, or drop database.url and give database.existingSecret" .Values.existingSecret) }}
+{{- end }}
+{{- /* The names the chart sets, or the image does; each with the value to use instead. */}}
+{{- $address := "the pod listens on 8080, as its Service and probes expect" }}
+{{- $database := "use database.existingSecret or database.url" }}
+{{- $key := "put it in a Secret as secretKey, and name that Secret in existingSecret" }}
+{{- $code := "put it in a Secret as setupCode, and name that Secret in existingSecret" }}
+{{- $owned := dict
+  "OPEN_SCHEDULER_HOST" $address "OPEN_SCHEDULER_PORT" $address
+  "OPEN_SCHEDULER_DATA_DIR" "the data folder is /data: use persistence"
+  "OPEN_SCHEDULER_DATABASE_URL" $database "OPEN_SCHEDULER_DATABASE_URL_FILE" $database
+  "OPEN_SCHEDULER_DATABASE_URL_DEFAULT" $database
+  "OPEN_SCHEDULER_PUBLIC_URL" "use publicUrl"
+  "OPEN_SCHEDULER_SECRET_KEY" $key "OPEN_SCHEDULER_SECRET_KEY_FILE" $key
+  "OPEN_SCHEDULER_SETUP_CODE" $code "OPEN_SCHEDULER_SETUP_CODE_FILE" $code
+  "OPEN_SCHEDULER_FORWARDED_ALLOW_IPS" "use forwardedAllowIps"
+  "OPEN_SCHEDULER_MIGRATE" "use migrations.job"
+  "OPEN_SCHEDULER_RUN_JOBS" "use worker.enabled" }}
+{{- range $name := keys .Values.env | sortAlpha }}
+{{- with get $owned $name }}
+{{- fail (printf "env: %s is the chart's to set: %s" $name .) }}
+{{- end }}
+{{- end }}
+{{- range $entry := .Values.extraEnv }}
+{{- $name := toString $entry.name }}
+{{- with get $owned $name }}
+{{- fail (printf "extraEnv: %s is the chart's to set: %s" $name .) }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{- define "open-scheduler.image" -}}
@@ -136,12 +166,14 @@ containers:
         path: /readyz
         port: http
       periodSeconds: 5
+      timeoutSeconds: 5
       failureThreshold: {{ div $.Values.startupSeconds 5 }}
     readinessProbe:
       httpGet:
         path: /readyz
         port: http
       periodSeconds: 10
+      timeoutSeconds: 5
       failureThreshold: 3
     livenessProbe:
       httpGet:

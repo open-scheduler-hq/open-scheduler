@@ -12,7 +12,7 @@ From the repository's root:
 ```sh
 just app-image                                      # open-scheduler-app:dev, SQLite only
 just app-image postgres                             # open-scheduler-app:postgres, with PostgreSQL's driver
-docker build -f deploy/app/Dockerfile -t open-scheduler-app .   # the same without just
+docker build -f deploy/app/Dockerfile -t open-scheduler-app:dev .   # the same without just
 ```
 
 The image doesn't include PostgreSQL's driver: psycopg is LGPL-3.0, and the project never bundles it. The build

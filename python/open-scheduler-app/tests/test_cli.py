@@ -430,3 +430,27 @@ def test_postgresql_without_its_driver_is_one_sentence(
     err = capsys.readouterr().err
     assert "PostgreSQL needs psycopg" in err and "--build-arg EXTRAS=postgres" in err, err
     assert "hunter2" not in err and "Traceback" not in err
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a directory this user can't write")
+@pytest.mark.parametrize("command", ["serve", "migrate"])
+def test_a_data_directory_that_cant_hold_the_key_is_one_sentence(
+    tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """The M7 part I review: with the database elsewhere (PostgreSQL in the reviewer's run) and no key given, the key
+    is made in the data folder after the whole migration, and that ended in a PermissionError. Now it's refused first,
+    in one line."""
+    data = tmp_path / "data"
+    data.mkdir()
+    data.chmod(0o500)
+    database = tmp_path / "elsewhere" / "open-scheduler.db"
+    database.parent.mkdir()
+    try:
+        environ(fresh(tmp_path, DATABASE_URL=f"sqlite:///{database}"))
+        assert run("app", command) == 1
+    finally:
+        data.chmod(0o700)
+    err = capsys.readouterr().err
+    assert f"{data} isn't writable by this process" in err and "chown 10001" in err, err
+    assert "OPEN_SCHEDULER_SECRET_KEY" in err and "Traceback" not in err
+    assert not database.exists()  # refused before migrating anything

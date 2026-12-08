@@ -1,0 +1,4 @@
+# expect: env: OPEN_SCHEDULER_PORT is the chart's to set: the pod listens on 8080, as its Service and probes expect
+publicUrl: https://scheduler.example.com
+env:
+  OPEN_SCHEDULER_PORT: 9000

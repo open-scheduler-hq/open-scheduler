@@ -5,6 +5,8 @@ registered. The app's own test, so the library's never imports the app."""
 import re
 from pathlib import Path
 
+import pytest
+
 from open_scheduler.cli import CliCommands
 from open_scheduler.server import SettingsError
 from open_scheduler_app.cli import extend
@@ -303,7 +305,7 @@ PART_I = {
         "pg_dump",
         "**Upgrades.**",
         "the database is newer than this engine",
-        "image: ghcr.io/open-scheduler-hq/open-scheduler:",
+        "`ghcr.io/open-scheduler-hq/open-scheduler:<version>`",
         "just app-compose",
     ),
     "## Kubernetes (Helm)": (
@@ -388,3 +390,32 @@ def test_every_value_the_docs_name_is_in_the_chart() -> None:
                 assert isinstance(node, dict) and part in node, path
                 node = node[part]
         assert all(f"`{name}`" in text for name in TOP), [name for name in TOP if f"`{name}`" not in text]
+
+
+BUILD_TAG = re.compile(r"docker build [^`\n]*-t (\S+)")
+RUN_IMAGE = re.compile(r"^docker run (?:[^\n]*\\\n)*[^\n]*", re.MULTILINE)  # the command with its continued lines
+
+
+@pytest.mark.parametrize("page", [PAGE, REPO / "deploy" / "app" / "README.md"], ids=lambda page: page.parent.name)
+def test_the_image_the_docs_build_is_the_one_they_run(page: Path) -> None:
+    """`docker build -t open-scheduler-app`, then `docker run … open-scheduler-app:dev`: no such image (the review)."""
+    text = page.read_text(encoding="utf-8")
+    run = " ".join(RUN_IMAGE.findall(text))
+    tags = BUILD_TAG.findall(text)
+    assert tags and run
+    for tag in tags:
+        assert re.search(rf"\s{re.escape(tag)}(\s|$)", run), f"{tag} is built, but the run starts another image"
+
+
+def test_the_chart_s_quick_start_says_the_image_isn_t_published_yet() -> None:
+    """The chart's quick start pulled an image no release has published yet (the M7 part I review)."""
+    readme = (CHART / "README.md").read_text(encoding="utf-8")
+    quick_start = readme.split("\n## ", 1)[0]
+    assert "image.repository" in quick_start and "just app-image" in quick_start
+
+
+@pytest.mark.parametrize("page", [PAGE, CHART / "README.md"], ids=lambda page: page.parent.name)
+def test_moving_to_an_existing_secret_keeps_the_key(page: Path) -> None:
+    """A new key for an installation that runs makes the app refuse its database (the M7 part I review)."""
+    text = page.read_text(encoding="utf-8")
+    assert "jsonpath='{.data.secretKey}'" in text, page

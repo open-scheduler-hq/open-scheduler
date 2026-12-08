@@ -1,0 +1,5 @@
+# expect: extraEnv: OPEN_SCHEDULER_DATABASE_URL is the chart's to set: use database.existingSecret or database.url
+publicUrl: https://scheduler.example.com
+extraEnv:
+  - name: OPEN_SCHEDULER_DATABASE_URL
+    value: postgresql+psycopg://open_scheduler:ci-only@db.example.com:5432/open_scheduler

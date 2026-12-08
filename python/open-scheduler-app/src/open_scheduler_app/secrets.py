@@ -158,8 +158,14 @@ def load_secret_key(settings: AppSettings, *, create: bool) -> bytes:
                 f"there is no secret key at {path}: run `open-scheduler app migrate` first, or check "
                 f"{PREFIX}DATA_DIR, or give the key as {PREFIX}SECRET_KEY"
             )
-        settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _publish(path)
+        try:
+            settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _publish(path)
+        except OSError as error:
+            raise SecretError(
+                f"the secret key can't be made in {settings.data_dir}: {error.strerror or 'an error'}; give the folder "
+                f"to the user the app runs as, or give the key as {PREFIX}SECRET_KEY"
+            ) from None
     return _read_key(path)
 
 

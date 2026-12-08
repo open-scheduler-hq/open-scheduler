@@ -49,7 +49,10 @@ test-pg *ARGS:
     docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=os -e POSTGRES_DB=os_test \
         -p "127.0.0.1:$port:5432" "postgres:${OS_TEST_POSTGRES_VERSION:-17}" >/dev/null
     trap 'docker rm -f "$name" >/dev/null' EXIT
-    for _ in $(seq 60); do docker exec "$name" pg_isready -U postgres -d os_test >/dev/null 2>&1 && break; sleep 0.5; done
+    # Over TCP: the image's first-start server, which runs the init and then restarts, answers on its socket only.
+    ready() { docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d os_test >/dev/null 2>&1; }
+    for _ in $(seq 240); do ready && break; sleep 0.5; done
+    ready || { echo "test-pg: PostgreSQL isn't ready after 2 minutes" >&2; exit 1; }
     cd python
     export OS_TEST_POSTGRES_URL="postgresql+psycopg://postgres:os@127.0.0.1:$port/os_test"
     if [ -z "{{ARGS}}" ]; then

@@ -171,6 +171,9 @@ def test_the_web_pods_are_probed_and_the_worker_isnt() -> None:
     assert web["startupProbe"]["failureThreshold"] == 60  # startupSeconds 300
     assert web["readinessProbe"]["httpGet"]["path"] == "/readyz"
     assert web["livenessProbe"]["httpGet"]["path"] == "/healthz"
+    # /readyz asks the database: the default second is too short on a loaded node (the M7 part I review).
+    for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+        assert web[probe]["timeoutSeconds"] == 5, probe
     worker = container(one(documents, "Deployment", "worker"))
     assert not {"startupProbe", "readinessProbe", "livenessProbe"} & set(worker)
 
@@ -229,23 +232,53 @@ def test_the_ingress_has_tls_and_its_proxy_is_trusted() -> None:
     assert env(one(documents, "Deployment", "web"))["OPEN_SCHEDULER_FORWARDED_ALLOW_IPS"] == "10.0.0.0/8"
 
 
+# What the existing Secrets in ci/ hold, by name: the keys the chart's README documents, and the database's.
+EXISTING = {
+    "scheduler-secrets": {key: STAND_INS[key] for key in ("secretKey", "setupCode", "smtpPassword")},
+    "scheduler-database": {"url": STAND_INS["databaseUrl"]},
+}
+
+
+def mounted_files(documents: list[dict[str, Any]], workload: dict[str, Any]) -> dict[str, str]:
+    """The files the pod finds in /run/secrets/open-scheduler, from its projected volume's sources: each item's path,
+    or every key of a Secret projected whole; the values from the rendered Secret, or an existing one's stand-ins."""
+    mounts = {mount["mountPath"]: mount["name"] for mount in container(workload)["volumeMounts"]}
+    volume = next(volume for volume in pod(workload)["volumes"] if volume["name"] == mounts[SECRETS_DIR])
+    mode = volume["projected"].get("defaultMode", 0o644)
+    assert mode & 0o040, f"{oct(mode)}: the group (fsGroup 10001) can't read the secrets"
+    assert pod(workload)["securityContext"]["fsGroup"] == 10001
+    chart = {
+        secret["metadata"]["name"]: {key: base64.b64decode(value).decode() for key, value in secret["data"].items()}
+        for secret in of(documents, "Secret")
+    }
+    files: dict[str, str] = {}
+    for source in volume["projected"]["sources"]:
+        name = source["secret"]["name"]
+        data = chart.get(name) or EXISTING[name]
+        items = source["secret"].get("items")
+        for key, path in ((item["key"], item["path"]) for item in items) if items else ((key, key) for key in data):
+            assert key in data, (name, key)
+            assert path not in files, f"two sources project {path}"
+            files[path] = data[key]
+    return files
+
+
 @pytest.mark.parametrize("name", ALL)
 def test_each_pod_s_environment_is_one_the_app_accepts(name: str, tmp_path: Path) -> None:
+    """Each `…_FILE` must name a file the projected volume holds (the M7 part I review: dropping an item, renaming a
+    path or an unreadable mode passed before), and the app's own reader must accept the environment with them."""
     documents = rendered(name)
-    chart = {
-        key: base64.b64decode(value).decode()
-        for secret in of(documents, "Secret")
-        for key, value in secret["data"].items()
-    }
-    files = {**STAND_INS, **chart}
     for workload in workloads(documents):
+        files = mounted_files(documents, workload)
+        folder = tmp_path / workload["metadata"]["name"]
+        folder.mkdir()
         environ = {**IMAGE_ENV, **env(workload)}
         for key, value in list(environ.items()):
-            if key.endswith("_FILE") and value.startswith(f"{SECRETS_DIR}/"):
+            if key.endswith("_FILE"):
+                assert value.startswith(f"{SECRETS_DIR}/"), (key, value)
                 file = value.removeprefix(f"{SECRETS_DIR}/")
-                content = files["databaseUrl"] if file == "database-url" else files[file]
-                path = tmp_path / file
-                path.write_text(content, encoding="utf-8")
-                environ[key] = str(path)
+                assert file in files, f"{key} names {file}, which the volume doesn't hold: {sorted(files)}"
+                (folder / file).write_text(files[file], encoding="utf-8")
+                environ[key] = str(folder / file)
         settings, _ = read_app_settings(environ)  # SettingsError names every problem
         assert settings.public_url == "https://scheduler.example.com", workload["metadata"]["name"]

@@ -13,8 +13,8 @@ name: open-scheduler
 
 services:
   app:
-    # Built from this checkout. With a published image, replace `build:` with
-    # `image: ghcr.io/open-scheduler-hq/open-scheduler:<version>`.
+    # Built from this checkout. To run a published image instead, remove `build:` and its two lines, and set
+    # `image:` to ghcr.io/open-scheduler-hq/open-scheduler:<version>.
     build:
       context: ../..
       dockerfile: deploy/app/Dockerfile

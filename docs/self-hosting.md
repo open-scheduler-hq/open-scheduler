@@ -34,7 +34,7 @@ started, else 503 with the reason.
 
 The app's image holds the library, the app and its web app, and runs `open-scheduler app serve` on port 8080. Releases
 will publish it as `ghcr.io/open-scheduler-hq/open-scheduler:<version>`; until then, build it from a checkout with
-`just app-image` (or `docker build -f deploy/app/Dockerfile -t open-scheduler-app .` from the repository's root). It
+`just app-image` (or `docker build -f deploy/app/Dockerfile -t open-scheduler-app:dev .` from the repository's root). It
 has no PostgreSQL driver: psycopg is LGPL-3.0, and the project never bundles it. `just app-image postgres`, which
 passes `--build-arg EXTRAS=postgres`, builds one with it.
 
@@ -91,8 +91,9 @@ only from its public URL's origin, `http://localhost:8080` unless you set anothe
   `http://localhost:8025`. For real email, set `OPEN_SCHEDULER_SMTP_HOST` and the other SMTP settings in `.env`
   instead.
 - The app is published on `127.0.0.1` only, runs read-only without capabilities, and gets 75 seconds to stop.
-- To run a published image instead of a build, replace `build:` in `compose.yaml` with
-  `image: ghcr.io/open-scheduler-hq/open-scheduler:<version>` (with PostgreSQL, an image you built with the driver).
+- To run a published image instead of a build, remove `build:` and its two lines from `compose.yaml`, and set
+  `image:` to `ghcr.io/open-scheduler-hq/open-scheduler:<version>` (with PostgreSQL, an image you built with the
+  driver).
 
 **Behind a proxy with https.** Put a proxy with TLS on the same machine in front of the app, set
 `OPEN_SCHEDULER_PUBLIC_URL` to its address, and set `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS=*` in `.env`. The proxy reaches
@@ -155,7 +156,10 @@ log.
   name it in `existingSecret`. It must hold `secretKey` (at least 32 bytes) and `setupCode` (at least 16 digits and
   letters A–Z but U); any other key in it becomes a file in `/run/secrets/open-scheduler/`, for a setting ending in
   `_FILE` in `env`. `migrations.job` needs `existingSecret` and `database.existingSecret`, since the Job runs before
-  anything the chart makes.
+  anything the chart makes. To move an installation that's already running to `existingSecret`, copy its key, never
+  make a new one: the app would refuse the database the old key sealed. `kubectl -n scheduler get secret
+  scheduler-open-scheduler -o jsonpath='{.data.secretKey}' | base64 -d` prints it, and the chart's README shows the
+  whole step.
 - **Ingress:** `ingress.enabled`, `ingress.className`, `ingress.hosts` and `ingress.tls`, and `forwardedAllowIps` set
   to the ingress pods' addresses or their network: without it everyone shares the ingress's address and its sign-in
   limits.

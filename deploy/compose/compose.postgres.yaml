@@ -14,7 +14,7 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "open_scheduler", "-d", "open_scheduler"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "open_scheduler", "-d", "open_scheduler"]
       interval: 2s
       timeout: 3s
       retries: 30

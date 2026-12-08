@@ -154,12 +154,23 @@ def _usable(settings: "AppSettings", *, make: bool) -> bool:
     `make`: `serve` and `migrate` make the data directory first, as they would anyway, so a new one isn't a problem."""
     from open_scheduler.server import database_problems
 
+    from .secrets import KEY_FILE
+
     if make:
         try:
             settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         except OSError as error:
             _error(f"OPEN_SCHEDULER_DATA_DIR: {settings.data_dir} can't be made: {error.strerror}")
             return False
+    folder = settings.data_dir
+    if make and settings.secret_key is None and not (folder / KEY_FILE).exists() and not os.access(folder, os.W_OK):
+        # Checked before migrating: the key is made after the migration, in this folder (the M7 part I review).
+        _error(
+            f"OPEN_SCHEDULER_DATA_DIR: {folder} isn't writable by this process, and the app keeps its secret key "
+            "there. The images run as uid 10001: give that user the volume (chown 10001), or give the key as "
+            "OPEN_SCHEDULER_SECRET_KEY"
+        )
+        return False
     url = settings.engine.database_url
     if not make and _sqlite_folder_missing(url):
         return True  # the command's own check names the missing installation and says to migrate
