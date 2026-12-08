@@ -36,6 +36,8 @@ export function AssignmentForm(props: {
   workspace?: string | null;
   onAssigned(assignment: RoleAssignmentOut): void;
   onCancel(): void;
+  /** The form's name (by default "Add an assignment"). */
+  label?: string;
 }) {
   const { t } = useI18n();
   const { library } = useClients();
@@ -67,7 +69,7 @@ export function AssignmentForm(props: {
 
   return (
     <Form
-      label={t('app.assignments.add')}
+      label={props.label ?? t('app.assignments.add')}
       onSubmit={assign}
       submit={t('app.assignments.submit')}
       notes={adminNotes(t)}
