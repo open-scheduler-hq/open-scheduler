@@ -14,6 +14,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { CalendarForm } from './calendar-form';
+import { CalendarPreview } from './calendar-preview';
 import { readCatalog } from './catalog';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { useRereadOnForbidden } from './refusal';
@@ -149,6 +150,8 @@ export function CalendarPage() {
   const [saved, setSaved] = useState<CalendarOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Counts the saves, so the preview reads the calendar again after each.
+  const [round, setRound] = useState(0);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const calendar = saved?.id === id ? saved : read.data;
@@ -187,6 +190,7 @@ export function CalendarPage() {
       throw error;
     }
     setSaved(answer);
+    setRound((value) => value + 1);
     setNote(t('app.admin.saved'));
     later(() => statusLine.current?.focus());
     return answer;
@@ -215,6 +219,7 @@ export function CalendarPage() {
             onSave={save}
           />
         )}
+        {calendar && <CalendarPreview calendarId={calendar.id} revision={round} />}
       </Loaded>
     </Page>
   );

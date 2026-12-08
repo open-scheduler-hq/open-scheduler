@@ -11,6 +11,8 @@ import type { CalendarIn, CalendarOut, CalendarPatch } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { ExceptionsEditor, exceptionsOf, normalExceptions } from './exceptions-editor';
+import { HolidaysEditor, holidaysOf, normalHolidays } from './holidays-editor';
 import { TimeZoneField } from './time-zone';
 import { normalWeeks, WeekEditor, weeksOf } from './week-editor';
 
@@ -29,8 +31,8 @@ export function calendarOf(data: FormData): CalendarIn {
     parent_id: text(data, 'parent_id') || null,
     time_zone: text(data, 'time_zone') || null,
     weeks: mode === 'own' ? weeksOf(data, 'weeks') : [],
-    holidays: [],
-    exceptions: [],
+    holidays: holidaysOf(data),
+    exceptions: exceptionsOf(data),
   };
 }
 
@@ -43,6 +45,14 @@ export function calendarChanges(stored: CalendarOut, body: CalendarIn): Calendar
   if ((body.time_zone ?? null) !== stored.time_zone) changes.time_zone = body.time_zone ?? null;
   const weeks = body.weeks ?? [];
   if (JSON.stringify(normalWeeks(weeks)) !== JSON.stringify(normalWeeks(stored.weeks))) changes.weeks = weeks;
+  const holidays = body.holidays ?? [];
+  if (JSON.stringify(normalHolidays(holidays)) !== JSON.stringify(normalHolidays(stored.holidays))) {
+    changes.holidays = holidays;
+  }
+  const exceptions = body.exceptions ?? [];
+  if (JSON.stringify(normalExceptions(exceptions)) !== JSON.stringify(normalExceptions(stored.exceptions))) {
+    changes.exceptions = exceptions;
+  }
   return changes;
 }
 
@@ -155,6 +165,8 @@ function CalendarFields(props: {
           <WeekEditor name="weeks" defaultValue={calendar?.weeks ?? []} />
         </div>
       </FieldGroup>
+      <HolidaysEditor defaultValue={calendar?.holidays ?? []} />
+      <ExceptionsEditor defaultValue={calendar?.exceptions ?? []} />
     </Form>
   );
 }

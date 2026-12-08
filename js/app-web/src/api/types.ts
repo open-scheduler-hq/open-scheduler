@@ -35,3 +35,6 @@ export type WorkingTimeOut = Library['WorkingTimeOut'];
 export type WebhookOut = Library['WebhookOut'];
 export type EventTypeOut = Library['EventTypeOut'];
 export type PluginOut = Library['PluginOut'];
+export type HolidayRegionIn = Library['HolidayRegionIn'];
+export type CalendarExceptionIn = Library['CalendarExceptionIn'];
+export type HolidayCountryDetail = Library['HolidayCountryDetail'];
