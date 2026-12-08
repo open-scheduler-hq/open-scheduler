@@ -1,0 +1,192 @@
+/**
+ * A workspace's assignments (`…/workspaces/<id>/assignments`; part H2 plan, decision 10): the roles given in this
+ * workspace (`GET /v1/role-assignments?workspace_id=`, every page), to whom; "Add an assignment" with the workspace
+ * fixed; removing asks first, and a refusal shows in its row. The organization's admins may give a role to a group
+ * and see groups by name; an admin of the workspace only can't read the organization's groups or members, so the
+ * form offers a member or everyone, people are named from the people list and a group's assignment reads "A group".
+ * Without `admin` here the section says who can see it and reads nothing.
+ */
+import { useRef, useState } from 'react';
+import { problemOf, unwrap } from '../api/problems';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { ConfirmButton } from '../ui/confirm-button';
+import { Loaded } from '../ui/loaded';
+import { AssignmentForm } from './assignment-form';
+import { useAdminAccess } from './layout';
+import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
+import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames } from './names';
+import { refusalText } from './refusal';
+import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
+
+export function WorkspaceAssignmentsPage() {
+  const { workspace, admin } = useWorkspaceAdmin();
+  const { t } = useI18n();
+  if (!admin) {
+    return (
+      <WorkspaceSection label="app.workspaceAdmin.assignments">
+        <p className="notice">{t('app.workspaceAssignments.onlyAdmins')}</p>
+      </WorkspaceSection>
+    );
+  }
+  return <Assignments workspaceId={workspace.id} />;
+}
+
+function Assignments(props: { workspaceId: string }) {
+  const { t, translator } = useI18n();
+  const clients = useClients();
+  const { library } = clients;
+  const { scope } = useAdminAccess();
+  const tenant = scope.tenant;
+  const names = useApi(
+    (signal) =>
+      readAdminNames(
+        clients,
+        signal,
+        tenant ? { members: true, groups: true, roles: true } : { people: true, roles: true },
+      ),
+    [clients, tenant],
+  );
+  const list = useApi(
+    (signal) =>
+      everyPage<RoleAssignmentOut>((cursor) =>
+        unwrap(
+          library.GET('/v1/role-assignments', {
+            params: { query: { workspace_id: props.workspaceId, limit: PAGE, ...(cursor ? { cursor } : {}) } },
+            signal,
+          }),
+        ),
+      ),
+    [library, props.workspaceId],
+  );
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<RoleAssignmentOut[]>([]);
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [refusal, setRefusal] = useState<{ id: string; text: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const listArea = useRef<HTMLDivElement>(null);
+  const later = useFocusLater();
+
+  const server = list.data?.items ?? [];
+  const items = [...server, ...added.filter((item) => !server.some((other) => other.id === item.id))].filter(
+    (item) => !removed.has(item.id) && item.workspace_id === props.workspaceId,
+  );
+  const known = names.data;
+
+  const reread = () => {
+    setAdded([]);
+    setRemoved(new Set());
+    list.reload();
+  };
+
+  const remove = async (assignment: RoleAssignmentOut) => {
+    setRefusal(null);
+    setNote(null);
+    const moveOn = focusAfterRow(rowIn(listArea.current, assignment.id), statusLine.current);
+    try {
+      await unwrap(
+        library.DELETE('/v1/role-assignments/{role_assignment_id}', {
+          params: { path: { role_assignment_id: assignment.id } },
+        }),
+      );
+      setRemoved((before) => new Set([...before, assignment.id]));
+      setNote(t('app.assignments.removed'));
+      later(moveOn);
+    } catch (error) {
+      const found = problemOf(error);
+      if (found.handled) return;
+      if (found.problem.status === 404) {
+        reread();
+        return;
+      }
+      setRefusal({ id: assignment.id, text: refusalText(translator, found.problem) });
+    }
+  };
+
+  return (
+    <WorkspaceSection label="app.workspaceAdmin.assignments">
+      <p className="list-note" role="status" tabIndex={-1} ref={statusLine}>
+        {note}
+      </p>
+      <Loaded
+        loading={(list.loading && !list.data) || (names.loading && !names.data)}
+        problem={list.problem ?? names.problem}
+        reload={() => {
+          reread();
+          names.reload();
+        }}
+      >
+        {known && (
+          <>
+            {!adding && (
+              <div className="admin-toolbar">
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => {
+                    setAdding(true);
+                    setNote(null);
+                  }}
+                >
+                  {t('app.assignments.add')}
+                </button>
+              </div>
+            )}
+            {adding && (
+              <section className="admin-section" aria-label={t('app.assignments.add')}>
+                <AssignmentForm
+                  names={known}
+                  workspace={props.workspaceId}
+                  groups={tenant}
+                  onCancel={() => setAdding(false)}
+                  onAssigned={(assignment) => {
+                    setAdded((before) => [...before, assignment]);
+                    setAdding(false);
+                    setNote(t('app.assignments.added'));
+                  }}
+                />
+              </section>
+            )}
+            {(list.data?.cut || known.cut) && <p className="notice">{t('app.admin.namesCut')}</p>}
+            <div ref={listArea}>
+              <AdminList<RoleAssignmentOut>
+                caption={t('app.workspaceAdmin.assignments')}
+                empty={t('app.workspaceAssignments.none')}
+                rows={items}
+                rowKey={(item) => item.id}
+                columns={[
+                  {
+                    key: 'role',
+                    label: t('app.assignments.role'),
+                    cell: (item) => known.role(item.role_id)?.name ?? item.role?.name ?? t('app.names.formerRole'),
+                  },
+                  {
+                    key: 'who',
+                    label: t('app.assignments.who'),
+                    cell: (item) => principalName(t, known, item.principal),
+                  },
+                ]}
+                actions={(item) => (
+                  <>
+                    <ConfirmButton
+                      label={t('app.assignments.remove')}
+                      confirm={t('app.assignments.removeConfirm')}
+                      onConfirm={() => void remove(item)}
+                    />
+                    {refusal?.id === item.id && (
+                      <p className="field-error" role="alert">
+                        {refusal.text}
+                      </p>
+                    )}
+                  </>
+                )}
+              />
+            </div>
+          </>
+        )}
+      </Loaded>
+    </WorkspaceSection>
+  );
+}

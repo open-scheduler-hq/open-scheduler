@@ -5,7 +5,6 @@
  * checked (none: every status). Resources: every workspace's or one's. Balances: a workspace's quota on a day. A refusal
  * shows at its form. When the server's `csv` plugin is off, the page says so and shows no form.
  */
-import { fromWallClock } from '@open-scheduler/core';
 import { attachmentName, csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -21,6 +20,7 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
 import { formProblem, useRereadOnForbidden } from './refusal';
+import { dayStart, nextDay, todayIn } from './zoned';
 
 const STATUSES = ['requested', 'confirmed', 'declined', 'cancelled'] as const;
 
@@ -30,10 +30,9 @@ function dayOf(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** The start of `day` (`YYYY-MM-DD`, moved by `plus` days) in `zone`, as an instant. */
+/** The start of `day` (`YYYY-MM-DD`, or the day after with `plus`) in `zone`, as an instant (never the browser's zone). */
 function midnight(day: string, zone: string, plus = 0): string {
-  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
-  return fromWallClock(new Date(year, month - 1, date + plus), zone).toISOString();
+  return dayStart(plus ? nextDay(day) : day, zone);
 }
 
 /** A `GET` that answers a CSV file: saved under the server's name. */
@@ -56,15 +55,22 @@ function text(data: FormData, name: string): string {
   return String(data.get(name) ?? '').trim();
 }
 
-function BookingsExport(props: { workspaces: readonly WorkspaceOut[] }) {
+/** The exports' workspaces to choose from, or `workspace`, fixed (a workspace's own data: no choice shown). */
+interface ExportProps {
+  workspaces: readonly WorkspaceOut[];
+  workspace?: WorkspaceOut;
+}
+
+export function BookingsExport(props: ExportProps) {
   const { t, language } = useI18n();
   const { library } = useClients();
-  const today = new Date();
-  const first = dayOf(new Date(today.getFullYear(), today.getMonth(), 1));
-  const last = dayOf(new Date(today.getFullYear(), today.getMonth() + 1, 0));
+  // This month: the fixed workspace's, else the browser's (the workspace is chosen after the days are shown).
+  const today = props.workspace ? todayIn(props.workspace.time_zone) : dayOf(new Date());
+  const first = `${today.slice(0, 8)}01`;
+  const last = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).toISOString().slice(0, 10);
 
   const submit = async (data: FormData) => {
-    const workspace = props.workspaces.find((item) => item.id === text(data, 'workspace_id'));
+    const workspace = props.workspace ?? props.workspaces.find((item) => item.id === text(data, 'workspace_id'));
     const from = text(data, 'from');
     const to = text(data, 'to');
     const missing = [
@@ -96,11 +102,13 @@ function BookingsExport(props: { workspaces: readonly WorkspaceOut[] }) {
       <h2 id="data-bookings-heading">{t('app.data.bookings')}</h2>
       <p>{t('app.data.bookingsHint')}</p>
       <Form label={t('app.data.bookings')} onSubmit={submit} submit={t('app.data.downloadBookings')}>
-        <SelectField
-          name="workspace_id"
-          label={t('app.data.workspace')}
-          options={props.workspaces.map((item) => ({ value: item.id, label: item.name }))}
-        />
+        {!props.workspace && (
+          <SelectField
+            name="workspace_id"
+            label={t('app.data.workspace')}
+            options={props.workspaces.map((item) => ({ value: item.id, label: item.name }))}
+          />
+        )}
         <Field name="from" label={t('app.data.firstDay')} type="date" required defaultValue={first} />
         <Field name="to" label={t('app.data.lastDay')} type="date" required defaultValue={last} />
         <FieldGroup name="status" legend={t('app.data.statuses')} hint={t('app.data.statusesHint')}>
@@ -115,13 +123,13 @@ function BookingsExport(props: { workspaces: readonly WorkspaceOut[] }) {
   );
 }
 
-function ResourcesExport(props: { workspaces: readonly WorkspaceOut[] }) {
+export function ResourcesExport(props: ExportProps) {
   const { t, language } = useI18n();
   const { library } = useClients();
   const [one, setOne] = useState(false);
 
   const submit = async (data: FormData) => {
-    const workspaceId = one ? text(data, 'workspace_id') : '';
+    const workspaceId = props.workspace?.id ?? (one ? text(data, 'workspace_id') : '');
     if (one && !workspaceId) throw formProblem([{ path: ['workspace_id'], code: 'app.data.chooseWorkspace' }]);
     await download(
       library.GET('/v1/plugins/csv/resources', {
@@ -136,22 +144,26 @@ function ResourcesExport(props: { workspaces: readonly WorkspaceOut[] }) {
     <section className="admin-section" aria-labelledby="data-resources-heading">
       <h2 id="data-resources-heading">{t('app.data.resources')}</h2>
       <Form label={t('app.data.resources')} onSubmit={submit} submit={t('app.data.downloadResources')}>
-        <fieldset className="field field-group">
-          <legend>{t('app.data.whichResources')}</legend>
-          {(['every', 'one'] as const).map((choice) => (
-            <label key={choice} className="choice">
-              <input
-                type="radio"
-                name="resources_scope"
-                value={choice}
-                checked={one === (choice === 'one')}
-                onChange={() => setOne(choice === 'one')}
-              />{' '}
-              {t(`app.data.resourcesScope.${choice}`)}
-            </label>
-          ))}
-        </fieldset>
-        {one && (
+        {props.workspace ? (
+          <p className="field-hint">{t('app.data.thisWorkspace', { name: props.workspace.name })}</p>
+        ) : (
+          <fieldset className="field field-group">
+            <legend>{t('app.data.whichResources')}</legend>
+            {(['every', 'one'] as const).map((choice) => (
+              <label key={choice} className="choice">
+                <input
+                  type="radio"
+                  name="resources_scope"
+                  value={choice}
+                  checked={one === (choice === 'one')}
+                  onChange={() => setOne(choice === 'one')}
+                />{' '}
+                {t(`app.data.resourcesScope.${choice}`)}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {one && !props.workspace && (
           <SelectField
             name="workspace_id"
             label={t('app.data.workspace')}
@@ -163,10 +175,12 @@ function ResourcesExport(props: { workspaces: readonly WorkspaceOut[] }) {
   );
 }
 
-function BalancesExport(props: { workspaces: readonly WorkspaceOut[] }) {
+export function BalancesExport(props: ExportProps) {
   const { t, language } = useI18n();
   const { library } = useClients();
-  const [workspaceId, setWorkspaceId] = useState(props.workspaces[0]?.id ?? '');
+  const [chosen, setChosen] = useState(props.workspaces[0]?.id ?? '');
+  const workspaceId = props.workspace?.id ?? chosen;
+  const zone = (props.workspace ?? props.workspaces.find((item) => item.id === workspaceId))?.time_zone;
   // The quotas with the workspace they were read for: a list read for another one is never offered (review I2).
   const quotas = useApi(
     async (signal) => ({
@@ -205,13 +219,15 @@ function BalancesExport(props: { workspaces: readonly WorkspaceOut[] }) {
         submit={t('app.data.downloadBalances')}
         disabled={current === undefined || current.length === 0}
       >
-        <SelectField
-          name="balances_workspace"
-          label={t('app.data.workspace')}
-          options={props.workspaces.map((item) => ({ value: item.id, label: item.name }))}
-          value={workspaceId}
-          onChange={(event) => setWorkspaceId(event.currentTarget.value)}
-        />
+        {!props.workspace && (
+          <SelectField
+            name="balances_workspace"
+            label={t('app.data.workspace')}
+            options={props.workspaces.map((item) => ({ value: item.id, label: item.name }))}
+            value={workspaceId}
+            onChange={(event) => setChosen(event.currentTarget.value)}
+          />
+        )}
         <Loaded
           loading={current === undefined && quotas.problem === null}
           problem={quotas.problem}
@@ -228,7 +244,13 @@ function BalancesExport(props: { workspaces: readonly WorkspaceOut[] }) {
             />
           )}
         </Loaded>
-        <Field name="date" label={t('app.data.on')} type="date" defaultValue={dayOf(new Date())} />
+        <Field
+          key={zone ?? ''}
+          name="date"
+          label={t('app.data.on')}
+          type="date"
+          defaultValue={zone ? todayIn(zone) : dayOf(new Date())}
+        />
       </Form>
     </section>
   );

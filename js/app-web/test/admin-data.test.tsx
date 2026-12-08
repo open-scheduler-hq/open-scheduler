@@ -224,3 +224,60 @@ describe('without CSV exports on the server', () => {
     expect(screen.queryByRole('form')).toBeNull();
   });
 });
+
+describe('a workspace’s data (part H2)', () => {
+  const NY_BASE = '/o/a/admin/workspaces/w-ny/data';
+  const one = (routes: Record<string, Handler> = {}) =>
+    api({
+      'GET /api/v1/workspaces': () =>
+        json({ items: [TEAM, NEW_YORK], next_cursor: null, actions: { 'w-ny': ['admin'] } }),
+      'GET /api/v1/workspaces/{workspace_id}': () => json(NEW_YORK),
+      ...routes,
+    });
+
+  it('exports the workspace’s bookings without asking which workspace', async () => {
+    const fake = one();
+    renderApp(NY_BASE, fake);
+    const bookings = await screen.findByRole('form', { name: 'Bookings' });
+    expect(within(bookings).queryByLabelText('Workspace')).toBeNull();
+    fireEvent.click(within(bookings).getByRole('button', { name: 'Download bookings' }));
+    await waitFor(() => expect(downloads).toEqual(['bookings-team.csv']));
+    expect(query(fake, '/api/v1/plugins/csv/bookings')).toEqual({
+      workspace_id: 'w-ny',
+      from: '2026-03-01T05:00:00.000Z',
+      to: '2026-04-01T04:00:00.000Z',
+      locale: 'en',
+    });
+  });
+
+  it('exports the workspace’s resources only', async () => {
+    const fake = one();
+    renderApp(NY_BASE, fake);
+    const resources = await screen.findByRole('form', { name: 'Resources' });
+    expect(within(resources).queryByLabelText('Every workspace’s resources')).toBeNull();
+    fireEvent.click(within(resources).getByRole('button', { name: 'Download resources' }));
+    await waitFor(() => expect(downloads).toEqual(['resources.csv']));
+    expect(query(fake, '/api/v1/plugins/csv/resources')).toEqual({ workspace_id: 'w-ny', locale: 'en' });
+  });
+
+  it('offers the workspace’s quotas, on the workspace’s today', async () => {
+    // 03:30 UTC: the 15th in Berlin, still the 14th in New York.
+    vi.setSystemTime(new Date('2026-03-15T03:30:00Z'));
+    const fake = one();
+    renderApp(NY_BASE, fake);
+    const balances = await screen.findByRole('form', { name: 'Balances' });
+    expect(within(balances).queryByLabelText('Workspace')).toBeNull();
+    const quota = (await within(balances).findByLabelText('Quota')) as HTMLSelectElement;
+    await waitFor(() => expect([...quota.options].map((option) => option.text)).toEqual(['Vacation NY']));
+    expect((within(balances).getByLabelText('On') as HTMLInputElement).value).toBe('2026-03-14');
+    fireEvent.click(within(balances).getByRole('button', { name: 'Download balances' }));
+    await waitFor(() => expect(downloads).toEqual(['balances.csv']));
+    expect(query(fake, '/api/v1/plugins/csv/balances')).toEqual({ quota_id: 'q-ny', date: '2026-03-14', locale: 'en' });
+  });
+
+  it('says when CSV exports are off', async () => {
+    renderApp(NY_BASE, one({ 'GET /api/v1/plugins': () => json([]) }));
+    expect(await screen.findByText('CSV exports are turned off on this server.')).toBeTruthy();
+    expect(screen.queryByRole('form', { name: 'Bookings' })).toBeNull();
+  });
+});

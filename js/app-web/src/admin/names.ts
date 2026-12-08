@@ -31,10 +31,14 @@ export interface AdminNames {
   roles: readonly RoleOut[];
   /** A list stopped at its page limit. */
   cut: boolean;
+  /** The groups weren't read (an admin of a workspace only): a group is "A group", not a former one. */
+  groupsHidden?: boolean;
 }
 
 export interface Wanted {
   members?: boolean;
+  /** The members' names from the people list (active members, display names only), for those who can't read members. */
+  people?: boolean;
   groups?: boolean;
   workspaces?: boolean;
   roles?: boolean;
@@ -68,7 +72,24 @@ export async function readAdminNames(clients: Clients, signal: AbortSignal, want
             }),
           ),
         )
-      : none,
+      : want.people
+        ? everyPage(async (cursor) =>
+            unwrap(
+              app.GET('/v1/organization/people', {
+                params: { query: { limit: PAGE, ...(cursor ? { cursor } : {}) } },
+                signal,
+              }),
+            ),
+          ).then(({ items, cut }) => ({
+            items: items.map((person) => ({
+              id: person.id,
+              display_name: person.display_name,
+              email: '',
+              disabled: false,
+            })),
+            cut,
+          }))
+        : none,
     want.groups
       ? unwrap(app.GET('/v1/organization/groups', { signal })).then((page) => ({ items: page.items, cut: false }))
       : none,
@@ -96,6 +117,7 @@ export async function readAdminNames(clients: Clients, signal: AbortSignal, want
     workspaces: (workspaces.items as Workspace[]).map((workspace) => ({ id: workspace.id, name: workspace.name })),
     roles: roles.items as RoleOut[],
     cut: members.cut || workspaces.cut || roles.cut,
+    groupsHidden: !want.groups,
   });
 }
 
@@ -106,6 +128,7 @@ export function namesOf(lists: {
   workspaces?: readonly { id: string; name: string }[];
   roles?: readonly RoleOut[];
   cut?: boolean;
+  groupsHidden?: boolean;
 }): AdminNames {
   const members = new Map(
     (lists.members ?? []).map((member) => [
@@ -125,6 +148,7 @@ export function namesOf(lists: {
     role: (id) => roles.find((role) => role.id === id),
     roles,
     cut: lists.cut ?? false,
+    groupsHidden: lists.groupsHidden ?? false,
   };
 }
 
@@ -140,7 +164,8 @@ export function principalName(t: Translate, names: AdminNames, principal: Princi
   if (principal.kind === 'everyone') return t('app.names.everyone');
   if (principal.kind === 'group') {
     const group = principal.id ? names.group(principal.id) : undefined;
-    return group ? group.name : t('app.names.formerGroup');
+    if (group) return group.name;
+    return t(names.groupsHidden ? 'app.names.aGroup' : 'app.names.formerGroup');
   }
   const member = principal.id ? names.member(principal.id) : undefined;
   return member ? memberName(member) : t('app.names.formerMember');

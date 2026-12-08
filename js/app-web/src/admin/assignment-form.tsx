@@ -26,11 +26,14 @@ export function AssignmentForm(props: {
   onCancel(): void;
   /** The form's name (by default "Add an assignment"). */
   label?: string;
+  /** Whether a group may be chosen (not for an admin of a workspace only, who can't read the groups); default true. */
+  groups?: boolean;
 }) {
   const { t } = useI18n();
   const { library } = useClients();
   const { names } = props;
-  const [kind, setKind] = useState<Kind>(props.principal?.kind ?? 'group');
+  const groups = props.groups ?? true;
+  const [kind, setKind] = useState<Kind>(props.principal?.kind ?? (groups ? 'group' : 'user'));
   const [person, setPerson] = useState<PersonOut | null>(null);
 
   const assign = async (data: FormData) => {
@@ -96,7 +99,7 @@ export function AssignmentForm(props: {
               setPerson(null);
             }}
             options={[
-              { value: 'group', label: t('app.assignments.kindGroup') },
+              ...(groups ? [{ value: 'group', label: t('app.assignments.kindGroup') }] : []),
               { value: 'user', label: t('app.assignments.kindUser') },
               { value: 'everyone', label: t('app.names.everyone') },
             ]}

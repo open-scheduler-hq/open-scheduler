@@ -25,7 +25,10 @@ import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
 import { TreePage } from '../admin/tree';
 import { NewWebhookPage, WebhookPage, WebhooksPage } from '../admin/webhooks';
-import { WorkspaceAdminLayout, WorkspaceSection } from '../admin/workspace-layout';
+import { WorkspaceAssignmentsPage } from '../admin/workspace-assignments';
+import { WorkspaceDataPage } from '../admin/workspace-data';
+import { WorkspaceAdminLayout } from '../admin/workspace-layout';
+import { WorkspacePanelPage } from '../admin/workspace-panel';
 import { WorkspaceSettingsPage } from '../admin/workspace-settings';
 import { AdminWorkspacesPage } from '../admin/workspaces';
 import { ApprovalsPage } from '../pages/approvals';
@@ -154,8 +157,9 @@ export function AppRoutes() {
                   path="blocked-periods/:period"
                   element={<PerItem param="period" page={<BlockedPeriodPage />} />}
                 />
-                <Route path="assignments" element={<WorkspaceSection label="app.workspaceAdmin.assignments" />} />
-                <Route path="data" element={<WorkspaceSection label="app.workspaceAdmin.data" />} />
+                <Route path="assignments" element={<WorkspaceAssignmentsPage />} />
+                <Route path="data" element={<WorkspaceDataPage />} />
+                <Route path="panels/:panel" element={<PerItem param="panel" page={<WorkspacePanelPage />} />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
               <Route path="resource-types" element={tenant(<ResourceTypesPage />)} />
