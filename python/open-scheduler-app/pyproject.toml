@@ -30,5 +30,12 @@ app = "open_scheduler_app.cli:extend"
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
+# The web app (`js/app-web`, part F) is built into the package and shipped though git ignores it: `hatch_build.py` runs
+# the JS build when it's missing, for the sdist and the wheel alike (a wheel built from an sdist finds it there).
+[tool.hatch.build]
+artifacts = ["src/open_scheduler_app/web_dist/**"]
+
+[tool.hatch.build.hooks.custom]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/open_scheduler_app"]

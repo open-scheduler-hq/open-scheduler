@@ -1,7 +1,8 @@
 """The app (M7 spec §4; part C plan, Task 7): the library's API under `/api/v1` with `AppHooks`, the app's own under
-`/api/app/v1`, `/healthz` and `/readyz`, behind the response headers, the body limit, the readiness gate and
-`Identify`. Building it opens nothing: `open-scheduler app serve` runs the start sequence first (`start.start`), and
-under another ASGI server the lifespan finishes it once the database is ready.
+`/api/app/v1`, `/healthz` and `/readyz`, and every other path the built web app (`web.static`), behind the response
+headers, the body limit, the readiness gate and `Identify`. Building it opens nothing: `open-scheduler app serve` runs
+the start sequence first (`start.start`), and under another ASGI server the lifespan finishes it once the database
+is ready.
 
     from open_scheduler_app import create_app, read_app_settings
 
@@ -14,6 +15,7 @@ import logging
 import ssl
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
+from pathlib import Path
 from typing import Final
 
 import anyio.to_thread
@@ -47,7 +49,7 @@ from .start import ensure_started, finish_start, load_plugins, migrate_app, migr
 from .state import STATE_KEY, AppState, app_state
 from .storage import APP_HISTORY, open_database
 from .throttle import Throttle
-from .web import Identify, SecurityHeaders
+from .web import WEB_DIST, Identify, SecurityHeaders, web_app
 
 __all__ = ["app_state", "create_app", "migrate_app"]
 
@@ -113,12 +115,14 @@ def create_app(
     tls: Callable[[], ssl.SSLContext] | None = None,
     fetch: Fetch | None = None,
     monotonic: Callable[[], float] | None = None,
+    web_dist: Path | None = None,
 ) -> Starlette:
     """The app for `settings`. `clock`: the time, for tests and demos (the library's API gets it too); `outbox`:
     where emails go (default: sent through SMTP by the `email` plugin's job when it's set, else logged); `plugins`:
     plugin objects in code, besides the app's own (`email`), those the settings name and the installed ones; `tls`:
     the TLS context SMTP connections use (default: the system's CAs); `fetch`: how the app reaches identity providers
-    (default: the library's `default_fetch`); `monotonic`: the clock that spaces their fetches. Raises `ValueError`
+    (default: the library's `default_fetch`); `monotonic`: the clock that spaces their fetches; `web_dist`: the
+    built web app to serve (default: the package's `web_dist`). Raises `ValueError`
     naming the setting for a plugin that won't load, and what the library's `create_app` raises."""
     clock = clock or SYSTEM_CLOCK
     engine = settings.engine
@@ -182,6 +186,7 @@ def create_app(
         Route(LIBRARY_DOCUMENT, GetOnlyRoute(library_document)),
         Mount("/api/app", app=create_app_api(state)),
         Mount("/api", app=api),
+        Route("/{path:path}", web_app(web_dist or WEB_DIST)),  # last: every other path is the web app's
     ]
     middleware: list[Middleware] = [Middleware(_AskedAt)]
     if engine.public_url is not None:  # first, so that everything after sees the public address

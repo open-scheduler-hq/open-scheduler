@@ -28,6 +28,8 @@ dev = [
     "standardwebhooks>=1.0",
     "trustme>=1.2",
     "icalendar>=7",
+    # The app's build hook (`open-scheduler-app/hatch_build.py`, M7 part F) is tested against hatchling's interface.
+    "hatchling>=1.26",
 ]
 
 [tool.ruff]

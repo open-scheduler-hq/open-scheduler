@@ -1,6 +1,9 @@
 """`safe_next` and `landing` (part E plan, Task 1): `next` is a path of the app (spec §6.1), and redirects carry
 `PUBLIC_URL`."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from open_scheduler_app.paths import landing, safe_next
@@ -31,6 +34,16 @@ from open_scheduler_app.paths import landing, safe_next
     ],
 )
 def test_safe_next(given: str | None, expected: str) -> None:
+    assert safe_next(given) == expected
+
+
+# The cases the web app's `safeNext` is tested against too (part F plan, Review Focus 1): one table, so the two rules
+# can't drift apart.
+SHARED = Path(__file__).resolve().parents[3] / "js" / "app-web" / "test" / "next-cases.json"
+
+
+@pytest.mark.parametrize(("given", "expected"), json.loads(SHARED.read_text(encoding="utf-8")))
+def test_safe_next_agrees_with_the_web_apps_table(given: str | None, expected: str) -> None:
     assert safe_next(given) == expected
 
 

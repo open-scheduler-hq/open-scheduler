@@ -3,5 +3,6 @@ packages:
   - elements
   - react
   - react/react18
+  - app-web
   - e2e
   - ../examples/react

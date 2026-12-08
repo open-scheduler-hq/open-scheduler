@@ -6,6 +6,7 @@
       "!**/dist",
       "!**/node_modules",
       "!**/src/api/schema.ts",
+      "!**/src/api/app-schema.ts",
       "!**/playwright-report",
       "!**/playwright-report-ui-only",
       "!**/test-results"

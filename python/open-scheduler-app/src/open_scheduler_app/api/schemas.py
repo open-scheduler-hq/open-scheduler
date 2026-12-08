@@ -274,8 +274,8 @@ class OrganizationOut(_Out):
 
 class SessionOut(_Out):
     """`GET /v1/session`: the user, their organizations (oldest membership first), the current one, the CSRF token for
-    every write, whether they are an instance admin, whether they have a second factor, and whether their
-    organization asks them to set one up first (part D)."""
+    every write, whether they are an instance admin, whether they have a second factor, whether their organization
+    asks them to set one up first (part D), and whether they may create an organization (part F)."""
 
     user: UserOut
     organizations: list[OrganizationOut]
@@ -284,6 +284,7 @@ class SessionOut(_Out):
     instance_admin: bool
     totp: bool
     second_factor_required: bool
+    may_create_organization: bool
 
 
 class SwitchOrganizationIn(_In):

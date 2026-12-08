@@ -59,15 +59,20 @@ test-pg *ARGS:
         uv run pytest {{ARGS}}
     fi
 
-# Regenerate openapi.json from the code and the TypeScript types from openapi.json.
+# Regenerate both OpenAPI documents from the code, and the TypeScript types from them (core's and the web app's).
 gen-client:
     cd python && uv run open-scheduler openapi > ../openapi.json
     cd python && uv run python -c 'import sys; from open_scheduler_app.api import render_app_openapi; sys.stdout.write(render_app_openapi())' > open-scheduler-app/openapi.json
     cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.ts --default-non-nullable=false
+    cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-app/openapi.json -o ../app-web/src/api/app-schema.ts --default-non-nullable=false
 
 # Build the JS packages.
 build:
     cd js && pnpm build
+
+# Build the web app (js/app-web) into the app package's web_dist, which `open-scheduler app serve` serves.
+app-web:
+    cd js && pnpm --filter @open-scheduler/app-web... build
 
 # Run the end-to-end tests: <os-timeline> in the demo host, in Chromium, on fresh sample data.
 e2e *ARGS: build

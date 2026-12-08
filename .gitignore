@@ -64,3 +64,7 @@ examples/django/.secret_key
 examples/flask/instance/
 examples/spring-boot/build/
 examples/spring-boot/.gradle/
+
+# The web app built into the app package (part F: `just app-web`, the wheel's build hook), and `just app`'s data.
+python/open-scheduler-app/src/open_scheduler_app/web_dist/
+.app-data/

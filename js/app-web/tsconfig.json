@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@open-scheduler/core": ["../core/src/index.ts"],
+      "@open-scheduler/elements": ["../elements/src/index.ts"],
+      "@open-scheduler/elements/calendar": ["../elements/src/calendar/index.ts"],
+      "@open-scheduler/react": ["../react/src/index.ts"],
+      "@open-scheduler/react/calendar": ["../react/src/calendar.ts"]
+    }
+  },
+  "include": ["src", "test", "vite.config.ts", "vitest.config.ts", "../elements/src/bryntum-modules.d.ts"]
+}

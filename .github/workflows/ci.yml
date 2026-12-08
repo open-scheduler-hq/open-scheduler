@@ -359,7 +359,7 @@ jobs:
       - name: openapi.json, the app's document and the TypeScript types match the code
         run: |
           just gen-client
-          git diff --exit-code -- openapi.json python/open-scheduler-app/openapi.json js/core/src/api/schema.ts
+          git diff --exit-code -- openapi.json python/open-scheduler-app/openapi.json js/core/src/api/schema.ts js/app-web/src/api/app-schema.ts
       - name: The migrations match the models, and the Python and npm versions match
         working-directory: python
         run: >-

@@ -124,6 +124,7 @@ def _session_out(s: Session, caller: Caller) -> SessionOut:
         instance_admin=user.instance_admin,
         totp=has_second_factor(user),
         second_factor_required=caller.second_factor_required,
+        may_create_organization=user.instance_admin or instance(s).organization_creation == "everyone",
     )
 
 
@@ -132,8 +133,8 @@ def _session_out(s: Session, caller: Caller) -> SessionOut:
 
 @signed_in_routes.get("/session")
 def get_session(state: State, caller: SignedIn) -> SessionOut:
-    """The user, their organizations (oldest membership first), the current one, this session's CSRF token, and
-    whether they are an instance admin."""
+    """The user, their organizations (oldest membership first), the current one, this session's CSRF token, whether
+    they are an instance admin, and whether they may create an organization (`organization_creation`)."""
     with reading(state.database) as s:
         return _session_out(s, caller)
 

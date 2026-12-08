@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import func, select
 
 from open_scheduler_app.organizations import add_member
+from open_scheduler_app.sessions import SessionStarted
 from open_scheduler_app.storage import OrganizationRow, reading, writing
 
 from .conftest import World, problem
@@ -39,6 +40,19 @@ def test_everyone_creates_organizations_when_the_instance_says_so(world: World) 
     session = world.sign_in(world.user("plain@x.example"))
     assert world.call("POST", "/api/app/v1/organizations", {"name": "Mine"}, session=session).status_code == 201
     problem(world.call("POST", "/api/app/v1/organizations", {"name": " "}, session=session), 422, "validation_failed")
+
+
+def test_the_session_says_whether_its_user_may_create_an_organization(world: World) -> None:
+    """The welcome page offers the form only to those who may (part F plan, decision 6)."""
+    plain = world.sign_in(world.user("plain@x.example"))
+    admin = world.sign_in(world.user("admin@x.example", instance_admin=True))
+
+    def may(session: SessionStarted) -> bool:
+        return world.call("GET", "/api/app/v1/session", session=session).json()["may_create_organization"]
+
+    assert may(plain) is False and may(admin) is True
+    world.settings("instance", {"organization_creation": "everyone"})
+    assert may(plain) is True
 
 
 def test_a_failed_bootstrap_leaves_no_organization(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

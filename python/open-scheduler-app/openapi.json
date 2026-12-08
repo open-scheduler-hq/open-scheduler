@@ -358,7 +358,7 @@
     "/v1/session": {
       "get": {
         "summary": "Get Session",
-        "description": "The user, their organizations (oldest membership first), the current one, this session's CSRF token, and\nwhether they are an instance admin.",
+        "description": "The user, their organizations (oldest membership first), the current one, this session's CSRF token, whether\nthey are an instance admin, and whether they may create an organization (`organization_creation`).",
         "operationId": "get_session",
         "responses": {
           "200": {
@@ -5173,6 +5173,10 @@
           "second_factor_required": {
             "type": "boolean",
             "title": "Second Factor Required"
+          },
+          "may_create_organization": {
+            "type": "boolean",
+            "title": "May Create Organization"
           }
         },
         "type": "object",
@@ -5183,10 +5187,11 @@
           "csrf_token",
           "instance_admin",
           "totp",
-          "second_factor_required"
+          "second_factor_required",
+          "may_create_organization"
         ],
         "title": "SessionOut",
-        "description": "`GET /v1/session`: the user, their organizations (oldest membership first), the current one, the CSRF token for\nevery write, whether they are an instance admin, whether they have a second factor, and whether their\norganization asks them to set one up first (part D)."
+        "description": "`GET /v1/session`: the user, their organizations (oldest membership first), the current one, the CSRF token for\nevery write, whether they are an instance admin, whether they have a second factor, whether their organization\nasks them to set one up first (part D), and whether they may create an organization (part F)."
       },
       "SessionsOut": {
         "properties": {
