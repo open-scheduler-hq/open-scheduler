@@ -166,3 +166,35 @@ export function FieldGroup(props: {
     </fieldset>
   );
 }
+
+/** A labelled checkbox of a `Form` (sent as `on` when checked), with a hint and its error. */
+export function CheckboxField(props: { name: string; label: string; hint?: string; defaultChecked?: boolean }) {
+  const { errors } = useFormState();
+  const id = useId();
+  const error = errors[props.name];
+  const described = [props.hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ');
+  return (
+    <div className="field checkbox-field">
+      <label>
+        <input
+          type="checkbox"
+          name={props.name}
+          defaultChecked={props.defaultChecked}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={described || undefined}
+        />{' '}
+        {props.label}
+      </label>
+      {props.hint && (
+        <p id={`${id}-hint`} className="field-hint">
+          {props.hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} className="field-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

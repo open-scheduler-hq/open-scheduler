@@ -7,6 +7,16 @@ import { useId, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 
 export function ShownOnce(props: { label: string; value: string; note: string }) {
+  return (
+    <div className="notice made-secret">
+      <p>{props.note}</p>
+      <CopyField label={props.label} value={props.value} />
+    </div>
+  );
+}
+
+/** A read-only value with "Copy" (a redirect URI to give a provider, a link shown once). */
+export function CopyField(props: { label: string; value: string }) {
   const { t } = useI18n();
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -22,8 +32,7 @@ export function ShownOnce(props: { label: string; value: string; note: string })
     }
   };
   return (
-    <div className="notice made-secret">
-      <p>{props.note}</p>
+    <>
       <div className="field">
         <label htmlFor={id}>{props.label}</label>
         <input id={id} ref={field} readOnly value={props.value} onFocus={(event) => event.currentTarget.select()} />
@@ -34,6 +43,6 @@ export function ShownOnce(props: { label: string; value: string; note: string })
         </button>{' '}
         <span role="status">{status}</span>
       </p>
-    </div>
+    </>
   );
 }

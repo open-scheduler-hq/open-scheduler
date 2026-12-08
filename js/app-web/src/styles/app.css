@@ -1156,3 +1156,24 @@ a {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.provider-cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.provider-card {
+  padding: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 0.5rem;
+}
+
+.provider-card h2 {
+  margin-top: 0;
+}
+
+.checkbox-field label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}

@@ -4,7 +4,7 @@
  * the line on what an admin may give, shows in the form.
  */
 import { useState } from 'react';
-import { ApiProblem, unwrap } from '../api/problems';
+import { unwrap } from '../api/problems';
 import type { PersonOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
@@ -12,21 +12,9 @@ import { SelectField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
 import { type AdminNames, memberName, type PrincipalOut, type RoleAssignmentOut } from './names';
 import { PersonPicker } from './person-picker';
-import { adminNotes } from './refusal';
+import { adminNotes, formProblem } from './refusal';
 
 type Kind = PrincipalOut['kind'];
-
-/** A problem of the form itself: `path` names the field. */
-function fieldProblem(path: string[], code: string): ApiProblem {
-  return new ApiProblem({
-    status: 422,
-    title: '',
-    code: 'validation_failed',
-    detail: '',
-    params: {},
-    errors: [{ code, path, params: {} }],
-  });
-}
 
 export function AssignmentForm(props: {
   names: AdminNames;
@@ -50,7 +38,7 @@ export function AssignmentForm(props: {
     if (props.principal) {
       principal = props.principal.id ? { kind: props.principal.kind, id: props.principal.id } : { kind: 'everyone' };
     } else if (kind === 'user') {
-      if (!person) throw fieldProblem(['person'], 'app.assignments.pickMember');
+      if (!person) throw formProblem([{ path: ['person'], code: 'app.assignments.pickMember' }]);
       principal = { kind, id: person.id };
     } else if (kind === 'group') {
       principal = { kind, id: String(data.get('group') ?? '') };

@@ -4,6 +4,7 @@
  */
 import type { Problem, Translator } from '@open-scheduler/core';
 import { useEffect } from 'react';
+import { ApiProblem } from '../api/problems';
 import { useAdminAccess } from './layout';
 
 export const GIVE_ONLY_YOURS = 'app.admin.giveOnlyYours';
@@ -25,4 +26,16 @@ export function useRereadOnForbidden(problem: Problem | null) {
   useEffect(() => {
     if (problem?.code === 'forbidden') reread();
   }, [problem, reread]);
+}
+
+/** A problem of a form's own (no request sent): each item's `code` (a text's key) shows at its `path`. */
+export function formProblem(items: readonly { path: string[]; code: string }[]): ApiProblem {
+  return new ApiProblem({
+    status: 422,
+    title: '',
+    code: 'validation_failed',
+    detail: '',
+    params: {},
+    errors: items.map((item) => ({ code: item.code, path: item.path, params: {} })),
+  });
 }
