@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router';
 import { AdminPlaceholder, InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { OrganizationPage } from '../admin/organization';
+import { RolePage } from '../admin/role';
+import { RolesPage } from '../admin/roles';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';
@@ -91,7 +93,8 @@ export function AppRoutes() {
               <Route path="organization" element={<OrganizationPage />} />
               <Route path="members" element={<MembersPage />} />
               <Route path="groups" element={<AdminPlaceholder label="app.admin.groups" />} />
-              <Route path="roles" element={<AdminPlaceholder label="app.admin.roles" />} />
+              <Route path="roles" element={<RolesPage />} />
+              <Route path="roles/:role" element={<RolePage />} />
               <Route path="assignments" element={<AdminPlaceholder label="app.admin.assignments" />} />
               <Route path="*" element={<NotFound />} />
             </Route>

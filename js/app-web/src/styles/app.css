@@ -1081,6 +1081,40 @@ a {
   min-width: 0;
 }
 
-.role-row > .button {
+.role-row-remove {
   margin-bottom: 1rem;
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.permission-group {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.permission-group legend {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.permission-group .checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.35rem 0;
+}
+
+.permission-group .field-hint {
+  display: block;
+}
+
+.danger-zone {
+  border-top: 1px solid var(--os-app-border);
+  padding-top: 1rem;
 }

@@ -54,7 +54,7 @@ export function RoleRows(props: { names: AdminNames; value: readonly RoleRow[]; 
           />
           <button
             type="button"
-            className="button"
+            className="button role-row-remove"
             onClick={() => props.onChange(value.filter((_, at) => at !== index))}
           >
             {t('app.invitations.removeRole', { number: index + 1 })}
