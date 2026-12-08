@@ -1,0 +1,36 @@
+/*
+ * The app's colors: the elements' palette (`--os-*`, js/elements/src/styles.css) on the page too, so the app around a
+ * timeline matches it, and the app's own tokens. `light-dark()` follows the system's color scheme.
+ */
+:root {
+  color-scheme: light dark;
+  --os-background: light-dark(transparent, #1a1a1a);
+  --os-text: light-dark(#1f1f1f, #e8e8e8);
+  --os-text-muted: light-dark(#5a5a5a, #b0b0b0);
+  --os-surface: light-dark(#fff, #242424);
+  --os-surface-hover: light-dark(#f2f2f2, #2e2e2e);
+  --os-line: light-dark(#c4c4c4, #4a4a4a);
+  --os-toolbar-background: light-dark(#f6f8fa, #1f2328);
+  --os-toolbar-line: light-dark(#d0d7de, #3a3f45);
+  --os-error-text: light-dark(#b00020, #f2b8b5);
+  --os-warning-text: light-dark(#8a5a00, #ffb74d);
+
+  --os-app-bg: light-dark(#f7f8fa, #141414);
+  --os-app-surface: var(--os-surface);
+  --os-app-text: var(--os-text);
+  --os-app-muted: var(--os-text-muted);
+  --os-app-border: var(--os-line);
+  --os-app-accent: light-dark(#2563eb, #7aa2f7);
+  --os-app-accent-text: light-dark(#fff, #10131a);
+  --os-app-danger: var(--os-error-text);
+  --os-app-danger-bg: light-dark(#fdecea, #3a1c1a);
+  --os-app-notice-bg: light-dark(#eaf1fe, #1c2840);
+  --os-app-focus: light-dark(#1d4ed8, #8db1ff);
+  --os-app-radius: 6px;
+  --os-app-touch: 44px;
+
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  background: var(--os-app-bg);
+  color: var(--os-app-text);
+}

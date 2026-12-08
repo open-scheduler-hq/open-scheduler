@@ -36,6 +36,11 @@ interface Loading {
   session: SessionOut | null;
   /** Why the status couldn't be read; the start page offers to try again. */
   problem: Problem | null;
+  /**
+   * Where a page that needs a session goes once it ended here (a sign-out: `/sign-in`; an ended session: the sign-in
+   * page coming back to where it was); null: the sign-in page coming back to the page itself.
+   */
+  exit: string | null;
 }
 
 const SessionContext = createContext<(Omit<SessionState, 'status'> & Loading) | null>(null);
@@ -54,14 +59,14 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
   const go = useRef(navigate);
   go.current = navigate;
 
-  const [state, setState] = useState<Loading>({ status: null, session: null, problem: null });
+  const [state, setState] = useState<Loading>({ status: null, session: null, problem: null, exit: null });
 
   const [{ clients, readSession }] = useState(() => {
     const read = async (): Promise<SessionOut | null> => {
       try {
         const session = await unwrap(clients.app.GET('/v1/session'));
         connection.csrfToken = session.csrf_token;
-        setState((before) => ({ ...before, session }));
+        setState((before) => ({ ...before, session, exit: null }));
         return session;
       } catch (error) {
         const found = problemOf(error);
@@ -74,7 +79,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
     const connection: Connection = new Connection(
       {
         signedOut(next) {
-          setState((before) => ({ ...before, session: null }));
+          setState((before) => ({ ...before, session: null, exit: signInPath(next) }));
           go.current(signInPath(next), { replace: true });
         },
         notMember() {
@@ -128,7 +133,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
     async (options: { stay?: boolean } = {}) => {
       await clients.app.POST('/v1/auth/logout').catch(() => undefined);
       clients.connection.csrfToken = null;
-      setState((before) => ({ ...before, session: null }));
+      setState((before) => ({ ...before, session: null, exit: options.stay ? null : '/sign-in' }));
       if (!options.stay) go.current('/sign-in', { replace: true });
     },
     [clients],
@@ -137,7 +142,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
   const adopt = useCallback(
     (session: SessionOut) => {
       clients.connection.csrfToken = session.csrf_token;
-      setState((before) => ({ ...before, session }));
+      setState((before) => ({ ...before, session, exit: null }));
     },
     [clients],
   );

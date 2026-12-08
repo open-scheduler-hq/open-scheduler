@@ -7,7 +7,8 @@ import { Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react
 import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
-import { NOTICE_SECOND_FACTOR, useClients, useSession, useSignedIn } from '../session/session';
+import { NOTICE_SECOND_FACTOR, useClients, useSession, useSessionLoading, useSignedIn } from '../session/session';
+import { Header } from '../shell/header';
 import { safeNext, signInPath } from './next';
 
 /** Until the installation is set up, every page is the setup screen. */
@@ -20,9 +21,9 @@ export function RequireStatus() {
 
 /** Pages for the signed in: the signed out go to sign in, coming back here. */
 export function RequireSession() {
-  const { session } = useSession();
+  const { session, exit } = useSessionLoading();
   const { pathname, search } = useLocation();
-  if (!session) return <Navigate to={signInPath(`${pathname}${search}`)} replace />;
+  if (!session) return <Navigate to={exit ?? signInPath(`${pathname}${search}`)} replace />;
   return <Outlet />;
 }
 
@@ -66,6 +67,7 @@ export function OrganizationLayout() {
   }
   return (
     <Fragment key={org}>
+      <Header organization={org} />
       <Outlet />
     </Fragment>
   );
@@ -77,10 +79,15 @@ const NOTICES = new Set([NOTICE_SECOND_FACTOR]);
 /** The pages of the account (`/settings/*`, `/welcome`), which belong to no organization. */
 export function AccountLayout() {
   const { t } = useI18n();
+  const { session } = useSignedIn();
   const { state } = useLocation();
   const notice = (state as { notice?: unknown } | null)?.notice;
+  const ids = session.organizations.map((organization) => organization.id);
+  const current = session.current_organization;
+  const organization = current && ids.includes(current) ? current : (ids[0] ?? null);
   return (
     <>
+      <Header organization={organization} />
       {typeof notice === 'string' && NOTICES.has(notice) && (
         <div className="notice" role="status">
           {t(notice)}

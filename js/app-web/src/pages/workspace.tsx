@@ -1,0 +1,133 @@
+/**
+ * A workspace (`/o/:org/w/:id`, part F plan, Task 9): its name, a switch between the timeline, the calendar and the
+ * list, "New booking", and the view. The view's scale and date live in the address (replaced, not pushed); the
+ * filter is kept across the views. The elements' refused requests go through the app's connection, which ends the
+ * session or moves the page where it should; what it leaves shows in a line under the view.
+ */
+import type { Filter, Problem } from '@open-scheduler/core';
+import { BookingForm, BookingList, Timeline } from '@open-scheduler/react';
+import { Calendar } from '@open-scheduler/react/calendar';
+import { useCallback, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
+import { unwrap } from '../api/problems';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { useNarrow } from '../shell/narrow';
+import { Dialog } from '../ui/dialog';
+import { Loaded } from '../ui/loaded';
+import { Page } from '../ui/page';
+import { NotFound } from './not-found';
+import { readWorkspaceUrl, WORKSPACE_VIEWS, type WorkspaceView, writeWorkspaceUrl } from './workspace-url';
+
+export const API_BASE = '/api';
+
+type Refused = CustomEvent<{ problem: Problem; message: string }>;
+type ViewChanged = CustomEvent<{ view: string; date: string }>;
+
+export function WorkspacePage() {
+  const { t, tag, translator } = useI18n();
+  const { workspace: id = '' } = useParams();
+  const { library, connection } = useClients();
+  const narrow = useNarrow();
+  const [search, setSearch] = useSearchParams();
+  const url = readWorkspaceUrl(search, narrow);
+  const [filter, setFilter] = useState<Filter | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const state = useApi(
+    (signal) =>
+      unwrap(library.GET('/v1/workspaces/{workspace_id}', { params: { path: { workspace_id: id } }, signal })),
+    [library, id],
+  );
+
+  const getHeaders = useCallback(() => connection.headers(), [connection]);
+  const refused = useCallback(
+    async (event: Refused) => {
+      const { problem, message: text } = event.detail;
+      const answer = await connection.answered(problem.status, problem);
+      if (answer !== 'handled') setMessage(text);
+    },
+    [connection],
+  );
+  const viewChanged = (event: ViewChanged) => {
+    const { view, date } = event.detail;
+    if (url.view === 'list' || (view === url.scale && date === url.date)) return;
+    setSearch(writeWorkspaceUrl({ ...url, scale: view, date }), { replace: true });
+  };
+  const show = (view: WorkspaceView) => {
+    setMessage(null);
+    setSearch(writeWorkspaceUrl({ ...url, view }), { replace: false });
+  };
+
+  if (state.problem?.status === 404) return <NotFound />;
+  const workspace = state.data;
+  const common = {
+    workspace: id,
+    apiBase: API_BASE,
+    locale: tag,
+    timeZone: translator.timeZone,
+    theme: 'auto' as const,
+    getHeaders,
+    filter,
+    className: 'workspace-view',
+    onFilterChange: (event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter),
+    onError: refused,
+    onBookingRejected: refused,
+  };
+  return (
+    <Page title={workspace?.name ?? t('app.loading')} className="workspace-page">
+      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+        {workspace?.description && <p className="workspace-description">{workspace.description}</p>}
+        <div className="workspace-toolbar">
+          <fieldset className="view-switch">
+            <legend className="visually-hidden">{t('app.workspace.views')}</legend>
+            {WORKSPACE_VIEWS.map((view) => (
+              <button
+                key={view}
+                type="button"
+                className="button"
+                aria-pressed={url.view === view}
+                onClick={() => show(view)}
+              >
+                {t(`app.workspace.view.${view}`)}
+              </button>
+            ))}
+          </fieldset>
+          <button type="button" className="button primary" onClick={() => setCreating(true)}>
+            {t('app.workspace.newBooking')}
+          </button>
+        </div>
+        {url.view === 'timeline' && <Timeline {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
+        {url.view === 'calendar' && <Calendar {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
+        {url.view === 'list' && <BookingList {...common} />}
+        <p className="view-message" role="status">
+          {message}
+        </p>
+        {creating && (
+          <Dialog title={t('app.workspace.newBooking')} onClose={() => setCreating(false)} className="booking-dialog">
+            <BookingForm
+              workspace={id}
+              apiBase={API_BASE}
+              locale={tag}
+              timeZone={translator.timeZone}
+              theme="auto"
+              getHeaders={getHeaders}
+              onClose={() => setCreating(false)}
+              onBookingSaved={() => setCreating(false)}
+              onError={refused}
+            />
+          </Dialog>
+        )}
+      </Loaded>
+    </Page>
+  );
+}
+
+/** The scale and the date to open at, only those the address names (`as never`: each view checks its own). */
+function scaleAndDate(url: { scale: string | null; date: string | null }) {
+  return {
+    ...(url.scale ? { view: url.scale as never } : {}),
+    ...(url.date ? { date: url.date } : {}),
+  };
+}

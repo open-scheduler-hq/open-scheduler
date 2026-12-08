@@ -1,0 +1,163 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CALENDAR_VIEWS } from '../../elements/src/calendar-options';
+import { VIEWS } from '../../elements/src/options';
+import { CALENDAR_SCALES, TIMELINE_SCALES } from '../src/pages/workspace-url';
+import { json } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+/** The last props each mocked view got. */
+const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }));
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => (props: Record<string, unknown>) => {
+    seen.props[name] = props;
+    return <div data-testid={name} />;
+  };
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({
+  Calendar: (props: Record<string, unknown>) => {
+    seen.props.calendar = props;
+    return <div data-testid="calendar" />;
+  },
+}));
+
+const workspace = {
+  id: 'w-1',
+  name: 'Team',
+  time_zone: 'Europe/Berlin',
+  description: 'Who is away when',
+  metadata: {},
+  external_id: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+function api(session = sessionOut()) {
+  return apiFor(session, undefined, {
+    'GET /api/v1/workspaces': () => json({ items: [workspace], next_cursor: null, actions: { 'w-1': ['book'] } }),
+    'GET /api/v1/workspaces/{workspace_id}': () => json(workspace),
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+  });
+}
+
+function props(name: string): Record<string, unknown> & { [key: string]: unknown } {
+  const found = seen.props[name];
+  if (!found) throw new Error(`no ${name} rendered`);
+  return found;
+}
+
+function fire(name: string, handler: string, detail: unknown) {
+  (props(name)[handler] as (event: { detail: unknown }) => void)({ detail });
+}
+
+beforeEach(() => {
+  seen.props = {};
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('the scales', () => {
+  it("are the elements' own", () => {
+    expect(TIMELINE_SCALES).toEqual(VIEWS);
+    expect(CALENDAR_SCALES).toEqual(CALENDAR_VIEWS);
+  });
+});
+
+describe('the workspaces page', () => {
+  it('lists the workspaces, each linking to its page', async () => {
+    renderApp('/o/a', api());
+    const link = await screen.findByRole('link', { name: 'Team' });
+    expect(link.getAttribute('href')).toBe('/o/a/w/w-1');
+    expect(screen.getByText('Who is away when')).toBeTruthy();
+  });
+
+  it('says who creates workspaces when there are none', async () => {
+    renderApp(
+      '/o/a',
+      apiFor(sessionOut(), undefined, { 'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null }) }),
+    );
+    expect(await screen.findByText(/No workspaces yet/)).toBeTruthy();
+  });
+});
+
+describe('a workspace', () => {
+  it("shows the timeline of the workspace in the person's language and zone", async () => {
+    const tz = sessionOut({ user: { ...sessionOut().user, locale: 'de-DE', time_zone: 'Europe/Vienna' } });
+    renderApp('/o/a/w/w-1', api(tz));
+    await screen.findByTestId('timeline');
+    expect(props('timeline')).toMatchObject({
+      workspace: 'w-1',
+      apiBase: '/api',
+      locale: 'de-DE',
+      timeZone: 'Europe/Vienna',
+      theme: 'auto',
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Team' })).toBeTruthy();
+    const headers = (props('timeline').getHeaders as () => Record<string, string>)();
+    expect(headers['X-Open-Scheduler-Organization']).toBe('a');
+    expect(headers['X-CSRF-Token']).toBe('token-1');
+  });
+
+  it("keeps the view's scale and date in the address, without a new history entry", async () => {
+    const app = renderApp('/o/a/w/w-1?view=timeline', api());
+    await screen.findByTestId('timeline');
+    fire('timeline', 'onViewChange', { view: 'week', date: '2026-12-14' });
+    await waitFor(() => expect(app.location()).toBe('/o/a/w/w-1?view=timeline&scale=week&date=2026-12-14'));
+    expect(app.how()).toBe('REPLACE');
+    expect(props('timeline')).toMatchObject({ view: 'week', date: '2026-12-14' });
+  });
+
+  it('keeps the filter across the views, and gives the list neither scale nor date', async () => {
+    renderApp('/o/a/w/w-1?view=timeline&scale=week&date=2026-12-14', api());
+    await screen.findByTestId('timeline');
+    const filter = { resourceTypes: ['person'] };
+    fire('timeline', 'onFilterChange', { filter });
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+    await screen.findByTestId('calendar');
+    expect(props('calendar').filter).toEqual(filter);
+    expect(screen.getByRole('button', { name: 'Calendar' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    await screen.findByTestId('list');
+    expect(props('list').filter).toEqual(filter);
+    expect(props('list')).not.toHaveProperty('view');
+    expect(props('list')).not.toHaveProperty('date');
+  });
+
+  it("ends the session when an element's request says so, coming back here", async () => {
+    const app = renderApp('/o/a/w/w-1?view=list', api());
+    await screen.findByTestId('list');
+    fire('list', 'onError', {
+      problem: { status: 401, title: '', code: 'auth.required', detail: '', params: {} },
+      message: 'x',
+    });
+    await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fa%2Fw%2Fw-1%3Fview%3Dlist'));
+  });
+
+  it("shows an element's other problems under the view", async () => {
+    renderApp('/o/a/w/w-1?view=timeline', api());
+    await screen.findByTestId('timeline');
+    fire('timeline', 'onBookingRejected', {
+      problem: { status: 409, title: '', code: 'booking.conflict', detail: '', params: {} },
+      message: 'Someone booked this meanwhile.',
+    });
+    expect((await screen.findByRole('status')).textContent).toBe('Someone booked this meanwhile.');
+  });
+
+  it('opens the booking form in a dialog, which Escape and the form close', async () => {
+    renderApp('/o/a/w/w-1', api());
+    await screen.findByTestId('timeline');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    const dialog = (await screen.findByRole('dialog', { name: 'New booking' })) as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(props('form')).toMatchObject({ workspace: 'w-1', apiBase: '/api' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    fire('form', 'onBookingSaved', { booking: {}, warnings: [], created: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});

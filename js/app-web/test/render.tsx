@@ -1,7 +1,7 @@
 /** Rendering the app, or a tree of its parts, in a memory router over the fake API. */
 import { render } from '@testing-library/react';
 import { type ReactNode, StrictMode } from 'react';
-import { type Location, MemoryRouter, useLocation } from 'react-router';
+import { type Location, MemoryRouter, type NavigationType, useLocation, useNavigationType } from 'react-router';
 import { App, AppProviders } from '../src/App';
 import type { SessionOut, StatusOut } from '../src/api/types';
 import { fakeApi, type Handler, json, refused } from './fake-api';
@@ -56,24 +56,27 @@ export function apiFor(
 }
 
 /** Reports the router's location to `seen`. */
-function Probe(props: { seen(location: Location): void }) {
-  props.seen(useLocation());
+function Probe(props: { seen(location: Location, how: NavigationType): void }) {
+  props.seen(useLocation(), useNavigationType());
   return null;
 }
 
-/** Where the router is: `location()` as `path?query`, `current()` the whole location. */
+/** Where the router is: `location()` as `path?query`, `current()` the whole location, `how()` how it got there. */
 function tracker() {
   let current: Location | null = null;
+  let navigation: NavigationType | null = null;
   return {
     probe: (
       <Probe
-        seen={(location) => {
+        seen={(location, how) => {
           current = location;
+          navigation = how;
         }}
       />
     ),
     location: () => (current ? `${current.pathname}${current.search}` : ''),
     current: () => current,
+    how: () => navigation,
   };
 }
 
@@ -87,7 +90,7 @@ export function renderApp(path: string, api: ReturnType<typeof fakeApi>, options
     </MemoryRouter>
   );
   const result = render(options.strict ? <StrictMode>{tree}</StrictMode> : tree);
-  return { ...result, location: where.location, current: where.current };
+  return { ...result, location: where.location, current: where.current, how: where.how };
 }
 
 /** The app's providers around `routes` (a test's own route tree), at `path`. */
@@ -99,5 +102,5 @@ export function renderTree(path: string, api: ReturnType<typeof fakeApi>, routes
       {where.probe}
     </MemoryRouter>,
   );
-  return { ...result, location: where.location, current: where.current };
+  return { ...result, location: where.location, current: where.current, how: where.how };
 }

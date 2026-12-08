@@ -11,6 +11,8 @@ import { SignIn } from '../pages/sign-in';
 import { CheckEmail, SignUp } from '../pages/sign-up';
 import { VerifyEmail } from '../pages/verify-email';
 import { Welcome } from '../pages/welcome';
+import { WorkspacePage } from '../pages/workspace';
+import { WorkspacesPage } from '../pages/workspaces';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 export function AppRoutes() {
@@ -39,7 +41,8 @@ export function AppRoutes() {
             </Route>
           </Route>
           <Route path="/o/:org" element={<OrganizationLayout />}>
-            <Route index element={<NotFound />} />
+            <Route index element={<WorkspacesPage />} />
+            <Route path="w/:workspace" element={<WorkspacePage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>
