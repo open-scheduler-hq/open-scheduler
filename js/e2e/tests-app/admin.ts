@@ -31,7 +31,9 @@ export async function openRowActions(row: Locator): Promise<void> {
 
 /**
  * The shown checkboxes and radios in `main` that don't sit beside their label (part H1 review I1): a box wider than
- * 32 px, or label text that doesn't start just right of the box on its line. Each as its label's text.
+ * 32 px, or label text whose first line doesn't start just right of the box. Each as its label's text. The first
+ * line is the first text after the box, measured on its own: an element around the text (a hint below it) is taller
+ * than the line, and a label may wrap.
  */
 export function misplacedChoices(page: Page): Promise<string[]> {
   return page.locator('main').evaluate((main) => {
@@ -39,11 +41,16 @@ export function misplacedChoices(page: Page): Promise<string[]> {
     for (const input of main.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')) {
       const label = input.closest('label');
       const box = input.getBoundingClientRect();
-      if (!label || box.width === 0 || label.lastChild === null) continue;
-      const range = document.createRange();
-      range.setStartAfter(input);
-      range.setEndAfter(label.lastChild);
-      const line = [...range.getClientRects()].find((rect) => rect.width > 0);
+      if (!label || box.width === 0) continue;
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      let line: DOMRect | undefined;
+      for (let node = walker.nextNode(); node && !line; node = walker.nextNode()) {
+        if (!(input.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        line = [...range.getClientRects()].find((rect) => rect.width > 0);
+      }
       if (!line) continue;
       const middle = (rect: DOMRect) => rect.top + rect.height / 2;
       const beside =

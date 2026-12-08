@@ -249,8 +249,8 @@ accounts disabled, say), an instance admin gives it one: `POST /api/app/v1/insta
 ### The screens
 
 The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds
-`tenant.admin` in the organization (the library's `GET /api/v1/me` says so). Anyone else who opens the address reads
-that only its admins can. Its sections come in three groups. **People**:
+`tenant.admin` in the organization, or `workspace.admin` in one of its workspaces (the library's `GET /api/v1/me` says
+so). Anyone else who opens the address reads that only the admins can. Its sections come in three groups. **People**:
 
 - **Organization**: the settings above. Default groups offer only groups set here: a group a provider syncs is
   shown, but can't be chosen.
@@ -277,7 +277,32 @@ that only its admins can. Its sections come in three groups. **People**:
   first, naming what it would leave out. A workspace's page changes its name, time zone and description, and
   "Download template" exports it as a file, with the tree's resources if asked, to make another from. Deleting a
   workspace takes everything in it, its bookings too, so it asks for typing its name first. Only the workspace's own
-  admins change it.
+  admins change it. A workspace's page has its own sections, beside them:
+  - **Settings**: the name, time zone and description, the template download and the deletion above.
+  - **Tree**: its entries, resources and groups, as the server keeps them (any entry can hold others: site → lab →
+    instrument). Each entry's actions rename a group, "Move up", "Move down", "Move into the entry above", "Move out"
+    or "Remove" it (with everything under it; the resources themselves stay). Dragging an entry onto another puts it
+    before that one, onto "Into …" last inside one, onto "At the end" last at the top. A resource is added by name,
+    a group by its name, under the entry chosen in "Add under". The tree is read again after each change.
+  - **Booking types**: a type's name, color, what it blocks, what happens when it conflicts, its granularity ("Whole
+    days", half days, a step of minutes or any time), whether it needs approval, its privacy (a private type shows
+    others only its label), its custom fields and its rules, from the rule kinds the server's plugins offer.
+  - **Quotas**: a quota's booking types, unit, whose balance it keeps (the workspace's, each member's or each
+    resource's), period, allowance and what happens when it's exceeded. A quota's page shows its Balances on a day
+    (today in the workspace's zone at first), its grants and allowances, and "Compute usage again" from a date on.
+  - **Blocked periods**: the current and coming ones by start, the past ones folded below. A period is all day (its
+    first and last day) or from a start to an end, in the workspace's zone, for every booking type or the chosen
+    types, every entry or the chosen entries, and refuses or warns about a booking that falls in it.
+  - **Assignments**: the roles given in this workspace, and "Add an assignment" with the workspace fixed. Removing one
+    asks first.
+  - **Data**: the three CSV exports above, for this workspace only.
+  - Then a workspace's settings panels that the server's plugins add.
+
+  An admin of a workspace only (`workspace.admin` there, without `tenant.admin`) finds only **Workspaces** in
+  Administration, and in it the workspaces they may see; each of the organization's other sections says that only
+  its admins can open it. On a workspace's Assignments they give a role to a member or to everyone, since the
+  organization's groups and members aren't theirs to read; a group's assignment reads "A group". The exports read
+  what their own roles let them read.
 - **Resource types**: a type's capacity unit and default, calendar and custom fields: each field's label, key, type
   (the core five, then the plugins' types), whether it's required or private, and a choice field's options, one per
   line (`value = label`).

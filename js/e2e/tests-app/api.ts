@@ -54,6 +54,8 @@ export const PEOPLE = {
   judy: person('Judy'),
   ken: person('Ken'),
   lena: person('Lena'),
+  mia: person('Mia'),
+  noah: person('Noah'),
 } as const;
 
 /** `name`'s person on the test's `retry`: a new account on each retry (`Hank`, then `Hank2`, …). */
@@ -68,6 +70,8 @@ export interface Api {
   readonly userId: string;
   app<T>(method: string, path: string, body?: unknown, organization?: string): Promise<T>;
   library<T>(method: string, path: string, body?: unknown, organization?: string): Promise<T>;
+  /** A library call whose answer the test reads itself, refusals included. */
+  libraryResponse(method: string, path: string, body?: unknown, organization?: string): Promise<APIResponse>;
 }
 
 async function answer<T>(response: APIResponse, what: string): Promise<T> {
@@ -81,21 +85,23 @@ async function apiOf(request: APIRequestContext): Promise<Api> {
     await request.get(`${APP}/api/app/v1/session`),
     'GET /session',
   );
-  const call = async <T>(base: string, method: string, path: string, body?: unknown, organization?: string) => {
+  const send = (base: string, method: string, path: string, body?: unknown, organization?: string) => {
     const headers: Record<string, string> = { 'X-CSRF-Token': session.csrf_token };
     if (organization) headers['X-Open-Scheduler-Organization'] = organization;
-    const response = await request.fetch(`${APP}${base}${path}`, {
+    return request.fetch(`${APP}${base}${path}`, {
       method,
       headers,
       ...(body === undefined ? {} : { data: body }),
     });
-    return answer<T>(response, `${method} ${base}${path}`);
   };
+  const call = async <T>(base: string, method: string, path: string, body?: unknown, organization?: string) =>
+    answer<T>(await send(base, method, path, body, organization), `${method} ${base}${path}`);
   return {
     request,
     userId: session.user.id,
     app: (method, path, body, organization) => call('/api/app/v1', method, path, body, organization),
     library: (method, path, body, organization) => call('/api/v1', method, path, body, organization),
+    libraryResponse: (method, path, body, organization) => send('/api/v1', method, path, body, organization),
   };
 }
 

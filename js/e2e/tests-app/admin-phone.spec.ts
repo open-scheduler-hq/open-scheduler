@@ -5,7 +5,7 @@
  * violation or a page error (the fixture).
  */
 import type { Page } from '@playwright/test';
-import { openFromMenu, openRowActions, openSection } from './admin';
+import { misplacedChoices, openFromMenu, openRowActions, openSection, unstyledButtons } from './admin';
 import { PEOPLE, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
@@ -280,6 +280,117 @@ for (const viewport of [
       await fits(page, t('app.admin.data'), width);
       await page.getByLabel(t('app.data.resourcesScope.one'), { exact: true }).check();
       await stillFits(page, 'the data exports', width);
+    });
+
+    test('a workspace’s sections, pages and forms fit, in German', async ({ page }) => {
+      test.slow();
+      const run = `${viewport.width} ${test.info().retry + 1}`;
+      const organization = readSeed().organization;
+      const alice = await signedIn(PEOPLE.alice);
+      const width = viewport.width;
+      const workspace = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/workspaces',
+        { name: `Arbeitsbereich ${run}`, time_zone: 'Europe/Berlin' },
+        organization,
+      );
+      await alice.library(
+        'POST',
+        `/workspaces/${workspace.id}/nodes`,
+        { label: `Gruppe ${run}`, parent_id: null },
+        organization,
+      );
+      const type = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/booking-types',
+        { workspace_id: workspace.id, name: `Urlaub ${run}`, approval: 'required', granularity: 'day' },
+        organization,
+      );
+      const quota = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/quotas',
+        {
+          workspace_id: workspace.id,
+          name: `Urlaubstage ${run}`,
+          booking_type_ids: [type.id],
+          unit: 'days',
+          per: 'workspace',
+          period: 'year',
+          allowance: 25,
+        },
+        organization,
+      );
+      const period = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/blocked-periods',
+        {
+          workspace_id: workspace.id,
+          name: `Inventur ${run}`,
+          start: '2027-11-05T23:00:00Z',
+          end: '2027-11-07T23:00:00Z',
+        },
+        organization,
+      );
+      const base = `/o/${organization}/admin/workspaces/${workspace.id}`;
+      const laidOut = async (where: string) => {
+        await stillFits(page, where, width);
+        expect(await misplacedChoices(page), where).toEqual([]);
+        expect(await unstyledButtons(page), where).toEqual([]);
+      };
+
+      await signIn(page, PEOPLE.alice, t);
+      await page.goto(base);
+      await fits(page, workspace.name, width);
+      await laidOut('the workspace’s settings');
+
+      // Its navigation reaches each section; each section and each form in it fits.
+      const section = async (label: string) => {
+        await page
+          .getByRole('navigation', { name: workspace.name, exact: true })
+          .getByRole('link', { name: t(label), exact: true })
+          .click();
+        await fits(page, t(label), width);
+        await laidOut(t(label));
+      };
+      await section('app.workspaceAdmin.tree');
+      await section('app.workspaceAdmin.bookingTypes');
+      await page.getByRole('link', { name: t('app.bookingTypes.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.bookingTypes.new'));
+      const newRule = page.getByLabel(t('app.rules.newRule'), { exact: true });
+      if (await newRule.isEnabled()) {
+        await page.getByRole('button', { name: t('app.rules.add'), exact: true }).click();
+      }
+      await laidOut('the new booking type form');
+      await page.goto(`${base}/booking-types/${type.id}`);
+      await fits(page, type.name, width);
+      await laidOut('a booking type’s page');
+
+      await section('app.workspaceAdmin.quotas');
+      await page.getByRole('link', { name: t('app.quotas.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.quotas.new'));
+      await laidOut('the new quota form');
+      await page.goto(`${base}/quotas/${quota.id}`);
+      await fits(page, quota.name, width);
+      await expect(page.getByLabel(t('app.quotas.on'), { exact: true })).toBeVisible();
+      await expect(page.getByRole('table', { name: t('app.quotas.balances') })).toBeVisible();
+      await laidOut('a quota’s page');
+
+      await section('app.workspaceAdmin.blockedPeriods');
+      await page.getByRole('link', { name: t('app.blocked.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.blocked.new'));
+      await page.getByLabel(t('app.blocked.allDay'), { exact: true }).uncheck();
+      await page.getByLabel(t('app.blocked.chosenTypes'), { exact: true }).check();
+      await page.getByLabel(t('app.blocked.chosenEntries'), { exact: true }).check();
+      await laidOut('the new blocked period form');
+      await page.goto(`${base}/blocked-periods/${period.id}`);
+      await fits(page, period.name, width);
+      await laidOut('a blocked period’s page');
+
+      await section('app.workspaceAdmin.assignments');
+      await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
+      await expect(page.getByRole('form', { name: t('app.assignments.add') })).toBeVisible();
+      await laidOut('the new assignment form');
+      await section('app.workspaceAdmin.data');
     });
   });
 }

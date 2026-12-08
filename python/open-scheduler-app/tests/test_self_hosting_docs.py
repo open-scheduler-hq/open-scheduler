@@ -237,3 +237,33 @@ def test_the_page_explains_the_scheduling_and_integration_screens() -> None:
     assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|"))
     words = " ".join(section.split())
     assert [phrase for phrase in PART_H1 if phrase not in words] == []
+
+
+PART_H2 = (
+    "An admin of a workspace only",
+    "only **Workspaces**",
+    "**Settings**",
+    "**Tree**",
+    "Into …",
+    "At the end",
+    "**Booking types**",
+    "**Quotas**",
+    "Balances",
+    "Compute usage again",
+    "**Blocked periods**",
+    "Whole days",
+    "**Assignments**",
+    "A group",
+    "**Data**",
+    "a workspace's settings panels",
+)
+
+
+def test_the_page_explains_a_workspace_s_screens() -> None:
+    """Part H2 plan, Task 9: a workspace's own sections, what each does with the labels the screens show, and what an
+    admin of a workspace only sees."""
+    page = PAGE.read_text(encoding="utf-8")
+    section = page.split("\n## Administering an organization\n", 1)[1].split("\n## ", 1)[0]
+    assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|"))
+    words = " ".join(section.split())
+    assert [phrase for phrase in PART_H2 if phrase not in words] == []

@@ -593,6 +593,12 @@ The shading takes its colours from `--os-non-working-color`, `--os-holiday-color
 Bryntum lays out its time axis in the browser's own zone. When the zone shown is another one, on the days the
 browser's clocks change one hour of the zone shown is missing or shown twice.
 
+A screen of your own that shows or takes times in a workspace's zone does the same arithmetic as the elements, from
+`@open-scheduler/core`: `naiveMs(utc, zone)` gives the wall clock of an instant (milliseconds) in `zone`, as naive
+milliseconds whose UTC fields read that clock, and `instantOf(naive, zone)` goes back (a repeated time takes the first
+instant, a time in a gap moves forward by the gap, as the server does). Read and set the naive value's UTC fields,
+never a `Date`'s local fields, which follow the browser's zone.
+
 It dispatches DOM events that bubble out of its shadow root:
 
 | Event | `detail` |
