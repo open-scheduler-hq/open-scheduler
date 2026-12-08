@@ -19,9 +19,14 @@ import { Welcome } from '../pages/welcome';
 import { WorkspacePage } from '../pages/workspace';
 import { WorkspacesPage } from '../pages/workspaces';
 import { SettingsLayout } from '../settings/layout';
+import { NotificationsPage } from '../settings/notifications';
+import { PanelPage } from '../settings/panel';
 import { PasswordPage } from '../settings/password';
 import { ProfilePage } from '../settings/profile';
 import { SecondFactorPage } from '../settings/second-factor';
+import { SessionsPage } from '../settings/sessions';
+import { SignInMethodsPage } from '../settings/sign-in';
+import { TokensPage } from '../settings/tokens';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 export function AppRoutes() {
@@ -49,6 +54,9 @@ export function AppRoutes() {
               <Route path="profile" element={<ProfilePage />} />
               <Route path="password" element={<PasswordPage />} />
               <Route path="second-factor" element={<SecondFactorPage />} />
+              <Route path="sign-in" element={<SignInMethodsPage />} />
+              <Route path="sessions" element={<SessionsPage />} />
+              <Route path="tokens" element={<TokensPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
           </Route>
@@ -60,6 +68,12 @@ export function AppRoutes() {
             <Route path="inbox" element={<InboxPage />} />
             <Route path="bookings/:booking" element={<BookingPage />} />
             <Route path="series/:series" element={<SeriesPage />} />
+            <Route path="settings" element={<SettingsLayout />}>
+              <Route index element={<Navigate to="notifications" replace />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="panels/:panel" element={<PanelPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>

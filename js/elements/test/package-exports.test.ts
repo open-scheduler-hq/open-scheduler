@@ -60,8 +60,26 @@ describe('the package’s entries', () => {
     const build = (typeof config === 'function' ? config({ mode: 'production', command: 'build' }) : config) as {
       build: { lib: { entry: Record<string, string> } };
     };
-    expect(build.build.lib.entry).toEqual({ index: 'src/index.ts', 'calendar/index': 'src/calendar/index.ts' });
+    expect(build.build.lib.entry).toEqual({
+      index: 'src/index.ts',
+      'calendar/index': 'src/calendar/index.ts',
+      plugins: 'src/plugins.ts',
+    });
     expect(manifest.peerDependenciesMeta['@bryntum/calendar-community']).toEqual({ optional: true });
+  });
+
+  it('the plugins entry gives the built-in UI plugins without Bryntum, an element or the default registry', async () => {
+    const { modules, packages } = graph('src/plugins.ts');
+    expect([...packages].filter((name) => name.startsWith('@bryntum/'))).toEqual([]);
+    expect([...modules].filter((file) => /\/src\/(os-|form\/|calendar\/|index\.ts)/.test(file))).toEqual([]);
+    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+    expect(manifest.exports['./plugins']).toEqual({ types: './dist/plugins.d.ts', import: './dist/plugins.js' });
+    const entry = await import('../src/plugins');
+    expect(Object.keys(entry).sort()).toEqual(['csvUi', 'icsUi']);
+    // The same modules as the index's, so a bundle that has both has one of each plugin.
+    expect(graph('src/index.ts').modules.has(resolve(root, 'src/builtin/ics-ui.ts'))).toBe(true);
+    expect(modules.has(resolve(root, 'src/builtin/ics-ui.ts'))).toBe(true);
+    expect(modules.has(resolve(root, 'src/builtin/csv-ui.ts'))).toBe(true);
   });
 
   it('builds the standalone file from both entries', () => {

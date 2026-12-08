@@ -1,0 +1,159 @@
+/**
+ * The server plugins' UI (part F plan, decision 12): their UI modules load into the registry once per organization
+ * and language (`loadPluginUi`), and their texts (`loadServerPlugins`, `pluginMessages`) become the translator's
+ * layers. Their user settings panels are listed beside the organization's settings. The elements' built-in UI plugins
+ * (`csv`, `ics`) are on the registry from the start, from `@open-scheduler/elements/plugins`, which needs no Bryntum.
+ */
+import {
+  defaultRegistry,
+  loadPluginUi,
+  loadServerPlugins,
+  type Messages,
+  pluginMessages,
+  type Registry,
+  type ServerPlugins,
+  type SettingsPanelContribution,
+} from '@open-scheduler/core';
+import { csvUi, icsUi } from '@open-scheduler/elements/plugins';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+
+export interface PluginHost {
+  /** Where the plugins go: core's default registry, which the elements read. */
+  readonly registry: Registry;
+  /** How a UI module is imported; by default the browser's `import()`. */
+  readonly importModule?: (url: string) => Promise<unknown>;
+}
+
+interface PluginsState {
+  readonly host: PluginHost;
+  /** The server's plugins by organization and language, once read. */
+  readonly loaded: ReadonlyMap<string, ServerPlugins>;
+  /** The keys whose plugins couldn't be read. */
+  readonly failed: ReadonlySet<string>;
+  /** Reads the plugins of `key` with `run`, unless they're read or being read. */
+  load(key: string, run: () => Promise<ServerPlugins | null>): void;
+  /** The texts of `server` as the translator's layers, the same array until the registry changes. */
+  layersOf(server: ServerPlugins): readonly Messages[];
+  /** Counts the registry's changes. */
+  readonly version: number;
+}
+
+const PluginsContext = createContext<PluginsState | null>(null);
+
+export function PluginsProvider(props: { host?: PluginHost | undefined; children: ReactNode }) {
+  const { language } = useI18n();
+  const [host] = useState(() => {
+    const found = props.host ?? { registry: defaultRegistry };
+    found.registry.use(csvUi);
+    found.registry.use(icsUi);
+    return found;
+  });
+  const [version, setVersion] = useState(0);
+  useEffect(() => host.registry.subscribe(() => setVersion((value) => value + 1)), [host]);
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, ServerPlugins>>(() => new Map());
+  const pending = useRef(new Set<string>());
+  const done = useRef(new Set<string>());
+  const layers = useRef(new WeakMap<ServerPlugins, { version: number; layers: readonly Messages[] }>());
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  // A failed read is tried again by the next page that needs it, or by `retry`.
+  const load = useCallback((key: string, run: () => Promise<ServerPlugins | null>) => {
+    if (pending.current.has(key) || done.current.has(key)) return;
+    pending.current.add(key);
+    setFailed((before) => (before.has(key) ? new Set([...before].filter((item) => item !== key)) : before));
+    const fail = () => setFailed((before) => new Set([...before, key]));
+    run()
+      .then((server) => {
+        if (!server) return fail();
+        done.current.add(key);
+        setLoaded((before) => new Map(before).set(key, server));
+      }, fail)
+      .finally(() => pending.current.delete(key));
+  }, []);
+  const value = useMemo<PluginsState>(() => {
+    const layersOf = (server: ServerPlugins) => {
+      const found = layers.current.get(server);
+      if (found?.version === version) return found.layers;
+      // The server's plugins were read in one language: theirs.
+      const made = pluginMessages(host.registry, server, language);
+      layers.current.set(server, { version, layers: made });
+      return made;
+    };
+    return { host, version, loaded, failed, load, layersOf };
+  }, [host, version, loaded, failed, load, language]);
+  return <PluginsContext.Provider value={value}>{props.children}</PluginsContext.Provider>;
+}
+
+export interface Plugins {
+  /** The registry the plugins are on. */
+  readonly registry: Registry;
+  /** The organization's plugins, once read. */
+  readonly server: ServerPlugins | null;
+  /** Whether their texts are the translator's: a panel mounts only then, so it mounts once, with them. */
+  readonly ready: boolean;
+  /** Whether they couldn't be read; `retry` reads them again. */
+  readonly failed: boolean;
+  retry(): void;
+  /** Their user settings panels, in the registry's order. */
+  readonly panels: readonly SettingsPanelContribution[];
+}
+
+/** The plugins of `organization` (null: none), read once per organization and language; their texts are applied. */
+export function usePlugins(organization: string | null): Plugins {
+  const state = useContext(PluginsContext);
+  if (!state) throw new Error('usePlugins needs a PluginsProvider above it');
+  const { library } = useClients();
+  const { tag, language, translator, layers: current, setLayers } = useI18n();
+  const { host, load, loaded, failed, version, layersOf } = state;
+  const key = organization === null ? null : `${organization}\n${language}`;
+  // The tag and translator the modules get when they load; a later change doesn't load them again.
+  const latest = useRef({ tag, translator });
+  latest.current = { tag, translator };
+
+  const read = useCallback(async () => {
+    await loadPluginUi({
+      client: library,
+      registry: host.registry,
+      locale: latest.current.tag,
+      translator: latest.current.translator,
+      ...(host.importModule ? { importModule: host.importModule } : {}),
+    });
+    return loadServerPlugins(library, language);
+  }, [library, host, language]);
+  useEffect(() => {
+    if (key !== null) load(key, read);
+  }, [key, load, read]);
+  const retry = useCallback(() => {
+    if (key !== null) load(key, read);
+  }, [key, load, read]);
+
+  const server = key === null ? null : (loaded.get(key) ?? null);
+  const layers = server ? layersOf(server) : null;
+  useEffect(() => {
+    if (layers && layers !== current) setLayers(layers);
+  }, [layers, current, setLayers]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the registry is mutable; `version` counts its changes
+  const panels = useMemo(
+    () => (server ? host.registry.list('settingsPanels', server.names).filter((panel) => panel.scope === 'user') : []),
+    [server, host, version],
+  );
+  return {
+    registry: host.registry,
+    server,
+    ready: layers !== null && layers === current,
+    failed: key !== null && failed.has(key),
+    retry,
+    panels,
+  };
+}
+
+/**
+ * The text of the message `key`, or `fallback` when the translator has none (by default the key itself: a
+ * contribution's title that is plain text shows as it is).
+ */
+export function keyOrText(t: (code: string) => string, key: string, fallback: string = key): string {
+  const text = t(key);
+  return key !== 'unknown' && text === t('unknown') ? fallback : text;
+}

@@ -1776,8 +1776,12 @@ refused or failed request as the built-ins do, `@open-scheduler/core` exports `p
 The `ics` UI plugin also adds a panel to the user's settings (`settingsPanels`, id `ics.feeds`, scope `user`): the
 user's feeds, each with its workspaces, what it shows and when a calendar app last fetched it, and two buttons, each
 asking first in the panel. "New address" rotates the feed: the old address stops working, and the new one shows once,
-with the same copy button and link as "Subscribe". "Delete" removes the feed. The Open Scheduler app shows it on its
-account settings; a host of its own mounts it as any panel (section 13).
+with the same copy button and link as "Subscribe". "Delete" removes the feed. The Open Scheduler app shows it beside an
+organization's settings; a host of its own mounts it as any panel (section 13).
+
+A settings screen needn't load the timeline for these panels: `@open-scheduler/elements/plugins` exports `csvUi` and
+`icsUi` without Bryntum or the elements, and registers nothing. Put them on the registry your settings read
+(`registry.use(icsUi)`); the main entry puts the same plugins on the default registry when it loads.
 
 ## 15. Templates
 

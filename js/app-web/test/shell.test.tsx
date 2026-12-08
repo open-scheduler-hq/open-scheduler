@@ -106,7 +106,12 @@ describe('the header', () => {
   it("links into the session's current organization on an account page", async () => {
     renderApp('/settings/profile', shellApi({}, sessionOut({ current_organization: 'b' })));
     expect((await screen.findByRole('link', { name: 'My bookings' })).getAttribute('href')).toBe('/o/b/my');
-    expect(screen.getByRole('link', { name: /^Notifications/ }).getAttribute('href')).toBe('/o/b/inbox');
+    const header = screen.getByRole('banner');
+    expect(
+      within(header)
+        .getByRole('link', { name: /^Notifications/ })
+        .getAttribute('href'),
+    ).toBe('/o/b/inbox');
   });
 
   it('polls nothing for a person without an organization', async () => {

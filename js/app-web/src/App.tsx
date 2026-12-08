@@ -2,26 +2,36 @@
 import type { ReactNode } from 'react';
 import { chooseLocale } from './i18n';
 import { I18nProvider, useI18n } from './i18n/provider';
+import { type PluginHost, PluginsProvider } from './plugins/load';
 import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
 import { ConfirmProvider } from './settings/confirm';
 
-/** The providers every page is under; `fetchImpl` is the tests'. */
-export function AppProviders(props: { children: ReactNode; fetchImpl?: typeof fetch }) {
+export interface AppProps {
+  /** The `fetch` to send with (tests). */
+  fetchImpl?: typeof fetch;
+  /** Where the plugins go (tests); by default core's default registry. */
+  plugins?: PluginHost;
+}
+
+/** The providers every page is under. */
+export function AppProviders(props: AppProps & { children: ReactNode }) {
   return (
     <SessionProvider fetchImpl={props.fetchImpl}>
       <Localized>
-        <Started>
-          <ConfirmProvider>{props.children}</ConfirmProvider>
-        </Started>
+        <PluginsProvider host={props.plugins}>
+          <Started>
+            <ConfirmProvider>{props.children}</ConfirmProvider>
+          </Started>
+        </PluginsProvider>
       </Localized>
     </SessionProvider>
   );
 }
 
-export function App(props: { fetchImpl?: typeof fetch }) {
+export function App(props: AppProps) {
   return (
-    <AppProviders fetchImpl={props.fetchImpl}>
+    <AppProviders {...props}>
       <AppRoutes />
     </AppProviders>
   );

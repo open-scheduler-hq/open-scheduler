@@ -1,9 +1,11 @@
 /** Rendering the app, or a tree of its parts, in a memory router over the fake API. */
+import { createRegistry } from '@open-scheduler/core';
 import { render } from '@testing-library/react';
 import { type ReactNode, StrictMode } from 'react';
 import { type Location, MemoryRouter, type NavigationType, useLocation, useNavigationType } from 'react-router';
 import { App, AppProviders } from '../src/App';
 import type { SessionOut, StatusOut } from '../src/api/types';
+import type { PluginHost } from '../src/plugins/load';
 import { fakeApi, type Handler, json, refused } from './fake-api';
 
 export function statusOut(overrides: Partial<StatusOut> = {}): StatusOut {
@@ -51,6 +53,7 @@ export function apiFor(
   return fakeApi({
     'GET /api/app/v1/status': () => json(status),
     'GET /api/app/v1/session': () => (session ? json(session) : refused(401, 'auth.required')),
+    'GET /api/v1/plugins': () => json([]),
     ...routes,
   });
 }
@@ -83,12 +86,19 @@ function tracker() {
   };
 }
 
-/** The whole app at `path`; `strict`: under React's StrictMode, as `main.tsx` renders it. */
-export function renderApp(path: string, api: ReturnType<typeof fakeApi>, options: { strict?: boolean } = {}) {
+/**
+ * The whole app at `path`; `strict`: under React's StrictMode, as `main.tsx` renders it; `plugins`: a registry of the
+ * test's own (by default a fresh one, so no test sees another's plugins) and how UI modules are imported.
+ */
+export function renderApp(
+  path: string,
+  api: ReturnType<typeof fakeApi>,
+  options: { strict?: boolean; plugins?: PluginHost } = {},
+) {
   const where = tracker();
   const tree = (
     <MemoryRouter initialEntries={[path]}>
-      <App fetchImpl={api.fetch} />
+      <App fetchImpl={api.fetch} plugins={options.plugins ?? { registry: createRegistry() }} />
       {where.probe}
     </MemoryRouter>
   );
@@ -101,7 +111,9 @@ export function renderTree(path: string, api: ReturnType<typeof fakeApi>, routes
   const where = tracker();
   const result = render(
     <MemoryRouter initialEntries={[path]}>
-      <AppProviders fetchImpl={api.fetch}>{routes}</AppProviders>
+      <AppProviders fetchImpl={api.fetch} plugins={{ registry: createRegistry() }}>
+        {routes}
+      </AppProviders>
       {where.probe}
     </MemoryRouter>,
   );

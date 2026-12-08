@@ -10,7 +10,9 @@ export interface I18n {
   language: 'en' | 'de';
   /** The zone times show in: the person's, else the browser's. */
   zone: string;
-  /** The plugins' texts, once their UI modules are loaded. */
+  /** The plugins' texts over the app's: the translator's layers. */
+  layers: readonly Messages[];
+  /** Sets them, once the plugins' UI modules are loaded. */
   setLayers(layers: readonly Messages[]): void;
 }
 
@@ -27,7 +29,7 @@ export function I18nProvider(props: {
   const value = useMemo<I18n>(() => {
     const translator = createAppTranslator(tag, timeZone, layers);
     const zone = translator.timeZone ?? browserZone();
-    return { t: translator.t, translator, tag, language: messageLanguage(tag), zone, setLayers };
+    return { t: translator.t, translator, tag, language: messageLanguage(tag), zone, layers, setLayers };
   }, [tag, timeZone, layers]);
   useEffect(() => {
     document.documentElement.lang = tag;

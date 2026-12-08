@@ -7,6 +7,7 @@ import { Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react
 import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
+import { usePlugins } from '../plugins/load';
 import { NOTICE_SECOND_FACTOR, useClients, useSession, useSessionLoading, useSignedIn } from '../session/session';
 import { Header } from '../shell/header';
 import { safeNext, signInPath } from './next';
@@ -46,7 +47,7 @@ export function Home() {
 
 /**
  * An organization's pages: only its members' (others see the not-found page), keyed by it so they read again when
- * it changes; entering it makes it the session's current one, once.
+ * it changes; entering it makes it the session's current one, once, and loads its plugins' UI and texts.
  */
 export function OrganizationLayout() {
   const { org = '' } = useParams();
@@ -54,6 +55,7 @@ export function OrganizationLayout() {
   const { app } = useClients();
   const member = session.organizations.some((organization) => organization.id === org);
   const switched = useRef<string | null>(null);
+  usePlugins(member ? org : null);
 
   useEffect(() => {
     if (!member || org === session.current_organization || switched.current === org) return;

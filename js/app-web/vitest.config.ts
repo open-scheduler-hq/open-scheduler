@@ -11,6 +11,7 @@ export default defineConfig({
     alias: [
       { find: '@open-scheduler/core', replacement: source('../core/src/index.ts') },
       { find: '@open-scheduler/elements/calendar', replacement: source('../elements/src/calendar/index.ts') },
+      { find: '@open-scheduler/elements/plugins', replacement: source('../elements/src/plugins.ts') },
       { find: '@open-scheduler/elements', replacement: source('../elements/src/index.ts') },
       { find: '@open-scheduler/react/calendar', replacement: source('../react/src/calendar.ts') },
       { find: '@open-scheduler/react', replacement: source('../react/src/index.ts') },

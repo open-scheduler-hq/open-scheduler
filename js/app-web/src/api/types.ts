@@ -7,3 +7,4 @@ export type StatusOut = Schemas['StatusOut'];
 export type SessionOut = Schemas['SessionOut'];
 export type UserOut = Schemas['UserOut'];
 export type OrganizationOut = Schemas['OrganizationOut'];
+export type PreferencesOut = Schemas['PreferencesOut'];
