@@ -1,0 +1,256 @@
+/**
+ * `FieldDefsEditor` (part H1 plan, Task 2, decision 6): rows of custom field definitions, their keys made from their
+ * labels, the types (core and plugins'), options and settings, moving and removing rows, the server's errors at their
+ * controls, and `fieldDefsOf`: an untouched row is sent as the object that was read.
+ */
+import type { FieldDef } from '@open-scheduler/core';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Route, Routes } from 'react-router';
+import { afterEach, describe, expect, it } from 'vitest';
+import { FieldDefsEditor, fieldDefsOf, keyFrom, useFieldTypes } from '../src/admin/field-defs';
+import { ApiProblem } from '../src/api/problems';
+import { Form } from '../src/ui/form';
+import { pluginOut } from './admin';
+import { json } from './fake-api';
+import { apiFor, renderTree, sessionOut } from './render';
+
+let sent: FieldDef[] | null = null;
+
+function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem }) {
+  const { types } = useFieldTypes();
+  return (
+    <Form
+      submit="Save"
+      onSubmit={async (data) => {
+        sent = fieldDefsOf(data, 'field_defs', props.stored);
+        if (props.refuse) throw props.refuse;
+      }}
+    >
+      <FieldDefsEditor name="field_defs" legend="Fields" defaultValue={props.stored} types={types} />
+    </Form>
+  );
+}
+
+function show(stored: FieldDef[] = [], options: { plugins?: unknown[]; refuse?: ApiProblem } = {}) {
+  return renderTree(
+    '/o/a/x',
+    apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => json(options.plugins ?? []) }),
+    <Routes>
+      <Route path="/o/:org/x" element={<Harness stored={stored} refuse={options.refuse} />} />
+    </Routes>,
+  );
+}
+
+function row(n: number) {
+  return within(screen.getByRole('group', { name: `Field ${n}` }));
+}
+
+function type(element: HTMLElement, text: string) {
+  fireEvent.input(element, { target: { value: text } });
+  fireEvent.change(element, { target: { value: text } });
+}
+
+async function save() {
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(sent).not.toBeNull());
+  return sent ?? [];
+}
+
+const SERIAL: FieldDef = { key: 'serial', label: 'Serial', type: 'text', required: true, private: false };
+const ROOM: FieldDef = {
+  key: 'room',
+  label: 'Room',
+  type: 'select',
+  required: false,
+  private: true,
+  description: 'Where it stands',
+  options: [
+    { value: 'a', label: 'Room A' },
+    { value: 'Lab', label: 'Lab' },
+  ],
+};
+const TICKET: FieldDef = {
+  key: 'ticket',
+  label: 'Ticket',
+  type: 'demo.ticket',
+  required: false,
+  private: false,
+  settings: { project: 'APO' },
+};
+const GONE: FieldDef = { key: 'kind', label: 'Kind', type: 'gone.kind', settings: {} };
+
+afterEach(() => {
+  sent = null;
+});
+
+describe('keyFrom', () => {
+  it.each([
+    ['Serial number', 'serial_number'],
+    ['Größe (cm)', 'grosse_cm'],
+    ['Ärger über Öl', 'arger_uber_ol'],
+    ['2nd shift', 'f_2nd_shift'],
+    ['★', ''],
+    ['  --Room--  ', 'room'],
+  ])('makes %s into “%s”', (label, key) => {
+    expect(keyFrom(label)).toBe(key);
+  });
+
+  it('cuts a long label’s key to 64 characters, never ending in _', () => {
+    expect(keyFrom('a'.repeat(100))).toBe('a'.repeat(64));
+    expect(keyFrom(`${'a'.repeat(63)} b`)).toBe('a'.repeat(63));
+    expect(keyFrom('x'.repeat(100))).toMatch(/^[a-z][a-z0-9_]{0,63}$/);
+  });
+});
+
+describe('FieldDefsEditor', () => {
+  it('fills a new row’s key from its label until the key is edited', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const label = row(1).getByLabelText('Label');
+    const key = row(1).getByLabelText('Key') as HTMLInputElement;
+    type(label, 'Serial number');
+    expect(key.value).toBe('serial_number');
+    type(key, 'sn');
+    type(label, 'Serial no.');
+    expect(key.value).toBe('sn');
+    expect(row(1).queryByText('Values saved under the old key stay behind when it changes.')).toBeNull();
+  });
+
+  it('shows the options of a choice list only', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    expect(row(1).queryByRole('textbox', { name: 'Options' })).toBeNull();
+    fireEvent.change(row(1).getByLabelText('Type'), { target: { value: 'select' } });
+    expect(row(1).getByRole('textbox', { name: 'Options' })).toBeTruthy();
+    expect(row(1).queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
+  });
+
+  it('offers the core types by name, then each plugin’s under its name, with settings', async () => {
+    show([], { plugins: [pluginOut('demo', { field_types: ['demo.ticket'] })] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const select = row(1).getByLabelText('Type') as HTMLSelectElement;
+    await waitFor(() => expect(select.querySelector('optgroup[label="demo"]')).not.toBeNull());
+    expect([...select.options].map((option) => option.text)).toEqual([
+      'Text',
+      'Number',
+      'Yes or no',
+      'Date',
+      'Choice list',
+      'demo.ticket',
+    ]);
+    fireEvent.change(select, { target: { value: 'demo.ticket' } });
+    expect(row(1).getByRole('textbox', { name: 'Settings (JSON)' })).toBeTruthy();
+  });
+
+  it('sends what each kind of row holds', async () => {
+    show([], { plugins: [pluginOut('demo', { field_types: ['demo.ticket'] })] });
+    const add = await screen.findByRole('button', { name: 'Add a field' });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    fireEvent.click(add);
+    await waitFor(() => expect(row(3).getByLabelText('Type').querySelector('optgroup[label="demo"]')).not.toBeNull());
+    type(row(1).getByLabelText('Label'), 'Serial');
+    fireEvent.click(row(1).getByLabelText('Required'));
+    type(row(2).getByLabelText('Label'), 'Room');
+    fireEvent.click(row(2).getByLabelText('Private'));
+    type(row(2).getByLabelText('Description'), ' Where it stands ');
+    fireEvent.change(row(2).getByLabelText('Type'), { target: { value: 'select' } });
+    type(row(2).getByLabelText('Options'), 'a = Room A\n\n  Lab  \n');
+    type(row(3).getByLabelText('Label'), 'Ticket');
+    fireEvent.change(row(3).getByLabelText('Type'), { target: { value: 'demo.ticket' } });
+    type(row(3).getByLabelText('Settings (JSON)'), '{"project": "APO"}');
+    expect(await save()).toEqual([SERIAL, ROOM, TICKET]);
+  });
+
+  it('sends rows it was given and nobody touched exactly as they were read', async () => {
+    const stored = [SERIAL, ROOM, TICKET];
+    show(stored, { plugins: [pluginOut('demo', { field_types: ['demo.ticket'] })] });
+    await screen.findByRole('group', { name: 'Field 3' });
+    const result = await save();
+    expect(result).toEqual(stored);
+    for (const [index, def] of result.entries()) expect(def).toBe(stored[index]);
+  });
+
+  it('reads a touched row the same as it was given when it holds the same', async () => {
+    show([SERIAL, ROOM, TICKET], { plugins: [pluginOut('demo', { field_types: ['demo.ticket'] })] });
+    await screen.findByRole('group', { name: 'Field 3' });
+    for (const n of [1, 2, 3]) {
+      const required = row(n).getByLabelText('Required');
+      fireEvent.click(required);
+      fireEvent.click(required);
+    }
+    expect(await save()).toEqual([SERIAL, ROOM, TICKET]);
+  });
+
+  it.each([['[1]'], ['not json'], ['null']])('refuses settings %s at their field', async (text) => {
+    show([TICKET], { plugins: [pluginOut('demo', { field_types: ['demo.ticket'] })] });
+    await screen.findByRole('group', { name: 'Field 1' });
+    const settings = row(1).getByLabelText('Settings (JSON)');
+    type(settings, text);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(settings.getAttribute('aria-invalid')).toBe('true'));
+    expect(row(1).getByText('Enter the settings as a JSON object, or leave them empty.')).toBeTruthy();
+    expect(document.activeElement).toBe(settings);
+  });
+
+  it('moves and removes rows, keeping what each holds and naming its controls by place', async () => {
+    show([SERIAL, ROOM]);
+    await screen.findByRole('group', { name: 'Field 2' });
+    type(row(1).getByLabelText('Label'), 'Serial no.');
+    fireEvent.click(row(2).getByRole('button', { name: 'Move up' }));
+    expect((row(1).getByLabelText('Label') as HTMLInputElement).value).toBe('Room');
+    expect((row(2).getByLabelText('Label') as HTMLInputElement).value).toBe('Serial no.');
+    expect(row(1).getByLabelText('Label').getAttribute('name')).toBe('field_defs.0.label');
+    expect(row(2).getByLabelText('Label').getAttribute('name')).toBe('field_defs.1.label');
+    fireEvent.click(row(1).getByRole('button', { name: 'Move down' }));
+    expect((row(1).getByLabelText('Label') as HTMLInputElement).value).toBe('Serial no.');
+    fireEvent.click(row(1).getByRole('button', { name: 'Remove field' }));
+    expect(screen.queryByRole('group', { name: 'Field 2' })).toBeNull();
+    expect((row(1).getByLabelText('Label') as HTMLInputElement).value).toBe('Room');
+    expect(row(1).getByLabelText('Label').getAttribute('name')).toBe('field_defs.0.label');
+    const result = await save();
+    expect(result).toEqual([ROOM]);
+    expect(result[0]).toBe(ROOM);
+  });
+
+  it('says what happens to the values of a saved field when its key changes', async () => {
+    show([SERIAL]);
+    await screen.findByRole('group', { name: 'Field 1' });
+    expect(row(1).getByText('Values saved under the old key stay behind when it changes.')).toBeTruthy();
+    const key = row(1).getByLabelText('Key') as HTMLInputElement;
+    type(row(1).getByLabelText('Label'), 'Serial number');
+    expect(key.value).toBe('serial');
+  });
+
+  it('shows the server’s errors at the controls they name', async () => {
+    const refuse = new ApiProblem({
+      status: 422,
+      title: '',
+      code: 'validation_failed',
+      detail: '',
+      params: {},
+      errors: [
+        { code: 'value.invalid', path: ['body', 'field_defs', 1, 'options'], params: { reason: 'options_required' } },
+        { code: 'value.invalid', path: ['body', 'field_defs', 0, 'key'], params: { reason: 'duplicate_key' } },
+      ],
+    } as ConstructorParameters<typeof ApiProblem>[0]);
+    show([SERIAL, ROOM], { refuse });
+    await screen.findByRole('group', { name: 'Field 2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const key = row(1).getByLabelText('Key');
+    await waitFor(() => expect(key.getAttribute('aria-invalid')).toBe('true'));
+    expect(row(2).getByLabelText('Options').getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(key);
+  });
+
+  it('keeps a field of a plugin that’s off as it was read while another row changes', async () => {
+    show([GONE, SERIAL]);
+    await screen.findByRole('group', { name: 'Field 1' });
+    const select = row(1).getByLabelText('Type') as HTMLSelectElement;
+    expect([select.value, select.selectedOptions[0]?.text]).toEqual(['gone.kind', 'gone.kind']);
+    type(row(2).getByLabelText('Label'), 'Serial no.');
+    const result = await save();
+    expect(result[0]).toBe(GONE);
+    expect(result[1]).toEqual({ ...SERIAL, label: 'Serial no.' });
+  });
+});

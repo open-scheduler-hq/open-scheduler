@@ -2,6 +2,7 @@
 import {
   type InputHTMLAttributes,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   useId,
@@ -13,6 +14,7 @@ export function Field(
     name: string;
     label: string;
     hint?: string;
+    ref?: Ref<HTMLInputElement>;
   } & Omit<InputHTMLAttributes<HTMLInputElement>, 'name' | 'id'>,
 ) {
   const { name, label, hint, ...input } = props;
@@ -50,7 +52,8 @@ export function SelectField(
     name: string;
     label: string;
     hint?: string;
-    options: readonly { value: string; label: string }[];
+    /** The choices; those with a `group` are shown under it, after the ones without, groups in first-seen order. */
+    options: readonly { value: string; label: string; group?: string }[];
   } & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'name' | 'id'>,
 ) {
   const { name, label, hint, options, ...select } = props;
@@ -73,10 +76,23 @@ export function SelectField(
         aria-invalid={error ? true : undefined}
         aria-describedby={described || undefined}
       >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
+        {options
+          .filter((option) => option.group === undefined)
+          .map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        {[...new Set(options.flatMap((option) => (option.group === undefined ? [] : [option.group])))].map((group) => (
+          <optgroup key={group} label={group}>
+            {options
+              .filter((option) => option.group === group)
+              .map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+          </optgroup>
         ))}
       </select>
       {error && (

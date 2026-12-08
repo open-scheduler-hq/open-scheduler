@@ -1191,3 +1191,31 @@ a {
   gap: 0.5rem;
   align-items: flex-start;
 }
+
+/* Custom field definitions (part H1): one bordered row per field, its buttons in a wrapping line. */
+.field-defs .field-def {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+}
+
+.field-defs .field-def legend {
+  font-weight: 600;
+}
+
+.field-def-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.field-defs .field-def-actions button {
+  min-height: var(--os-app-touch);
+}
+
+/* Custom field values (part H1): an editor of the booking form's fills its field's width. */
+.custom-fields .field-editor > * {
+  box-sizing: border-box;
+  max-width: 100%;
+}
