@@ -1,0 +1,126 @@
+/**
+ * The profile (`/settings/profile`): name, language, time zone and email. Only what changed is sent; an email change
+ * goes through a confirmation and takes effect once the link sent to the new address is opened. A new language or
+ * zone applies at once.
+ */
+import { useState } from 'react';
+import { problemOf, unwrap } from '../api/problems';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { useClients, useSession } from '../session/session';
+import { Field, SelectField } from '../ui/field';
+import { Form } from '../ui/form';
+import { Loaded } from '../ui/loaded';
+import { Page } from '../ui/page';
+import { useConfirm } from './confirm';
+
+/** The languages the app has texts in, by their own names. */
+export const LANGUAGES = [
+  { value: 'en', label: 'English' },
+  { value: 'de', label: 'Deutsch' },
+] as const;
+
+function zones(): string[] {
+  try {
+    return Intl.supportedValuesOf('timeZone');
+  } catch {
+    return [];
+  }
+}
+
+export function ProfilePage() {
+  const { t, translator } = useI18n();
+  const { app } = useClients();
+  const { reload } = useSession();
+  const confirm = useConfirm();
+  const state = useApi((signal) => unwrap(app.GET('/v1/me', { signal })), [app]);
+  const [note, setNote] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const me = state.data;
+
+  const save = async (data: FormData) => {
+    if (!me) return;
+    setNote(null);
+    const text = (name: string) => String(data.get(name) ?? '').trim();
+    const changed: { display_name?: string; locale?: string | null; time_zone?: string | null; email?: string } = {};
+    if (text('display_name') !== me.display_name) changed.display_name = text('display_name');
+    if ((text('locale') || null) !== me.locale) changed.locale = text('locale') || null;
+    if ((text('time_zone') || null) !== me.time_zone) changed.time_zone = text('time_zone') || null;
+    if (text('email') !== me.email) changed.email = text('email');
+    if (Object.keys(changed).length === 0) {
+      setNote(t('app.profile.unchanged'));
+      return;
+    }
+    await confirm(() => unwrap(app.PATCH('/v1/me', { body: changed })));
+    setNote(changed.email ? t('app.profile.emailSent', { email: changed.email }) : t('app.profile.saved'));
+    state.reload();
+    await reload();
+  };
+
+  const verify = async () => {
+    setRefusal(null);
+    try {
+      await unwrap(app.POST('/v1/me/verify-email'));
+      setNote(t('app.profile.verifySent', { email: me?.email ?? '' }));
+    } catch (error) {
+      const found = problemOf(error);
+      if (!found.handled) setRefusal(translator.formatProblem(found.problem));
+    }
+  };
+
+  const browser = { value: '', label: t('app.profile.browsers') };
+  return (
+    <Page title={t('app.settings.profile')}>
+      <p className="list-note" role="status">
+        {note}
+      </p>
+      <Loaded loading={state.loading && !me} problem={state.problem} reload={state.reload}>
+        {me && (
+          <>
+            <Form onSubmit={save} submit={t('app.save')}>
+              <Field
+                name="display_name"
+                label={t('app.profile.name')}
+                defaultValue={me.display_name}
+                autoComplete="name"
+              />
+              <SelectField
+                name="locale"
+                label={t('app.profile.language')}
+                defaultValue={me.locale ?? ''}
+                options={[browser, ...LANGUAGES]}
+              />
+              <SelectField
+                name="time_zone"
+                label={t('app.profile.timeZone')}
+                defaultValue={me.time_zone ?? ''}
+                options={[browser, ...zones().map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }))]}
+              />
+              <Field
+                name="email"
+                label={t('app.profile.email')}
+                type="email"
+                defaultValue={me.email}
+                autoComplete="email"
+                hint={t('app.profile.emailHint')}
+              />
+            </Form>
+            {!me.email_verified && (
+              <section className="verify">
+                <p>{t('app.profile.unverified')}</p>
+                <button type="button" className="button" onClick={() => void verify()}>
+                  {t('app.profile.verifyAgain')}
+                </button>
+              </section>
+            )}
+            {refusal && (
+              <p className="notice problem" role="alert">
+                {refusal}
+              </p>
+            )}
+          </>
+        )}
+      </Loaded>
+    </Page>
+  );
+}

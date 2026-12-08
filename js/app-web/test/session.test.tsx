@@ -6,7 +6,7 @@ import { unwrap } from '../src/api/problems';
 import { AccountLayout, OrganizationLayout, RequireSession } from '../src/routing/guards';
 import { useClients, useSession } from '../src/session/session';
 import { json, refused } from './fake-api';
-import { apiFor, renderTree, sessionOut } from './render';
+import { apiFor, renderApp, renderTree, sessionOut } from './render';
 
 const ORG = 'x-open-scheduler-organization';
 
@@ -66,6 +66,18 @@ const tree = (
 );
 
 describe('the session', () => {
+  it('reads the session before a page that needs one decides, so a signed-in person never passes the sign-in page', async () => {
+    const later = (response: Response) => new Promise<Response>((resolve) => setTimeout(() => resolve(response), 30));
+    const api = apiFor(sessionOut(), undefined, {
+      'GET /api/app/v1/session': () => later(json(sessionOut())),
+      'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null, actions: {} }),
+      'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    });
+    const app = renderApp('/welcome', api);
+    await screen.findByRole('heading', { level: 1, name: 'Welcome, Alice' });
+    expect(app.visited()).toEqual(['/welcome']);
+  });
+
   it("makes an organization entered the session's current one, once, and its page's first request names it", async () => {
     const api = apiFor(sessionOut({ current_organization: 'a' }), undefined, {
       'PUT /api/app/v1/session/organization': (request) =>

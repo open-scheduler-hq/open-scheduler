@@ -65,15 +65,18 @@ function Probe(props: { seen(location: Location, how: NavigationType): void }) {
 function tracker() {
   let current: Location | null = null;
   let navigation: NavigationType | null = null;
+  const visited: string[] = [];
   return {
     probe: (
       <Probe
         seen={(location, how) => {
+          if (current?.key !== location.key) visited.push(`${location.pathname}${location.search}`);
           current = location;
           navigation = how;
         }}
       />
     ),
+    visited: () => [...visited],
     location: () => (current ? `${current.pathname}${current.search}` : ''),
     current: () => current,
     how: () => navigation,
@@ -90,7 +93,7 @@ export function renderApp(path: string, api: ReturnType<typeof fakeApi>, options
     </MemoryRouter>
   );
   const result = render(options.strict ? <StrictMode>{tree}</StrictMode> : tree);
-  return { ...result, location: where.location, current: where.current, how: where.how };
+  return { ...result, location: where.location, current: where.current, how: where.how, visited: where.visited };
 }
 
 /** The app's providers around `routes` (a test's own route tree), at `path`. */
@@ -102,5 +105,5 @@ export function renderTree(path: string, api: ReturnType<typeof fakeApi>, routes
       {where.probe}
     </MemoryRouter>,
   );
-  return { ...result, location: where.location, current: where.current, how: where.how };
+  return { ...result, location: where.location, current: where.current, how: where.how, visited: where.visited };
 }

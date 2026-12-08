@@ -61,20 +61,24 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
 
   const [state, setState] = useState<Loading>({ status: null, session: null, problem: null, exit: null });
 
-  const [{ clients, readSession }] = useState(() => {
-    const read = async (): Promise<SessionOut | null> => {
+  const [{ clients, fetchSession }] = useState(() => {
+    /** The session, or null when there is none; the connection takes its CSRF token. */
+    const fetch = async (): Promise<SessionOut | null> => {
       try {
         const session = await unwrap(clients.app.GET('/v1/session'));
         connection.csrfToken = session.csrf_token;
-        setState((before) => ({ ...before, session, exit: null }));
         return session;
       } catch (error) {
         const found = problemOf(error);
         if (found.problem.status !== 401) throw found;
         connection.csrfToken = null;
-        setState((before) => ({ ...before, session: null }));
         return null;
       }
+    };
+    const read = async (): Promise<SessionOut | null> => {
+      const session = await fetch();
+      setState((before) => ({ ...before, session, exit: session ? null : before.exit }));
+      return session;
     };
     const connection: Connection = new Connection(
       {
@@ -100,19 +104,21 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
       () => here.current,
     );
     const clients: ClientsState = { ...createClients(connection, props.fetchImpl), connection };
-    return { clients, readSession: read };
+    return { clients, fetchSession: fetch };
   });
 
+  // The status and the session change in one update: a page that needs a session never sees the status without it
+  // (it would send a signed-in person to the sign-in page and back).
   const reload = useCallback(async () => {
     try {
       const status = await unwrap(clients.app.GET('/v1/status'));
-      setState((before) => ({ ...before, status, problem: null }));
-      if (!status.setup_required) await readSession();
+      const session = status.setup_required ? null : await fetchSession();
+      setState((before) => ({ ...before, status, session, problem: null, exit: session ? null : before.exit }));
     } catch (error) {
       const found = problemOf(error);
       if (!found.handled) setState((before) => ({ ...before, problem: found.problem }));
     }
-  }, [clients, readSession]);
+  }, [clients, fetchSession]);
 
   const started = useRef(false);
   useEffect(() => {

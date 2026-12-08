@@ -639,3 +639,73 @@ a {
   padding-left: 0.75rem;
   border-left: 3px solid var(--os-app-border);
 }
+
+/* The settings: the sections beside the page, above it on a narrow screen. */
+.settings {
+  display: grid;
+  grid-template-columns: 14rem 1fr;
+  gap: 1rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+.settings-nav h2 {
+  margin: 1rem 0 0.25rem;
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+}
+
+.settings-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--os-app-touch);
+  padding: 0 0.75rem;
+  border-radius: var(--os-app-radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.settings-nav a[aria-current="page"] {
+  background: var(--os-app-notice-bg);
+  font-weight: 600;
+}
+
+.settings-body .page {
+  margin: 0;
+  padding: 1rem 0;
+}
+
+.qr {
+  display: block;
+  margin: 0.5rem 0;
+  background: #fff;
+}
+
+.secret,
+.codes code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.25rem 1rem;
+  padding-left: 1.25rem;
+}
+
+@media (max-width: 599.98px) {
+  .settings {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 0 0.5rem;
+  }
+}

@@ -18,6 +18,10 @@ import { VerifyEmail } from '../pages/verify-email';
 import { Welcome } from '../pages/welcome';
 import { WorkspacePage } from '../pages/workspace';
 import { WorkspacesPage } from '../pages/workspaces';
+import { SettingsLayout } from '../settings/layout';
+import { PasswordPage } from '../settings/password';
+import { ProfilePage } from '../settings/profile';
+import { SecondFactorPage } from '../settings/second-factor';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
 export function AppRoutes() {
@@ -40,8 +44,11 @@ export function AppRoutes() {
           <Route index element={<Home />} />
           <Route element={<AccountLayout />}>
             <Route path="/welcome" element={<Welcome />} />
-            <Route path="/settings">
+            <Route path="/settings" element={<SettingsLayout />}>
               <Route index element={<Navigate to="/settings/profile" replace />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="password" element={<PasswordPage />} />
+              <Route path="second-factor" element={<SecondFactorPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
           </Route>

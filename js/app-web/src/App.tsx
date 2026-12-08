@@ -4,13 +4,16 @@ import { chooseLocale } from './i18n';
 import { I18nProvider, useI18n } from './i18n/provider';
 import { AppRoutes } from './routing/routes';
 import { SessionProvider, useSessionLoading } from './session/session';
+import { ConfirmProvider } from './settings/confirm';
 
 /** The providers every page is under; `fetchImpl` is the tests'. */
 export function AppProviders(props: { children: ReactNode; fetchImpl?: typeof fetch }) {
   return (
     <SessionProvider fetchImpl={props.fetchImpl}>
       <Localized>
-        <Started>{props.children}</Started>
+        <Started>
+          <ConfirmProvider>{props.children}</ConfirmProvider>
+        </Started>
       </Localized>
     </SessionProvider>
   );
