@@ -17,6 +17,7 @@ import { MembersPage } from '../admin/members';
 import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
 import { AdminPluginsPage, TenantPanelPage } from '../admin/plugins';
+import { NewQuotaPage, QuotaPage, QuotasPage } from '../admin/quotas';
 import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
 import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
 import { RolePage } from '../admin/role';
@@ -143,7 +144,9 @@ export function AppRoutes() {
                 <Route path="booking-types" element={<BookingTypesPage />} />
                 <Route path="booking-types/new" element={<NewBookingTypePage />} />
                 <Route path="booking-types/:type" element={<PerItem param="type" page={<BookingTypePage />} />} />
-                <Route path="quotas" element={<WorkspaceSection label="app.workspaceAdmin.quotas" />} />
+                <Route path="quotas" element={<QuotasPage />} />
+                <Route path="quotas/new" element={<NewQuotaPage />} />
+                <Route path="quotas/:quota" element={<PerItem param="quota" page={<QuotaPage />} />} />
                 <Route
                   path="blocked-periods"
                   element={<WorkspaceSection label="app.workspaceAdmin.blockedPeriods" />}

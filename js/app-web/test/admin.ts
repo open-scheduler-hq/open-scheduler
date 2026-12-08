@@ -266,3 +266,40 @@ export function bookingTypeOut(
     ...overrides,
   };
 }
+
+/** A quota of workspace `w-lab` (part H2). */
+export function quotaOut(
+  overrides: Partial<Schemas['QuotaOut']> & { id: string; name: string; booking_type_ids: string[] },
+): Schemas['QuotaOut'] {
+  return {
+    workspace_id: 'w-lab',
+    unit: 'days',
+    per: 'user',
+    period: 'year',
+    year_start_month: 1,
+    allowance: null,
+    on_exceed: 'reject',
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+    ...overrides,
+  };
+}
+
+/** A balance with nothing in it, for `subject`. */
+export function balanceOut(subject: string, overrides: Partial<Schemas['BalanceOut']> = {}): Schemas['BalanceOut'] {
+  return {
+    subject,
+    period_start: '2026-01-01',
+    period_end: '2026-12-31',
+    allowance: null,
+    granted: 0,
+    deducted: 0,
+    used: 0,
+    requested: 0,
+    remaining: 0,
+    expiring: [],
+    ...overrides,
+  };
+}

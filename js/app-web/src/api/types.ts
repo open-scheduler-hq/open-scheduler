@@ -50,3 +50,7 @@ export type NodePatch = Library['NodePatch'];
 export type BookingTypeOut = Library['BookingTypeOut'];
 export type BookingTypeIn = Library['BookingTypeIn'];
 export type BookingTypePatch = Library['BookingTypePatch'];
+export type QuotaOut = Library['QuotaOut'];
+export type QuotaIn = Library['QuotaIn'];
+export type QuotaPatch = Library['QuotaPatch'];
+export type BalanceOut = Library['BalanceOut'];
