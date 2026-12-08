@@ -192,7 +192,11 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
                 <strong>{name}</strong>
                 {known?.disabled && <span className="tag">{t('app.members.disabled')}</span>}
                 {!synced && (
-                  <button type="button" className="button" onClick={() => void setMembers({ drop: member })}>
+                  <button
+                    type="button"
+                    className="button group-member-remove"
+                    onClick={() => void setMembers({ drop: member })}
+                  >
                     {t('app.groups.removeMember', { name })}
                   </button>
                 )}

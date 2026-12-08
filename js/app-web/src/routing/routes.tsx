@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
 import { GroupPage } from '../admin/group';
 import { GroupsPage } from '../admin/groups';
+import { InstanceEmailPage } from '../admin/instance-email';
+import { InstanceSettingsPage } from '../admin/instance-settings';
 import { AdminPlaceholder, InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { OrganizationPage } from '../admin/organization';
@@ -69,8 +71,8 @@ export function AppRoutes() {
             </Route>
             <Route path="/admin" element={<InstanceAdminLayout />}>
               <Route index element={<Navigate to="/admin/settings" replace />} />
-              <Route path="settings" element={<AdminPlaceholder label="app.instance.settings" />} />
-              <Route path="email" element={<AdminPlaceholder label="app.instance.email" />} />
+              <Route path="settings" element={<InstanceSettingsPage />} />
+              <Route path="email" element={<InstanceEmailPage />} />
               <Route path="sign-in" element={<AdminPlaceholder label="app.instance.signIn" />} />
               <Route path="organizations" element={<AdminPlaceholder label="app.instance.organizations" />} />
               <Route path="users" element={<AdminPlaceholder label="app.instance.users" />} />

@@ -16,6 +16,7 @@ export type MemberOut = Schemas['MemberOut'];
 export type InvitationAdminOut = Schemas['InvitationAdminOut'];
 export type PersonOut = Schemas['PersonOut'];
 export type InstanceOut = Schemas['InstanceOut'];
+export type InstancePatchIn = Schemas['InstancePatchIn'];
 export type SmtpOut = Schemas['SmtpOut'];
 export type OidcProviderOut = Schemas['OidcProviderOut'];
 export type InstanceOrganizationOut = Schemas['InstanceOrganizationOut'];
