@@ -443,3 +443,199 @@ a {
     height: calc(100dvh - 12rem);
   }
 }
+
+/* Buttons that act, a destructive one, and a question asked in place. */
+.actions,
+.confirm-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.button.danger {
+  border-color: var(--os-app-danger);
+  color: var(--os-app-danger);
+}
+
+.list-note {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-notice-bg);
+}
+
+.list-note:empty,
+.read-problem:empty {
+  display: none;
+}
+
+.show-more {
+  margin-top: 1rem;
+}
+
+/* Approvals, bookings and their descriptions. */
+.decisions,
+.booking-list {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.decision,
+.booking-row {
+  padding: 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+}
+
+.decision-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.decision-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.decision-comment textarea {
+  width: 100%;
+  min-height: 4rem;
+}
+
+.described {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.described dt {
+  color: var(--os-app-muted);
+}
+
+.described dd {
+  margin: 0;
+}
+
+.described .described-field {
+  grid-column: 2;
+}
+
+.booking-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.booking-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.booking-row-title {
+  font-weight: 600;
+}
+
+.booking-status {
+  padding: 0 0.5rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 999px;
+  font-size: 0.875rem;
+}
+
+.booking-status.status-requested {
+  color: var(--os-warning-text);
+}
+
+.booking-status.status-declined,
+.booking-status.status-cancelled {
+  color: var(--os-app-muted);
+  text-decoration: line-through;
+}
+
+.history ol {
+  padding-left: 1.25rem;
+}
+
+.history blockquote {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--os-app-border);
+}
+
+@media (max-width: 599.98px) {
+  .described {
+    grid-template-columns: 1fr;
+  }
+
+  .described .described-field {
+    grid-column: 1;
+  }
+
+  .booking-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* The inbox. */
+.inbox {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.inbox-open {
+  display: grid;
+  gap: 0.125rem;
+  width: 100%;
+  min-height: var(--os-app-touch);
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: var(--os-app-radius);
+  background: var(--os-app-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inbox-open:hover {
+  background: var(--os-surface-hover);
+}
+
+.inbox-item.unread .inbox-title {
+  font-weight: 700;
+}
+
+.inbox-unread {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.inbox-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: var(--os-app-muted);
+  font-size: 0.875rem;
+}
+
+.inbox-comment {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--os-app-border);
+}

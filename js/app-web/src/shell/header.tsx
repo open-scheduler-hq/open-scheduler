@@ -11,7 +11,7 @@ import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { ApprovalsLink, readApprovalsCount } from './approvals-count';
-import { Bell } from './bell';
+import { Bell, useNoticesRead } from './bell';
 import { Disclosure } from './disclosure';
 import { useNarrow } from './narrow';
 import { OrganizationSwitcher } from './organization-switcher';
@@ -34,6 +34,8 @@ export function Header(props: { organization: string | null }) {
   const [approver, setApprover] = useState(false);
   const [unread, setUnread] = useState<number | null>(null);
   const [approvals, setApprovals] = useState<string | null>(null);
+  const [nudge, setNudge] = useState(0);
+  useNoticesRead(() => setNudge((value) => value + 1));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a navigation (a new location) closes the menu.
   useEffect(() => setOpen(false), [location.key]);
@@ -79,7 +81,7 @@ export function Header(props: { organization: string | null }) {
         return !problemOf(error).handled; // the session ended: stop
       }
     },
-    { every: POLL_EVERY, enabled: organization !== null, key: `${organization}:${approver}` },
+    { every: POLL_EVERY, enabled: organization !== null, key: `${organization}:${approver}:${nudge}` },
   );
 
   const base = organization ? `/o/${encodeURIComponent(organization)}` : null;

@@ -1,0 +1,71 @@
+/** What a booking or a series is, in one block: the type, the person, the resources, when, the workspace, the fields. */
+import type { Booking, Series } from '@open-scheduler/core';
+import { Link } from 'react-router';
+import { useI18n } from '../i18n/provider';
+import { dayIn, When } from '../ui/when';
+import type { Names } from './names';
+import { ruleInWords } from './rule';
+
+/** The workspace's page at the day of `start`. */
+export function workspaceLink(organization: string, workspace: string, start: string, zone: string): string {
+  const query = new URLSearchParams({ view: 'timeline', date: dayIn(start, zone) });
+  return `/o/${encodeURIComponent(organization)}/w/${encodeURIComponent(workspace)}?${query}`;
+}
+
+/** The fields with a label, as `Label: value`. */
+function fieldLines(item: Booking | Series, names: Names): string[] {
+  const type = names.bookingType(item.booking_type_id);
+  const defs = (type?.field_defs ?? []) as { key: string; label?: string | null }[];
+  const lines: string[] = [];
+  for (const def of defs) {
+    const value = (item.fields as Record<string, unknown>)[def.key];
+    if (value === undefined || value === null || value === '') continue;
+    lines.push(`${def.label || def.key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`);
+  }
+  return lines;
+}
+
+export function Described(props: { item: Booking | Series; names: Names; organization: string; series?: boolean }) {
+  const { t, translator, zone } = useI18n();
+  const { item, names, organization } = props;
+  const person = names.user(item.booked_for ?? item.created_by);
+  const resources = item.resources.map(
+    (allocation) => names.resource(allocation.resource_id) ?? t('app.names.unknown'),
+  );
+  const workspace = names.workspace(item.workspace_id) ?? t('app.names.unknown');
+  const details = [...fieldLines(item, names), ...(item.description ? [item.description] : [])];
+  return (
+    <dl className="described">
+      {person && (
+        <>
+          <dt>{t('app.booking.for')}</dt>
+          <dd>{person}</dd>
+        </>
+      )}
+      <dt>{t('app.booking.type')}</dt>
+      <dd>{names.bookingType(item.booking_type_id)?.name ?? t('app.names.unknown')}</dd>
+      <dt>{t('app.booking.resources')}</dt>
+      <dd>{resources.join(', ')}</dd>
+      <dt>{t('app.booking.when')}</dt>
+      <dd>
+        <When start={item.start} end={item.end} />
+      </dd>
+      {'rule' in item && (
+        <>
+          <dt>{t('app.booking.repeats')}</dt>
+          <dd>{ruleInWords(item.rule, item.start, item.time_zone, translator)}</dd>
+        </>
+      )}
+      <dt>{t('app.booking.workspace')}</dt>
+      <dd>
+        <Link to={workspaceLink(organization, item.workspace_id, item.start, zone)}>{workspace}</Link>
+      </dd>
+      {details.length > 0 && <dt>{t('app.booking.details')}</dt>}
+      {details.map((line) => (
+        <dd key={line} className="described-field">
+          {line}
+        </dd>
+      ))}
+    </dl>
+  );
+}

@@ -1,5 +1,5 @@
 /** The translator of the page, for every component under it; `<html lang>` follows its tag. */
-import { type Messages, messageLanguage, type Translator } from '@open-scheduler/core';
+import { browserZone, type Messages, messageLanguage, type Translator } from '@open-scheduler/core';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { createAppTranslator } from './index';
 
@@ -8,6 +8,8 @@ export interface I18n {
   translator: Translator;
   tag: string;
   language: 'en' | 'de';
+  /** The zone times show in: the person's, else the browser's. */
+  zone: string;
   /** The plugins' texts, once their UI modules are loaded. */
   setLayers(layers: readonly Messages[]): void;
 }
@@ -24,7 +26,8 @@ export function I18nProvider(props: {
   const { tag, timeZone } = props;
   const value = useMemo<I18n>(() => {
     const translator = createAppTranslator(tag, timeZone, layers);
-    return { t: translator.t, translator, tag, language: messageLanguage(tag), setLayers };
+    const zone = translator.timeZone ?? browserZone();
+    return { t: translator.t, translator, tag, language: messageLanguage(tag), zone, setLayers };
   }, [tag, timeZone, layers]);
   useEffect(() => {
     document.documentElement.lang = tag;

@@ -1,0 +1,195 @@
+/**
+ * Approvals (`/o/:org/approvals`, part F plan, decision 9): the requested series and bookings the person may approve,
+ * across the organization's workspaces, series first, then bookings by start. A series' own requested dates show
+ * under it, not as rows of their own. Each row approves or declines with an optional comment; a 412 rereads the list.
+ */
+import type { ApiClient, Booking, Series, User } from '@open-scheduler/core';
+import { useState } from 'react';
+import { useParams } from 'react-router';
+import { unwrap } from '../api/problems';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { type Decision, decideBooking, decideSeries } from '../reads/decide';
+import { DecisionActions } from '../reads/decision-actions';
+import { Described } from '../reads/describe';
+import { type Names, readNames } from '../reads/names';
+import { readAll } from '../reads/pages';
+import { useClients } from '../session/session';
+import { Loaded } from '../ui/loaded';
+import { Page } from '../ui/page';
+import { When } from '../ui/when';
+
+export const APPROVALS_LIST_PAGE = 200;
+
+interface Waiting {
+  series: Series[];
+  bookings: Booking[];
+  /** A listed series' requested dates, by its id. */
+  dates: Map<string, Booking[]>;
+  names: Names;
+}
+
+/** The requested series and bookings, and their names; a series' own dates are kept apart from the rows. */
+export async function readWaiting(library: ApiClient, signal: AbortSignal): Promise<Waiting> {
+  const users: User[] = [];
+  const [bookings, series] = await Promise.all([
+    readAll(async (cursor) => {
+      const page = await unwrap(
+        library.GET('/v1/bookings', {
+          params: {
+            query: {
+              approvable: true,
+              include: 'allowed,users',
+              limit: APPROVALS_LIST_PAGE,
+              ...(cursor ? { cursor } : {}),
+            },
+          },
+          signal,
+        }),
+      );
+      users.push(...(page.users ?? []));
+      return page;
+    }),
+    readAll((cursor) =>
+      unwrap(
+        library.GET('/v1/series', {
+          params: { query: { approvable: true, limit: APPROVALS_LIST_PAGE, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    ),
+  ]);
+  const listed = new Set(series.map((item) => item.id));
+  const dates = new Map<string, Booking[]>();
+  const rows: Booking[] = [];
+  for (const item of bookings) {
+    if (item.series_id && listed.has(item.series_id)) {
+      dates.set(item.series_id, [...(dates.get(item.series_id) ?? []), item]);
+    } else rows.push(item);
+  }
+  rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  // A series whose person no booking named: one of its dates names them.
+  const known = new Set(users.map((user) => user.id));
+  const unnamed = series.filter((item) => {
+    const person = item.booked_for ?? item.created_by;
+    return person !== null && !known.has(person);
+  });
+  const more = await Promise.all(
+    unnamed.map((item) =>
+      unwrap(
+        library.GET('/v1/bookings', {
+          params: { query: { approvable: true, series_id: item.id, include: 'users', limit: 1 } },
+          signal,
+        }),
+      ).then((page) => page.users ?? []),
+    ),
+  );
+  users.push(...more.flat());
+  const workspaces = [...series, ...rows].map((item) => item.workspace_id);
+  const names = await readNames(library, { workspaces, users }, signal);
+  return { series, bookings: rows, dates, names };
+}
+
+export function ApprovalsPage() {
+  const { t } = useI18n();
+  const { org = '' } = useParams();
+  const { library } = useClients();
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState<string | null>(null);
+  const state = useApi((signal) => readWaiting(library, signal), [library, org]);
+  const decided = (id: string, decision: Decision, what: string) => {
+    setDone((before) => new Set(before).add(id));
+    setNote(t(decision === 'approve' ? 'app.approvals.approved' : 'app.approvals.declined', { what }));
+  };
+  const reread = () => {
+    setDone(new Set());
+    setNote(t('app.approvals.changed'));
+    state.reload();
+  };
+  const data = state.data;
+  const series = data?.series.filter((item) => !done.has(item.id)) ?? [];
+  const bookings = data?.bookings.filter((item) => !done.has(item.id)) ?? [];
+  return (
+    <Page title={t('app.approvals.title')}>
+      <p className="list-note" role="status">
+        {note}
+      </p>
+      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+        {data && series.length + bookings.length === 0 ? (
+          <p>{t('app.approvals.none')}</p>
+        ) : (
+          <ul className="decisions">
+            {data &&
+              series.map((item) => (
+                <DecisionRow
+                  key={item.id}
+                  item={item}
+                  names={data.names}
+                  organization={org}
+                  dates={data.dates.get(item.id) ?? []}
+                  decide={(decision, comment) => decideSeries(library, item.id, decision, item.version, comment)}
+                  onDone={decided}
+                  onStale={reread}
+                />
+              ))}
+            {data &&
+              bookings.map((item) => (
+                <DecisionRow
+                  key={item.id}
+                  item={item}
+                  names={data.names}
+                  organization={org}
+                  dates={[]}
+                  decide={(decision, comment) => decideBooking(library, item.id, decision, item.version, comment)}
+                  onDone={decided}
+                  onStale={reread}
+                />
+              ))}
+          </ul>
+        )}
+      </Loaded>
+    </Page>
+  );
+}
+
+function DecisionRow(props: {
+  item: Booking | Series;
+  names: Names;
+  organization: string;
+  dates: Booking[];
+  decide(decision: Decision, comment: string): Promise<unknown>;
+  onDone(id: string, decision: Decision, what: string): void;
+  onStale(): void;
+}) {
+  const { t } = useI18n();
+  const { item, names } = props;
+  const type = names.bookingType(item.booking_type_id)?.name ?? t('app.names.unknown');
+  const person = names.user(item.booked_for ?? item.created_by);
+  const what = person ? t('app.approvals.what', { type, person }) : type;
+  const isSeries = 'rule' in item;
+  return (
+    <li className="decision">
+      <h2 className="decision-title">{isSeries ? t('app.approvals.seriesTitle', { what }) : what}</h2>
+      <Described item={item} names={names} organization={props.organization} />
+      {props.dates.length > 0 && (
+        <details className="decision-dates">
+          <summary>{t('app.approvals.seriesDates', { count: props.dates.length })}</summary>
+          <ul>
+            {props.dates.map((date) => (
+              <li key={date.id}>
+                <When start={date.start} end={date.end} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <DecisionActions
+        canDecide
+        canCancel={false}
+        decide={props.decide}
+        onDecided={(decision) => props.onDone(item.id, decision, what)}
+        onStale={props.onStale}
+      />
+    </li>
+  );
+}

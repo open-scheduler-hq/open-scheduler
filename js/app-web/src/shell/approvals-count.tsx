@@ -16,7 +16,10 @@ export async function readApprovalsCount(library: ApiClient): Promise<string> {
     unwrap(library.GET('/v1/bookings', { params: { query } })),
     unwrap(library.GET('/v1/series', { params: { query } })),
   ]);
-  const count = bookings.items.length + series.items.length;
+  // A listed series' own dates count once, as the series (the approvals page shows them under it).
+  const listed = new Set(series.items.map((item) => item.id));
+  const alone = bookings.items.filter((item) => !(item.series_id && listed.has(item.series_id)));
+  const count = alone.length + series.items.length;
   return bookings.next_cursor || series.next_cursor || count > 99 ? '99+' : String(count);
 }
 

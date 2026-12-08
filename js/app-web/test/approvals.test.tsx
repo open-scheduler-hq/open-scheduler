@@ -1,0 +1,190 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
+import { type FakeRequest, json, refused } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+const USERS = [
+  { id: 'u-bob', display_name: 'Bob' },
+  { id: 'u-carol', display_name: 'Carol' },
+];
+
+function api(routes: Parameters<typeof apiFor>[2] = {}) {
+  return apiFor(sessionOut(), undefined, {
+    'GET /api/v1/workspaces': () => json(page([WORKSPACE], null, { actions: { 'w-1': ['book', 'approve'] } })),
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    'GET /api/v1/booking-types': () => json(page([VACATION])),
+    'GET /api/v1/resources': () => json(page([ROOM])),
+    'GET /api/v1/series': () => json(page([series()])),
+    'GET /api/v1/bookings': (request) => {
+      if (request.query.get('series_id'))
+        return json(page([booking({ id: 'o-1', series_id: 's-1' })], null, { users: USERS }));
+      return json(
+        page(
+          [
+            booking({ id: 'b-2', start: '2026-12-22T08:00:00Z', end: '2026-12-22T16:00:00Z' }),
+            booking(),
+            booking({ id: 'o-1', series_id: 's-1', created_by: 'u-carol', booked_for: 'u-carol' }),
+          ],
+          null,
+          { users: USERS, allowed: { 'b-1': ['approve'], 'b-2': ['approve'] } },
+        ),
+      );
+    },
+    ...routes,
+  });
+}
+
+const rows = () => screen.getAllByRole('listitem').filter((item) => item.classList.contains('decision'));
+
+describe('approvals', () => {
+  it('lists the series, then the bookings by start, with their names', async () => {
+    const fake = api();
+    renderApp('/o/a/approvals', fake);
+    await screen.findByRole('heading', { level: 1, name: 'Approvals' });
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const [first, second, third] = rows() as [HTMLElement, HTMLElement, HTMLElement];
+    expect(first.textContent).toContain('Carol');
+    expect(first.textContent).toContain('Every week on Monday, 4 times');
+    expect(second.textContent).toContain('Bob');
+    expect(second.textContent).toContain('Vacation');
+    expect(second.textContent).toContain('Alice');
+    expect(second.textContent).toContain('Reason: Family');
+    expect(within(second).getByRole('link', { name: 'Team' }).getAttribute('href')).toBe(
+      '/o/a/w/w-1?view=timeline&date=2026-12-21',
+    );
+    expect(third.textContent).toContain('Dec 22');
+    const read = fake.requests.find(
+      (request) => request.path === '/api/v1/bookings' && !request.query.get('series_id'),
+    );
+    expect(read?.query.get('approvable')).toBe('true');
+    expect(read?.query.has('from')).toBe(false);
+    expect(read?.query.has('to')).toBe(false);
+  });
+
+  it('approves with the version and the comment, and the row leaves', async () => {
+    let seen: FakeRequest | null = null;
+    const fake = api({
+      'POST /api/v1/bookings/{booking_id}/approve': (request) => {
+        seen = request;
+        return json(booking({ status: 'confirmed', version: 4 }));
+      },
+    });
+    renderApp('/o/a/approvals', fake);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const row = rows()[1] as HTMLElement;
+    fireEvent.change(within(row).getByLabelText('Comment (optional)'), { target: { value: 'ok' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const request = seen as FakeRequest | null;
+    expect(request?.params.booking_id).toBe('b-1');
+    expect(request?.headers.get('If-Match')).toBe('"3"');
+    expect(request?.body).toEqual({ comment: 'ok' });
+    expect(screen.getByRole('status').textContent).toContain('Approved');
+  });
+
+  it('declines without a body when there is no comment', async () => {
+    let seen: FakeRequest | null = null;
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'POST /api/v1/series/{series_id}/decline': (request) => {
+          seen = request;
+          return json(series({ version: 3 }));
+        },
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(within(rows()[0] as HTMLElement).getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect((seen as FakeRequest | null)?.params.series_id).toBe('s-1'));
+    expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"2"');
+    expect((seen as FakeRequest | null)?.body).toBeUndefined();
+    expect(await screen.findByRole('status')).toBeTruthy();
+  });
+
+  it('reads the list again when a request changed meanwhile', async () => {
+    let reads = 0;
+    const fake = api({
+      'POST /api/v1/bookings/{booking_id}/approve': () => refused(412, 'booking.stale'),
+    });
+    fake.route('GET /api/v1/series', () => {
+      reads += 1;
+      return json(page([series()]));
+    });
+    renderApp('/o/a/approvals', fake);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(within(rows()[1] as HTMLElement).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect((await screen.findByRole('status')).textContent).toContain('changed meanwhile');
+  });
+
+  it('shows a refusal under its row', async () => {
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'POST /api/v1/bookings/{booking_id}/approve': () =>
+          refused(409, 'booking.invalid_transition', { params: { from: 'cancelled', to: 'confirmed' } }),
+      }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const row = rows()[1] as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    expect((await within(row).findByRole('alert')).textContent).toContain('cancelled');
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('says when nothing waits', async () => {
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/series': () => json(page([])),
+        'GET /api/v1/bookings': () => json(page([], null, { users: [] })),
+      }),
+    );
+    expect(await screen.findByText('Nothing waits for your approval.')).toBeTruthy();
+  });
+});
+
+describe('my bookings', () => {
+  it('reads my bookings of the next 400 days at most, and cancels where allowed', async () => {
+    let cancelled: FakeRequest | null = null;
+    const fake = api({
+      'GET /api/v1/bookings': () =>
+        json(
+          page(
+            [
+              booking({ status: 'confirmed' }),
+              booking({ id: 'b-2', start: '2026-12-22T08:00:00Z', end: '2026-12-22T16:00:00Z' }),
+            ],
+            null,
+            {
+              users: USERS,
+              allowed: { 'b-1': ['cancel'], 'b-2': [] },
+            },
+          ),
+        ),
+      'POST /api/v1/bookings/{booking_id}/cancel': (request) => {
+        cancelled = request;
+        return json(booking({ status: 'cancelled', version: 4 }));
+      },
+    });
+    renderApp('/o/a/my', fake);
+    await screen.findByRole('heading', { level: 1, name: 'My bookings' });
+    const list = await screen.findAllByRole('listitem');
+    const items = list.filter((item) => item.classList.contains('booking-row'));
+    expect(items).toHaveLength(2);
+    const read = fake.requests.find((request) => request.path === '/api/v1/bookings');
+    expect(read?.query.get('mine')).toBe('true');
+    const from = Date.parse(read?.query.get('from') ?? '');
+    const to = Date.parse(read?.query.get('to') ?? '');
+    expect(to - from).toBeLessThanOrEqual(400 * 86_400_000);
+    expect(to - from).toBeGreaterThan(300 * 86_400_000);
+    const [first, second] = items as [HTMLElement, HTMLElement];
+    expect(within(second).queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel booking' }));
+    fireEvent.click(within(first).getByRole('button', { name: 'Yes, cancel it' }));
+    await waitFor(() => expect((cancelled as FakeRequest | null)?.params.booking_id).toBe('b-1'));
+    expect((cancelled as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"');
+    expect(await within(first).findByText('Cancelled')).toBeTruthy();
+  });
+});

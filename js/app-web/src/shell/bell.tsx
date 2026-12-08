@@ -1,6 +1,25 @@
 /** The bell: the person's unread notices (decision 10), linking to the inbox. */
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
+
+/** Sent on the window when notices were marked read here, so the bell reads its count again. */
+export const NOTICES_READ = 'os-app:notices-read';
+
+export function noticesRead(): void {
+  window.dispatchEvent(new Event(NOTICES_READ));
+}
+
+/** Calls `changed` whenever notices were marked read on this page. */
+export function useNoticesRead(changed: () => void): void {
+  const latest = useRef(changed);
+  latest.current = changed;
+  useEffect(() => {
+    const listener = () => latest.current();
+    window.addEventListener(NOTICES_READ, listener);
+    return () => window.removeEventListener(NOTICES_READ, listener);
+  }, []);
+}
 
 export function Bell(props: { organization: string; unread: number | null }) {
   const { t } = useI18n();

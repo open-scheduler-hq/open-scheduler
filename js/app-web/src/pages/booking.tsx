@@ -1,0 +1,150 @@
+/**
+ * A booking's page (`/o/:org/bookings/:id`, part F plan, decision 11): the booking, its history, a link to its
+ * workspace at its date, and approve, decline and cancel by its status (the server decides; a refusal shows). A
+ * private booking answers 403: the page says the person can't see it.
+ */
+import type { ApiClient, Booking, User } from '@open-scheduler/core';
+import { useState } from 'react';
+import { useParams } from 'react-router';
+import { unwrap } from '../api/problems';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { decideBooking } from '../reads/decide';
+import { DecisionActions } from '../reads/decision-actions';
+import { Described } from '../reads/describe';
+import { type Names, readNames } from '../reads/names';
+import { readAll } from '../reads/pages';
+import { useClients, useSignedIn } from '../session/session';
+import { Loaded } from '../ui/loaded';
+import { Page } from '../ui/page';
+import { NotFound } from './not-found';
+
+export const HISTORY_PAGE = 200;
+const NEIGHBOURS = 1000;
+
+/**
+ * The people of a booking's workspace around its time, for their names: the library names people only on a list
+ * (`include=users`). Nothing when that read is refused.
+ */
+export async function peopleAround(
+  library: ApiClient,
+  item: { workspace_id: string; start: string; end: string },
+  signal: AbortSignal,
+  series?: string,
+): Promise<User[]> {
+  try {
+    const query = series
+      ? { workspace_id: item.workspace_id, series_id: series, include: 'users', limit: 1 }
+      : { workspace_id: item.workspace_id, from: item.start, to: item.end, include: 'users', limit: NEIGHBOURS };
+    const page = await unwrap(library.GET('/v1/bookings', { params: { query }, signal }));
+    return page.users ?? [];
+  } catch {
+    return [];
+  }
+}
+
+async function readBooking(library: ApiClient, id: string, signal: AbortSignal) {
+  const booking = await unwrap(
+    library.GET('/v1/bookings/{booking_id}', { params: { path: { booking_id: id } }, signal }),
+  );
+  const [history, users] = await Promise.all([
+    readAll((cursor) =>
+      unwrap(
+        library.GET('/v1/bookings/{booking_id}/history', {
+          params: { path: { booking_id: id }, query: { limit: HISTORY_PAGE, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    ),
+    peopleAround(library, booking, signal),
+  ]);
+  const names = await readNames(library, { workspaces: [booking.workspace_id], users }, signal);
+  return { booking, history, names };
+}
+
+export function BookingPage() {
+  const { t } = useI18n();
+  const { org = '', booking: id = '' } = useParams();
+  const { library } = useClients();
+  const [changed, setChanged] = useState<Booking | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const state = useApi((signal) => readBooking(library, id, signal), [library, id]);
+  if (state.problem?.status === 404) return <NotFound />;
+  if (state.problem?.status === 403) {
+    return (
+      <Page title={t('app.booking.title')}>
+        <p>{t('app.booking.private')}</p>
+      </Page>
+    );
+  }
+  const data = state.data;
+  // The decision's answer until a reread brings a version as new (the history comes with the reread).
+  const read = data?.booking;
+  const booking = changed?.id === id && (!read || changed.version > read.version) ? changed : read;
+  const title =
+    booking && data
+      ? (data.names.bookingType(booking.booking_type_id)?.name ?? t('app.booking.title'))
+      : t('app.booking.title');
+  return (
+    <Page title={title}>
+      <p className="list-note" role="status">
+        {note}
+      </p>
+      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
+        {booking && data && (
+          <>
+            <p>
+              <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
+            </p>
+            <Described item={booking} names={data.names} organization={org} />
+            <DecisionActions
+              canDecide={booking.status === 'requested'}
+              canCancel={booking.status === 'requested' || booking.status === 'confirmed'}
+              decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
+              onDecided={(_, result) => {
+                setNote(null);
+                setChanged(result as Booking);
+                state.reload();
+              }}
+              onStale={() => {
+                setChanged(null);
+                setNote(t('app.booking.changed'));
+                state.reload();
+              }}
+            />
+            <History history={data.history} names={data.names} />
+          </>
+        )}
+      </Loaded>
+    </Page>
+  );
+}
+
+function History(props: {
+  history: { id: string; status: string; comment?: string | null; user_id?: string | null; created_at: string }[];
+  names: Names;
+}) {
+  const { t, tag, zone } = useI18n();
+  const { session } = useSignedIn();
+  if (props.history.length === 0) return null;
+  const when = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
+  const who = (id: string | null | undefined) => {
+    if (!id) return t('app.history.system');
+    if (id === session.user.id) return session.user.display_name || session.user.email;
+    return props.names.user(id) ?? t('app.history.someone');
+  };
+  return (
+    <section className="history">
+      <h2>{t('app.history.title')}</h2>
+      <ol>
+        {props.history.map((entry) => (
+          <li key={entry.id}>
+            <time dateTime={entry.created_at}>{when.format(new Date(entry.created_at))}</time>{' '}
+            {t('app.history.entry', { who: who(entry.user_id), status: t(`app.status.${entry.status}`) })}
+            {entry.comment && <blockquote>{entry.comment}</blockquote>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

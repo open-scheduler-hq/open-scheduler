@@ -1,11 +1,16 @@
 /** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1). */
 import { Navigate, Route, Routes } from 'react-router';
+import { ApprovalsPage } from '../pages/approvals';
+import { BookingPage } from '../pages/booking';
 import { ForgotPassword } from '../pages/forgot-password';
+import { InboxPage } from '../pages/inbox';
 import { Invitation } from '../pages/invitation';
 import { LinkAccount } from '../pages/link';
+import { MyBookingsPage } from '../pages/my-bookings';
 import { NotFound } from '../pages/not-found';
 import { ResetPassword } from '../pages/reset-password';
 import { SecondFactor } from '../pages/second-factor';
+import { SeriesPage } from '../pages/series';
 import { Setup } from '../pages/setup';
 import { SignIn } from '../pages/sign-in';
 import { CheckEmail, SignUp } from '../pages/sign-up';
@@ -43,6 +48,11 @@ export function AppRoutes() {
           <Route path="/o/:org" element={<OrganizationLayout />}>
             <Route index element={<WorkspacesPage />} />
             <Route path="w/:workspace" element={<WorkspacePage />} />
+            <Route path="approvals" element={<ApprovalsPage />} />
+            <Route path="my" element={<MyBookingsPage />} />
+            <Route path="inbox" element={<InboxPage />} />
+            <Route path="bookings/:booking" element={<BookingPage />} />
+            <Route path="series/:series" element={<SeriesPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>

@@ -1,0 +1,104 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
+import { type FakeRequest, json, refused } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+function api(routes: Parameters<typeof apiFor>[2] = {}) {
+  return apiFor(sessionOut(), undefined, {
+    'GET /api/v1/workspaces': () => json(page([WORKSPACE], null, { actions: { 'w-1': ['book'] } })),
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    'GET /api/v1/booking-types': () => json(page([VACATION])),
+    'GET /api/v1/resources': () => json(page([ROOM])),
+    'GET /api/v1/bookings/{booking_id}': () => json(booking()),
+    'GET /api/v1/bookings/{booking_id}/history': () =>
+      json(
+        page([
+          {
+            id: 'h-1',
+            booking_id: 'b-1',
+            status: 'requested',
+            comment: null,
+            user_id: 'u-bob',
+            created_at: '2026-12-01T09:00:00Z',
+          },
+          {
+            id: 'h-2',
+            booking_id: 'b-1',
+            status: 'confirmed',
+            comment: 'Enjoy',
+            user_id: 'u-alice',
+            created_at: '2026-12-02T09:00:00Z',
+          },
+        ]),
+      ),
+    'GET /api/v1/series/{series_id}': () => json(series({ allowed: ['approve', 'cancel'] })),
+    ...routes,
+  });
+}
+
+describe("a booking's page", () => {
+  it('shows the booking, its history and a link to its workspace at its date', async () => {
+    renderApp('/o/a/bookings/b-1', api());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vacation' })).toBeTruthy();
+    expect(await screen.findByText('Enjoy')).toBeTruthy();
+    expect(screen.getByText('Requested', { selector: '.booking-status' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Team' }).getAttribute('href')).toBe(
+      '/o/a/w/w-1?view=timeline&date=2026-12-21',
+    );
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+  });
+
+  it('approves it with its version', async () => {
+    let seen: FakeRequest | null = null;
+    renderApp(
+      '/o/a/bookings/b-1',
+      api({
+        'POST /api/v1/bookings/{booking_id}/approve': (request) => {
+          seen = request;
+          return json(booking({ status: 'confirmed', version: 4 }));
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"'));
+    expect(await screen.findByText('Confirmed', { selector: '.booking-status' })).toBeTruthy();
+  });
+
+  it("says when the person can't see it", async () => {
+    renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/bookings/{booking_id}': () => refused(403, 'forbidden') }));
+    expect(await screen.findByText("You can't see this booking.")).toBeTruthy();
+  });
+
+  it("says when it doesn't exist", async () => {
+    renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/bookings/{booking_id}': () => refused(404, 'not_found') }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+  });
+});
+
+describe("a series' page", () => {
+  it('shows its rule in words and cancels it', async () => {
+    let seen: FakeRequest | null = null;
+    renderApp(
+      '/o/a/series/s-1',
+      api({
+        'POST /api/v1/series/{series_id}/cancel': (request) => {
+          seen = request;
+          return json(series({ version: 3 }));
+        },
+      }),
+    );
+    expect(await screen.findByText('Every week on Monday, 4 times')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel series' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+    await waitFor(() => expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"2"'));
+  });
+
+  it('shows a rule it has no words for as the rule', async () => {
+    renderApp(
+      '/o/a/series/s-1',
+      api({ 'GET /api/v1/series/{series_id}': () => json(series({ rule: 'FREQ=YEARLY;COUNT=3' })) }),
+    );
+    expect(await screen.findByText('FREQ=YEARLY;COUNT=3')).toBeTruthy();
+  });
+});
