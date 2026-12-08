@@ -1301,7 +1301,10 @@ bookings only under `booking_ids`, never by their title, owner or reason.
 **Messages.** `messages()` returns texts for the plugin's own codes, by locale: keys in its namespace, each with an
 English text, in ICU message syntax filled in from the params. A check may also return a core code, such as
 `field.invalid_type` or `booking.too_long`, which has the core's text. `GET /v1/plugins?locale=de-AT` gives each
-plugin's texts for a locale, falling back key by key to `de`, then to English. Continuing the example:
+plugin's texts for a locale, falling back key by key to `de`, then to English. The app's role screens name a plugin's
+permission by its text `<plugin>.permission.<rest>` (`tickets.permission.close` for `tickets.close`), with
+`<plugin>.permission.<rest>.hint` as its sentence; without one, the permission's own name shows. Continuing the
+example:
 
 ```python
 import re

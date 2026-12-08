@@ -1,0 +1,151 @@
+/**
+ * The organization's admin screens in the browser (M7 spec §1.4 done-when 14; part G plan, Task 10): Alice invites
+ * Hank from the Members page, adds the preset roles, puts Hank in a new group and gives the group a role in a
+ * workspace, all through the screens; Hank then books in it. Ivy, who holds only `tenant.admin`, can't put herself in
+ * a group whose role gives more.
+ */
+
+import { openFromMenu, openSection } from './admin';
+import { every, invite, linkIn, mails, PEOPLE, personFor, readSeed, seedWorkspace, signedIn } from './api';
+import { bookToday } from './booking';
+import { expect, test, watch } from './fixtures';
+import { signIn } from './session';
+import { textsOf } from './texts';
+
+const t = textsOf('en');
+
+test('Alice invites Hank, gives his group a role, and Hank books', async ({ page, browser }) => {
+  test.slow();
+  const retry = test.info().retry;
+  const hank = personFor('hank', retry);
+  const organization = readSeed().organization;
+  const alice = await signedIn(PEOPLE.alice);
+  const team = await seedWorkspace(alice, organization, `admin ${retry + 1}`, null, { approval: 'none' });
+  const before = (await mails(page.request, hank.email)).length;
+
+  await signIn(page, PEOPLE.alice, t);
+  await openFromMenu(page, PEOPLE.alice, 'app.shell.administration', t);
+  await expect(page).toHaveURL(new RegExp(`/o/${organization}/admin/organization$`));
+
+  // Members: the invitation is emailed; Hank signs up through its link, in a browser of his own.
+  await openSection(page, 'app.admin.title', 'app.admin.members', t);
+  await page.getByRole('button', { name: t('app.invitations.new'), exact: true }).click();
+  await page.getByLabel(t('app.invitations.email'), { exact: true }).fill(hank.email);
+  await page.getByRole('button', { name: t('app.invitations.invite'), exact: true }).click();
+  await expect(page.getByText(t('app.invitations.emailed', { email: hank.email }))).toBeVisible();
+  await expect.poll(async () => (await mails(page.request, hank.email)).length, { timeout: 20_000 }).toBe(before + 1);
+  const link = linkIn((await mails(page.request, hank.email)).at(-1)?.text ?? '', '/invitation');
+  const hankContext = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC' });
+  const hankPage = await hankContext.newPage();
+  await watch(hankPage);
+  await hankPage.goto(link);
+  await hankPage.getByLabel(t('app.signUp.name')).fill(hank.name);
+  await hankPage.getByLabel(t('app.signIn.password'), { exact: true }).fill(hank.password);
+  await hankPage.getByRole('button', { name: t('app.invitation.join'), exact: true }).click();
+  await expect(hankPage).toHaveURL(new RegExp(`/o/${organization}$`));
+
+  // His row in the workspace, through the API (the workspace screens are part H's).
+  const hankId = (await signedIn(hank)).userId;
+  const types = await every<{ id: string; name: string }>(alice, '/resource-types?limit=100', organization);
+  const person = types.find((type) => type.name === 'Person');
+  if (!person) throw new Error('no Person type');
+  const resource = await alice.library<{ id: string }>(
+    'POST',
+    '/resources',
+    { resource_type_id: person.id, name: hank.name, user_id: hankId },
+    organization,
+  );
+  await alice.library(
+    'POST',
+    `/workspaces/${team.workspace.id}/nodes`,
+    { resource_id: resource.id, position: 1 },
+    organization,
+  );
+
+  // Roles: the presets are there.
+  await openSection(page, 'app.admin.title', 'app.admin.roles', t);
+  await page.getByRole('button', { name: t('app.roles.presets'), exact: true }).click();
+  await expect(
+    page.getByRole('table', { name: t('app.admin.roles') }).getByRole('link', { name: 'Member', exact: true }),
+  ).toBeVisible();
+
+  // Groups: a new one, Hank in it through the picker, and the member preset in the workspace.
+  const crew = `Crew ${retry + 1}`;
+  await openSection(page, 'app.admin.title', 'app.admin.groups', t);
+  await page.getByRole('button', { name: t('app.groups.new'), exact: true }).click();
+  await page.getByLabel(t('app.groups.name'), { exact: true }).fill(crew);
+  await page.getByRole('button', { name: t('app.groups.create'), exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(crew);
+  await page.getByRole('combobox', { name: t('app.groups.addMember') }).fill(hank.name);
+  await page.getByRole('option', { name: hank.name, exact: true }).click();
+  await expect(page.getByRole('list', { name: t('app.groups.membersOf') })).toContainText(hank.name);
+  await page.getByRole('button', { name: t('app.groups.giveRole'), exact: true }).click();
+  const give = page.getByRole('form', { name: t('app.groups.giveRole') });
+  await give.getByLabel(t('app.assignments.role'), { exact: true }).selectOption({ label: 'Member' });
+  await give.getByLabel(t('app.assignments.where'), { exact: true }).selectOption({ label: team.workspace.name });
+  await give.getByRole('button', { name: t('app.assignments.submit'), exact: true }).click();
+  const roles = page.getByRole('table', { name: t('app.groups.rolesOf') });
+  await expect(roles.getByRole('row').filter({ hasText: team.workspace.name })).toContainText('Member');
+
+  // Hank books today in the workspace.
+  await hankPage.goto(`${new URL(page.url()).origin}/o/${organization}/w/${team.workspace.id}?view=list`);
+  await expect(hankPage.getByRole('heading', { level: 1 })).toHaveText(team.workspace.name);
+  const { booking } = await bookToday(hankPage, hank.name);
+  expect(booking.workspace_id).toBe(team.workspace.id);
+  await hankContext.close();
+});
+
+test("Ivy, who holds only tenant.admin, can't put herself in a group that gives more", async ({ page }) => {
+  test.slow();
+  const retry = test.info().retry;
+  const ivy = personFor('ivy', retry);
+  const organization = readSeed().organization;
+  const alice = await signedIn(PEOPLE.alice);
+  const ivyId = await invite(alice, organization, ivy);
+  const peopleAdmin = await alice.library<{ id: string }>(
+    'POST',
+    '/roles',
+    { name: `People admin ${retry + 1}`, permissions: ['tenant.admin'] },
+    organization,
+  );
+  await alice.library(
+    'POST',
+    '/role-assignments',
+    { role_id: peopleAdmin.id, principal: { kind: 'user', id: ivyId }, workspace_id: null },
+    organization,
+  );
+  const presets = await alice.library<{ id: string; preset: string | null }[]>(
+    'POST',
+    '/roles/presets',
+    undefined,
+    organization,
+  );
+  const approver = presets.find((role) => role.preset === 'approver');
+  if (!approver) throw new Error('no approver preset');
+  const group = await alice.app<{ id: string; name: string }>(
+    'POST',
+    '/organization/groups',
+    { name: `Approvers ${retry + 1}` },
+    organization,
+  );
+  await alice.library(
+    'POST',
+    '/role-assignments',
+    { role_id: approver.id, principal: { kind: 'group', id: group.id }, workspace_id: null },
+    organization,
+  );
+
+  await signIn(page, ivy, t);
+  await page.goto(`/o/${organization}/admin/groups/${group.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(group.name);
+  await page.getByRole('combobox', { name: t('app.groups.addMember') }).fill(ivy.name);
+  await page.getByRole('option', { name: ivy.name, exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText(t('app.admin.giveOnlyYours'));
+  const groups = await alice.app<{ items: { id: string; member_ids: string[] }[] }>(
+    'GET',
+    '/organization/groups',
+    undefined,
+    organization,
+  );
+  expect(groups.items.find((item) => item.id === group.id)?.member_ids).toEqual([]);
+});

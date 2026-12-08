@@ -171,3 +171,36 @@ def test_the_page_explains_the_web_app() -> None:
         section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
         assert [phrase for phrase in phrases if phrase not in section] == [], heading
         assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading
+
+
+PART_G = {
+    "## Administering an organization": (
+        "/o/<organization>/admin",
+        "Administration",
+        "Add missing preset roles",
+        "<plugin>.permission.<rest>",
+        "You can only give or take away what you hold yourself",
+        "member.last_admin",
+        "Disabled members leave the group",
+        "a provider syncs",
+    ),
+    "## The instance admin": (
+        "/admin/settings",
+        "/admin/users",
+        "Instance administration",
+        "reauth.required",
+        "Replaced by the environment",
+        "shown once",
+        "instance.last_admin",
+    ),
+}
+
+
+def test_the_page_explains_the_admin_screens() -> None:
+    """Part G plan, Task 10: the two admin sections say where their screens are, who sees them and what they do."""
+    page = PAGE.read_text(encoding="utf-8")
+    for heading, phrases in PART_G.items():
+        assert f"\n{heading}\n" in page, heading
+        section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+        assert [phrase for phrase in phrases if phrase not in section] == [], heading
+        assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading

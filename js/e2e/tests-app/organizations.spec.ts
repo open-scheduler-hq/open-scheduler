@@ -3,46 +3,13 @@
  * own; a member removed while her page is open lands on the welcome page at her next step; and a sign-in's `next`
  * that points at another site lands on the app's start page instead.
  */
-import type { Page } from '@playwright/test';
 import { invite, PEOPLE, readSeed, seedWorkspace, signedIn } from './api';
+import { bookToday, ORGANIZATION_HEADER } from './booking';
 import { expect, problems, test, watch } from './fixtures';
 import { navigation, signIn } from './session';
 import { textsOf } from './texts';
 
 const t = textsOf('en');
-const ORGANIZATION_HEADER = 'x-open-scheduler-organization';
-
-interface Booking {
-  id: string;
-  status: string;
-  workspace_id: string;
-}
-
-/** Books today for Alice through "New booking" on `page`'s workspace page; answers the booking and the request's organization. */
-async function bookToday(page: Page): Promise<{ booking: Booking; organization: string | undefined }> {
-  await page.getByRole('button', { name: t('app.workspace.newBooking'), exact: true }).click();
-  const form = page.getByRole('dialog').locator('os-booking-form');
-  await expect(form.locator('h2')).toHaveText(t('ui.form.new_title'));
-  await form
-    .locator('.osf-option')
-    .filter({ hasText: /^\s*Alice\s*$/ })
-    .locator('input')
-    .check();
-  const written = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === '/api/v1/bookings' &&
-      !new URL(response.url()).searchParams.has('dry_run'),
-  );
-  await form.locator('[name="save"]').click();
-  const response = await written;
-  expect(response.status(), await response.text()).toBe(201);
-  return {
-    booking: (await response.json()) as Booking,
-    organization: (await response.request().allHeaders())[ORGANIZATION_HEADER],
-  };
-}
-
 test('two tabs on two organizations each book in their own', async ({ page }) => {
   const seed = readSeed();
   const acme = seed.organization;
@@ -60,8 +27,8 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
   await expect(second.getByRole('heading', { level: 1 })).toHaveText(inBeta.workspace.name);
 
   // The first tab acts after the second one opened another organization: each still names its own.
-  const first = await bookToday(page);
-  const other = await bookToday(second);
+  const first = await bookToday(page, 'Alice');
+  const other = await bookToday(second, 'Alice');
   expect(first.organization).toBe(acme);
   expect(first.booking.workspace_id).toBe(inAcme.workspace.id);
   expect(other.organization).toBe(beta);

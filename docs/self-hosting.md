@@ -246,6 +246,34 @@ group that makes them one) answers 409 `member.last_admin`. If an organization s
 accounts disabled, say), an instance admin gives it one: `POST /api/app/v1/instance/organizations/{id}/owner` with a
 `user_id` or an `email` (an owner invitation). Without an instance admin, `open-scheduler admin create` makes one first.
 
+### The screens
+
+The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds
+`tenant.admin` in the organization (the library's `GET /api/v1/me` says so). Anyone else who opens the address reads
+that only its admins can. Its sections:
+
+- **Organization**: the settings above. Default groups offer only groups set here: a group a provider syncs is
+  shown, but can't be chosen.
+- **Members**: searched and paged, with their groups, second factor and last sign-in (when and how). "Groups" changes
+  someone's groups (a group a provider syncs stays as the provider set it); "Remove" asks first. Below them are the
+  invitations, pending and ended: "Invite someone" sends one with groups and roles (in the whole organization or one
+  workspace); without email the link shows at once, to pass on yourself. It's shown once: "New link" makes another,
+  and the old one stops.
+- **Groups**: each group's members and where they come from ("Set here" or a provider's name). A group's page adds
+  and removes members, gives it roles, renames and deletes it. A group a provider syncs shows its members, but only
+  its roles change here. Disabled members leave the group when you save, since only active members can be put in one:
+  the page says so before.
+- **Roles**: "Add missing preset roles" creates the six presets the organization doesn't have yet and brings the
+  others up to date. A role's page sets its permissions: core's, then each plugin's, named by the plugin's text
+  `<plugin>.permission.<rest>` (else by the permission's own name). It lists where the role is given, and deletes a
+  role that isn't given anywhere any more.
+- **Assignments**: every role given, to whom and where, filtered by where on the page; "Add an assignment" gives a
+  role to a member, a group or everyone.
+
+A refusal shows where it happened, in its row or its form. Giving or taking away more than you hold yourself is
+refused with "You can only give or take away what you hold yourself." and taking away the last admin with
+`member.last_admin`; nothing changes then.
+
 ## The instance admin
 
 Instance admins (`instance_admin` on `GET /api/app/v1/session`) run the installation. They see every organization's
@@ -270,6 +298,25 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
 - `DELETE /api/app/v1/instance/users/{id}`: deletes the account, its memberships, sessions, tokens and roles; its
   bookings keep its id. Refused while it's an organization's last admin (409 `member.last_admin`, naming the
   organization).
+
+### The screens
+
+The web app has the same, at `/admin/settings`, `/admin/email`, `/admin/sign-in`, `/admin/organizations` and
+`/admin/users`: the user menu's "Instance administration" link, shown to instance admins only (anyone else gets the
+not-found page). Each write that the server answers with 403 `reauth.required` asks for your password (and second
+factor), then is sent again; cancelling leaves the form as it was.
+
+- **Settings**: the instance's name, sign-up and who creates organizations.
+- **Email**: the environment's SMTP settings shown read-only, else the form (the password is never shown: leave it
+  empty to keep it) and "Remove"; "Send a test email" sends one to you.
+- **Sign-in**: each provider with its redirect URI to copy into the provider's settings. The environment's providers
+  are read-only, and a saved one the environment replaces says "Replaced by the environment". The form's slug and
+  issuer can't change once saved, and the client secret is write-only.
+- **Organizations**: searched and paged; "New organization" makes one with its owner (a user, or an email whose
+  invitation link is shown once); each can be renamed, get auto-join domains, one per line, and get another owner.
+- **Users**: searched and paged; disable or enable, make or remove instance admin, mark the email verified, a reset
+  link (shown once), remove the second factor, delete. Your own row can't be disabled, demoted or deleted, and the
+  last instance admin is kept (`instance.last_admin`).
 
 ## Email (SMTP)
 

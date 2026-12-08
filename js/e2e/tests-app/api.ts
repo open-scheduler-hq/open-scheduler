@@ -49,7 +49,17 @@ export const PEOPLE = {
   erin: person('Erin'),
   frank: person('Frank'),
   grace: person('Grace'),
+  hank: person('Hank'),
+  ivy: person('Ivy'),
+  judy: person('Judy'),
+  ken: person('Ken'),
 } as const;
+
+/** `name`'s person on the test's `retry`: a new account on each retry (`Hank`, then `Hank2`, …). */
+export function personFor(name: keyof typeof PEOPLE, retry: number): Person {
+  const found = PEOPLE[name];
+  return retry === 0 ? found : person(`${found.name}${retry + 1}`);
+}
 
 /** The API as one signed-in person: `app` is `/api/app/v1`, `library` is `/api/v1`; `organization` names one. */
 export interface Api {
@@ -174,14 +184,15 @@ export interface Seeded {
 
 /**
  * A workspace `Team <project>` in one of Alice's organizations: the people Alice and Bob (one resource each per
- * organization, so made once), their rows, a booking type "Vacation" that needs approval, and Bob as its approver.
- * Without `bobId` (an organization Bob isn't in), only Alice's row, and no approver but Alice.
+ * organization, so made once), their rows, a booking type "Vacation" that needs approval (`options.approval`), and Bob
+ * as its approver. Without `bobId` (an organization Bob isn't in), only Alice's row, and no approver but Alice.
  */
 export async function seedWorkspace(
   alice: Api,
   organization: string,
   project: string,
   bobId: string | null,
+  options: { approval?: 'required' | 'none' } = {},
 ): Promise<Seeded> {
   const types = await every<{ id: string; name: string }>(alice, '/resource-types?limit=100', organization);
   const person =
@@ -213,7 +224,13 @@ export async function seedWorkspace(
   const vacation = await alice.library<{ id: string }>(
     'POST',
     '/booking-types',
-    { workspace_id: workspace.id, name: 'Vacation', approval: 'required', granularity: 'day', color: '#2563eb' },
+    {
+      workspace_id: workspace.id,
+      name: 'Vacation',
+      approval: options.approval ?? 'required',
+      granularity: 'day',
+      color: '#2563eb',
+    },
     organization,
   );
   if (bobId) {
