@@ -181,3 +181,63 @@ export function pluginOut(name: string, overrides: Partial<Schemas['PluginOut']>
     ...overrides,
   };
 }
+
+const STAMPS = { created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
+
+/** A resource type as the library gives it (part H1). */
+export function resourceTypeOut(
+  overrides: Partial<Schemas['ResourceTypeOut']> & { id: string; name: string },
+): Schemas['ResourceTypeOut'] {
+  return {
+    capacity_unit: 'units',
+    default_capacity: 1,
+    field_defs: [],
+    calendar_id: null,
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+    ...overrides,
+  };
+}
+
+/** A calendar as the library gives it (part H1): one base week, Monday to Friday 9 to 17, unless `overrides` say. */
+export function calendarOut(
+  overrides: Partial<Schemas['CalendarOut']> & { id: string; name: string },
+): Schemas['CalendarOut'] {
+  const hours = [{ start: '09:00', end: '17:00' }];
+  return {
+    parent_id: null,
+    time_zone: 'Europe/Berlin',
+    weeks: [{ from: null, days: { mon: hours, tue: hours, wed: hours, thu: hours, fri: hours, sat: [], sun: [] } }],
+    holidays: [],
+    exceptions: [],
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+    ...overrides,
+  } as Schemas['CalendarOut'];
+}
+
+/** A resource as the library gives it (part H1). */
+export function resourceOut(
+  overrides: Partial<Schemas['ResourceOut']> & { id: string; name: string; resource_type_id: string },
+): Schemas['ResourceOut'] {
+  return {
+    capacity: 1,
+    fields: {},
+    calendar_id: null,
+    user_id: null,
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+    ...overrides,
+  };
+}
+
+/** One page of `items`, as the library's lists answer. */
+export function page<T>(items: readonly T[]) {
+  return json({ items, next_cursor: null });
+}

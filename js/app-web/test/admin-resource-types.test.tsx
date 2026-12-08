@@ -1,0 +1,251 @@
+/** The resource types (part H1 plan, Task 3): the list, a new one, editing one, deleting, and the refusals. */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { adminApi, calendarOut, page, resourceTypeOut, sent } from './admin';
+import { type Handler, json, problem, refused } from './fake-api';
+import { renderApp } from './render';
+
+const ROOM_FIELD = { key: 'room', label: 'Room', type: 'text', required: false, private: false };
+const TYPES = [
+  resourceTypeOut({
+    id: 'rt-person',
+    name: 'Person',
+    capacity_unit: 'hours',
+    default_capacity: 8,
+    calendar_id: 'c-office',
+  }),
+  resourceTypeOut({ id: 'rt-device', name: 'Device', field_defs: [ROOM_FIELD], calendar_id: 'c-gone' }),
+  resourceTypeOut({ id: 'rt-room', name: 'Room', capacity_unit: 'seats', default_capacity: 10 }),
+];
+const CALENDARS = [calendarOut({ id: 'c-office', name: 'Office hours' }), calendarOut({ id: 'c-lab', name: 'Lab' })];
+
+function api(routes: Record<string, Handler> = {}) {
+  return adminApi({
+    'GET /api/v1/resource-types': () => page(TYPES),
+    'GET /api/v1/calendars': () => page(CALENDARS),
+    'GET /api/v1/resource-types/{resource_type_id}': (request) => {
+      const found = TYPES.find((type) => type.id === request.params.resource_type_id);
+      return found ? json(found) : refused(404, 'not_found');
+    },
+    ...routes,
+  });
+}
+
+async function table() {
+  return screen.findByRole('table', { name: 'Resource types' });
+}
+
+function rowOf(name: string): HTMLElement {
+  const link = screen.getByRole('link', { name });
+  const row = link.closest('tr');
+  if (!row) throw new Error(`no row for ${name}`);
+  return row;
+}
+
+function cells(row: HTMLElement): string[] {
+  return [...row.querySelectorAll('td')].slice(0, 5).map((cell) => cell.textContent ?? '');
+}
+
+async function deleteRow(name: string) {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: 'Delete' }));
+  fireEvent.click(await within(rowOf(name)).findByRole('button', { name: 'Delete this resource type' }));
+}
+
+describe('the resource types', () => {
+  it('lists each with its unit, default capacity, calendar and fields', async () => {
+    renderApp('/o/a/admin/resource-types', api());
+    await table();
+    expect(cells(rowOf('Person'))).toEqual(['Person', 'hours', '8', 'Office hours', '0 fields']);
+    expect(cells(rowOf('Device'))).toEqual(['Device', 'units', '1', 'A calendar that’s gone', '1 field']);
+    expect(cells(rowOf('Room'))).toEqual(['Room', 'seats', '10', 'None', '0 fields']);
+    expect(screen.getByRole('link', { name: 'Device' }).getAttribute('href')).toBe(
+      '/o/a/admin/resource-types/rt-device',
+    );
+    expect(screen.getByRole('link', { name: 'New resource type' }).getAttribute('href')).toBe(
+      '/o/a/admin/resource-types/new',
+    );
+  });
+
+  it('creates one and opens it', async () => {
+    const fake = api({
+      'POST /api/v1/resource-types': (request) =>
+        json(resourceTypeOut({ id: 'rt-new', ...(request.body as { name: string }) }), 201),
+      'GET /api/v1/resource-types/{resource_type_id}': () =>
+        json(resourceTypeOut({ id: 'rt-new', name: 'Microscope' })),
+    });
+    const app = renderApp('/o/a/admin/resource-types/new', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' Microscope ' } });
+    fireEvent.change(screen.getByLabelText('Capacity unit'), { target: { value: 'slots' } });
+    fireEvent.change(screen.getByLabelText('Default capacity'), { target: { value: '2.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/resource-types/rt-new'));
+    expect(sent(fake.requests, 'POST', '/api/v1/resource-types')[0]?.body).toEqual({
+      name: 'Microscope',
+      capacity_unit: 'slots',
+      default_capacity: 2.5,
+      calendar_id: null,
+      description: null,
+      field_defs: [],
+    });
+  });
+
+  it('sends only what changed, takes the answer as its start, and says it’s saved', async () => {
+    let stored = TYPES[0];
+    const fake = api({
+      'GET /api/v1/resource-types/{resource_type_id}': () => json(stored),
+      'PATCH /api/v1/resource-types/{resource_type_id}': (request) => {
+        stored = { ...stored, ...(request.body as object) } as typeof stored;
+        return json(stored);
+      },
+    });
+    renderApp('/o/a/admin/resource-types/rt-person', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'People' } });
+    fireEvent.change(screen.getByLabelText('Calendar'), { target: { value: 'c-lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const saved = await screen.findByText('Saved.');
+    await waitFor(() => expect(document.activeElement).toBe(saved));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Person' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-person')).toHaveLength(2));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-person').map((request) => request.body)).toEqual([
+      { name: 'People', calendar_id: 'c-lab' },
+      { name: 'Person' },
+    ]);
+  });
+
+  it('sends the field definitions only when they differ', async () => {
+    const fake = api({
+      'PATCH /api/v1/resource-types/{resource_type_id}': (request) =>
+        json({ ...TYPES[1], ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/resource-types/rt-device', fake);
+    const description = await screen.findByLabelText('Description', { selector: 'textarea[name="description"]' });
+    fireEvent.change(description, { target: { value: 'Things' } });
+    const required = within(screen.getByRole('group', { name: 'Field 1' })).getByLabelText('Required');
+    fireEvent.click(required);
+    fireEvent.click(required);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Field 1' })).getByLabelText('Required'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-device')).toHaveLength(2));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-device').map((request) => request.body)).toEqual([
+      { description: 'Things' },
+      { field_defs: [{ ...ROOM_FIELD, required: true }] },
+    ]);
+  });
+
+  it('says when nothing changed', async () => {
+    const fake = api();
+    renderApp('/o/a/admin/resource-types/rt-person', fake);
+    await screen.findByLabelText('Name');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Nothing changed.')).toBeTruthy();
+    expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-person')).toHaveLength(0);
+  });
+
+  it('shows an unknown field type and a duplicate key at their controls', async () => {
+    const fake = api({
+      'PATCH /api/v1/resource-types/{resource_type_id}': () =>
+        json(
+          problem(422, 'validation_failed', {
+            errors: [
+              { code: 'field.unknown_type', path: ['body', 'field_defs', 0, 'type'], params: { type: 'demo.x' } },
+            ],
+          }),
+          422,
+        ),
+    });
+    renderApp('/o/a/admin/resource-types/rt-device', fake);
+    const label = within(await screen.findByRole('group', { name: 'Field 1' })).getByLabelText('Label');
+    fireEvent.change(label, { target: { value: 'Rooms' } });
+    fireEvent.input(label, { target: { value: 'Rooms' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('“demo.x” isn’t a field type this server has.')).toBeTruthy();
+    expect(
+      within(screen.getByRole('group', { name: 'Field 1' }))
+        .getByLabelText('Type')
+        .getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(
+      (
+        screen
+          .getByRole('group', { name: 'Field 1' })
+          .querySelector('input[name="field_defs.0.label"]') as HTMLInputElement
+      ).value,
+    ).toBe('Rooms');
+  });
+
+  it('says a duplicate key in its own words', async () => {
+    const fake = api({
+      'PATCH /api/v1/resource-types/{resource_type_id}': () =>
+        json(
+          problem(422, 'validation_failed', {
+            errors: [
+              {
+                code: 'value.invalid',
+                path: ['body', 'field_defs', 1, 'key'],
+                params: { reason: 'duplicate_key' },
+              },
+            ],
+          }),
+          422,
+        ),
+    });
+    renderApp('/o/a/admin/resource-types/rt-device', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    fireEvent.input(within(screen.getByRole('group', { name: 'Field 2' })).getByLabelText('Label'), {
+      target: { value: 'Room' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const key = within(screen.getByRole('group', { name: 'Field 2' })).getByLabelText('Key');
+    await waitFor(() => expect(key.getAttribute('aria-invalid')).toBe('true'));
+    expect(
+      within(screen.getByRole('group', { name: 'Field 2' })).getByText('Two fields have the same key.'),
+    ).toBeTruthy();
+  });
+
+  it('keeps a type that’s in use, saying why in its row', async () => {
+    const fake = api({
+      'DELETE /api/v1/resource-types/{resource_type_id}': () => refused(409, 'resource_type.in_use'),
+    });
+    renderApp('/o/a/admin/resource-types', fake);
+    await table();
+    await deleteRow('Person');
+    expect(
+      await within(rowOf('Person')).findByText('Resources still use this resource type, so it can’t be deleted.'),
+    ).toBeTruthy();
+  });
+
+  it('moves the focus to the next row once one is deleted, and to the status line after the last', async () => {
+    const fake = api({ 'DELETE /api/v1/resource-types/{resource_type_id}': () => new Response(null, { status: 204 }) });
+    renderApp('/o/a/admin/resource-types', fake);
+    await table();
+    await deleteRow('Device');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Device' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Room' })));
+    await deleteRow('Room');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Person' })));
+    await deleteRow('Person');
+    const status = await screen.findByText('Deleted.');
+    await waitFor(() => expect(document.activeElement).toBe(status));
+    expect(screen.getByText('No resource types yet.')).toBeTruthy();
+  });
+
+  it('says a type that’s gone is gone', async () => {
+    renderApp('/o/a/admin/resource-types/rt-nope', api());
+    expect(await screen.findByText('This resource type is gone.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All resource types' }).getAttribute('href')).toBe(
+      '/o/a/admin/resource-types',
+    );
+  });
+
+  it('shows a refusal in core’s words, without the line about giving roles', async () => {
+    const fake = api({ 'PATCH /api/v1/resource-types/{resource_type_id}': () => refused(403, 'forbidden') });
+    renderApp('/o/a/admin/resource-types/rt-person', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'People' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('You don’t have permission to do that.')).toBeTruthy();
+    expect(screen.queryByText(/You can only give/)).toBeNull();
+  });
+});

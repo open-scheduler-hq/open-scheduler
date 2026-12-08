@@ -333,3 +333,37 @@ export function FieldDefsEditor(props: {
     </FieldGroup>
   );
 }
+
+/** A definition with its defaults spelled out and its keys in order, for comparing. */
+function normalDef(def: FieldDef): string {
+  const sorted = (value: unknown): unknown =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value as Record<string, unknown>)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, item]) => [key, sorted(item)]),
+        )
+      : Array.isArray(value)
+        ? value.map(sorted)
+        : value;
+  return JSON.stringify(
+    sorted({
+      key: def.key,
+      label: def.label,
+      type: def.type,
+      required: def.required ?? false,
+      private: def.private ?? false,
+      description: def.description || null,
+      options: def.options ?? null,
+      settings: def.settings ?? null,
+    }),
+  );
+}
+
+/** Whether two lists of definitions say the same, in the same order (a PATCH sends `field_defs` only when not). */
+export function sameFieldDefs(a: readonly FieldDef[], b: readonly FieldDef[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((def, index) => def === b[index] || normalDef(def) === normalDef(b[index] as FieldDef))
+  );
+}
