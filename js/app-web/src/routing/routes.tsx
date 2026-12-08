@@ -2,6 +2,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
+import { BlockedPeriodPage, BlockedPeriodsPage, NewBlockedPeriodPage } from '../admin/blocked-periods';
 import { BookingTypePage, BookingTypesPage, NewBookingTypePage } from '../admin/booking-types';
 import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars';
 import { DataPage } from '../admin/data';
@@ -147,9 +148,11 @@ export function AppRoutes() {
                 <Route path="quotas" element={<QuotasPage />} />
                 <Route path="quotas/new" element={<NewQuotaPage />} />
                 <Route path="quotas/:quota" element={<PerItem param="quota" page={<QuotaPage />} />} />
+                <Route path="blocked-periods" element={<BlockedPeriodsPage />} />
+                <Route path="blocked-periods/new" element={<NewBlockedPeriodPage />} />
                 <Route
-                  path="blocked-periods"
-                  element={<WorkspaceSection label="app.workspaceAdmin.blockedPeriods" />}
+                  path="blocked-periods/:period"
+                  element={<PerItem param="period" page={<BlockedPeriodPage />} />}
                 />
                 <Route path="assignments" element={<WorkspaceSection label="app.workspaceAdmin.assignments" />} />
                 <Route path="data" element={<WorkspaceSection label="app.workspaceAdmin.data" />} />

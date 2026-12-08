@@ -190,6 +190,7 @@ export function CheckboxField(props: {
   hint?: string;
   defaultChecked?: boolean;
   disabled?: boolean;
+  onChange?(checked: boolean): void;
 }) {
   const { errors } = useFormState();
   const id = useId();
@@ -203,6 +204,7 @@ export function CheckboxField(props: {
           name={props.name}
           defaultChecked={props.defaultChecked}
           disabled={props.disabled}
+          onChange={props.onChange ? (event) => props.onChange?.(event.currentTarget.checked) : undefined}
           aria-invalid={error ? true : undefined}
           aria-describedby={described || undefined}
         />{' '}

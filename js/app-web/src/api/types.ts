@@ -54,3 +54,6 @@ export type QuotaOut = Library['QuotaOut'];
 export type QuotaIn = Library['QuotaIn'];
 export type QuotaPatch = Library['QuotaPatch'];
 export type BalanceOut = Library['BalanceOut'];
+export type BlockedPeriodOut = Library['BlockedPeriodOut'];
+export type BlockedPeriodIn = Library['BlockedPeriodIn'];
+export type BlockedPeriodPatch = Library['BlockedPeriodPatch'];

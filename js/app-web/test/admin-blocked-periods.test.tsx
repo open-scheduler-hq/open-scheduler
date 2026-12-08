@@ -1,0 +1,329 @@
+/**
+ * A workspace's blocked periods (part H2 plan, Task 7, decision 9, Review Focus 2 and 5): the list sorted with the
+ * past folded away, times in the workspace's zone (New York, with the browser in Berlin), types and tree entries by
+ * name; a new period of whole days or of wall times; chosen types and entries; gone ones noted, kept through a rename
+ * and dropped by a change; a stored period of whole days opening as such; seconds kept through a rename; only changes
+ * sent; the server's "end not after start" at the end.
+ */
+import type { Schemas } from '@open-scheduler/core';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatWhen } from '../src/ui/when';
+import { adminApi, bookingTypeOut, resourceOut, STAMPS, sent, workspaceOut } from './admin';
+import { type Handler, json, problem, refused } from './fake-api';
+import { renderApp } from './render';
+
+const NY = 'America/New_York';
+const LAB = { ...workspaceOut('w-lab', 'Lab'), time_zone: NY };
+const BASE = '/o/a/admin/workspaces/w-lab/blocked-periods';
+const ZONE = process.env.TZ;
+const NOTE = 'It names 1 entry that no longer exists; saving a change to this list drops it.';
+
+function period(
+  overrides: Partial<Schemas['BlockedPeriodOut']> & { id: string; name: string; start: string; end: string },
+): Schemas['BlockedPeriodOut'] {
+  return {
+    workspace_id: 'w-lab',
+    booking_type_ids: [],
+    node_ids: [],
+    on_violation: 'reject',
+    description: null,
+    metadata: {},
+    external_id: null,
+    ...STAMPS,
+    ...overrides,
+  };
+}
+
+const SUMMER = period({
+  id: 'p-summer',
+  name: 'Summer shutdown',
+  start: '2026-07-01T04:00:00Z',
+  end: '2026-07-04T04:00:00Z',
+});
+const NOW = period({
+  id: 'p-now',
+  name: 'Maintenance',
+  start: '2026-06-15T13:30:00Z',
+  end: '2026-06-15T19:00:00Z',
+  booking_type_ids: ['bt-lab'],
+  node_ids: ['n-scope'],
+  on_violation: 'warn',
+});
+const SPRING = period({
+  id: 'p-spring',
+  name: 'Spring audit',
+  start: '2026-03-02T05:00:00Z',
+  end: '2026-03-03T05:00:00Z',
+});
+const WINTER = period({
+  id: 'p-winter',
+  name: 'Winter audit',
+  start: '2026-01-05T05:00:00Z',
+  end: '2026-01-06T05:00:00Z',
+});
+const GONE = period({
+  id: 'p-gone',
+  name: 'Audit',
+  start: '2026-08-10T17:30:15Z',
+  end: '2026-08-10T19:00:00Z',
+  booking_type_ids: ['bt-vac', 'bt-gone'],
+  node_ids: ['n-scope', 'n-gone'],
+});
+const PERIODS = [GONE, WINTER, SUMMER, NOW, SPRING];
+
+const NODES = [
+  { id: 'n-site', workspace_id: 'w-lab', parent_id: null, position: 0, label: 'Site', resource_id: null },
+  { id: 'n-scope', workspace_id: 'w-lab', parent_id: 'n-site', position: 0, label: null, resource_id: 'r-scope' },
+  { id: 'n-van', workspace_id: 'w-lab', parent_id: null, position: 1, label: null, resource_id: 'r-van' },
+];
+
+function api(routes: Record<string, Handler> = {}) {
+  return adminApi({
+    'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: true }),
+    'GET /api/v1/workspaces': () => json({ items: [LAB], next_cursor: null, actions: { 'w-lab': ['admin'] } }),
+    'GET /api/v1/workspaces/{workspace_id}': () => json(LAB),
+    'GET /api/v1/booking-types': () =>
+      json({
+        items: [
+          bookingTypeOut({ id: 'bt-vac', name: 'Vacation' }),
+          bookingTypeOut({ id: 'bt-lab', name: 'Lab booking' }),
+        ],
+        next_cursor: null,
+      }),
+    'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(NODES),
+    'GET /api/v1/resources': () =>
+      json({
+        items: [
+          resourceOut({ id: 'r-scope', name: 'Microscope', resource_type_id: 'rt' }),
+          resourceOut({ id: 'r-van', name: 'Van', resource_type_id: 'rt' }),
+        ],
+        next_cursor: null,
+      }),
+    'GET /api/v1/blocked-periods': () => json({ items: PERIODS, next_cursor: null }),
+    'GET /api/v1/blocked-periods/{blocked_period_id}': (request) => {
+      const found = PERIODS.find((item) => item.id === request.params.blocked_period_id);
+      return found ? json(found) : refused(404, 'not_found');
+    },
+    'POST /api/v1/blocked-periods': (request) =>
+      json(period({ id: 'p-new', name: 'x', start: '', end: '', ...(request.body as object) }), 201),
+    'PATCH /api/v1/blocked-periods/{blocked_period_id}': (request) =>
+      json({
+        ...PERIODS.find((item) => item.id === request.params.blocked_period_id),
+        ...(request.body as object),
+        updated_at: '2026-06-15T12:00:01Z',
+      }),
+    'DELETE /api/v1/blocked-periods/{blocked_period_id}': () => new Response(null, { status: 204 }),
+    ...routes,
+  });
+}
+
+function rowsOf(table: HTMLElement): string[][] {
+  return [...table.querySelectorAll('tbody tr')].map((row) =>
+    [...row.querySelectorAll('td')].slice(0, 5).map((cell) => (cell.textContent ?? '').trim()),
+  );
+}
+
+function patches(fake: ReturnType<typeof api>) {
+  return fake.requests.filter((request) => request.method === 'PATCH').map((request) => request.body);
+}
+
+beforeEach(() => {
+  process.env.TZ = 'Europe/Berlin';
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  process.env.TZ = ZONE;
+});
+
+describe('the blocked periods list', () => {
+  it('lists current and coming periods by start, in the workspace’s zone, with types and entries by name', async () => {
+    renderApp(BASE, api());
+    const table = await screen.findByRole('table', { name: 'Blocked periods' });
+    expect(rowsOf(table)).toEqual([
+      ['Maintenance', formatWhen(NOW.start, NOW.end, 'en', NY), 'Lab booking', 'Microscope', 'Warns'],
+      [
+        'Summer shutdown',
+        formatWhen(SUMMER.start, SUMMER.end, 'en', NY),
+        'Every booking type',
+        'The whole tree',
+        'Refuses',
+      ],
+      ['Audit', formatWhen(GONE.start, GONE.end, 'en', NY), 'Vacation', 'Microscope', 'Refuses'],
+    ]);
+    expect(formatWhen(SUMMER.start, SUMMER.end, 'en', NY).replace(/\s/g, ' ')).toBe('Jul 1 – 3, 2026');
+    expect(screen.getByRole('link', { name: 'Maintenance' }).getAttribute('href')).toBe(`${BASE}/p-now`);
+  });
+
+  it('folds the past ones away, newest first', async () => {
+    renderApp(BASE, api());
+    const past = await screen.findByRole('table', { name: 'Past periods' });
+    expect(past.closest('details')?.open).toBe(false);
+    expect(rowsOf(past).map((row) => row[0])).toEqual(['Spring audit', 'Winter audit']);
+  });
+
+  it('asks before deleting one', async () => {
+    const fake = api();
+    renderApp(BASE, fake);
+    const table = await screen.findByRole('table', { name: 'Blocked periods' });
+    const row = screen.getByRole('link', { name: 'Summer shutdown' }).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete this period' }));
+    await waitFor(() => expect(rowsOf(table)).toHaveLength(2));
+    expect(sent(fake.requests, 'DELETE', '/api/v1/blocked-periods/p-summer')).toHaveLength(1);
+  });
+});
+
+describe('a new blocked period', () => {
+  it('sends the workspace’s day starts for whole days, the long day included', async () => {
+    const fake = api();
+    const app = renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Inventory' } });
+    expect((screen.getByLabelText('All day') as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-11-01' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-11-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
+    await waitFor(() => expect(app.location()).toBe(`${BASE}/p-new`));
+    expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods').map((request) => request.body)).toEqual([
+      {
+        workspace_id: 'w-lab',
+        name: 'Inventory',
+        start: '2026-11-01T04:00:00.000Z',
+        end: '2026-11-02T05:00:00.000Z',
+        booking_type_ids: [],
+        node_ids: [],
+        on_violation: 'reject',
+        description: null,
+      },
+    ]);
+  });
+
+  it('sends wall times of the workspace’s zone, one Berlin skips too, and the types and entries chosen', async () => {
+    const fake = api();
+    renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Night work' } });
+    fireEvent.click(screen.getByLabelText('All day'));
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '2026-03-29T02:30' } });
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: '2026-03-29T04:00' } });
+    fireEvent.click(screen.getByLabelText('Chosen types'));
+    fireEvent.click(screen.getByLabelText('Lab booking'));
+    fireEvent.click(screen.getByLabelText('Chosen entries'));
+    expect(screen.getByText('An entry covers everything under it.')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Microscope'));
+    fireEvent.change(screen.getByLabelText('When a booking falls in it'), { target: { value: 'warn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
+    await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods')).toHaveLength(1));
+    expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods')[0]?.body).toMatchObject({
+      start: '2026-03-29T06:30:00.000Z',
+      end: '2026-03-29T08:00:00.000Z',
+      booking_type_ids: ['bt-lab'],
+      node_ids: ['n-scope'],
+      on_violation: 'warn',
+    });
+  });
+
+  it('indents the tree’s entries by depth', async () => {
+    renderApp(`${BASE}/new`, api());
+    fireEvent.click(await screen.findByLabelText('Chosen entries'));
+    const depth = (name: string) => screen.getByLabelText(name).closest('[data-depth]')?.getAttribute('data-depth');
+    expect([depth('Site'), depth('Microscope'), depth('Van')]).toEqual(['0', '1', '0']);
+  });
+
+  it('refuses “Chosen types” with none chosen before sending', async () => {
+    const fake = api();
+    renderApp(`${BASE}/new`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Nothing' } });
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-11-01' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-11-01' } });
+    fireEvent.click(screen.getByLabelText('Chosen types'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create blocked period' }));
+    expect(await screen.findByText('Choose at least one.')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/blocked-periods')).toHaveLength(0);
+  });
+});
+
+describe('a blocked period’s page', () => {
+  it('opens a period of whole days as all day, and sends only what changed', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-summer`, fake);
+    await screen.findByLabelText('Name');
+    expect((screen.getByLabelText('All day') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('First day') as HTMLInputElement).value).toBe('2026-07-01');
+    expect((screen.getByLabelText('Last day') as HTMLInputElement).value).toBe('2026-07-03');
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Building closed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(fake)).toEqual([{ description: 'Building closed' }]));
+  });
+
+  it('shows a timed period’s wall times, keeps its seconds through a rename, and drops nothing', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-gone`, fake);
+    await screen.findByLabelText('Name');
+    expect((screen.getByLabelText('All day') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('Start') as HTMLInputElement).value).toBe('2026-08-10T13:30');
+    expect((screen.getByLabelText('End') as HTMLInputElement).value).toBe('2026-08-10T15:00');
+    expect(screen.getAllByText(NOTE)).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Audit (moved)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(fake)).toEqual([{ name: 'Audit (moved)' }]));
+  });
+
+  it('sends a changed end alone, in the workspace’s zone', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-gone`, fake);
+    fireEvent.change(await screen.findByLabelText('End'), { target: { value: '2026-08-10T16:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(fake)).toEqual([{ end: '2026-08-10T20:00:00.000Z' }]));
+  });
+
+  it('drops a gone type when the types change, and leaves the entries alone', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-gone`, fake);
+    await screen.findByLabelText('Name');
+    expect((screen.getByLabelText('Chosen types') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Vacation') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText('Lab booking'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(fake)).toEqual([{ booking_type_ids: ['bt-vac', 'bt-lab'] }]));
+  });
+
+  it('refuses a change that leaves the chosen entries empty', async () => {
+    const fake = api();
+    renderApp(`${BASE}/p-gone`, fake);
+    await screen.findByLabelText('Name');
+    fireEvent.click(screen.getByLabelText('Microscope'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Choose at least one.')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Where' }).getAttribute('aria-invalid')).toBe('true');
+    expect(patches(fake)).toHaveLength(0);
+  });
+
+  it.each([
+    ['p-gone', 'End'],
+    ['p-summer', 'Last day'],
+  ])('shows an end not after the start at the end (%s)', async (id, label) => {
+    const fake = api({
+      'PATCH /api/v1/blocked-periods/{blocked_period_id}': () =>
+        json(
+          problem(422, 'validation_failed', {
+            errors: [{ code: 'value.invalid', path: ['end'], params: { reason: 'not_after_start' } }],
+          }),
+          422,
+        ),
+    });
+    renderApp(`${BASE}/${id}`, fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The end must be after the start.')).toBeTruthy();
+    expect(screen.getByLabelText(label).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('says a period is gone, with the way back', async () => {
+    renderApp(`${BASE}/p-none`, api());
+    expect(await screen.findByText('This blocked period is gone.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All blocked periods' }).getAttribute('href')).toBe(BASE);
+  });
+});

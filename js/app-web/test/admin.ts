@@ -182,7 +182,7 @@ export function pluginOut(name: string, overrides: Partial<Schemas['PluginOut']>
   };
 }
 
-const STAMPS = { created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
+export const STAMPS = { created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
 
 /** A resource type as the library gives it (part H1). */
 export function resourceTypeOut(
