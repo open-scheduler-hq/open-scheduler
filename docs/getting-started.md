@@ -997,6 +997,10 @@ a chat message, a payroll export. `POST /v1/webhooks`, for `tenant.admin`, takes
 workspace, and the events of none, such as resources'), `include_private` and `active`. The answer holds the webhook's
 `secret`. Keep it: only `POST /v1/webhooks/{id}/rotate-secret` shows a secret again, a new one.
 
+`GET /v1/event-types` lists the kinds of events and each kind's actions (`[{"kind": "booking", "actions": ["created",
+…]}]`), for any signed-in user, so a form can offer them. A pattern that names no kind or action there is refused with
+`value.invalid` at `events.<i>`, its `reason` `unknown_pattern`.
+
 Each message is the event as the log shows it (section 11), with the same `id`. Without `include_private`, a private
 booking's events aren't sent at all, and private fields and comments are left out of the rest; `include_private` needs
 `workspace.view_private` in every workspace the webhook reaches. A webhook's own events never hold its URL, which
@@ -1786,6 +1790,11 @@ A settings screen needn't load the timeline for these panels: `@open-scheduler/e
 `icsUi` without Bryntum or the elements, and registers nothing. Put them on the registry your settings read
 (`registry.use(icsUi)`); the main entry puts the same plugins on the default registry when it loads.
 
+A screen of your own that downloads the exports uses the helpers "Export CSV" does, from the same entry:
+`csvQuery(locale)` gives the query's `locale`, and `delimiter: 'semicolon'` for German; `attachmentName(header)` reads
+the file's name from a `Content-Disposition` (`filename*` first, else `filename`, else `undefined`); and
+`saveDownload(blob, name)` saves a `Blob` under that name through an `<a download>` in the document.
+
 ## 15. Templates
 
 A template is a workspace's setup as a JSON document: the workspace, its calendars, resource types, resources and tree,
@@ -1826,6 +1835,11 @@ pack fails there; the rest is checked when it's applied.
   value its type refuses, fails the apply. `samples: false` makes none.
 - `dry_run: true` answers 200 with what it would make, and keeps nothing. Otherwise it's 201, with the new
   `workspace`, its `refs` (each ref's id) and the `warnings`.
+
+`POST /v1/templates/describe` takes a whole document as `template`, and a `locale`, and answers its `name`,
+`description` and `parameters` in that language, after the checks `apply` makes (422 with paths into `template`). Any
+signed-in user may ask, and it reads and writes nothing of the tenant: a screen that takes a template file shows the
+file's parameters with it, before anyone applies it.
 
 **Records the tenant shares.** Calendars, resource types and resources belong to the tenant, not to a workspace. An
 item of those sections that names one of the tenant's records by `id` or `external_id` uses that record as it is,
@@ -2018,6 +2032,13 @@ defaultRegistry.use({
   },
 });
 ```
+
+**Field values in a form of your own.** `@open-scheduler/elements/fields` has the form's field editors without Bryntum
+or an element, for a screen that edits custom field values elsewhere, such as an admin's resource:
+`buildField(field, { registry, serverPlugins, initial, context, document })` gives the field's `editor` (a plugin's from
+the registry, else the core type's, else the JSON fallback), its `source`, a `note` for a missing editor or a plugin
+that's off (then the editor is read-only), `read()` and `destroy()`. `CORE_FIELD_TYPES` lists the core types. The
+Open Scheduler app's admin screens use it.
 
 **What the user may do.** `GET /v1/me` answers the user, as your `get_current_user` hook gives them, and whether they
 are a tenant admin: `{"user": {"id": "bob", "display_name": "Bob"}, "tenant_admin": false}`, or 401 without a user.
@@ -3138,7 +3159,9 @@ workspace, through your hooks.
 - JSON uses snake_case. Times need an offset (`2026-12-14T09:00:00+01:00`) and come back in UTC
   (`2026-12-14T08:00:00Z`).
 - Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problems with a stable `code` and `params`, such as
-  `booking.conflict`. `@open-scheduler/core` turns them into English or German messages.
+  `booking.conflict`. `@open-scheduler/core` turns them into English or German messages. A `value.invalid` item says
+  why in its `params`' `reason`, such as `duplicate_key`, `missing_base_week` or `unknown_pattern`; core's texts have
+  a sentence for each reason a form meets, and name the value's path for any other.
 - Every booking has a `version`, which is also its `ETag`. Send `If-Match: "3"` with a `PATCH` or `DELETE` to change it
   only if nobody else has in the meantime; otherwise the answer is 412 `booking.stale`. Series work the same way.
 - `?dry_run=true` checks a write and keeps nothing: `POST /v1/bookings?dry_run=true`,

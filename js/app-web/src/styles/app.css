@@ -966,6 +966,7 @@ a {
   .admin-list table,
   .admin-list tbody,
   .admin-list tr,
+  .admin-list tbody th,
   .admin-list td {
     display: block;
   }

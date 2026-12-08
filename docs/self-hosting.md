@@ -250,7 +250,7 @@ accounts disabled, say), an instance admin gives it one: `POST /api/app/v1/insta
 
 The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds
 `tenant.admin` in the organization (the library's `GET /api/v1/me` says so). Anyone else who opens the address reads
-that only its admins can. Its sections:
+that only its admins can. Its sections come in three groups. **People**:
 
 - **Organization**: the settings above. Default groups offer only groups set here: a group a provider syncs is
   shown, but can't be chosen.
@@ -269,6 +269,38 @@ that only its admins can. Its sections:
   role that isn't given anywhere any more.
 - **Assignments**: every role given, to whom and where, filtered by where on the page; "Add an assignment" gives a
   role to a member, a group or everyone.
+
+**Scheduling**:
+
+- **Workspaces**: each workspace with its time zone. "New workspace" makes one empty, from an installed template or
+  from "A template file" (one exported here, say); the template's parameters show with it, and "Check" tries it
+  first, naming what it would leave out. A workspace's page changes its name, time zone and description, and
+  "Download template" exports it as a file, with the tree's resources if asked, to make another from. Deleting a
+  workspace takes everything in it, its bookings too, so it asks for typing its name first. Only the workspace's own
+  admins change it.
+- **Resource types**: a type's capacity unit and default, calendar and custom fields: each field's label, key, type
+  (the core five, then the plugins' types), whether it's required or private, and a choice field's options, one per
+  line (`value = label`).
+- **Resources**: searched by name, filtered by type and paged. A resource's type, capacity and calendar (else its
+  type's), the member it is, if it's a person (linking one needs `workspace.view_private` across the organization),
+  and its type's custom fields, with the plugins' editors.
+- **Calendars**: a calendar's parent and time zone; its working weeks (its own, each from a date on; the parent's; or
+  "Open around the clock"); public holidays by country and region, with their categories, and "Move to a weekday
+  when it falls on a weekend"; exceptions, closed or with their hours, each counting as part of a working day. Under
+  the form, a month's working time day by day, with the reason a day is off.
+
+**Integrations**:
+
+- **Webhooks**: a webhook's URL, events (every event, all of a kind's or single ones), workspaces (every one or those
+  chosen), private details or not, and whether it's on. Its "Signing secret" is shown once, when it's made, and again
+  only when "Rotate the secret" makes a new one; the page keeps it nowhere. "Send a ping" tries the receiver out, and
+  the recent attempts show below.
+- **Plugins**: each plugin the server runs, its version and what it adds (permissions, field types, rule kinds,
+  templates, notification channels, API endpoints, a user interface), and their settings panels for the
+  organization.
+- **Data**: CSV exports of a workspace's bookings over some days, the resources (every workspace's or one's) and a
+  quota's balances on a day, in the screen's language. Without the `csv` plugin it reads "CSV exports are turned off
+  on this server."
 
 A refusal shows where it happened, in its row or its form. Giving or taking away more than you hold yourself is
 refused with "You can only give or take away what you hold yourself." and taking away the last admin with

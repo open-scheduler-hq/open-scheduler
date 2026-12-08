@@ -1,0 +1,227 @@
+/**
+ * The organization's scheduling and integration screens in the browser (part H1 plan, Task 11, decision 14): Alice
+ * makes an empty workspace, exports it, and makes another from that file after a check, then deletes it by typing its
+ * name; makes a resource type with a choice field, a calendar with Bavaria's holidays whose December names Christmas,
+ * and three resources (one with the choice's value, one a member); makes a webhook whose secret shows once and is kept
+ * nowhere, and pings it; opens Plugins; downloads the bookings CSV.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { openSection } from './admin';
+import { every, invite, PEOPLE, personFor, readSeed, signedIn } from './api';
+import { expect, test } from './fixtures';
+import { signIn } from './session';
+import { textsOf } from './texts';
+
+const t = textsOf('en');
+const AREA = 'app.admin.title';
+
+function heading(page: Page) {
+  return page.getByRole('heading', { level: 1 });
+}
+
+test('Alice makes a workspace, exports it, makes another from the file, and deletes that one', async ({ page }) => {
+  test.slow();
+  const run = test.info().retry + 1;
+  const organization = readSeed().organization;
+  const name = `Scheduling ${run}`;
+  const copy = `${name} copy`;
+
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/admin/organization`);
+  await openSection(page, AREA, 'app.admin.workspaces', t);
+  await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
+  await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
+  await page.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill(name);
+  await page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }).selectOption('Europe/Berlin');
+  await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
+  await expect(heading(page)).toHaveText(name);
+
+  // The export, with the tree's resources: the file holds the workspace, renamed here for the copy.
+  await page.getByLabel(t('app.adminWorkspaces.withResources'), { exact: true }).check();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: t('app.adminWorkspaces.download'), exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe(`${name}.json`);
+  const document = JSON.parse(readFileSync(await download.path(), 'utf8')) as {
+    name: string;
+    workspace: { name: string; time_zone: string };
+  };
+  expect(document.workspace).toMatchObject({ name, time_zone: 'Europe/Berlin' });
+  mkdirSync(test.info().outputDir, { recursive: true });
+  const file = join(test.info().outputDir, 'copy.json');
+  writeFileSync(file, JSON.stringify({ ...document, name: copy, workspace: { ...document.workspace, name: copy } }));
+
+  // A workspace from the file: described, checked, then made.
+  await page.getByRole('link', { name: t('app.adminWorkspaces.all'), exact: true }).click();
+  await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
+  await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
+  await page.getByLabel(t('app.adminWorkspaces.from.file'), { exact: true }).check();
+  await page.getByLabel(t('app.adminWorkspaces.file'), { exact: true }).setInputFiles(file);
+  await expect(page.getByRole('heading', { level: 3, name: copy })).toBeVisible();
+  await page.getByRole('button', { name: t('app.adminWorkspaces.check'), exact: true }).click();
+  await expect(page.getByText(t('app.adminWorkspaces.wouldCreate', { name: copy }))).toBeVisible();
+  await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
+  await expect(heading(page)).toHaveText(copy);
+
+  // Deleting it asks for its name first.
+  await page.getByRole('button', { name: t('app.adminWorkspaces.delete'), exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: t('app.adminWorkspaces.deleteTitle', { name: copy }) });
+  const confirm = dialog.getByRole('button', { name: t('app.delete'), exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(t('app.adminWorkspaces.typeName', { name: copy }), { exact: true }).fill(copy);
+  await confirm.click();
+  await expect(page.getByText(t('app.adminWorkspaces.deleted', { name: copy }))).toBeVisible();
+  await expect(page.getByRole('link', { name: copy, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+});
+
+test('Alice makes a resource type with a choice, a calendar with Bavaria’s holidays, and three resources', async ({
+  page,
+}) => {
+  test.slow();
+  const run = test.info().retry + 1;
+  const organization = readSeed().organization;
+  const alice = await signedIn(PEOPLE.alice);
+  // A member of this test's own: Bob's person resource may exist already, and a person is one resource at most; Carol
+  // is the OIDC spec's.
+  const lena = personFor('lena', test.info().retry);
+  const lenaId = await invite(alice, organization, lena);
+  const type = `Lab bench ${run}`;
+  const calendar = `Bavaria ${run}`;
+
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/admin/organization`);
+
+  // A resource type with a choice field.
+  await openSection(page, AREA, 'app.admin.resourceTypes', t);
+  await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
+  await expect(heading(page)).toHaveText(t('app.resourceTypes.new'));
+  await page.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(type);
+  await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+  const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
+  await field.getByLabel(t('app.fieldDefs.label'), { exact: true }).fill('Floor');
+  await field.getByLabel(t('app.fieldDefs.type'), { exact: true }).selectOption('select');
+  await field.getByLabel(t('app.fieldDefs.options'), { exact: true }).fill('1=First\n2=Second');
+  await page.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
+  await expect(heading(page)).toHaveText(type);
+
+  // A calendar in Berlin with Bavaria's public holidays: its December names Christmas.
+  await openSection(page, AREA, 'app.admin.calendars', t);
+  await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
+  await expect(heading(page)).toHaveText(t('app.calendars.new'));
+  await page.getByLabel(t('app.calendars.name'), { exact: true }).fill(calendar);
+  await page.getByLabel(t('app.calendars.timeZone'), { exact: true }).selectOption('Europe/Berlin');
+  await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+  const holidays = page.getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) });
+  await holidays.getByLabel(t('app.calendars.country'), { exact: true }).selectOption('DE');
+  const region = holidays.getByLabel(t('app.calendars.region'), { exact: true });
+  await expect(region.locator('option[value="BY"]')).toHaveCount(1);
+  await region.selectOption('BY');
+  await page.getByRole('button', { name: t('app.calendars.create'), exact: true }).click();
+  await expect(heading(page)).toHaveText(calendar);
+  const year = new Date().getUTCFullYear();
+  const december = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    Date.UTC(year, 11, 1),
+  );
+  for (let month = new Date().getUTCMonth(); month < 11; month += 1) {
+    await page.getByRole('button', { name: t('app.calendars.nextMonth'), exact: true }).click();
+  }
+  const preview = page.getByRole('table', { name: december });
+  await expect(preview.getByRole('row').filter({ hasText: 'Dec 25' })).toContainText('Christmas');
+
+  // Three resources: one with the choice's value, one plain, one a member.
+  await openSection(page, AREA, 'app.admin.resources', t);
+  const made: string[] = [];
+  for (const [index, name] of [`Bench ${run}A`, `Bench ${run}B`, lena.name].entries()) {
+    await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
+    await expect(heading(page)).toHaveText(t('app.resources.new'));
+    await page.getByLabel(t('app.resources.type'), { exact: true }).selectOption({ label: type });
+    await page.getByLabel(t('app.resources.name'), { exact: true }).fill(name);
+    if (index === 0) await page.getByLabel('Floor', { exact: true }).selectOption('2');
+    if (index === 2) {
+      await page.getByRole('combobox', { name: t('app.resources.findPerson') }).fill(lena.name);
+      await page.getByRole('option', { name: lena.name, exact: true }).click();
+    }
+    await page.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
+    await expect(heading(page)).toHaveText(name);
+    made.push(name);
+    await page.getByRole('link', { name: t('app.resources.all'), exact: true }).click();
+  }
+  const resources = await every<{ name: string; fields: Record<string, unknown>; user_id: string | null }>(
+    alice,
+    '/resources?limit=1000',
+    organization,
+  );
+  const byName = (name: string) => resources.find((resource) => resource.name === name);
+  expect(byName(made[0] ?? '')?.fields).toEqual({ floor: '2' });
+  expect(byName(made[1] ?? '')?.fields).toEqual({});
+  expect(byName(made[2] ?? '')?.user_id).toBe(lenaId);
+});
+
+test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and downloads the bookings', async ({
+  page,
+}) => {
+  test.slow();
+  const run = test.info().retry + 1;
+  const organization = readSeed().organization;
+  const alice = await signedIn(PEOPLE.alice);
+  const workspace = await alice.library<{ id: string; name: string }>(
+    'POST',
+    '/workspaces',
+    { name: `Exports ${run}`, time_zone: 'Europe/Berlin' },
+    organization,
+  );
+  const url = `https://hooks.example/open-scheduler-${run}`;
+
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/admin/organization`);
+
+  // The secret is on the page once, and nowhere else: not in the address, the storage or the history.
+  await openSection(page, AREA, 'app.admin.webhooks', t);
+  await page.getByRole('link', { name: t('app.webhooks.new'), exact: true }).click();
+  await expect(heading(page)).toHaveText(t('app.webhooks.new'));
+  await page.getByLabel(t('app.webhooks.url'), { exact: true }).fill(url);
+  await page.getByLabel(t('app.webhooks.everyEvent'), { exact: true }).check();
+  await page.getByRole('button', { name: t('app.webhooks.create'), exact: true }).click();
+  await expect(page.getByText(t('app.webhooks.created'))).toBeVisible();
+  const secret = await page.getByLabel(t('app.webhooks.secret'), { exact: true }).inputValue();
+  expect(secret.length).toBeGreaterThan(16);
+  const kept = await page.evaluate(() => [
+    window.location.href,
+    JSON.stringify({ ...window.localStorage }),
+    JSON.stringify({ ...window.sessionStorage }),
+    JSON.stringify(window.history.state),
+  ]);
+  expect(kept.filter((text) => text.includes(secret))).toEqual([]);
+  await page.getByRole('link', { name: t('app.webhooks.open'), exact: true }).click();
+  await expect(heading(page)).toHaveText(url);
+  const values = await page
+    .locator('input, textarea')
+    .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value));
+  expect(values).not.toContain(secret);
+  await expect(page.locator('body')).not.toContainText(secret);
+  await page.getByRole('button', { name: t('app.webhooks.ping'), exact: true }).click();
+  await expect(page.getByText(t('app.webhooks.pinged'))).toBeVisible();
+
+  // The plugins the server runs: CSV among them.
+  await openSection(page, AREA, 'app.admin.plugins', t);
+  await expect(page.getByRole('region', { name: 'csv', exact: true })).toBeVisible();
+
+  // The bookings of a workspace as CSV, under the server's name, with a header row.
+  await openSection(page, AREA, 'app.admin.data', t);
+  const bookings = page.getByRole('form', { name: t('app.data.bookings') });
+  await bookings.getByLabel(t('app.data.workspace'), { exact: true }).selectOption({ label: workspace.name });
+  const [csv] = await Promise.all([
+    page.waitForEvent('download'),
+    bookings.getByRole('button', { name: t('app.data.downloadBookings'), exact: true }).click(),
+  ]);
+  expect(csv.suggestedFilename()).toMatch(/\.csv$/);
+  const header =
+    readFileSync(await csv.path(), 'utf8')
+      .replace(/^﻿/, '')
+      .split(/\r?\n/)[0] ?? '';
+  expect(header.split(',').length).toBeGreaterThan(3);
+});

@@ -335,17 +335,19 @@ function Attempts(props: { webhookId: string; revision: number }) {
               <tbody>
                 {(paged.items ?? []).map((row) => (
                   <tr key={row.id}>
-                    <td>{when.format(new Date(row.attempted_at))}</td>
-                    <td>{row.type}</td>
-                    <td>{row.attempt}</td>
-                    <td>{row.status_code ?? row.error ?? ''}</td>
-                    <td>{t('app.webhooks.duration', { ms: row.duration_ms })}</td>
-                    <td>
+                    <td data-label={t('app.webhooks.column.when')}>{when.format(new Date(row.attempted_at))}</td>
+                    <td data-label={t('app.webhooks.column.event')}>{row.type}</td>
+                    <td data-label={t('app.webhooks.column.attempt')}>{row.attempt}</td>
+                    <td data-label={t('app.webhooks.column.result')}>{row.status_code ?? row.error ?? ''}</td>
+                    <td data-label={t('app.webhooks.column.duration')}>
+                      {t('app.webhooks.duration', { ms: row.duration_ms })}
+                    </td>
+                    <td data-label={t('app.webhooks.column.outcome')}>
                       <span className={row.succeeded ? 'tag' : 'tag problem'}>
                         {t(row.succeeded ? 'app.webhooks.succeeded' : 'app.webhooks.failed')}
                       </span>
                     </td>
-                    <td>
+                    <td data-label={t('app.webhooks.column.response')}>
                       {row.response
                         ? (row.response.split('\n')[0] ?? '')
                         : row.private

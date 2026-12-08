@@ -159,12 +159,12 @@ export function CalendarPreview(props: { calendarId: string; revision: number })
                   return (
                     <tr key={day.date}>
                       <th scope="row">{dayFormat.format(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1))}</th>
-                      <td>
+                      <td data-label={t('app.calendars.workingHours')}>
                         {day.hours.length > 0
                           ? day.hours.map((hours) => `${hours.start}–${hours.end}`).join(', ')
                           : t('app.calendars.noHours')}
                       </td>
-                      <td>{day.reasons.map(reasonText).join(', ')}</td>
+                      <td data-label={t('app.calendars.reasons')}>{day.reasons.map(reasonText).join(', ')}</td>
                     </tr>
                   );
                 })}

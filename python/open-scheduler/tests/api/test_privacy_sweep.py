@@ -518,6 +518,13 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/calendars", status=200)
 
 
+@probe("GET", "/event-types")
+def _(frank: TestClient, s: Seed) -> None:
+    """The library's vocabulary, the same for every tenant (M7 part H1 plan, decision 11)."""
+    kinds = ask(frank, "GET", "/event-types", status=200)
+    assert all(set(kind) == {"kind", "actions"} for kind in kinds)
+
+
 @probe("GET", "/holidays/countries")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/holidays/countries", status=200)
@@ -992,6 +999,14 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("GET", "/templates")
 def _(frank: TestClient, s: Seed) -> None:
     assert ask(frank, "GET", "/templates", status=200) == []  # packs hold no tenant data; the test server has none
+
+
+@probe("POST", "/templates/describe")
+def _(frank: TestClient, s: Seed) -> None:
+    """The document's own texts, and nothing of any tenant (M7 part H1 plan, decision 11)."""
+    document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
+    answer = ask(frank, "POST", "/templates/describe", {"template": document, "locale": "en"}, status=200)
+    assert answer == {"name": "Mine", "description": None, "parameters": []}
 
 
 @probe("POST", "/templates/apply")

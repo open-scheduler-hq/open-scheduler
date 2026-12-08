@@ -391,6 +391,25 @@ def test_the_guide_tells_hosts_and_plugin_authors_what_the_m7_spec_asks_of_part_
     assert "named in the country's own language" not in guide
 
 
+def test_the_guide_tells_hosts_what_the_m7_spec_asks_of_part_h1() -> None:
+    """M7 part H1 plan, decision 11: the library's additions for the admin screens, which serve every host."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`GET /v1/event-types`",
+        "its `reason` `unknown_pattern`",
+        "`POST /v1/templates/describe`",
+        "reads and writes nothing of the tenant",
+        "`@open-scheduler/elements/fields`",
+        "`buildField(field, { registry, serverPlugins, initial, context, document })`",
+        "`CORE_FIELD_TYPES`",
+        "`csvQuery(locale)`",
+        "`attachmentName(header)`",
+        "`saveDownload(blob, name)`",
+        "`missing_base_week`",
+    ):
+        assert words in guide, words
+
+
 EXCERPT_BLOCK = re.compile(r"^```py\n(.*?)^```", re.DOTALL | re.MULTILINE)
 EXAMPLE_PACKAGES = (
     GUIDE.parents[1] / "examples" / "django" / "scheduler_site",

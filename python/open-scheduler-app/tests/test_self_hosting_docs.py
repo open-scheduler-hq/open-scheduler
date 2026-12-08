@@ -204,3 +204,36 @@ def test_the_page_explains_the_admin_screens() -> None:
         section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
         assert [phrase for phrase in phrases if phrase not in section] == [], heading
         assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading
+
+
+PART_H1 = (
+    "Its sections come in three groups",
+    "**Scheduling**",
+    "**Workspaces**",
+    "New workspace",
+    "A template file",
+    "Download template",
+    "typing its name",
+    "**Resource types**",
+    "**Resources**",
+    "**Calendars**",
+    "Open around the clock",
+    "Move to a weekday when it falls on a weekend",
+    "**Integrations**",
+    "**Webhooks**",
+    "Signing secret",
+    "Send a ping",
+    "**Plugins**",
+    "**Data**",
+    "CSV exports are turned off on this server.",
+)
+
+
+def test_the_page_explains_the_scheduling_and_integration_screens() -> None:
+    """Part H1 plan, Task 11: an organization's screens name the Scheduling and Integrations groups and what each of
+    their sections does, with the labels the screens show."""
+    page = PAGE.read_text(encoding="utf-8")
+    section = page.split("\n## Administering an organization\n", 1)[1].split("\n## ", 1)[0]
+    assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|"))
+    words = " ".join(section.split())
+    assert [phrase for phrase in PART_H1 if phrase not in words] == []

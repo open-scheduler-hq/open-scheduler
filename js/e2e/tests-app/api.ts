@@ -53,6 +53,7 @@ export const PEOPLE = {
   ivy: person('Ivy'),
   judy: person('Judy'),
   ken: person('Ken'),
+  lena: person('Lena'),
 } as const;
 
 /** `name`'s person on the test's `retry`: a new account on each retry (`Hank`, then `Hank2`, …). */

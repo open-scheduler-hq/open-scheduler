@@ -1,7 +1,8 @@
 /**
- * The admin screens on a phone and a tablet, in German (part G plan, Task 10): every organization and instance
- * section, a group's and a role's page, and the open forms fit the screen's width, with their headings in German, and
- * without a CSP violation or a page error (the fixture).
+ * The admin screens on a phone and a tablet, in German (part G plan, Task 10; part H1 plan, Task 11): every
+ * organization and instance section, a group's, a role's, a workspace's, a resource type's, a resource's, a calendar's
+ * and a webhook's page, and the open forms fit the screen's width, with their headings in German, and without a CSP
+ * violation or a page error (the fixture).
  */
 import type { Page } from '@playwright/test';
 import { openFromMenu, openRowActions, openSection } from './admin';
@@ -140,6 +141,145 @@ for (const viewport of [
       await expect(link).toBeFocused();
       await expect(link).toBeInViewport();
       await stillFits(page, 'the reset link', width);
+    });
+
+    test('every scheduling and integration section, page and form fits, in German', async ({ page }) => {
+      test.slow();
+      const run = `${viewport.width} ${test.info().retry + 1}`;
+      const organization = readSeed().organization;
+      const alice = await signedIn(PEOPLE.alice);
+      const width = viewport.width;
+      const workspace = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/workspaces',
+        { name: `Telefon ${run}`, time_zone: 'Europe/Berlin', description: 'Ein Arbeitsbereich zum Messen' },
+        organization,
+      );
+      const type = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/resource-types',
+        {
+          name: `Mikroskop-Typ ${run}`,
+          field_defs: [
+            { key: 'etage', label: 'Etage', type: 'select', options: [{ value: '1', label: 'Erste' }] },
+            { key: 'seriennummer', label: 'Seriennummer', type: 'text', required: true },
+          ],
+        },
+        organization,
+      );
+      const resource = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/resources',
+        { resource_type_id: type.id, name: `Mikroskop ${run}`, fields: { seriennummer: 'M-1' } },
+        organization,
+      );
+      const calendar = await alice.library<{ id: string; name: string }>(
+        'POST',
+        '/calendars',
+        {
+          name: `Kalender ${run}`,
+          time_zone: 'Europe/Berlin',
+          weeks: [{ days: { mon: [{ start: '09:00', end: '17:00' }], fri: [{ start: '09:00', end: '13:00' }] } }],
+          holidays: [{ country: 'DE', subdivision: 'BY' }],
+          exceptions: [{ start_date: '2026-12-24', end_date: '2026-12-24', name: 'Heiligabend', hours: [] }],
+        },
+        organization,
+      );
+      const webhook = await alice.library<{ id: string; url: string }>(
+        'POST',
+        '/webhooks',
+        { url: `https://hooks.example/telefon-${run.replace(' ', '-')}`, events: ['booking.*', 'resource.created'] },
+        organization,
+      );
+
+      await signIn(page, PEOPLE.alice, t);
+      await openFromMenu(page, PEOPLE.alice, 'app.shell.administration', t);
+
+      // Workspaces: the list, each way to start a new one, and a workspace's page with its export and deletion.
+      await openSection(page, ORGANIZATION, 'app.admin.workspaces', t);
+      await fits(page, t('app.admin.workspaces'), width);
+      await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
+      await fits(page, t('app.adminWorkspaces.new'), width);
+      const installed = page.getByLabel(t('app.adminWorkspaces.from.installed'), { exact: true });
+      if (await installed.isEnabled()) {
+        await installed.check();
+        await expect(page.getByLabel(t('app.adminWorkspaces.template'), { exact: true })).toBeVisible();
+        await stillFits(page, 'an installed template', width);
+      }
+      await page.getByLabel(t('app.adminWorkspaces.from.file'), { exact: true }).check();
+      await stillFits(page, 'a template file', width);
+      await page.goto(`/o/${organization}/admin/workspaces/${workspace.id}`);
+      await fits(page, workspace.name, width);
+
+      // Resource types, a new one with a field, and a type's page.
+      await openSection(page, ORGANIZATION, 'app.admin.resourceTypes', t);
+      await fits(page, t('app.admin.resourceTypes'), width);
+      await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.resourceTypes.new'));
+      await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+      await page
+        .getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) })
+        .getByLabel(t('app.fieldDefs.type'), { exact: true })
+        .selectOption('select');
+      await stillFits(page, 'the new resource type form', width);
+      await page.goto(`/o/${organization}/admin/resource-types/${type.id}`);
+      await fits(page, type.name, width);
+
+      // Resources, a new one, and a resource's page with its custom fields.
+      await openSection(page, ORGANIZATION, 'app.admin.resources', t);
+      await fits(page, t('app.admin.resources'), width);
+      await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.resources.new'));
+      await expect(page.getByLabel(t('app.resources.type'), { exact: true })).toBeVisible();
+      await stillFits(page, 'the new resource form', width);
+      await page.goto(`/o/${organization}/admin/resources/${resource.id}`);
+      await fits(page, resource.name, width);
+      await expect(page.getByLabel('Seriennummer')).toHaveValue('M-1');
+      await stillFits(page, 'a resource with custom fields', width);
+
+      // Calendars, a new one with holidays and an exception open some hours, and a calendar's page with its month.
+      await openSection(page, ORGANIZATION, 'app.admin.calendars', t);
+      await fits(page, t('app.admin.calendars'), width);
+      await page.getByRole('link', { name: t('app.calendars.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.calendars.new'));
+      await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+      await page
+        .getByRole('group', { name: t('app.calendars.holidayRow', { n: 1 }) })
+        .getByLabel(t('app.calendars.country'), { exact: true })
+        .selectOption('DE');
+      await page.getByRole('button', { name: t('app.calendars.addException'), exact: true }).click();
+      await page
+        .getByRole('group', { name: t('app.calendars.exceptionRow', { n: 1 }) })
+        .getByLabel(t('app.calendars.exception.hours'), { exact: true })
+        .check();
+      await stillFits(page, 'the new calendar form', width);
+      await page.goto(`/o/${organization}/admin/calendars/${calendar.id}`);
+      await fits(page, calendar.name, width);
+      await expect(page.getByRole('heading', { name: t('app.calendars.preview'), exact: true })).toBeVisible();
+      await expect(page.getByRole('table').last()).toBeVisible();
+      await stillFits(page, 'the calendar’s month', width);
+
+      // Webhooks, a new one with a kind's events open, and a webhook's page with its attempts.
+      await openSection(page, ORGANIZATION, 'app.admin.webhooks', t);
+      await fits(page, t('app.admin.webhooks'), width);
+      await page.getByRole('link', { name: t('app.webhooks.new'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.webhooks.new'));
+      await page.getByText(t('app.events.kind.booking'), { exact: true }).first().click();
+      await page.getByLabel(t('app.webhooks.workspaceMode.chosen'), { exact: true }).check();
+      await stillFits(page, 'the new webhook form', width);
+      await page.goto(`/o/${organization}/admin/webhooks/${webhook.id}`);
+      await fits(page, webhook.url, width);
+      await page.getByRole('button', { name: t('app.webhooks.rotate'), exact: true }).click();
+      await expect(page.getByText(t('app.webhooks.rotateWarning'))).toBeVisible();
+      await stillFits(page, 'the webhook’s page', width);
+
+      // Plugins and the data exports.
+      await openSection(page, ORGANIZATION, 'app.admin.plugins', t);
+      await fits(page, t('app.admin.plugins'), width);
+      await openSection(page, ORGANIZATION, 'app.admin.data', t);
+      await fits(page, t('app.admin.data'), width);
+      await page.getByLabel(t('app.data.resourcesScope.one'), { exact: true }).check();
+      await stillFits(page, 'the data exports', width);
     });
   });
 }

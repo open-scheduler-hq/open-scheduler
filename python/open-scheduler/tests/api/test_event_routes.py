@@ -429,6 +429,12 @@ def _(c: TestClient, a: Seed) -> Act:
 # --- templates (M4 spec §13.3): each record a template makes, through the same services, appends its event ------------
 
 
+@route("POST", "/templates/describe")  # reads a document; writes nothing (M7 part H1 plan, decision 11)
+def _(c: TestClient, a: Seed) -> Act:
+    document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
+    return post(c, "/templates/describe", {"template": document, "locale": "en"}, status=200)
+
+
 @route(
     "POST",
     "/templates/apply",
