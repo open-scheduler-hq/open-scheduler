@@ -1,6 +1,7 @@
 /** The app's routes (M7 spec §9.2 as amended by the part F plan, decision 1, and the part G plan, decision 1). */
 import { Navigate, Route, Routes } from 'react-router';
 import { AssignmentsPage } from '../admin/assignments';
+import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars';
 import { GroupPage } from '../admin/group';
 import { GroupsPage } from '../admin/groups';
 import { InstanceEmailPage } from '../admin/instance-email';
@@ -118,9 +119,9 @@ export function AppRoutes() {
               <Route path="resources" element={<ResourcesPage />} />
               <Route path="resources/new" element={<NewResourcePage />} />
               <Route path="resources/:resource" element={<ResourcePage />} />
-              <Route path="calendars" element={<Placeholder label="app.admin.calendars" />} />
-              <Route path="calendars/new" element={<Placeholder label="app.admin.calendars" />} />
-              <Route path="calendars/:calendar" element={<Placeholder label="app.admin.calendars" />} />
+              <Route path="calendars" element={<CalendarsPage />} />
+              <Route path="calendars/new" element={<NewCalendarPage />} />
+              <Route path="calendars/:calendar" element={<CalendarPage />} />
               <Route path="webhooks" element={<Placeholder label="app.admin.webhooks" />} />
               <Route path="webhooks/new" element={<Placeholder label="app.admin.webhooks" />} />
               <Route path="webhooks/:webhook" element={<Placeholder label="app.admin.webhooks" />} />

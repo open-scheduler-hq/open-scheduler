@@ -1,0 +1,301 @@
+/**
+ * The calendars (part H1 plan, Task 5, decision 8): the list, a new calendar's defaults, its parent and time zone, the
+ * three ways of working weeks, the week patterns and their hours, the refusals at their fields, and editing one.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { adminApi, calendarOut, page, sent } from './admin';
+import { type Handler, json, problem, refused } from './fake-api';
+import { renderApp } from './render';
+
+const NINE_TO_FIVE = [{ start: '09:00', end: '17:00' }];
+const OFFICE = calendarOut({ id: 'c-office', name: 'Office' });
+const LAB = calendarOut({ id: 'c-lab', name: 'Lab', parent_id: 'c-office', time_zone: null, weeks: [] });
+const NIGHT = calendarOut({
+  id: 'c-night',
+  name: 'Night shift',
+  parent_id: 'c-gone',
+  time_zone: 'UTC',
+  weeks: [{ from: null, days: { mon: [{ start: '22:00', end: '24:00' }] } }],
+});
+const CALENDARS = [OFFICE, LAB, NIGHT];
+
+function api(routes: Record<string, Handler> = {}) {
+  return adminApi({
+    'GET /api/v1/calendars': () => page(CALENDARS),
+    'GET /api/v1/calendars/{calendar_id}': (request) => {
+      const found = CALENDARS.find((item) => item.id === request.params.calendar_id);
+      return found ? json(found) : refused(404, 'not_found');
+    },
+    'GET /api/v1/calendars/{calendar_id}/working-time': () =>
+      json({ time_zone: 'Europe/Berlin', working: [], non_working: [] }),
+    'GET /api/v1/holidays/countries': () => json([]),
+    ...routes,
+  });
+}
+
+function created(fake: ReturnType<typeof api>) {
+  return sent(fake.requests, 'POST', '/api/v1/calendars')[0]?.body as Record<string, unknown> | undefined;
+}
+
+function creating() {
+  return api({
+    'POST /api/v1/calendars': (request) =>
+      json(calendarOut({ id: 'c-new', ...(request.body as { name: string }) }), 201),
+  });
+}
+
+function pattern(name: string) {
+  return within(screen.getByRole('group', { name }));
+}
+
+function day(scope: ReturnType<typeof pattern>, name: string) {
+  return within(scope.getByRole('group', { name }));
+}
+
+function cells(row: HTMLElement): string[] {
+  return [...row.querySelectorAll('td')].slice(0, 3).map((cell) => cell.textContent ?? '');
+}
+
+function rowOf(name: string): HTMLElement {
+  const row = screen.getByRole('link', { name }).closest('tr');
+  if (!row) throw new Error(`no row for ${name}`);
+  return row;
+}
+
+async function newCalendar(fake: ReturnType<typeof api>) {
+  const app = renderApp('/o/a/admin/calendars/new', fake);
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office 2' } });
+  return app;
+}
+
+beforeEach(() => {
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    ...new Intl.DateTimeFormat('en', { timeZone: 'UTC' }).resolvedOptions(),
+    timeZone: 'Europe/Berlin',
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('the calendars', () => {
+  it('lists each with its parent and time zone', async () => {
+    renderApp('/o/a/admin/calendars', api());
+    await screen.findByRole('link', { name: 'Office' });
+    expect(cells(rowOf('Office'))).toEqual(['Office', 'None', 'Europe/Berlin']);
+    expect(cells(rowOf('Lab'))).toEqual(['Lab', 'Office', 'Inherited']);
+    expect(cells(rowOf('Night shift'))).toEqual(['Night shift', 'A calendar that’s gone', 'UTC']);
+    expect(screen.getByRole('link', { name: 'New calendar' }).getAttribute('href')).toBe('/o/a/admin/calendars/new');
+  });
+
+  it('starts a new one with its own weeks, Monday to Friday 9 to 5, in the browser’s zone, and opens it', async () => {
+    const fake = creating();
+    const app = await newCalendar(fake);
+    expect((screen.getByLabelText('Its own working weeks') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Time zone') as HTMLSelectElement).value).toBe('Europe/Berlin');
+    expect(pattern('Always').queryByLabelText('From')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/calendars/c-new'));
+    expect(created(fake)).toEqual({
+      name: 'Office 2',
+      description: null,
+      parent_id: null,
+      time_zone: 'Europe/Berlin',
+      weeks: [
+        {
+          from: null,
+          days: { mon: NINE_TO_FIVE, tue: NINE_TO_FIVE, wed: NINE_TO_FIVE, thu: NINE_TO_FIVE, fri: NINE_TO_FIVE },
+        },
+      ],
+      holidays: [],
+      exceptions: [],
+    });
+  });
+
+  it('inherits the parent’s weeks and time zone once a new one has a parent', async () => {
+    const fake = creating();
+    await newCalendar(fake);
+    expect(screen.queryByLabelText('Inherit the parent’s')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Parent'), { target: { value: 'c-office' } });
+    expect(((await screen.findByLabelText('Inherit the parent’s')) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByLabelText('Open around the clock')).toBeNull();
+    const zone = screen.getByLabelText('Time zone') as HTMLSelectElement;
+    expect([zone.value, zone.selectedOptions[0]?.text]).toEqual(['', 'Inherit from the parent']);
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(created(fake)).toBeDefined());
+    expect(created(fake)).toMatchObject({ parent_id: 'c-office', time_zone: null, weeks: [] });
+  });
+
+  it('sends no weeks for a calendar open around the clock', async () => {
+    const fake = creating();
+    await newCalendar(fake);
+    fireEvent.click(screen.getByLabelText('Open around the clock'));
+    expect(screen.queryByRole('group', { name: 'Always' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(created(fake)).toBeDefined());
+    expect(created(fake)).toMatchObject({ parent_id: null, time_zone: 'Europe/Berlin', weeks: [] });
+  });
+
+  it('adds and removes hours, copies Monday to Tuesday–Friday, and leaves out a day off', async () => {
+    const fake = creating();
+    await newCalendar(fake);
+    const always = pattern('Always');
+    const monday = day(always, 'Monday');
+    fireEvent.change(monday.getByLabelText('End'), { target: { value: '12:00' } });
+    fireEvent.click(monday.getByRole('button', { name: 'Add hours' }));
+    const starts = monday.getAllByLabelText('Start');
+    fireEvent.change(starts[1] as HTMLElement, { target: { value: '13:00' } });
+    fireEvent.change(monday.getAllByLabelText('End')[1] as HTMLElement, { target: { value: '00:00' } });
+    fireEvent.click(always.getByRole('button', { name: 'Copy Monday to Tuesday–Friday' }));
+    fireEvent.click(day(always, 'Friday').getAllByRole('button', { name: 'Remove hours' })[1] as HTMLElement);
+    fireEvent.click(day(always, 'Saturday').getByRole('button', { name: 'Add hours' }));
+    fireEvent.click(day(always, 'Saturday').getByRole('button', { name: 'Remove hours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(created(fake)).toBeDefined());
+    const split = [
+      { start: '09:00', end: '12:00' },
+      { start: '13:00', end: '24:00' },
+    ];
+    expect(created(fake)?.weeks).toEqual([
+      { from: null, days: { mon: split, tue: split, wed: split, thu: split, fri: [{ start: '09:00', end: '12:00' }] } },
+    ]);
+  });
+
+  it('asks a later pattern for its first day, before sending', async () => {
+    const fake = creating();
+    await newCalendar(fake);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a pattern from a date' }));
+    const from = pattern('From a date').getByLabelText('From');
+    fireEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    await waitFor(() => expect(from.getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('Enter the first day this pattern applies.')).toBeTruthy();
+    expect(created(fake)).toBeUndefined();
+    fireEvent.change(from, { target: { value: '2027-01-04' } });
+    fireEvent.click(pattern('From a date').getByRole('button', { name: 'Remove pattern' }));
+    expect(screen.queryByRole('group', { name: 'From a date' })).toBeNull();
+  });
+
+  it('shows a stored midnight end as 00:00 and sends it back as 24:00', async () => {
+    const fake = api({
+      'PATCH /api/v1/calendars/{calendar_id}': (request) => json({ ...NIGHT, ...(request.body as object) }),
+    });
+    renderApp('/o/a/admin/calendars/c-night', fake);
+    const monday = day(within(await screen.findByRole('group', { name: 'Always' })), 'Monday');
+    expect((monday.getByLabelText('End') as HTMLInputElement).value).toBe('00:00');
+    fireEvent.change(monday.getByLabelText('Start'), { target: { value: '21:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-night')[0]?.body).toEqual({
+      weeks: [{ from: null, days: { mon: [{ start: '21:00', end: '24:00' }] } }],
+    });
+  });
+
+  it('never offers a calendar as its own parent', async () => {
+    renderApp('/o/a/admin/calendars/c-office', api());
+    const parent = (await screen.findByLabelText('Parent')) as HTMLSelectElement;
+    expect([...parent.options].map((option) => option.text)).toEqual(['None', 'Lab', 'Night shift']);
+  });
+
+  it('sends only what changed and starts again from the answer', async () => {
+    let stored = OFFICE;
+    const fake = api({
+      'GET /api/v1/calendars/{calendar_id}': () => json(stored),
+      'PATCH /api/v1/calendars/{calendar_id}': (request) => {
+        stored = { ...stored, ...(request.body as object) };
+        return json(stored);
+      },
+    });
+    renderApp('/o/a/admin/calendars/c-office', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office hours' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const saved = await screen.findByText('Saved.');
+    await waitFor(() => expect(document.activeElement).toBe(saved));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Office' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-office')).toHaveLength(2));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/calendars/c-office').map((request) => request.body)).toEqual([
+      { name: 'Office hours' },
+      { name: 'Office' },
+    ]);
+  });
+
+  it.each([
+    [
+      { code: 'value.invalid', path: ['body', 'time_zone'], params: { reason: 'required_without_parent' } },
+      'Time zone',
+      'A calendar without a parent needs a time zone.',
+    ],
+    [
+      { code: 'calendar.cycle', path: ['body', 'parent_id'], params: { parent_id: 'c-lab' } },
+      'Parent',
+      'A calendar can’t inherit from itself or from a calendar that inherits from it.',
+    ],
+    [
+      { code: 'calendar.too_deep', path: ['body', 'parent_id'], params: { max: 8 } },
+      'Parent',
+      'Calendars can inherit from each other at most 8 levels deep.',
+    ],
+  ])('shows %o at its field', async (error, label, text) => {
+    const fake = api({
+      'PATCH /api/v1/calendars/{calendar_id}': () => json(problem(422, 'validation_failed', { errors: [error] }), 422),
+    });
+    renderApp('/o/a/admin/calendars/c-office', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Office 3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.getByLabelText(label).getAttribute('aria-invalid')).toBe('true');
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Office 3');
+  });
+
+  it('shows the week refusals at the weeks, the day and the date', async () => {
+    const fake = api({
+      'PATCH /api/v1/calendars/{calendar_id}': () =>
+        json(
+          problem(422, 'validation_failed', {
+            errors: [
+              { code: 'value.invalid', path: ['body', 'weeks'], params: { reason: 'missing_base_week' } },
+              { code: 'calendar.hours_overlap', path: ['body', 'weeks', 0, 'days', 'tue', 1], params: {} },
+              { code: 'calendar.duplicate_week', path: ['body', 'weeks', 1, 'from'], params: { from: '2027-01-04' } },
+            ],
+          }),
+          422,
+        ),
+    });
+    renderApp('/o/a/admin/calendars/c-office', fake);
+    await screen.findByRole('group', { name: 'Always' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a pattern from a date' }));
+    fireEvent.change(pattern('From a date').getByLabelText('From'), { target: { value: '2027-01-04' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Exactly one working week must apply from the start, without a “From” date.'),
+    ).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Working weeks' }).getAttribute('aria-invalid')).toBe('true');
+    const tuesday = pattern('Always').getByRole('group', { name: 'Tuesday' });
+    expect(tuesday.getAttribute('aria-invalid')).toBe('true');
+    expect(within(tuesday).getByText('The working hours of a day must be in order and must not overlap.')).toBeTruthy();
+    expect(pattern('From a date').getByLabelText('From').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Two week patterns start on the same date.')).toBeTruthy();
+  });
+
+  it('keeps a calendar that’s in use, saying what uses it', async () => {
+    renderApp(
+      '/o/a/admin/calendars',
+      api({
+        'DELETE /api/v1/calendars/{calendar_id}': () =>
+          refused(409, 'calendar.in_use', { params: { used_by: 'resource_type' } }),
+      }),
+    );
+    await screen.findByRole('link', { name: 'Office' });
+    fireEvent.click(within(rowOf('Office')).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await within(rowOf('Office')).findByRole('button', { name: 'Delete this calendar' }));
+    expect(
+      await within(rowOf('Office')).findByText('A resource type still uses this calendar, so it can’t be deleted.'),
+    ).toBeTruthy();
+  });
+
+  it('says a calendar that’s gone is gone', async () => {
+    renderApp('/o/a/admin/calendars/c-nope', api());
+    expect(await screen.findByText('This calendar is gone.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All calendars' }).getAttribute('href')).toBe('/o/a/admin/calendars');
+  });
+});
