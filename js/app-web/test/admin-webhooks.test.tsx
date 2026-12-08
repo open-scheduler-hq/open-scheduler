@@ -1,0 +1,278 @@
+/**
+ * The webhooks in the admin area (part H1 plan, Task 9, decision 10): the list's summaries and Delete; a new one, its
+ * secret shown once and kept nowhere; a webhook's page (what changed, never the secret; ping, rotate, the attempts);
+ * and where refusals land.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { adminApi, sent, workspaceOut } from './admin';
+import { type Handler, json, refused } from './fake-api';
+import { renderApp } from './render';
+
+const TYPES = [
+  { kind: 'resource', actions: ['created', 'updated', 'deleted'] },
+  { kind: 'booking', actions: ['created', 'updated', 'deleted', 'approved', 'declined', 'cancelled'] },
+];
+const SECRET = 'whsec_k3y-sh0wn-0nce';
+
+function webhookOut(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'h-1',
+    url: 'https://hooks.example/os',
+    events: ['booking.*', 'resource.created'],
+    workspace_ids: [],
+    include_private: false,
+    active: true,
+    description: null,
+    metadata: {},
+    external_id: null,
+    secret_rotated_at: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+const ALL = webhookOut();
+const LIMITED = webhookOut({
+  id: 'h-2',
+  url: 'https://lab.example/in',
+  events: ['*'],
+  workspace_ids: ['w-lab', 'w-gone'],
+  include_private: true,
+  active: false,
+});
+
+function attempt(overrides: Record<string, unknown>) {
+  return {
+    id: 'a-1',
+    webhook_id: 'h-1',
+    message_id: 'm-1',
+    type: 'booking.created',
+    attempt: 1,
+    attempted_at: '2026-12-08T09:00:00Z',
+    duration_ms: 120,
+    status_code: 200,
+    error: null,
+    response: null,
+    succeeded: true,
+    private: false,
+    ...overrides,
+  };
+}
+
+function api(routes: Record<string, Handler> = {}) {
+  return adminApi({
+    'GET /api/v1/event-types': () => json(TYPES),
+    'GET /api/v1/workspaces': () =>
+      json({ items: [workspaceOut('w-team', 'Team'), workspaceOut('w-lab', 'Lab')], next_cursor: null, actions: {} }),
+    'GET /api/v1/webhooks': () => json({ items: [ALL, LIMITED], next_cursor: null }),
+    'GET /api/v1/webhooks/{webhook_id}': (request) => {
+      const found = [ALL, LIMITED].find((item) => item.id === request.params.webhook_id);
+      return found ? json(found) : refused(404, 'not_found');
+    },
+    'GET /api/v1/webhooks/{webhook_id}/attempts': () => json({ items: [], next_cursor: null }),
+    ...routes,
+  });
+}
+
+function cells(url: string): (string | null)[] {
+  const row = screen.getByRole('link', { name: url }).closest('tr') as HTMLElement;
+  return [...row.querySelectorAll('td')].slice(0, 5).map((cell) => cell.textContent);
+}
+
+describe('the webhooks in the admin area', () => {
+  it('lists each with a summary of its events, workspaces, private details and whether it’s on', async () => {
+    renderApp('/o/a/admin/webhooks', api());
+    await screen.findByRole('link', { name: 'https://lab.example/in' });
+    expect(cells('https://hooks.example/os')).toEqual([
+      'https://hooks.example/os',
+      'Bookings, Resources',
+      'Every workspace',
+      'No',
+      'Yes',
+    ]);
+    expect(cells('https://lab.example/in')).toEqual([
+      'https://lab.example/in',
+      'Every event',
+      '2 workspaces',
+      'Yes',
+      'No',
+    ]);
+    expect(screen.getByRole('link', { name: 'https://hooks.example/os' }).getAttribute('href')).toBe(
+      '/o/a/admin/webhooks/h-1',
+    );
+    expect(screen.getByRole('link', { name: 'New webhook' }).getAttribute('href')).toBe('/o/a/admin/webhooks/new');
+  });
+
+  it('deletes one from its row', async () => {
+    const fake = api({ 'DELETE /api/v1/webhooks/{webhook_id}': () => new Response(null, { status: 204 }) });
+    renderApp('/o/a/admin/webhooks', fake);
+    const row = (await screen.findByRole('link', { name: 'https://lab.example/in' })).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete this webhook' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'https://lab.example/in' })).toBeNull());
+    expect(sent(fake.requests, 'DELETE', '/api/v1/webhooks/h-2')).toHaveLength(1);
+  });
+
+  it('creates one and shows its secret once, kept nowhere but on the page', async () => {
+    const fake = api({
+      'POST /api/v1/webhooks': (request) =>
+        json({ ...webhookOut({ id: 'h-new' }), ...(request.body as object), secret: SECRET }, 201),
+      'GET /api/v1/webhooks/{webhook_id}': () => json(webhookOut({ id: 'h-new' })),
+    });
+    const app = renderApp('/o/a/admin/webhooks/new', fake);
+    fireEvent.change(await screen.findByLabelText('URL'), { target: { value: ' https://hooks.example/new ' } });
+    fireEvent.click(await screen.findByLabelText('Every event'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }));
+    expect(await screen.findByText('Webhook created.')).toBeTruthy();
+    expect((screen.getByLabelText('Signing secret') as HTMLInputElement).value).toBe(SECRET);
+    expect(screen.getByText('Copy it now: it isn’t shown again.')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/webhooks')[0]?.body).toEqual({
+      url: 'https://hooks.example/new',
+      events: ['*'],
+      workspace_ids: [],
+      include_private: false,
+      active: true,
+      description: null,
+    });
+    const kept = [
+      JSON.stringify({ ...sessionStorage }),
+      JSON.stringify({ ...localStorage }),
+      JSON.stringify(window.history.state),
+      window.location.href,
+      app.location(),
+    ];
+    expect(kept.some((text) => text.includes(SECRET))).toBe(false);
+    fireEvent.click(screen.getByRole('link', { name: 'Open the webhook' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/webhooks/h-new'));
+    await screen.findByLabelText('URL');
+    expect(document.body.textContent?.includes(SECRET)).toBe(false);
+  });
+
+  it('sends only what changed, never the secret, keeps workspaces it doesn’t show, and starts again from the answer', async () => {
+    let stored = LIMITED;
+    const fake = api({
+      'GET /api/v1/webhooks/{webhook_id}': () => json(stored),
+      'PATCH /api/v1/webhooks/{webhook_id}': (request) => {
+        stored = { ...stored, ...(request.body as object) };
+        return json(stored);
+      },
+    });
+    renderApp('/o/a/admin/webhooks/h-2', fake);
+    const url = await screen.findByLabelText('URL');
+    expect(screen.getByLabelText('A workspace you can’t see or that’s gone')).toBeTruthy();
+    fireEvent.change(url, { target: { value: 'https://lab.example/v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    fireEvent.click(screen.getByLabelText('Every workspace'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/webhooks/h-2')).toHaveLength(2));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/webhooks/h-2').map((request) => request.body)).toEqual([
+      { url: 'https://lab.example/v2' },
+      { workspace_ids: [] },
+    ]);
+  });
+
+  it('says what private details need when they’re refused', async () => {
+    const fake = api({ 'PATCH /api/v1/webhooks/{webhook_id}': () => refused(403, 'forbidden') });
+    renderApp('/o/a/admin/webhooks/h-1', fake);
+    fireEvent.click(await screen.findByLabelText('Include private details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const summary = await screen.findByRole('alert');
+    expect(summary.textContent).toContain(
+      'Private details, or turning on a webhook that has them, need permission to see private details in every workspace it reaches.',
+    );
+  });
+
+  it('places a refused address at the URL and an unknown pattern at the events', async () => {
+    const fake = api({
+      'POST /api/v1/webhooks': () =>
+        refused(422, 'validation_failed', {
+          errors: [
+            { path: ['body', 'url'], code: 'webhook.url_invalid', params: { reason: 'scheme' } },
+            { path: ['body', 'events', 0], code: 'value.invalid', params: { reason: 'unknown_pattern' } },
+          ],
+        }),
+    });
+    renderApp('/o/a/admin/webhooks/new', fake);
+    fireEvent.change(await screen.findByLabelText('URL'), { target: { value: 'ftp://hooks.example' } });
+    fireEvent.click(await screen.findByLabelText('Every event'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }));
+    await waitFor(() => expect(screen.getByLabelText('URL').getAttribute('aria-invalid')).toBe('true'));
+    expect(screen.getByText('Enter an http or https address, without a user name or password.')).toBeTruthy();
+    const events = screen.getByRole('group', { name: 'Events' });
+    expect(events.getAttribute('aria-invalid')).toBe('true');
+    expect(within(events).getByText('This isn’t an event type that exists.')).toBeTruthy();
+  });
+
+  it('sends a ping and says it’s on its way', async () => {
+    const fake = api({
+      'POST /api/v1/webhooks/{webhook_id}/ping': () => json({ message_id: 'm-ping' }, 202),
+    });
+    renderApp('/o/a/admin/webhooks/h-1', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a ping' }));
+    expect(await screen.findByText('A ping is on its way; it shows below in a moment.')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/ping')).toHaveLength(1);
+  });
+
+  it('rotates the secret only once asked, and shows the new one', async () => {
+    const fake = api({
+      'POST /api/v1/webhooks/{webhook_id}/rotate-secret': () => json({ ...ALL, secret: SECRET }),
+    });
+    renderApp('/o/a/admin/webhooks/h-1', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotate the secret' }));
+    expect(screen.getByText('The old secret stops working at once.')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/rotate-secret')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate it' }));
+    await waitFor(() => expect((screen.getByLabelText('Signing secret') as HTMLInputElement).value).toBe(SECRET));
+    expect(sent(fake.requests, 'POST', '/api/v1/webhooks/h-1/rotate-secret')).toHaveLength(1);
+  });
+
+  it('lists its recent attempts, with more on request and again on Reload', async () => {
+    let reads = 0;
+    const fake = api({
+      'GET /api/v1/webhooks/{webhook_id}/attempts': (request) => {
+        reads += 1;
+        return request.query.get('cursor') === 'c2'
+          ? json({ items: [attempt({ id: 'a-4', attempt: 3, response: 'Accepted' })], next_cursor: null })
+          : json({
+              items: [
+                attempt({ id: 'a-1', response: 'OK\nsecond line' }),
+                attempt({
+                  id: 'a-2',
+                  succeeded: false,
+                  status_code: null,
+                  error: 'timeout',
+                  duration_ms: 10000,
+                  attempt: 2,
+                }),
+                attempt({ id: 'a-3', private: true, response: null, status_code: 500, succeeded: false }),
+              ],
+              next_cursor: 'c2',
+            });
+      },
+    });
+    renderApp('/o/a/admin/webhooks/h-1', fake);
+    const table = await screen.findByRole('table', { name: 'Recent attempts' });
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(4));
+    const row = (n: number) =>
+      [...(within(table).getAllByRole('row')[n]?.querySelectorAll('td') ?? [])]
+        .slice(1)
+        .map((cell) => cell.textContent);
+    expect(row(1)).toEqual(['booking.created', '1', '200', '120 ms', 'Succeeded', 'OK']);
+    expect(row(2)).toEqual(['booking.created', '2', 'timeout', '10,000 ms', 'Failed', '']);
+    expect(row(3)).toEqual(['booking.created', '1', '500', '120 ms', 'Failed', 'Hidden: private details']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(5));
+    const before = reads;
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(reads).toBe(before + 1));
+  });
+
+  it('says a webhook that’s gone is gone', async () => {
+    renderApp('/o/a/admin/webhooks/h-nope', api());
+    expect(await screen.findByText('This webhook is gone.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All webhooks' }).getAttribute('href')).toBe('/o/a/admin/webhooks');
+  });
+});

@@ -17,6 +17,7 @@ import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../adm
 import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
 import { RolePage } from '../admin/role';
 import { RolesPage } from '../admin/roles';
+import { NewWebhookPage, WebhookPage, WebhooksPage } from '../admin/webhooks';
 import { AdminWorkspacePage, AdminWorkspacesPage } from '../admin/workspaces';
 import { useI18n } from '../i18n/provider';
 import { ApprovalsPage } from '../pages/approvals';
@@ -124,9 +125,9 @@ export function AppRoutes() {
               <Route path="calendars" element={<CalendarsPage />} />
               <Route path="calendars/new" element={<NewCalendarPage />} />
               <Route path="calendars/:calendar" element={<CalendarPage />} />
-              <Route path="webhooks" element={<Placeholder label="app.admin.webhooks" />} />
-              <Route path="webhooks/new" element={<Placeholder label="app.admin.webhooks" />} />
-              <Route path="webhooks/:webhook" element={<Placeholder label="app.admin.webhooks" />} />
+              <Route path="webhooks" element={<WebhooksPage />} />
+              <Route path="webhooks/new" element={<NewWebhookPage />} />
+              <Route path="webhooks/:webhook" element={<WebhookPage />} />
               <Route path="plugins" element={<Placeholder label="app.admin.plugins" />} />
               <Route path="plugins/panels/:panel" element={<Placeholder label="app.admin.plugins" />} />
               <Route path="data" element={<Placeholder label="app.admin.data" />} />
