@@ -17,7 +17,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 4000,
   },
   server: {
-    host: '127.0.0.1',
+    // `localhost`, the backend's public URL in `just app`: a page opened at 127.0.0.1 would be another origin.
+    host: 'localhost',
     port: 5173,
     strictPort: true,
     proxy: { '/api': { target: backend, changeOrigin: false } },

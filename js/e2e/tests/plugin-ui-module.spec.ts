@@ -57,9 +57,10 @@ test('the settings page mounts the organization’s panels, and a change of scop
   await expect(panel.getByRole('heading')).toHaveText('Tickets');
   await expect(panel).toContainText('A ticket field takes tickets such as ABC-123');
   const body = await panel.locator('div').elementHandle();
+  // The user's own settings have the built-in `ics` plugin's calendar feeds (M7 part F), and not the tickets.
   await page.locator('#scope').selectOption('user');
   await expect(panel).toHaveCount(0);
-  await expect(page.locator('#message')).toHaveText('No plugin adds settings here.');
+  await expect(page.locator('[data-panel="ics.feeds"]').getByRole('heading')).toHaveText('Calendar feeds');
   expect(await body?.evaluate((element) => element.childElementCount)).toBe(0);
   await page.locator('#scope').selectOption('tenant');
   await page.locator('#locale').selectOption('de');

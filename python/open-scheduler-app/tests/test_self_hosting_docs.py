@@ -148,3 +148,26 @@ def test_the_page_explains_email_and_signing_in_with_oidc() -> None:
         section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
         assert [phrase for phrase in phrases if phrase not in section] == [], heading
         assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading
+
+
+PART_F = {
+    "## The web app": (
+        "`just app`",
+        "`just app-web`",
+        "web_dist",
+        "http://localhost:5173",
+        "DEV0-DEV0-DEV0-DEV0",
+        "`just e2e-app`",
+        "/setup",
+    ),
+}
+
+
+def test_the_page_explains_the_web_app() -> None:
+    """Part F plan, Task 16: the web app's section says how it's served, built and tried out."""
+    page = PAGE.read_text(encoding="utf-8")
+    for heading, phrases in PART_F.items():
+        assert f"\n{heading}\n" in page, heading
+        section = page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+        assert [phrase for phrase in phrases if phrase not in section] == [], heading
+        assert all(len(line) <= 120 for line in section.splitlines() if not line.startswith("|")), heading

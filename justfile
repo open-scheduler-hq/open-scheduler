@@ -70,6 +70,36 @@ gen-client:
 build:
     cd js && pnpm build
 
+# The backend runs on 127.0.0.1:8080 on fresh data in .app-data/ (no email), with the setup code DEV0-DEV0-DEV0-DEV0;
+# Vite's server proxies /api to it without changing the origin, so cookies and the origin check see one site.
+# Work on the web app: open http://localhost:5173 (it reloads on every change; restart for Python changes).
+app:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if curl -fsS -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null; then
+        echo "Something already answers on port 8080: stop it first." >&2
+        exit 1
+    fi
+    (cd js && pnpm --filter "@open-scheduler/app-web^..." build)
+    rm -rf .app-data
+    mkdir .app-data
+    (
+        cd python/open-scheduler-app
+        export OPEN_SCHEDULER_DATA_DIR="$OLDPWD/.app-data" OPEN_SCHEDULER_PORT=8080 \
+            OPEN_SCHEDULER_PUBLIC_URL=http://localhost:5173 OPEN_SCHEDULER_SETUP_CODE=DEV0-DEV0-DEV0-DEV0
+        exec uv run open-scheduler app serve
+    ) &
+    trap "kill $! 2>/dev/null || true" EXIT
+    for _ in $(seq 1 120); do
+        curl -fsS -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null && break
+        kill -0 $! 2>/dev/null || { echo "The backend stopped." >&2; exit 1; }
+        sleep 0.5
+    done
+    echo
+    echo "Open http://localhost:5173 and set it up with the setup code DEV0-DEV0-DEV0-DEV0."
+    echo
+    cd js/app-web && node_modules/.bin/vite
+
 # Build the web app (js/app-web) into the app package's web_dist, which `open-scheduler app serve` serves.
 app-web:
     cd js && pnpm --filter @open-scheduler/app-web... build

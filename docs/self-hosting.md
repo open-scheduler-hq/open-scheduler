@@ -1,8 +1,8 @@
 # Self-hosting Open Scheduler
 
-> **Status:** M7 part E. This page covers the app's accounts, sessions, first-run setup, email and sign-in with an
-> OIDC provider, run from a checkout of the repository. The web app comes with part F; the Docker image, Compose and
-> Helm with part I. Until then the app is an API: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for
+> **Status:** M7 part F. This page covers the app's accounts, sessions, first-run setup, email, sign-in with an OIDC
+> provider and its web app, run from a checkout of the repository. The Docker image, Compose and Helm come with part
+> I. The web app uses the same APIs any client can: `/api/app/v1/…` for accounts and sessions, `/api/v1/…` for
 > scheduling (the library's API, see [getting started](getting-started.md)).
 
 The Open Scheduler app is the library with what a host would otherwise build itself: people sign in with an email
@@ -19,7 +19,8 @@ uv run open-scheduler app serve
 ```
 
 That serves the app on `http://localhost:8080`, with a SQLite database and a secret key in the folder `data` (created,
-mode 0700, in the folder you run it from). It migrates the database first; `open-scheduler app migrate` does only
+mode 0700, in the folder you run it from). From a checkout, build the web app once first (`just app-web`, see
+[The web app](#the-web-app)); without it the API works and every page says the web app isn't built. It migrates the database first; `open-scheduler app migrate` does only
 that, for deployments that migrate as a separate step.
 
 `open-scheduler app serve --check` prints every setting (secrets as `(set)`) and every problem, and exits; it creates
@@ -84,8 +85,9 @@ While no one has set the installation up, `app serve` makes a setup code, stores
 Open Scheduler isn't set up yet: open http://localhost:8080/setup and enter the setup code 7KQ2-M9XA-3RTB-VW4P
 ```
 
-Until the web app comes (part F), set up through the API. The request needs an `Origin` header with the public URL's
-origin, as every write without a session does:
+Open that address: the setup screen asks for the code, your name, email and password, and the name of the first
+organization. Or set up through the API; the request needs an `Origin` header with the public URL's origin, as every
+write without a session does:
 
 ```sh
 curl -X POST http://localhost:8080/api/app/v1/setup \
@@ -107,6 +109,28 @@ logged. One way to make one:
 ```sh
 python -c "import secrets; print(secrets.token_hex(10).upper())"
 ```
+
+## The web app
+
+`app serve` serves the web app at every path but `/api/…`, `/healthz` and `/readyz`: the setup screen at `/setup`,
+sign-in and sign-up, invitations and the emailed links, the workspaces of each organization (timeline, calendar and
+list), approvals, the person's bookings, notifications and the account's settings. It's English and German (the
+person's choice, else the browser's languages) and works on a phone. It ships inside the app's wheel; in a checkout,
+`just app-web` builds it (`js/app-web`, with Vite) into the package's `web_dist` folder, which git ignores. Rebuild it
+after changing `js/`.
+
+Each page names its organization in its address (`/o/<organization>/…`), and its requests say so too, so two tabs can
+show two organizations at once. A page reads the session when it opens and the counts in the header (notifications,
+approvals) every minute and when its tab comes back to the front; a workspace's views follow its changes live.
+
+To work on the web app, `just app` starts the backend on fresh data in `.app-data/` (port 8080, no email, the setup
+code `DEV0-DEV0-DEV0-DEV0`) and Vite's development server on `http://localhost:5173`, which proxies `/api` to the
+backend without changing the origin: open it, set up, and the page reloads on every change to `js/app-web`. Restart it
+for changes to Python or to the other JS packages.
+
+`just e2e-app` runs the web app's end-to-end tests (`js/e2e/tests-app`): it builds the web app, serves it with
+`app serve` on a free port and a fresh SQLite database, with a test identity provider and SMTP server
+(`python/open-scheduler-app/tests/e2e_servers.py`), and drives Chromium on a desktop, in German and on a phone.
 
 ## Several processes
 

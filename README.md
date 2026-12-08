@@ -6,7 +6,8 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > **Status: early development.** Nothing is on PyPI or npm yet, but the library's engine, API and UI elements run:
 > see [Getting started](docs/getting-started.md) to try the demo, build it into your own app (FastAPI, Django or Flask),
 > use it from React, or run it as a service for a backend in any language (the Spring Boot example shows how).
-> The library v1 (M1–M6) is complete; the app built on it comes next.
+> The library v1 (M1–M6) is complete. The app built on it is under way: accounts, sign-in (passwords, any OIDC provider,
+> a second factor), email and its web app run from a checkout (see [Self-hosting](docs/self-hosting.md)).
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## What it will be
