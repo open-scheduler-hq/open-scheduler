@@ -219,6 +219,26 @@ app-smoke:
     just app-image postgres
     deploy/app/smoke.sh open-scheduler-app:dev open-scheduler-app:postgres
 
+# Run `docker compose` in deploy/compose (the app with Docker Compose): `just app-compose up -d --build`,
+# `just app-compose logs app`, `just app-compose -f compose.yaml -f compose.postgres.yaml up -d --build`.
+app-compose *ARGS:
+    cd deploy/compose && docker compose {{ARGS}}
+
+# Validate deploy/compose's four combinations of files (the app; with PostgreSQL; with Mailpit; with both), and test
+# them (python/open-scheduler-app/tests/test_compose.py).
+app-compose-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd deploy/compose
+    export POSTGRES_PASSWORD=compose-check-only
+    for files in "" "-f compose.yaml -f compose.postgres.yaml" "-f compose.yaml -f compose.mail.yaml" \
+        "-f compose.yaml -f compose.postgres.yaml -f compose.mail.yaml"; do
+        # shellcheck disable=SC2086
+        docker compose $files config -q
+        echo "app-compose-check: ok: docker compose ${files:-(compose.yaml)}"
+    done
+    cd ../../python && uv run pytest open-scheduler-app/tests/test_compose.py -p no:cacheprovider
+
 # Run the engine's image on http://127.0.0.1:8080 with a development key pair (deploy/engine/dev/, made on first use,
 # git-ignored; never for production), its data in the Docker volume open-scheduler-engine-dev, scheduler-admins as
 # owners and everyone else as members. `just engine-token alice scheduler-admins` prints a token for it.

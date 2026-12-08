@@ -1,0 +1,45 @@
+# Open Scheduler with Docker Compose (docs/self-hosting.md, "Docker Compose"): the app with SQLite in a named volume.
+#
+#   cp .env.example .env              # optional: every setting is commented out
+#   docker compose up -d --build
+#   docker compose logs app           # "… open http://localhost:8080/setup and enter the setup code …"
+#
+# With PostgreSQL: `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`, POSTGRES_PASSWORD in .env.
+# With Mailpit catching the app's emails: add `-f compose.mail.yaml` (its inbox on http://localhost:8025).
+#
+# The app listens on 127.0.0.1 only: put a proxy with TLS in front of it to open it to others, and set
+# OPEN_SCHEDULER_PUBLIC_URL to the address people open.
+name: open-scheduler
+
+services:
+  app:
+    # Built from this checkout. With a published image, replace `build:` with
+    # `image: ghcr.io/open-scheduler-hq/open-scheduler:<version>`.
+    build:
+      context: ../..
+      dockerfile: deploy/app/Dockerfile
+    image: open-scheduler-app:local
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # The address people open; the app accepts changes only from its origin.
+      OPEN_SCHEDULER_PUBLIC_URL: ${OPEN_SCHEDULER_PUBLIC_URL:-http://localhost:${APP_PORT:-8080}}
+    ports:
+      - 127.0.0.1:${APP_PORT:-8080}:8080
+    volumes:
+      # The SQLite database and the secret key the app makes at its first start: keep this volume, and back it up.
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The app finishes the requests it has for 30 seconds, then the jobs it runs.
+    stop_grace_period: 75s
+    restart: unless-stopped
+
+volumes:
+  data:

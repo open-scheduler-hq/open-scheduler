@@ -30,6 +30,9 @@ dev = [
     "icalendar>=7",
     # The app's build hook (`open-scheduler-app/hatch_build.py`, M7 part F) is tested against hatchling's interface.
     "hatchling>=1.26",
+    # The deployment files' tests read Docker Compose's files and the Helm chart's rendered manifests (M7 part I). MIT.
+    "pyyaml>=6.0.2",
+    "types-pyyaml>=6.0.12",
 ]
 
 [tool.ruff]

@@ -1,0 +1,37 @@
+# PostgreSQL for the app (an override of compose.yaml):
+#
+#   docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
+#
+# POSTGRES_PASSWORD must be set in .env, letters and digits only (it goes into a URL): `openssl rand -hex 24` makes
+# one. The app's image is built with PostgreSQL's driver (psycopg, LGPL-3.0), under a tag of its own.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: open_scheduler
+      POSTGRES_DB: open_scheduler
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "open_scheduler", "-d", "open_scheduler"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  app:
+    build:
+      args:
+        EXTRAS: postgres
+    image: open-scheduler-app:local-postgres
+    environment:
+      # Here rather than in .env, so the app can't run on SQLite beside an idle database.
+      OPEN_SCHEDULER_DATABASE_URL: postgresql+psycopg://open_scheduler:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/open_scheduler
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:
