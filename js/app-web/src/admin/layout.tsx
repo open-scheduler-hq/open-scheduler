@@ -114,9 +114,3 @@ export function InstanceAdminLayout() {
     </div>
   );
 }
-
-/** A section not built yet: its heading only (replaced task by task). */
-export function AdminPlaceholder(props: { label: string }) {
-  const { t } = useI18n();
-  return <Page title={t(props.label)} />;
-}

@@ -1,0 +1,85 @@
+/**
+ * An organization's owner, as the instance admin gives one (part G plan, decision 12): an existing user, found among
+ * the instance's users, or an email address (an owner invitation, whose link comes back). `ownerOf` reads the choice,
+ * and refuses at the picker when no user is picked.
+ */
+import { useState } from 'react';
+import { unwrap } from '../api/problems';
+import type { PersonOut } from '../api/types';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { Field, SelectField } from '../ui/field';
+import { useFormState } from '../ui/form';
+import { PersonPicker } from './person-picker';
+import { formProblem } from './refusal';
+
+export type OwnerKind = 'user' | 'email';
+
+export interface OwnerChoice {
+  kind: OwnerKind;
+  setKind(kind: OwnerKind): void;
+  person: PersonOut | null;
+  setPerson(person: PersonOut | null): void;
+}
+
+export function useOwnerChoice(): OwnerChoice {
+  const [kind, setKind] = useState<OwnerKind>('user');
+  const [person, setPerson] = useState<PersonOut | null>(null);
+  return { kind, setKind, person, setPerson };
+}
+
+/** The owner the form names: `{user_id}` or `{email}`. */
+export function ownerOf(choice: OwnerChoice, data: FormData): { user_id: string } | { email: string } {
+  if (choice.kind === 'email') return { email: String(data.get('owner.email') ?? '').trim() };
+  if (!choice.person) throw formProblem([{ path: ['owner', 'user_id'], code: 'app.owner.pickUser' }]);
+  return { user_id: choice.person.id };
+}
+
+export function OwnerFields(props: { choice: OwnerChoice }) {
+  const { t } = useI18n();
+  const { app } = useClients();
+  const { errors } = useFormState();
+  const { choice } = props;
+  const error = choice.person ? undefined : errors['owner.user_id'];
+  const search = async (query: string, signal: AbortSignal): Promise<PersonOut[]> => {
+    const page = await unwrap(app.GET('/v1/instance/users', { params: { query: { q: query, limit: 20 } }, signal }));
+    return page.items
+      .filter((user) => !user.disabled)
+      .map((user) => ({ id: user.id, display_name: user.display_name || user.email }));
+  };
+  return (
+    <>
+      <SelectField
+        name="owner_kind"
+        label={t('app.owner.label')}
+        value={choice.kind}
+        onChange={(event) => {
+          choice.setKind(event.currentTarget.value as OwnerKind);
+          choice.setPerson(null);
+        }}
+        options={[
+          { value: 'user', label: t('app.owner.user') },
+          { value: 'email', label: t('app.owner.email') },
+        ]}
+      />
+      {choice.kind === 'user' ? (
+        <div
+          className="field"
+          data-field="owner.user_id"
+          tabIndex={error ? -1 : undefined}
+          aria-invalid={error ? true : undefined}
+        >
+          <PersonPicker label={t('app.owner.userLabel')} search={search} onPick={choice.setPerson} />
+          {choice.person && (
+            <p className="picked">
+              {t('app.assignments.picked')} <strong>{choice.person.display_name}</strong>
+            </p>
+          )}
+          {error && <p className="field-error">{error}</p>}
+        </div>
+      ) : (
+        <Field name="owner.email" label={t('app.owner.emailLabel')} type="email" required autoComplete="off" />
+      )}
+    </>
+  );
+}

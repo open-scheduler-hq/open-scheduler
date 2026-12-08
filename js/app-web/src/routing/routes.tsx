@@ -4,9 +4,11 @@ import { AssignmentsPage } from '../admin/assignments';
 import { GroupPage } from '../admin/group';
 import { GroupsPage } from '../admin/groups';
 import { InstanceEmailPage } from '../admin/instance-email';
+import { InstanceOrganizationsPage } from '../admin/instance-organizations';
 import { InstanceProvidersPage } from '../admin/instance-providers';
 import { InstanceSettingsPage } from '../admin/instance-settings';
-import { AdminPlaceholder, InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
+import { InstanceUsersPage } from '../admin/instance-users';
+import { InstanceAdminLayout, OrganizationAdminLayout } from '../admin/layout';
 import { MembersPage } from '../admin/members';
 import { OrganizationPage } from '../admin/organization';
 import { RolePage } from '../admin/role';
@@ -75,8 +77,8 @@ export function AppRoutes() {
               <Route path="settings" element={<InstanceSettingsPage />} />
               <Route path="email" element={<InstanceEmailPage />} />
               <Route path="sign-in" element={<InstanceProvidersPage />} />
-              <Route path="organizations" element={<AdminPlaceholder label="app.instance.organizations" />} />
-              <Route path="users" element={<AdminPlaceholder label="app.instance.users" />} />
+              <Route path="organizations" element={<InstanceOrganizationsPage />} />
+              <Route path="users" element={<InstanceUsersPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
           </Route>
