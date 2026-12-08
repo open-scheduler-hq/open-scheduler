@@ -21,6 +21,7 @@ from ..accounts import (
 from ..codes import VERIFY_LIFETIME, issue, link
 from ..errors import AppError, field_error
 from ..instance import instance
+from ..oidc.linking import sign_in_ways
 from ..org_settings import organization_settings
 from ..organizations import create_organization, member, memberships, people
 from ..outbox import OutgoingEmail, outgoing
@@ -162,11 +163,13 @@ def logout(response: Response, state: State, caller: SignedIn) -> None:
 def confirm(body: ConfirmIn, state: State, caller: SignedIn) -> ConfirmedOut:
     """Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor
     its code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for
-    ten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`)."""
+    ten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`, naming
+    the providers it can use: `POST /auth/confirm/oidc/{slug}`)."""
     with reading(state.database) as s:
         user = _user(s, caller)
+        ways = sign_in_ways(s, state, user.id) if user.password_hash is None else []
     if user.password_hash is None:
-        raise AppError(409, "reauth.needs_provider")
+        raise AppError(409, "reauth.needs_provider", params={"providers": ways})
     keys = account_keys(user.email_key, caller.address)
     attempted_at = throttled(state, keys)
     if not verify_password(user.password_hash, body.password)[0]:

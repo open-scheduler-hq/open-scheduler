@@ -39,6 +39,7 @@ __all__ = [
     "SignIn",
     "create_account",
     "find_identity",
+    "has_identity_at",
     "identity_used",
     "link_identity",
     "resolve",
@@ -106,7 +107,8 @@ def link_identity(s: Session, user_id: uuid.UUID, provider: Provider, claims: Cl
     return row
 
 
-def _has_identity_there(s: Session, user_id: uuid.UUID, provider: Provider) -> bool:
+def has_identity_at(s: Session, user_id: uuid.UUID, provider: Provider) -> bool:
+    """Whether the account has an identity at the provider and its issuer."""
     return (
         s.scalar(
             select(IdentityRow.id).where(
@@ -129,7 +131,7 @@ def _by_email(s: Session, provider: Provider, claims: Claims, user: UserRow) -> 
         raise OidcRefused("oidc.not_allowed", "the account's own email isn't verified: it may not be its owner's")
     if user.disabled_at is not None:
         raise OidcRefused("user.disabled", "the account of the email is disabled")
-    if _has_identity_there(s, user.id, provider):  # another `sub` there: the provider gave the email to someone else
+    if has_identity_at(s, user.id, provider):  # another `sub` there: the provider gave the email to someone else
         raise OidcRefused("oidc.not_allowed", f"the account has another identity at {provider.slug!r}")
     if user.password_hash is not None or has_second_factor(user):
         return PendingLink(user.id)

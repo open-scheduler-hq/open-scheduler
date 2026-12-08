@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 from sqlalchemy import select
 
 from ..codes import claim_record, digest, record
-from ..outbox import OutgoingEmail, outgoing
+from ..outbox import outgoing
 from ..secrets import EncryptedColumn, SecretError
 from ..sessions import LOGIN_LIFETIME, SecondFactorNeeded, SessionStarted, start_session
 from ..storage import IdentityRow, OneTimeCodeRow, UserRow, reading, writing
@@ -36,6 +36,7 @@ from .identities import (
     link_identity,
     resolve,
 )
+from .linking import pending_link, tell_linked
 from .providers import Provider
 from .registry import usable_provider
 
@@ -43,7 +44,9 @@ if TYPE_CHECKING:
     from ..state import AppState
 
 __all__ = [
+    "LinkNeeded",
     "Login",
+    "Purpose",
     "begin",
     "claim_login",
     "how",
@@ -68,10 +71,17 @@ def redirect_uri(state: "AppState", slug: str) -> str:
 
 
 def begin(
-    state: "AppState", provider: Provider, *, purpose: Purpose, next_path: str, session_hash: str | None = None
+    state: "AppState",
+    provider: Provider,
+    *,
+    purpose: Purpose,
+    next_path: str,
+    session_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
 ) -> tuple[str, uuid.UUID]:
     """The provider's authorization URL and the login record's id (its cookie's value); `OidcUnavailable` when the
-    provider's discovery document can't be used."""
+    provider's discovery document can't be used. Linking and confirming name the session and its account: ending
+    the account's sessions ends the login too."""
     found = endpoints(state, provider)
     verifier, challenge = pkce()
     nonce = secrets.token_urlsafe(16)
@@ -84,11 +94,13 @@ def begin(
         "issuer": provider.issuer,
         "next": next_path,
         "purpose": purpose,
-        "session": session_hash,
+        "session": str(session_id) if session_id is not None else None,
         "secrets": sealed,
     }
     with writing(state.database) as s:
-        code = record(s, "oidc_login", record_id=record_id, data=data, lifetime=LOGIN_LIFETIME, clock=state.clock)
+        code = record(
+            s, "oidc_login", record_id=record_id, data=data, lifetime=LOGIN_LIFETIME, clock=state.clock, user_id=user_id
+        )
     url = authorization_url(
         provider,
         found,
@@ -111,6 +123,7 @@ class Login:
     next: str
     purpose: Purpose
     session: str | None
+    user_id: uuid.UUID | None = None
     verifier: str = ""
     nonce: str = ""
 
@@ -132,6 +145,7 @@ def _read(row: OneTimeCodeRow) -> Login:
         next=_text(data, "next") or "/",
         purpose=purpose,
         session=_text(data, "session"),
+        user_id=row.user_id,
     )
 
 
@@ -206,6 +220,7 @@ def claim_login(state: "AppState", cookie: str | None, slug: str, given_state: s
         next=login.next,
         purpose=login.purpose,
         session=login.session,
+        user_id=login.user_id,
         verifier=verifier,
         nonce=nonce,
     )
@@ -236,6 +251,13 @@ def verified_claims(state: "AppState", login: Login, code: str | None) -> tuple[
     return provider, claims_of(provider, token_claims, userinfo if access is not None else None)
 
 
+@dataclass(frozen=True)
+class LinkNeeded:
+    """A sign-in whose account must prove itself before the identity links: the pending link's code (decision 20)."""
+
+    code: str
+
+
 def how(provider: Provider) -> str:
     """A session's `how` when it began at `provider`."""
     return f"oidc:{provider.slug}"
@@ -249,15 +271,17 @@ def sign_in(
     address: str | None,
     user_agent: str | None,
     previous: str | None,
-) -> SessionStarted | SecondFactorNeeded:
-    """Sign in whom the claims stand for (spec §7.2 steps 3 and 4; decisions 19 and 23): `resolve`, making the
-    account first when it's new; then through `start_session`, so an account with a second factor gets a pending
-    sign-in, unless the provider checks one itself. `OidcRefused` for a refusal."""
+    next_path: str = "/",
+) -> SessionStarted | SecondFactorNeeded | LinkNeeded:
+    """Sign in whom the claims stand for (spec §7.2 steps 3 and 4; decisions 19, 20 and 23): `resolve`, making the
+    account first when it's new; an account that must prove itself first gets a pending link (`LinkNeeded`);
+    otherwise through `start_session`, so an account with a second factor gets a pending sign-in, unless the
+    provider checks one itself. `OidcRefused` for a refusal."""
     resolved = resolve(state, provider, claims)
     if isinstance(resolved, NewAccount):
         resolved = create_account(state, provider, claims, resolved)
     if isinstance(resolved, PendingLink):
-        raise OidcRefused("oidc.not_allowed", "the account needs its owner's proof before linking")
+        return LinkNeeded(pending_link(state, provider, claims, resolved.user_id, next_path))
     return _start(state, provider, claims, resolved, address=address, user_agent=user_agent, previous=previous)
 
 
@@ -273,15 +297,13 @@ def _start(
 ) -> SessionStarted | SecondFactorNeeded:
     """The session of a resolved sign-in, its identity noted (or linked now, which the account is told by email);
     the account and the identity checked again in the write."""
-    public_url = state.settings.public_url
     with outgoing(state.outbox) as mail, writing(state.database) as s:
         user = s.get(UserRow, signing.user_id)
         if user is None or user.disabled_at is not None:
             raise OidcRefused("user.disabled", f"the account {signing.user_id} is disabled")
         if signing.identity_id is None:
             link_identity(s, user.id, provider, claims, clock=state.clock)
-            values = {"link": f"{public_url}/settings/sign-in", "provider": provider.name}
-            mail.queue(OutgoingEmail("identity_linked", user.email, values, user.locale, to_name=user.display_name))
+            tell_linked(mail, state, user, provider)
         else:
             identity = s.get(IdentityRow, signing.identity_id)
             if identity is None or identity.user_id != user.id:

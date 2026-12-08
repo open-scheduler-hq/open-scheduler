@@ -323,6 +323,52 @@ class ConfirmIn(_In):
     recovery_code: OptionalCode = None
 
 
+NextPath = Annotated[str, StringConstraints(max_length=2000), NoNul]  # checked by `paths.safe_next`
+
+
+class LinkIn(_In):
+    """`POST /v1/auth/oidc/link`: the account's password, when it has one, and its second factor's code or a
+    recovery code, when it has one (part E plan, decision 20)."""
+
+    password: Annotated[_PasswordText | None, Field(repr=False)] = None
+    code: OptionalCode = None
+    recovery_code: OptionalCode = None
+
+
+class LinkStartIn(_In):
+    """`POST /v1/me/identities/{slug}`: where to come back to (a path of the app; `/settings/sign-in` by default)."""
+
+    next: NextPath | None = None
+
+
+class ConfirmAtProviderIn(_In):
+    """`POST /v1/auth/confirm/oidc/{slug}`: with a second factor, its code or a recovery code first (unless the
+    provider checks one itself); where to come back to (a path of the app; `/` by default)."""
+
+    code: OptionalCode = None
+    recovery_code: OptionalCode = None
+    next: NextPath | None = None
+
+
+class RedirectOut(_Out):
+    """Where to send the browser: the provider's sign-in page (the login's cookie is set)."""
+
+    redirect: str
+
+
+class IdentityOut(_Out):
+    id: uuid.UUID
+    provider: str  # its slug
+    name: str  # the provider's name, or its slug when it's gone
+    email: str | None  # the provider's, as last seen
+    created_at: datetime
+    last_used_at: datetime
+
+
+class IdentitiesOut(_Out):
+    items: list[IdentityOut]
+
+
 class ConfirmedOut(_Out):
     until: datetime  # the routes that need a recent proof take this session's until then
 

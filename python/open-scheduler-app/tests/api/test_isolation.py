@@ -21,6 +21,7 @@ from open_scheduler_app.storage import (
     ApiTokenRow,
     GroupMemberRow,
     GroupRow,
+    IdentityRow,
     InvitationRow,
     MembershipRow,
     NotificationPrefRow,
@@ -213,6 +214,15 @@ def _oidc_callback(two: Two) -> None:
     two.bob_still_signed_in()
 
 
+@probe("POST", "/v1/auth/oidc/link", not_scoped="finishes the pending link its own cookie names")
+def _oidc_link(two: Two) -> None:
+    problem(two.call("POST", "/v1/auth/oidc/link", {"password": PASSWORD}), 401, "oidc.expired")
+    two.world.client.cookies.clear()
+    two.world.client.cookies.set("os_link", "a guessed code")
+    problem(two.world.client.post(f"{APP}/v1/auth/oidc/link", json={}, headers={"Origin": LOCAL}), 401, "oidc.expired")
+    two.bob_still_signed_in()
+
+
 @probe("POST", "/v1/auth/login/second-factor", not_scoped="finishes the pending sign-in its own cookie names")
 def _second_factor(two: Two) -> None:
     problem(two.world.second_factor(None, {"code": "123456"}), 401, "second_factor.expired")
@@ -254,6 +264,12 @@ def _confirm(two: Two) -> None:
     not_member(two, "POST", "/v1/auth/confirm", {"password": PASSWORD})
     assert two.call("POST", "/v1/auth/confirm", {"password": PASSWORD}).status_code == 200
     problem(two.call("POST", "/v1/auth/confirm", {"password": "Bob's password?"}), 401, "auth.invalid")
+
+
+@probe("POST", "/v1/auth/confirm/oidc/{slug}", not_scoped="re-authenticates the caller's own session at a provider")
+def _confirm_at_provider(two: Two) -> None:
+    not_member(two, "POST", "/v1/auth/confirm/oidc/corp", {})
+    problem(two.call("POST", "/v1/auth/confirm/oidc/corp", {}), 404, "oidc.not_found")
 
 
 @probe("POST", "/v1/invitations/accept")
@@ -342,6 +358,31 @@ def _disable_totp(two: Two) -> None:
 def _recovery_codes(two: Two) -> None:
     not_member(two, "POST", "/v1/me/recovery-codes")
     problem(two.call("POST", "/v1/me/recovery-codes"), 409, "totp.disabled")
+
+
+@probe("GET", "/v1/me/identities", not_scoped="the caller's own sign-ins at providers")
+def _identities(two: Two) -> None:
+    not_member(two, "GET", "/v1/me/identities")
+    assert two.call("GET", "/v1/me/identities").json() == {"items": []}
+
+
+@probe("POST", "/v1/me/identities/{slug}", not_scoped="links a provider to the caller's own account")
+def _link_identity(two: Two) -> None:
+    not_member(two, "POST", "/v1/me/identities/corp", {})
+    problem(two.call("POST", "/v1/me/identities/corp", {}), 404, "oidc.not_found")
+
+
+@probe("DELETE", "/v1/me/identities/{identity_id}", not_scoped="removes one of the caller's own sign-ins")
+def _unlink_identity(two: Two) -> None:
+    now = two.world.clock.now()
+    bobs = uuid.uuid4()
+    with writing(two.world.database) as s:
+        s.add(IdentityRow(id=bobs, user_id=two.bob.id, provider="corp", issuer="https://id.example.test",
+                          subject="bob", email=None, created_at=now, last_used_at=now))  # fmt: skip
+    not_member(two, "DELETE", f"/v1/me/identities/{bobs}")
+    problem(two.call("DELETE", f"/v1/me/identities/{bobs}"), 404, "identity.not_found")
+    with reading(two.world.database) as s:
+        assert s.get(IdentityRow, bobs) is not None
 
 
 @probe("GET", "/v1/me/tokens", not_scoped="the caller's own tokens, in their own organizations")

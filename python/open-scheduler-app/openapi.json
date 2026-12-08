@@ -428,7 +428,7 @@
     "/v1/auth/confirm": {
       "post": {
         "summary": "Confirm",
-        "description": "Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor\nits code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for\nten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`).",
+        "description": "Prove it's still you (part D plan, decision 8): the password, counted as a sign-in, and with a second factor\nits code or a recovery code, counted on the user's limits. The routes that change how one signs in then pass for\nten minutes. An account without a password confirms through its provider (409 `reauth.needs_provider`, naming\nthe providers it can use: `POST /auth/confirm/oidc/{slug}`).",
         "operationId": "confirm",
         "requestBody": {
           "content": {
@@ -2450,7 +2450,7 @@
           "sign-in"
         ],
         "summary": "Oidc Callback",
-        "description": "Where the provider sends the browser back: the login checked (decision 18), the person signed in, and a\nredirect to `next`, or to the second factor's screen; any refusal lands with `oidc_error`.",
+        "description": "Where the provider sends the browser back: the login checked (decision 18), then, for a sign-in, the person\nsigned in and a redirect to `next`, to the second factor's screen, or to the link screen (decision 20); for a\nlink or a confirmation, the session's account linked or confirmed and a redirect to `next`. Any refusal lands\nwith `oidc_error`.",
         "operationId": "oidc_callback",
         "parameters": [
           {
@@ -2527,6 +2527,213 @@
           }
         }
       }
+    },
+    "/v1/auth/oidc/link": {
+      "post": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "Oidc Link",
+        "description": "Finish a link waiting for the account's proof (decision 20; the link cookie names it): the password when the\naccount has one (403 `password.wrong`), the second factor's code when it has one (403\n`second_factor.required` / `.invalid`); 401 `oidc.expired` for no link, a spent or ended one; 409\n`identity.taken` / `identity.exists`. Then the identity is linked, the account told by email, and signed in.",
+        "operationId": "oidc_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedInOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/identities": {
+      "get": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "My Identities",
+        "description": "The account's identities at providers: each provider's slug and name, and its email as last seen.",
+        "operationId": "my_identities",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentitiesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/identities/{slug}": {
+      "post": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "Link Provider",
+        "description": "Start linking the account to the provider `slug` (decision 21; re-authenticated): `{redirect}`, with the\nlogin's cookie. 404 `oidc.not_found` for no usable provider; 409 `email.unverified` while the account's email\nis unverified; 409 `identity.exists` when it has one there.",
+        "operationId": "link_provider",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkStartIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedirectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/identities/{identity_id}": {
+      "delete": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "Unlink Provider",
+        "description": "Remove one of the account's identities (re-authenticated): 404 `identity.not_found`; 409\n`identity.last_way` when the account would have no password and no identity at an enabled provider.",
+        "operationId": "unlink_provider",
+        "parameters": [
+          {
+            "name": "identity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Identity Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/confirm/oidc/{slug}": {
+      "post": {
+        "tags": [
+          "sign-in"
+        ],
+        "summary": "Confirm At Provider",
+        "description": "Prove it's still you through the provider `slug` (decision 22): `{redirect}`, whose sign-in asks the person\nagain; the callback then confirms this session. 404 `oidc.not_found`; 409 `identity.not_linked` without an\nidentity there; with a second factor (unless the provider checks one), its code or a recovery code first,\nchecked and used now (403 `second_factor.required` / `.invalid`).",
+        "operationId": "confirm_at_provider",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmAtProviderIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedirectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2572,6 +2779,52 @@
           "code"
         ],
         "title": "CodeIn"
+      },
+      "ConfirmAtProviderIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ConfirmAtProviderIn",
+        "description": "`POST /v1/auth/confirm/oidc/{slug}`: with a second factor, its code or a recovery code first (unless the\nprovider checks one itself); where to come back to (a path of the app; `/` by default)."
       },
       "ConfirmIn": {
         "properties": {
@@ -2823,6 +3076,70 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "IdentitiesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "IdentitiesOut"
+      },
+      "IdentityOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "name",
+          "email",
+          "created_at",
+          "last_used_at"
+        ],
+        "title": "IdentityOut"
       },
       "InstanceOrganizationCreatedOut": {
         "properties": {
@@ -3385,6 +3702,53 @@
         ],
         "title": "KindPreferencesOut"
       },
+      "LinkIn": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LinkIn",
+        "description": "`POST /v1/auth/oidc/link`: the account's password, when it has one, and its second factor's code or a\nrecovery code, when it has one (part E plan, decision 20)."
+      },
       "LinkOut": {
         "properties": {
           "link": {
@@ -3398,6 +3762,26 @@
         ],
         "title": "LinkOut",
         "description": "An invitation's new link, for an admin to pass on: the code is in its fragment."
+      },
+      "LinkStartIn": {
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LinkStartIn",
+        "description": "`POST /v1/me/identities/{slug}`: where to come back to (a path of the app; `/settings/sign-in` by default)."
       },
       "LoginIn": {
         "properties": {
@@ -4550,6 +4934,20 @@
         ],
         "title": "RecoveryCodesOut",
         "description": "Ten recovery codes, shown once; each works once."
+      },
+      "RedirectOut": {
+        "properties": {
+          "redirect": {
+            "type": "string",
+            "title": "Redirect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "redirect"
+        ],
+        "title": "RedirectOut",
+        "description": "Where to send the browser: the provider's sign-in page (the login's cookie is set)."
       },
       "ResetIn": {
         "properties": {

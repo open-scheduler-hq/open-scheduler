@@ -5,7 +5,7 @@ never an account whose own email is unverified (the squatter test)."""
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -37,7 +37,9 @@ class Linking:
 
     def identities(self) -> list[tuple[uuid.UUID, str]]:
         with reading(self.world.database) as s:
-            return [(row.user_id, row.subject) for row in s.scalars(select(IdentityRow).order_by(IdentityRow.created_at))]
+            return [
+                (row.user_id, row.subject) for row in s.scalars(select(IdentityRow).order_by(IdentityRow.created_at))
+            ]
 
     def as_alice(self, subject: str = "alice-sub") -> None:
         """The provider's person is Alice, with her verified email."""
@@ -92,6 +94,7 @@ def test_an_email_with_a_password_links_only_with_the_password(linking: Linking)
     linking.as_alice()
     response = linking.to_link()
     assert not any(h.startswith("os_session=") for h in response.headers.get_list("set-cookie"))
+    link_cookie = world.client.cookies["os_link"]
     assert linking.oidc.session_user() is None
     problem(linking.link({"password": "not her password"}), 403, "password.wrong")
     assert linking.identities() == []
@@ -104,6 +107,8 @@ def test_an_email_with_a_password_links_only_with_the_password(linking: Linking)
     assert mail.to == "alice@x.example" and mail.values["provider"] == "Corp"
     with reading(world.database) as s:
         assert s.scalars(select(SessionRow.how).where(SessionRow.user_id == alice.id)).all() == ["oidc:corp"]
+    world.client.cookies.clear()
+    world.client.cookies.set("os_link", link_cookie)
     problem(linking.link({"password": PASSWORD}), 401, "oidc.expired")  # the pending link worked once
 
 
@@ -155,6 +160,7 @@ def test_the_squatter_test(linking: Linking) -> None:
     provider never links to it, Mallory can't link a provider to it, and once Alice takes the account back through
     her mailbox, Mallory's sessions end and her own provider identity reaches nothing."""
     world = linking.world
+    world.settings("instance", {"sign_up": True})
     signed_up = world.call(
         "POST", f"{APP}/auth/sign-up", {"email": "alice@x.example", "password": PASSWORD, "name": "Not Alice"}
     )
@@ -224,8 +230,11 @@ def test_linking_from_settings_links_to_the_sessions_user_only(linking: Linking)
     world = linking.world
     alice, bob = world.user("alice@x.example", "Alice"), world.user("bob@x.example", "Bob")
     redirect = linking.from_settings(world.sign_in(alice))
-    bobs = world.sign_in(bob)  # the cookie is now Bob's
+    login = world.client.cookies["os_oidc"]
+    bobs = world.sign_in(bob)  # the session cookie is now Bob's
+    world.client.cookies.clear()
     world.client.cookies.set("os_session", bobs.session_id)
+    world.client.cookies.set("os_oidc", login)
     page = urlsplit(linking.back(redirect).headers["location"])
     assert page.path == SETTINGS and parse_qs(page.query)["oidc_error"] == ["oidc.failed"]
     assert linking.identities() == []
@@ -266,7 +275,9 @@ def test_unlinking(linking: Linking) -> None:
 
 
 def confirm_at_provider(linking: Linking, session: SessionStarted, body: dict[str, Any] | None = None) -> Any:
-    return linking.world.call("POST", f"{APP}/auth/confirm/oidc/corp", {"next": "/settings"} | (body or {}), session=session)
+    return linking.world.call(
+        "POST", f"{APP}/auth/confirm/oidc/corp", {"next": "/settings"} | (body or {}), session=session
+    )
 
 
 def test_a_passwordless_account_reauthenticates_through_its_provider(linking: Linking) -> None:
@@ -274,7 +285,9 @@ def test_a_passwordless_account_reauthenticates_through_its_provider(linking: Li
     dave = known(world, password=None)
     session = world.sign_in(dave)
     stale(world)
-    answer = problem(world.call("POST", f"{APP}/auth/confirm", {"password": "x"}, session=session), 409, "reauth.needs_provider")
+    answer = problem(
+        world.call("POST", f"{APP}/auth/confirm", {"password": "x"}, session=session), 409, "reauth.needs_provider"
+    )
     assert answer["params"]["providers"] == ["corp"]
     problem(world.call("POST", f"{APP}/me/totp", session=session), 403, "reauth.required")
     started = confirm_at_provider(linking, session)
@@ -313,6 +326,3 @@ def test_reauthenticating_needs_an_identity_there(linking: Linking) -> None:
     world = linking.world
     alice = world.user("alice@x.example", "Alice")
     problem(confirm_at_provider(linking, world.sign_in(alice)), 409, "identity.not_linked")
-
-
-_ = datetime, UTC

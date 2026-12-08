@@ -32,12 +32,14 @@ if TYPE_CHECKING:
     from .second_factor import Checked
 
 __all__ = [
+    "LINK_LIFETIME",
     "LOGIN_LIFETIME",
     "PENDING_LIFETIME",
     "PENDING_TRIES",
     "SecondFactorNeeded",
     "SessionStarted",
     "clear_cookie",
+    "clear_link_cookie",
     "clear_login_cookie",
     "clear_pending_cookie",
     "cookie_name",
@@ -45,11 +47,13 @@ __all__ = [
     "end_sessions",
     "ended",
     "find_session",
+    "link_cookie_name",
     "login_cookie_name",
     "lookup",
     "pending_cookie_name",
     "seen",
     "set_cookie",
+    "set_link_cookie",
     "set_login_cookie",
     "signed_in",
     "start_session",
@@ -59,6 +63,7 @@ SEEN_EVERY: Final = timedelta(minutes=1)
 PENDING_LIFETIME: Final = timedelta(minutes=5)  # a pending sign-in waits this long for the second factor
 PENDING_TRIES: Final = 5  # and takes at most this many guesses
 LOGIN_LIFETIME: Final = timedelta(minutes=10)  # a provider login's record and cookie (part E plan, decision 17)
+LINK_LIFETIME: Final = timedelta(minutes=10)  # a link waiting for the account's proof (part E plan, decision 20)
 _ADDRESS: Final = 64
 _USER_AGENT: Final = 256
 
@@ -121,8 +126,10 @@ def start_session(
     user = s.get(UserRow, user_id)
     if user is None:
         raise ValueError(f"no user {user_id}")
-    if has_second_factor(user) and not provider_checked:
-        if proof is None:
+    if has_second_factor(user):
+        if proof is not None:
+            claim(s, proof, clock=clock)
+        elif not provider_checked:
             pending = codes.issue(
                 s,
                 "second_factor",
@@ -133,7 +140,6 @@ def start_session(
                 clock=clock,
             )
             return SecondFactorNeeded(pending_code=pending)
-        claim(s, proof, clock=clock)
     elif proof is not None:
         raise AppError(401, "second_factor.expired")
     if previous:
@@ -286,3 +292,28 @@ def set_login_cookie(response: Response, settings: AppSettings, record_id: uuid.
 
 def clear_login_cookie(response: Response, settings: AppSettings) -> None:
     response.delete_cookie(login_cookie_name(settings), path="/", secure=settings.https, httponly=True, samesite="lax")
+
+
+def link_cookie_name(settings: AppSettings) -> str:
+    """A link waiting for the account's proof (part E plan, decision 20): `__Host-os_link` over https, else
+    `os_link`."""
+    return "__Host-os_link" if settings.https else "os_link"
+
+
+def set_link_cookie(response: Response, settings: AppSettings, code: str) -> None:
+    """The pending link's code, strict as the pending sign-in's: only the app's own page sends it back."""
+    response.set_cookie(
+        link_cookie_name(settings),
+        code,
+        max_age=int(LINK_LIFETIME.total_seconds()),
+        path="/",
+        secure=settings.https,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def clear_link_cookie(response: Response, settings: AppSettings) -> None:
+    response.delete_cookie(
+        link_cookie_name(settings), path="/", secure=settings.https, httponly=True, samesite="strict"
+    )
