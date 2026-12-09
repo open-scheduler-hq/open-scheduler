@@ -84,11 +84,14 @@ export { browserZone, displayZone, fromWallClock, instantOf, isZone, naiveMs, wa
 export {
   type EditResult,
   type Failure,
+  type HandoverAction,
+  type HandoverBody,
   type LiveChange,
   type LoadOptions,
   type MoveChange,
   makerAllowed,
   type RemoveResult,
+  type ReturnBody,
   type SeriesReadResult,
   type SeriesResult,
   type StatusAction,
@@ -117,6 +120,15 @@ export {
 } from './timeline/filter';
 export { type GroupBy, groupingFields, groupRows, knownGrouping, treeRows } from './timeline/grouping';
 export {
+  CHECK_OUT_AHEAD_MS,
+  type HandoverState,
+  type HandoverTimes,
+  handoverOffered,
+  handoverState,
+  type OverdueTail,
+  overdueTails,
+} from './timeline/handover';
+export {
   type AssignmentRow,
   assignmentId,
   type BookingRows,
@@ -132,7 +144,10 @@ export {
 export {
   CALM_UP_TO,
   FULL_UP_TO,
+  groupLeft,
   groupUtilization,
+  leftApplies,
+  peakLevel,
   readUtilization,
   UTILIZATION_DELAY_MS,
   UTILIZATION_RETRY_MS,
@@ -140,9 +155,12 @@ export {
   UtilizationFeed,
   type UtilizationFeedOptions,
   type UtilizationLevel,
+  type UtilizationMode,
   type UtilizationStep,
   type UtilizationWindow,
+  unitsLeft,
   utilizationCells,
+  utilizationLeft,
   utilizationLevel,
   utilizationPercent,
   utilizationStep,

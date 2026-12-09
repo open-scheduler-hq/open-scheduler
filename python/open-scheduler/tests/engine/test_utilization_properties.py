@@ -3,6 +3,7 @@ and booked loads."""
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 from hypothesis import given, settings
@@ -102,3 +103,34 @@ def test_a_day_around_the_clock_counts_its_real_length(zone_name: str, data: st.
     start, end = at(day, 0, tz), at(day + timedelta(days=1), 0, tz)
     [found] = measure(ResourceLoads(Decimal(1), [(start, end)], [], []), [(start, end)])
     assert found.present * 3600 == (end - start).total_seconds()
+
+
+@settings(max_examples=300, deadline=None)
+@given(cases())
+def test_peak_is_the_brute_force_max_and_bounds_the_average(
+    case: tuple[ResourceLoads, datetime, datetime, ZoneInfo],
+) -> None:
+    """`peak` (M8 part D plan decision 25) is the max of away + booked over every moment of working time, sampled at
+    each change and each working piece's start; the average booked share never exceeds it."""
+    loads, start, end, _ = case
+    [found] = measure(loads, [(start, end)])
+    pieces = [(max(first, start), min(last, end)) for first, last in loads.working if first < end and last > start]
+    pieces = [(first, last) for first, last in pieces if first < last]
+    if not pieces:
+        assert found.peak is None
+        return
+    moments = {first for first, _ in pieces}
+    for load in (*loads.away, *loads.booked):
+        moments.update((load.start, load.end))
+    inside = [m for m in moments if any(first <= m < last for first, last in pieces)]
+
+    def in_use(moment: datetime) -> Fraction:
+        return sum(
+            (Fraction(load.amount) for load in (*loads.away, *loads.booked) if load.start <= moment < load.end),
+            Fraction(0),
+        )
+
+    assert found.peak == max(in_use(moment) for moment in inside)
+    assert found.peak is not None
+    if found.present:
+        assert found.booked / found.present * Fraction(loads.capacity) <= found.peak

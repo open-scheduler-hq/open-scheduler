@@ -69,6 +69,7 @@ CORE_JOB_KINDS: Final = frozenset({MAKE})
 _VIEW: Final = "booking.view"
 _APPROVE: Final = "booking.approve"
 _SELF_APPROVE: Final = "booking.self_approve"
+_HANDOVER: Final = "booking.handover"
 
 
 def notices_on(hooks: object | None) -> bool:
@@ -304,6 +305,9 @@ def _recipients(
             approvers |= people & scheduler.holders(tenant, staged.workspace_id, _SELF_APPROVE)
             for user in approvers:
                 asked_for.setdefault(user, set()).add(_APPROVE)
+        elif audience == "handlers":  # who hands the workspace's bookings over (M8 spec §5.1), if they may view it
+            for user in scheduler.holders(tenant, target.workspace_id, _HANDOVER):
+                asked_for.setdefault(user, set()).add(_VIEW)
         elif audience not in AUDIENCES:
             asked_for.setdefault(audience, set()).add(_VIEW)
     candidates = sorted(

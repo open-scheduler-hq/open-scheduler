@@ -219,7 +219,7 @@ class Series:
             series = self._lock(s, self._find(s, id, "booking.delete"), expected_version)
             now = self._ctx.now()
             occurrences = self._occurrences(s, series, now, upcoming=False)
-            upcoming = [b for b in occurrences if b.start_at > now]
+            upcoming = [b for b in occurrences if not _started(b, now)]
             visibility = Visibility(self._ctx, s)
             befores = {b.id: booking_out(b) for b in occurrences}
             visibility.prime(befores.values())
@@ -235,7 +235,7 @@ class Series:
             knowns = {b.id: of_booking(s, b) for b in occurrences}
             _delete_bookings(s, upcoming)
             for booking in occurrences:
-                if booking.start_at <= now:
+                if _started(booking, now):
                     booking.series_id = None
                     booking.recurrence_id = None
                     booking.version += 1
@@ -244,7 +244,7 @@ class Series:
             events.deleted(s, "series", before, workspace_id=series.workspace_id, facts=pair(known, None))
             for booking in occurrences:
                 stored, had = befores[booking.id], knowns[booking.id]
-                if booking.start_at > now:
+                if not _started(booking, now):
                     events.deleted(s, "booking", stored, workspace_id=series.workspace_id, facts=pair(had, None))
                 else:
                     after = booking_out(booking)
@@ -385,10 +385,11 @@ class Series:
         upcoming: bool = True,
     ) -> list[Booking]:
         """The series' occurrences that haven't started (all of them, without `upcoming`), with one of `statuses`,
-        locked in id order and read again; in `recurrence_id` order."""
+        locked in id order and read again; in `recurrence_id` order. One that was checked out counts as started (M8
+        spec §5.1, part D plan decision 13)."""
         statement = select(Booking.id).where(Booking.series_id == series.id)
         if upcoming:
-            statement = statement.where(Booking.start_at > now)
+            statement = statement.where(Booking.start_at > now, Booking.checked_out_at.is_(None))
         if statuses is not None:
             statement = statement.where(Booking.status.in_([status.value for status in statuses]))
         ids = list(s.scalars(statement))
@@ -400,7 +401,7 @@ class Series:
             booking
             for booking in s.scalars(fresh)
             if booking.series_id == series.id
-            and (not upcoming or booking.start_at > now)
+            and (not upcoming or not _started(booking, now))
             and (statuses is None or BookingStatus(booking.status) in statuses)
         ]
         return sorted(found, key=_recurrence_id)
@@ -555,7 +556,7 @@ class Series:
         time_zone: str = changes.get("time_zone", series.time_zone)
         new_zone = zone(time_zone)
         rule, occurrences = _restart(series, changes, cut, now, old_zone, new_zone)
-        taken = _taken_dates(series, cut, old_zone)
+        taken = _taken_dates(series, cut, old_zone) | _handed_over_dates(s, series, now, old_zone)
         excluded = [o.recurrence_id for o in occurrences if local_date(o.recurrence_id, new_zone) in taken]
         stored = _template(series, self._ctx.plugins.field_types)
         template = _patched(stored, patch, changes, _users(s, stored, patch, []))
@@ -929,13 +930,30 @@ def _cut(s: OSSession, series: BookingSeries, now: datetime) -> datetime | None:
     past now from an earlier place doesn't count, and neither does a place past the rule's `UNTIL` (what stayed with
     a series a schedule change ended); None when no place is left."""
     statement = select(Booking.recurrence_id).where(
-        Booking.series_id == series.id, Booking.recurrence_id > now, Booking.start_at > now
+        Booking.series_id == series.id,
+        Booking.recurrence_id > now,
+        Booking.start_at > now,
+        Booking.checked_out_at.is_(None),  # handed over: as if started (M8 spec §5.1)
     )
     upcoming = [t for t in s.scalars(statement) if t is not None]
     excluded = [t for t in map(datetime.fromisoformat, series.excluded) if t > now]
     until = parse_rule(series.rule).until
     tz = zone(series.time_zone)
     return min((t for t in upcoming + excluded if until is None or local_date(t, tz) <= until), default=None)
+
+
+def _started(booking: Booking, now: datetime) -> bool:
+    """Started, or handed over: a series write leaves it as it is (M8 spec §5.1, part D plan decision 13)."""
+    return booking.start_at <= now or booking.checked_out_at is not None
+
+
+def _handed_over_dates(s: OSSession, series: BookingSeries, now: datetime, tz: ZoneInfo) -> set[date]:
+    """The local dates of the series' occurrences checked out before they start: they stay with the old series, so
+    the series that goes on after a schedule change leaves their dates out (part D plan decision 13)."""
+    statement = select(Booking.recurrence_id).where(
+        Booking.series_id == series.id, Booking.start_at > now, Booking.checked_out_at.is_not(None)
+    )
+    return {local_date(t, tz) for t in s.scalars(statement) if t is not None}
 
 
 def _taken_dates(series: BookingSeries, cut: datetime | None, tz: ZoneInfo) -> set[date]:

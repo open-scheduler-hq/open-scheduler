@@ -35,6 +35,10 @@ booking rules (M2 spec §4):
   the inbox starts with it.
 - The demo's plugin (M4 spec §1.4) runs from the start, so the member, planner, approver and admin presets let their
   holders comment on the bookings they may see.
+- Loans (M8 spec §5): a pool of 5 loaner laptops and 3 tablets that staff hand out and take back ("Loan" has
+  `handover: "staff"`; Bob is `approver` there, so he may). Its strip says how many units are left (`views`). Two
+  laptop loans overlap on the sample's Tuesday afternoon, so 3 of 5 are left. By the clock, not the sample's week:
+  a tablet loan that ended yesterday and was never returned (overdue), and one from this hour on, not yet out.
 - Meeting rooms (M4 spec §13): the demo plugin's template `demo.meeting_rooms`, applied with 8 seats a room. Its two
   sample meetings lie on the day after `--today` and the one after: it's applied as if at noon that day in Berlin. One
   that doesn't land on a working day is left out, and the seed says so.
@@ -63,6 +67,7 @@ from open_scheduler.schemas import (
     Approval,
     BlockedPeriodIn,
     BookingIn,
+    BookingOut,
     BookingTypeIn,
     BookingTypeOut,
     BookingWrite,
@@ -73,6 +78,7 @@ from open_scheduler.schemas import (
     DayName,
     DurationRuleIn,
     Granularity,
+    Handover,
     HolidayRegionIn,
     HoursIn,
     NodeIn,
@@ -99,6 +105,7 @@ from open_scheduler.schemas import (
     WorkingTimeRuleIn,
     WorkspaceIn,
     WorkspaceOut,
+    WorkspaceViews,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.service.webhook_rules import url_issues
@@ -141,6 +148,7 @@ class SeedReport:
     requests: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])  # waiting for approval
     series: dict[str, SeriesWrite] = field(default_factory=dict[str, SeriesWrite])  # repeating bookings
     meeting_rooms: TemplateAppliedOut | None = None  # the demo plugin's template, applied
+    loans: dict[str, BookingOut] = field(default_factory=dict[str, BookingOut])  # by the clock, not the sample week
 
 
 def first_monday(day: date) -> date:
@@ -168,6 +176,8 @@ def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> 
         report = replace(
             report, workspaces={**report.workspaces, "Meeting rooms": rooms.workspace}, meeting_rooms=rooms
         )
+    with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
+        report = replace(report, loans=sample.loans(s, scheduler.clock()))
     if inbox_url is not None:
         with scheduler.session(tenant_id=TENANT_ID, user=SEED_USER) as s:
             s.webhooks.create(WebhookIn(url=inbox_url, description="The demo host's inbox"))
@@ -290,6 +300,23 @@ class _Seed:
                 )
             ],
         )
+        self.workspace(
+            "Loans",
+            ["Loaner laptops", "Tablets"],
+            [
+                BookingTypeDef(
+                    "Loan",
+                    "#0891b2",
+                    Blocks.SHARED,
+                    OnConflict.REJECT,
+                    Decimal(1),
+                    granularity="minute",
+                    minute_step=30,
+                    handover="staff",
+                )
+            ],
+            views=WorkspaceViews(utilization="left"),
+        )
         self.permissions()
         self.year_end_closing()
         self.quota = self.annual_leave()
@@ -400,6 +427,8 @@ class _Seed:
         self.resource(device, "Microscope 1", fields={"serial_number": "MS-1001"})
         self.resource(device, "Microscope 2", fields={"serial_number": "MS-1002"})
         self.resource(device, "Laptops", capacity=Decimal(10), description="A pool of 10 identical laptops.")
+        self.resource(device, "Loaner laptops", capacity=Decimal(5), description="5 laptops to borrow.")
+        self.resource(device, "Tablets", capacity=Decimal(3), description="3 tablets to borrow.")
 
     def resource(
         self,
@@ -424,8 +453,12 @@ class _Seed:
             data.capacity = capacity  # left out (not null): the type's default capacity
         self.resources[name] = self.s.resources.create(data).id
 
-    def workspace(self, name: str, tree: Tree, types: Sequence["BookingTypeDef"]) -> None:
-        workspace = self.s.workspaces.create(WorkspaceIn(name=name, time_zone=TIME_ZONE))
+    def workspace(
+        self, name: str, tree: Tree, types: Sequence["BookingTypeDef"], views: WorkspaceViews | None = None
+    ) -> None:
+        workspace = self.s.workspaces.create(
+            WorkspaceIn(name=name, time_zone=TIME_ZONE, views=views or WorkspaceViews())
+        )
         self.workspaces[name] = workspace
         self.tree(workspace.id, tree)
         for definition in types:
@@ -451,6 +484,7 @@ class _Seed:
         for user in ("chris", "dana"):
             give("viewer", "user", user, "Lab equipment", "Projects")
         give("viewer", "everyone", None, "On-call")
+        give("approver", "user", "bob", "Loans")  # approver hands over (M8 spec §5.1)
 
     def tree(self, workspace_id: uuid.UUID, items: Tree, parent_id: uuid.UUID | None = None) -> None:
         for item in items:
@@ -574,6 +608,9 @@ class _Seed:
         book("laptop_workshop", "Booking", [("Laptops", 8)], at(8, 9), at(8, 17), "Training workshop")
         book("laptop_loan_1", "Booking", ["Laptops"], at(8, 9), at(8, 17), "Laptop loan")
         book("laptop_loan_2", "Booking", ["Laptops"], at(8, 13), at(8, 17), "Laptop loan")
+        # Loans: two loaner laptops out at once on Tuesday afternoon, so 3 of 5 are left.
+        book("loaner_a", "Loan", ["Loaner laptops"], at(1, 9), at(1, 17), "Field trip")
+        book("loaner_b", "Loan", ["Loaner laptops"], at(1, 13), at(1, 17), "Workshop")
         # Projects first, so the vacation below meets Alice's allocation.
         apollo, zephyr, redesign = (self.ticket(code) for code in ("APO-7", "ZEP-3", "WEB-42"))
         book("alice_apollo", "Allocation", [("Alice", 60)], at(0), at(12), "Project Apollo", apollo)
@@ -591,6 +628,29 @@ class _Seed:
         # type's rule), from Saturday to Monday midnight.
         book("bob_on_call", "On-call", ["Bob"], at(5), at(7))
         book("alice_on_call", "On-call", ["Alice"], at(12), at(14))
+
+    def loans(self, s: SchedulerSession, now: datetime) -> dict[str, BookingOut]:
+        """The tablet loans by the clock (M8 spec §5): one that ended yesterday, checked out and never returned, so
+        it's overdue; and one from this hour for two days, to check out."""
+        hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+        tablet = [AllocationIn(resource_id=self.resources["Tablets"])]
+        loan = self.types["Loan"].id
+
+        def create(start: datetime, end: datetime, description: str) -> uuid.UUID:
+            made = BookingIn(
+                booking_type_id=loan,
+                start=start,
+                end=end,
+                resources=tablet,
+                description=description,
+                status="confirmed",
+            )
+            return s.bookings.create(made).id
+
+        late = create(hour - timedelta(days=3), hour - timedelta(days=1), "Conference talk")
+        overdue = s.handover.check_out(late, at=hour - timedelta(days=3))
+        ready = create(hour, hour + timedelta(days=2), "Site visit")
+        return {"tablet_overdue": overdue, "tablet_ready": s.bookings.get(ready)}
 
     def ticket(self, code: str) -> dict[str, Any]:
         return {"ticket": code} if self.plugin else {}
@@ -626,6 +686,7 @@ class BookingTypeDef:
     privacy: Privacy = "public"
     private_label: str = ""
     field_defs: tuple[FieldDef, ...] = ()
+    handover: Handover = "none"
 
     def input(self, workspace_id: uuid.UUID) -> BookingTypeIn:
         return BookingTypeIn(
@@ -642,6 +703,7 @@ class BookingTypeDef:
             privacy=self.privacy,
             private_label=self.private_label,
             field_defs=list(self.field_defs),
+            handover=self.handover,
         )
 
 

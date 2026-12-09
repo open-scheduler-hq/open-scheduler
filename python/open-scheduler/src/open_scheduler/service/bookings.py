@@ -18,7 +18,7 @@ from sqlalchemy import select
 from ..engine import ACTIVE_STATUSES, BookingStatus
 from ..engine.fields import Issue, kept_values, visible_values
 from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, updated_status
-from ..errors import NotFound, Stale, ValidationFailed
+from ..errors import Forbidden, NotFound, Stale, ValidationFailed
 from ..ids import uuid7
 from ..schemas import (
     BookingIn,
@@ -39,9 +39,12 @@ from .booking_status import (
     DONE,
     PERMISSIONS,
     TARGETS,
+    checked_out,
     drop_history,
     ensure_active,
+    ensure_not_out,
     exclude_occurrence,
+    is_out,
     record_status,
     stage_step,
     stale_stage,
@@ -80,7 +83,7 @@ class Bookings:
             workspace = get_or_404(s, Workspace, booking.workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
             defs = field_defs(booking.booking_type.field_defs)
-            shown = booking_out(booking, defs)
+            shown = booking_out(booking, defs, now=self._ctx.now())
             visibility = Visibility(self._ctx, s)
             visibility.require(shown)
             return visibility.redacted(shown, defs)
@@ -178,7 +181,7 @@ class Bookings:
 
             new_types = [new_type.id] if new_type else []
             taken = steps.lock_for_rules(self._ctx, s, booking.workspace_id, [booking.booking_type_id, *new_types])
-            booking, quotas = self._lock_and_reread(s, booking, extra_resources=list(resources), extra_types=new_types)
+            booking, quotas = self.lock_and_reread(s, booking, extra_resources=list(resources), extra_types=new_types)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
             ensure_active(booking)
@@ -238,6 +241,9 @@ class Bookings:
                 types=types,
                 override_rules=patch.override_rules,
             )
+            if patch.status is None and _stays_confirmed_while_out(self._ctx, booking, plan, default):
+                plan.status = BookingStatus.CONFIRMED
+            _refuse_while_out(booking, plan, start, end, allocations, stored, type_changed)
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
             self._ctx.authorize("booking.update", draft)
             if approve_needed(default, plan.status):
@@ -299,9 +305,10 @@ class Bookings:
             Visibility(self._ctx, s).require(stored)
             self._ctx.authorize("booking.delete", stored)
             self._lock_series(s, booking)
-            booking, _ = self._lock_and_reread(s, booking)
+            booking, _ = self.lock_and_reread(s, booking)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
+            ensure_not_out(booking)  # return it first (M8 spec §5.1)
             known = pair(of_booking(s, booking), None)
             events.deleted(s, "booking", booking_out(booking), workspace_id=booking.workspace_id, facts=known)
             exclude_occurrence(s, booking)
@@ -337,9 +344,11 @@ class Bookings:
                 self._lock_series(s, booking)
             # Approving keeps what the booking uses; declining and cancelling drop it, under its quotas' locks.
             closing = TARGETS[action] not in ACTIVE_STATUSES
-            booking, _ = self._lock_and_reread(s, booking, lock_quotas=closing, lock_resources=False)
+            booking, _ = self.lock_and_reread(s, booking, lock_quotas=closing, lock_resources=False)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
+            if action is not StatusAction.APPROVE:
+                ensure_not_out(booking)  # a loan that's out isn't cancelled or declined (M8 spec §5.1)
             target, stage, at = stage_step(booking, action)
             defs = field_defs(booking.booking_type.field_defs)
             before = booking_out(booking, defs)
@@ -389,6 +398,8 @@ class Bookings:
             visibility = Visibility(self._ctx, s)
             visibility.require(shown)
             show = visibility.comments(shown)
+            # A handover's notes show to handlers too, so one reads what another wrote (part D plan decision 20a).
+            handler = show or visibility.may("booking.handover", shown)
             base = select(BookingStatusChange).where(BookingStatusChange.booking_id == id)
             page = paginate(
                 s,
@@ -396,7 +407,9 @@ class Bookings:
                 BookingStatusChange,
                 limit=limit,
                 cursor=cursor,
-                convert=lambda change: status_change_out(change, show_comment=show),
+                convert=lambda change: status_change_out(
+                    change, show_comment=handler if change.handover is not None else show
+                ),
             )
         result = HistoryPage(items=page.items, next_cursor=page.next_cursor)
         if "users" in include:  # after the read has given its connection back, as the list does
@@ -413,7 +426,7 @@ class Bookings:
         if booking.series_id is not None:
             self._ctx.db.lock_series(s, booking.series_id)
 
-    def _lock_and_reread(
+    def lock_and_reread(
         self,
         s: OSSession,
         booking: Booking,
@@ -458,6 +471,7 @@ class Bookings:
         series_id: uuid.UUID | None = None,
         mine: bool = False,
         approvable: bool = False,
+        overdue: bool = False,
         limit: int = 100,
         cursor: str | None = None,
         include: Collection[str] = (),
@@ -470,14 +484,15 @@ class Bookings:
         Across workspaces (M7 spec §3.5): `mine` keeps the user's own bookings (made by them, for them, or on their
         row), `approvable` the requested ones they may approve, as the approve endpoint decides. Without
         `workspace_id`, one of them is needed, and the list searches every workspace the user may view (`mine`) or
-        approve in (`approvable`); `mine` alone then needs a window or `statuses`. Each booking is as the user may see
+        approve in (`approvable`); `mine` alone then needs a window or `statuses`. `overdue` keeps the bookings checked
+        out, not returned and past their end, across all dates (M8 spec §5.1). Each booking is as the user may see
         it."""
         check_filters(external_id=external_id)
         require_scope(workspace_id, mine=mine, approvable=approvable)
         known = {status.value for status in BookingStatus}
         if statuses is not None and any(status not in known for status in statuses):
             raise ValidationFailed([Issue("value.invalid", ("status",), {"allowed": sorted(known)})])
-        windowless = external_id is not None or bool(statuses) or series_id is not None or approvable
+        windowless = external_id is not None or bool(statuses) or series_id is not None or approvable or overdue
         if not windowless and start is None and end is None:
             reason = "window_or_external_id" if workspace_id is not None else "window_or_status"
             raise ValidationFailed([Issue("value.invalid", ("from",), {"reason": reason})])
@@ -503,6 +518,11 @@ class Bookings:
                 base = base.where(mine_clause(s, Booking, self._ctx.user.id))
             if approvable:
                 base = base.where(Booking.status == BookingStatus.REQUESTED.value)
+            now = self._ctx.now()
+            if overdue:  # out, not returned, past its end (M8 spec §5.1, part D plan decision 17a)
+                base = base.where(
+                    Booking.checked_out_at.is_not(None), Booking.returned_at.is_(None), Booking.end_at <= now
+                )
             if not windowless or start is not None or end is not None:
                 start, end = check_window(start, end)
                 base = base.where(Booking.start_at < end, Booking.end_at > start)
@@ -525,7 +545,7 @@ class Bookings:
                 Booking,
                 limit=limit,
                 cursor=cursor,
-                convert=lambda b: booking_out(b, defs[b.booking_type_id]),
+                convert=lambda b: booking_out(b, defs[b.booking_type_id], now=now),
                 keep=may_approve if approvable else visibility.booking,
                 prime=visibility.prime_rows,
             )
@@ -541,9 +561,56 @@ class Bookings:
                 allowed = {b.id: booking_actions(self._ctx, b, view_private=sees_private(b)) for b in page.items}
             result = BookingPage(items=items, next_cursor=page.next_cursor, allowed=allowed)
         if "users" in include:  # after the read has given its connection back (review of the M6 part A plan, I11)
-            people = (id for b in result.items for id in (b.created_by, b.booked_for))
+            people = (id for b in result.items for id in (b.created_by, b.booked_for, b.checked_out_by, b.returned_by))
             result = result.model_copy(update={"users": name_users(self._ctx.hooks, self._ctx.tenant_id, people)})
         return result
+
+
+def _stays_confirmed_while_out(ctx: Context, booking: Booking, plan: steps.Plan, default: BookingStatus) -> bool:
+    """Whether a change to a checked-out, confirmed booking that would make it a request again keeps it confirmed:
+    when its writer may confirm it at once, as an approver may (part D plan decision 11; final review I7). Otherwise
+    `_refuse_while_out` refuses it with reason `needs_approval`."""
+    if not is_out(booking) or booking.status != BookingStatus.CONFIRMED.value:
+        return False
+    if default is not BookingStatus.REQUESTED:
+        return False
+    confirmed = plan.draft().model_copy(
+        update={"workspace_id": booking.workspace_id, "status": BookingStatus.CONFIRMED.value}
+    )
+    try:
+        steps.authorize_confirm(ctx, confirmed, plan.booking_type)
+    except Forbidden:
+        return False
+    return True
+
+
+def _refuse_while_out(
+    booking: Booking,
+    plan: steps.Plan,
+    start: datetime,
+    end: datetime,
+    allocations: Sequence[tuple[uuid.UUID, object]],
+    stored: Sequence[tuple[uuid.UUID, object]],
+    type_changed: bool,
+) -> None:
+    """A checked-out booking (M8 spec §5.1, part D plan decision 11) keeps its start, resources and amounts, type,
+    person and status, and its end moves only later: 409 `booking.checked_out`. A change that would make it a request
+    again is refused too (reason `needs_approval`): a loan that's out can't wait for a decision."""
+    if not is_out(booking):
+        return
+    if (
+        start != booking.start_at
+        or end < booking.end_at
+        or list(allocations) != list(stored)
+        or type_changed
+        or plan.booked_for != booking.booked_for
+        or plan.status.value not in (booking.status, BookingStatus.REQUESTED.value)
+    ):
+        raise checked_out(booking)
+    if plan.status.value != booking.status:
+        raise checked_out(booking, "needs_approval")
+    if end > booking.end_at:
+        booking.overdue_at = None  # extended: announced again if it runs late again (part D plan decision 15)
 
 
 def _booked_for(

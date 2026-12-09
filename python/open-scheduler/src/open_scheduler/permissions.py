@@ -33,6 +33,7 @@ PERMISSIONS: tuple[str, ...] = (
     "booking.self_approve",
     "booking.view_private",
     "booking.override_rules",
+    "booking.handover",
 )
 
 _MEMBER = ("workspace.view", "booking.book_own")
@@ -45,7 +46,7 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "viewer": ("workspace.view",),
     "member": _MEMBER,
     "planner": (*_MEMBER, "booking.book_any"),
-    "approver": (*_MEMBER, "booking.approve"),
+    "approver": (*_MEMBER, "booking.approve", "booking.handover"),
     "admin": tuple(p for p in PERMISSIONS if p not in ("tenant.admin", "booking.view_private")),
     "owner": PERMISSIONS,
 }
@@ -110,6 +111,8 @@ def decide(check: AuthCheck) -> bool:
       they aren't, the facts' `stage_approver`, or the stage's permission (`stage_permission`) held, or
       `workspace.admin` held while the facts allow escalation (M8 spec §3.1, §3.2).
     - `booking.override`: `workspace.view` and `booking.override_rules`.
+    - `booking.handover` (M8 spec §5.1): `workspace.view`, and `booking.handover`, or the type lets the person check
+      out their own bookings (the facts' `handover_self`) and the booking is their own.
     - `role.write`: `tenant.admin`, and every permission of the role (asked with the role as stored and as it
       would be saved, so nobody adds or removes a permission they don't hold).
     - `role.assign`: `workspace.admin` in the assignment's workspace, or `tenant.admin` for a tenant-wide one, and
@@ -209,6 +212,8 @@ def decide(check: AuthCheck) -> bool:
         return facts.stage_approver or stage_held or (facts.escalation and "workspace.admin" in held)
     if action == "booking.override":
         return "booking.override_rules" in held
+    if action == "booking.handover":
+        return "booking.handover" in held or (facts is not None and facts.handover_self and own)
     if action in ("booking.view", "booking.view_private"):
         if facts is None:
             return "booking.view_private" in held

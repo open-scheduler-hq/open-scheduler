@@ -228,3 +228,46 @@ class TestBuckets:
     def test_week_start_must_be_a_day_of_the_week(self) -> None:
         with pytest.raises(ValueError, match="week_start"):
             utilization_buckets(day(0), day(7), Step.WEEK, BERLIN, week_start=0)
+
+
+# --- peak: the most units in use at once (M8 spec §5.2, part D plan decision 25) -------------------------------------
+
+
+def test_peak_is_the_most_units_in_use_at_once() -> None:
+    """Five laptops: loans of 1 and 1 overlap on Tuesday afternoon, a loan of 2 on Wednesday; Thursday is free."""
+    working = office()
+    found = measure(
+        loads(
+            working,
+            booked=[
+                load(day(1, 9), day(1, 17), "1"),
+                load(day(1, 13), day(2, 12), "1"),
+                load(day(2, 14), day(2, 16), "2"),
+            ],
+            capacity="5",
+        ),
+        days(0, 5),
+    )
+    assert [m.peak for m in found] == [Fraction(0), Fraction(2), Fraction(2), Fraction(0), Fraction(0), None]
+
+
+def test_peak_counts_only_working_time_and_away_units() -> None:
+    """A loan at night doesn't count; two laptops in maintenance (`everywhere`, so away) do."""
+    working = office()
+    [tuesday, wednesday] = measure(
+        loads(
+            working,
+            away=[load(day(2, 8), day(2, 18), "2")],
+            booked=[load(day(1, 19), day(1, 23), "3"), load(day(2, 10), day(2, 11), "1")],
+            capacity="5",
+        ),
+        days(1, 2),
+    )
+    assert tuesday.peak == 0
+    assert wednesday.peak == 3
+
+
+def test_a_wholly_away_day_peaks_at_its_capacity() -> None:
+    [found] = measure(loads(office(), away=[load(day(0, 0), day(1, 0), "5")], capacity="5"), days(0, 0))
+    assert found.state is State.AWAY
+    assert found.peak == 5

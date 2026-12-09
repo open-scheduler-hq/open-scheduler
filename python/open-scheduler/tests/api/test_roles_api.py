@@ -21,6 +21,7 @@ CORE_PERMISSIONS = [
     {"name": "booking.self_approve", "presets": ["admin", "owner"], "plugin": None},
     {"name": "booking.view_private", "presets": ["owner"], "plugin": None},
     {"name": "booking.override_rules", "presets": ["admin", "owner"], "plugin": None},
+    {"name": "booking.handover", "presets": ["approver", "admin", "owner"], "plugin": None},
 ]
 
 

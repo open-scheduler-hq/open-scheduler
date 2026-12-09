@@ -628,6 +628,37 @@ describe('status actions (spec §4.6)', () => {
     expect([model.stored?.status, model.readOnly, model.statusActions]).toEqual(['declined', true, []]);
   });
 
+  it('checks out, then offers Return with release before the end, then nothing (M8 part D decision 28)', async () => {
+    const booking = storedBooking({ status: 'confirmed' });
+    const out = { ...booking, checked_out_at: '2027-01-18T07:10:00Z', checked_out_by: ANA, version: 4 };
+    const read = formRead({ bookings: [booking], allowed: { [B1]: ['check_out'] } });
+    const served = serving(read, (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/check-out')) return json(out);
+      if (path.endsWith('/return')) return json({ ...out, returned_at: '2027-01-18T07:12:00Z', version: 5 });
+      return undefined;
+    });
+    const model = new FormModel({ controller: served.controller, timeline: read, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect([model.statusActions, model.releasable]).toEqual([['check_out'], false]);
+    expect((await model.handover('check_out')).ok).toBe(true);
+    expect([model.stored?.checked_out_by, model.statusActions, model.releasable]).toEqual([ANA, ['return'], true]);
+    expect((await model.handover('return', { release: true })).ok).toBe(true);
+    const sent = served.requests.find((request) => request.url.endsWith('/return'));
+    expect(sent?.headers.get('if-match')).toBe('"4"');
+    expect(await sent?.json()).toStrictEqual({ release: true });
+    expect([model.statusActions, model.releasable]).toEqual([[], false]);
+  });
+
+  it('offers Check out only from a day before the start (final review I5)', async () => {
+    const booking = storedBooking({ status: 'confirmed', start: '2027-01-20T08:00:00Z', end: '2027-01-20T10:00:00Z' });
+    const read = formRead({ bookings: [booking], allowed: { [B1]: ['check_out'] } });
+    const served = serving(read, () => undefined);
+    const model = new FormModel({ controller: served.controller, timeline: read, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect(model.statusActions).toEqual([]);
+  });
+
   it('deletes', async () => {
     const { model, requests } = await editing(['delete', 'update']);
     const result = await model.remove();

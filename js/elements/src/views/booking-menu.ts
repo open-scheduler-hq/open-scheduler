@@ -1,12 +1,20 @@
 /**
  * A booking's menu, shared by the views (M5 spec §2.2, §12.2): Edit, which opens the form (spec §6), then approve,
- * decline and cancel (M2 spec §5.2), then the view's own Delete if it has one (the timeline and the calendar use
+ * decline and cancel (M2 spec §5.2), Check out and Return where the read allows them (M8 spec §5.1), then the view's own Delete if it has one (the timeline and the calendar use
  * Bryntum's), then the plugins' items (M4 spec §10.2). The entries are neutral; each view puts them into its Bryntum
  * menu (`EventMenu`, `CellMenu`).
  */
 import type { MenuItemEntry } from '@bryntum/core-community';
-import type { StatusAction } from '@open-scheduler/core';
-import { allowedOf, EDIT_ITEM, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../status';
+import { type HandoverAction, handoverOffered, type StatusAction } from '@open-scheduler/core';
+import {
+  allowedOf,
+  EDIT_ITEM,
+  HANDOVER_ACTIONS,
+  HANDOVER_ITEMS,
+  MENU_ITEMS,
+  STATUS_ACTIONS,
+  statusItems,
+} from '../status';
 
 /** What a menu needs to know about the booking it opens on. */
 export interface MenuRecord {
@@ -19,6 +27,9 @@ export interface MenuRecord {
   creating: boolean;
   /** "Waiting for: Team lead (1 of 2)" for a request at one of its type's stages (M8 spec §3.5); else none. */
   waiting?: string;
+  /** Its start, and the time to judge it by: Check out waits until a day before the start (final review I5). */
+  start?: Date | string;
+  now?: Date;
 }
 
 export interface MenuEntry {
@@ -42,7 +53,8 @@ export interface PluginMenuItem {
 
 export interface MenuHandlers {
   edit(): void;
-  status(action: StatusAction): void;
+  /** A status action, or a handover (M8 spec §5.1), which sends at once. */
+  status(action: StatusAction | HandoverAction): void;
   /** The view's own Delete; left out where Bryntum's Delete is used. */
   remove?: () => void;
   plugins: readonly PluginMenuItem[];
@@ -81,6 +93,12 @@ export function bookingMenuEntries(
       };
     }),
   ];
+  for (const action of HANDOVER_ACTIONS) {
+    if (!allowed.includes(action)) continue;
+    if (record.start && !handoverOffered(action, record.start, record.now ?? new Date())) continue;
+    const item = HANDOVER_ITEMS[action];
+    entries.push({ ...item, text: words(item.text), hidden: record.creating, onItem: () => handlers.status(action) });
+  }
   if (record.waiting) {
     // The stage a request waits at, first and disabled (M8 part B plan, decision 29); a string text Bryntum encodes.
     const waiting = { id: WAITING_ITEM, text: record.waiting, weight: 50, hidden: false, disabled: true };

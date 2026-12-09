@@ -15,6 +15,7 @@ const CORE = [
   'booking.self_approve',
   'booking.view_private',
   'booking.override_rules',
+  'booking.handover',
 ];
 
 const PERMISSIONS = [
@@ -106,6 +107,12 @@ describe('the roles', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'The front desk' } });
     const core = await screen.findByRole('group', { name: 'Scheduling' });
     fireEvent.click(within(core).getByRole('checkbox', { name: /^See workspaces/ }));
+    // M8 part D decision 30: the handover permission has its own name and sentence.
+    expect(
+      within(core)
+        .getByRole('checkbox', { name: /^Hand loans over/ })
+        .closest('label')?.textContent,
+    ).toContain('Checks bookings out and takes them back');
     const demo = screen.getByRole('group', { name: 'demo' });
     fireEvent.click(await within(demo).findByRole('checkbox', { name: /Comment on bookings/ }));
     const tickets = screen.getByRole('group', { name: 'tickets' });

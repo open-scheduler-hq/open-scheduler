@@ -32,6 +32,7 @@ from ..schemas import (
     WebhookOut,
     WeekPatternIn,
     WorkspaceOut,
+    WorkspaceViews,
 )
 from ..storage.models import (
     BlockedPeriod,
@@ -83,6 +84,7 @@ def workspace_out(w: Workspace) -> WorkspaceOut:
         name=w.name,
         time_zone=w.time_zone,
         description=w.description,
+        views=WorkspaceViews.model_validate(w.views or {}),
         metadata=w.meta,
         external_id=w.external_id,
         created_at=w.created_at,
@@ -169,6 +171,7 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         approval_stages=t.approval_stages,  # pyright: ignore[reportArgumentType]
         privacy=t.privacy,  # pyright: ignore[reportArgumentType]
         private_label=t.private_label,
+        handover=t.handover,  # pyright: ignore[reportArgumentType]
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,
@@ -195,7 +198,9 @@ def blocked_period_out(p: BlockedPeriod) -> BlockedPeriodOut:
     )
 
 
-def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None) -> BookingOut:
+def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None, *, now: datetime | None = None) -> BookingOut:
+    """`now`: the read's clock, which `overdue` needs (part D plan decision 0); without it `overdue` is false, as in
+    event data."""
     defs = field_defs(b.booking_type.field_defs) if defs is None else defs
     return BookingOut(
         id=b.id,
@@ -217,7 +222,18 @@ def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None) -> BookingOu
         series_id=b.series_id,
         recurrence_id=b.recurrence_id,
         approval_stage=b.approval_stage,
+        handover=b.booking_type.handover,  # pyright: ignore[reportArgumentType]
+        checked_out_at=b.checked_out_at,
+        checked_out_by=b.checked_out_by,
+        returned_at=b.returned_at,
+        returned_by=b.returned_by,
+        overdue=now is not None and is_overdue(b, now),
     )
+
+
+def is_overdue(b: Booking, now: datetime) -> bool:
+    """Checked out, not returned, and past its end (M8 spec §5.1)."""
+    return b.checked_out_at is not None and b.returned_at is None and b.end_at <= now
 
 
 def series_out(x: BookingSeries, defs: Sequence[FieldDef] | None = None, *, stage: str | None = None) -> SeriesOut:
@@ -257,6 +273,7 @@ def status_change_out(c: BookingStatusChange, *, show_comment: bool) -> StatusCh
         created_at=c.created_at,
         stage=c.stage,
         on_behalf_of=c.on_behalf_of,
+        handover=c.handover,  # pyright: ignore[reportArgumentType]
     )
 
 

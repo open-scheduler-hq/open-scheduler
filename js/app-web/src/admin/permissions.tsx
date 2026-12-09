@@ -21,6 +21,7 @@ export const CORE_PERMISSIONS: readonly string[] = [
   'booking.self_approve',
   'booking.view_private',
   'booking.override_rules',
+  'booking.handover',
 ];
 
 export interface PermissionGroup {

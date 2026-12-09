@@ -7,7 +7,8 @@ whose type blocks `everywhere`) and its booked loads (`shared`), and the buckets
 - the resource is **present** when it works and available is above 0. A moment it's wholly away leaves the measure, as
   a holiday does, so a month's numbers are its days' numbers added up.
 
-Per bucket, `present` is the length of the present time, and `available` and `booked` integrate available ÷ capacity
+Per bucket, `peak` is the most units in use at once, away or booked, in its working time (M8 spec §5.2). And
+`present` is the length of the present time, and `available` and `booked` integrate available ÷ capacity
 and booked ÷ capacity over it, all in hours. So they're shares of capacity over time, and resources with different
 units add up. The integrals are exact (`Fraction`): a bucket split in two gives parts that add up to the whole.
 """
@@ -75,12 +76,14 @@ class ResourceLoads:
 
 @dataclass(frozen=True, slots=True)
 class Measure:
-    """One bucket's numbers, in hours (spec §13.2)."""
+    """One bucket's numbers, in hours (spec §13.2). `peak` is in the resource's capacity unit: the most units in use
+    at once, away or booked, in the bucket's working time; None without working time (M8 spec §5.2)."""
 
     state: State
     present: Fraction
     available: Fraction
     booked: Fraction
+    peak: Fraction | None = None
 
     @property
     def ratio(self) -> Fraction | None:
@@ -118,8 +121,11 @@ def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
     for start, end in buckets:
         pieces = _inside(working, ends, start, end)
         present = available = used = _ZERO
+        peak: Fraction | None = None
         for first, last in pieces:
             for begin, finish, away_now, booked_now in _segments(first, last, times, away, booked):
+                if begin < finish:
+                    peak = max(peak, away_now + booked_now) if peak is not None else away_now + booked_now
                 left = capacity - away_now
                 if left <= 0:
                     continue
@@ -128,7 +134,7 @@ def measure(loads: ResourceLoads, buckets: Sequence[Interval]) -> list[Measure]:
                 available += hours * left / capacity
                 used += hours * booked_now / capacity
         state = State.OFF if not pieces else State.AWAY if present == 0 else State.WORKING
-        found.append(Measure(state, present, available, used))
+        found.append(Measure(state, present, available, used, peak))
     return found
 
 

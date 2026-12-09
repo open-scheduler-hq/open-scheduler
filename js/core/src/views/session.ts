@@ -9,6 +9,7 @@ import { subscribe as subscribeToStream } from '../live/subscribe';
 import type {
   EditResult,
   Failure,
+  HandoverAction,
   LiveChange,
   RemoveResult,
   StatusAction,
@@ -200,9 +201,14 @@ export class ViewSession {
    * Approve, decline or cancel (M2 spec §5.2): `ask` asks for an optional comment (null: the user changed their mind),
    * then it's sent. A booking that still shows takes the server's version (approved: no longer hatched); a declined or
    * cancelled one leaves the view. Either way `saved` tells the page the new status. The user decides on the booking as
-   * it shows: its live changes wait for the dialog and the answer.
+   * it shows: its live changes wait for the dialog and the answer. A handover (`check_out`, `return`; M8 spec §5.1)
+   * goes the same way; `release` counts only on a return.
    */
-  async changeStatus(action: StatusAction, id: string, ask: () => Promise<{ comment?: string } | null>): Promise<void> {
+  async changeStatus(
+    action: StatusAction | HandoverAction,
+    id: string,
+    ask: () => Promise<{ comment?: string; release?: boolean } | null>,
+  ): Promise<void> {
     const release = this.hold(id);
     try {
       const answer = await ask();
@@ -214,7 +220,16 @@ export class ViewSession {
       }
       this.#pendingEdits++;
       try {
-        const result = await controller[action](id, answer.comment);
+        const { comment, release } = answer;
+        const result =
+          action === 'check_out'
+            ? await controller.checkOut(id, { ...(comment === undefined ? {} : { comment }) })
+            : action === 'return'
+              ? await controller.returnBooking(id, {
+                  ...(comment === undefined ? {} : { comment }),
+                  ...(release ? { release } : {}),
+                })
+              : await controller[action](id, comment);
         if (!result.ok) {
           this.#host.refused(result);
           return;

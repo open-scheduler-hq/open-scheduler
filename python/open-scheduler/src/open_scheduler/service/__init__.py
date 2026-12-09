@@ -36,6 +36,7 @@ from ..schemas import (
 from ..storage import Database, OSSession
 from . import carry_over as carry_over  # registers its job kinds and schedule, as delivery does
 from . import events, holders, jobs, notices
+from . import overdue as overdue  # the same: the `bookings.overdue` schedule (M8 spec §5.1)
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
@@ -45,6 +46,7 @@ from .context import RULE_READ_LIMIT, BookingTarget, Context, check_filters, sys
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
+from .handover import Handover
 from .holders import Principals
 from .inbox import Inbox
 from .jobs import JobsRun
@@ -93,6 +95,7 @@ class SchedulerSession:
         self.nodes = Nodes(ctx)
         self.booking_types = BookingTypes(ctx)
         self.bookings = Bookings(ctx)
+        self.handover = Handover(ctx)
         self.series = Series(ctx)
         self.blocked_periods = BlockedPeriods(ctx)
         self.quotas = Quotas(ctx)

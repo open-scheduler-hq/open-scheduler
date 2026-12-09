@@ -466,7 +466,7 @@ def _(frank: TestClient, s: Seed) -> None:
     for entry in found["resources"]:
         assert entry.keys() == {"resource_id", "capacity", "capacity_unit", "values"}
         for value in entry["values"]:
-            assert value.keys() == {"state", "present", "available", "booked", "ratio"}
+            assert value.keys() == {"state", "present", "available", "booked", "ratio", "peak"}
     assert any(value["state"] != "off" for entry in found["resources"] for value in entry["values"])
 
 
@@ -754,6 +754,39 @@ def _(frank: TestClient, s: Seed) -> None:
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", f"/bookings/{s.bobs_sick}/cancel", status=403)
     assert ask(frank, "POST", f"/bookings/{s.meeting_booking}/cancel", status=200)["fields"] == {"room": "R1"}
+
+
+def handing(frank: TestClient, s: Seed) -> TestClient:
+    """Ann, with the meeting type switched to staff handover by Alice, and Bob's meeting (with its private agenda)
+    moved to the server's day, so it may be checked out now."""
+    alice = TestClient(frank.app, headers={"X-User": "alice"})
+    call(alice, "PATCH", f"/booking-types/{s.meeting}", {"handover": "staff"}, status=200)
+    today = {"start": at(13, day=1), "end": at(14, day=1), "status": "confirmed"}
+    call(alice, "PATCH", f"/bookings/{s.meeting_booking}", today, status=200)
+    return approver(frank)
+
+
+@probe("POST", "/bookings/{booking_id}/check-out")
+def _(frank: TestClient, s: Seed) -> None:
+    ann = approver(frank)
+    ask(ann, "POST", f"/bookings/{s.bobs_sick}/check-out", status=403)
+    ask(ann, "POST", f"/bookings/{s.meeting_booking}/check-out", status=409)  # `handover.off`
+    ann = handing(frank, s)
+    out = ask(ann, "POST", f"/bookings/{s.meeting_booking}/check-out", {"comment": "Projector"}, status=200)
+    assert out["fields"] == {"room": "R1"} and out["checked_out_by"] == "ann"
+    ask(ann, "POST", f"/bookings/{s.meeting_booking}/check-out", status=409)  # `handover.state`
+
+
+@probe("POST", "/bookings/{booking_id}/return")
+def _(frank: TestClient, s: Seed) -> None:
+    ann = handing(frank, s)
+    ask(ann, "POST", f"/bookings/{s.bobs_sick}/return", status=403)
+    ask(ann, "POST", f"/bookings/{s.meeting_booking}/return", status=409)  # not checked out
+    ask(ann, "POST", f"/bookings/{s.meeting_booking}/check-out", status=200)
+    back = ask(ann, "POST", f"/bookings/{s.meeting_booking}/return", {"release": True}, status=200)
+    assert back["fields"] == {"room": "R1"} and back["returned_by"] == "ann"
+    ask(ann, "POST", f"/bookings/{s.meeting_booking}/return", {"at": "2099-01-01T00:00:00Z"}, status=422)
+    ask(ann, "POST", f"/bookings/{s.meeting_booking}/return", status=409)  # returned already
 
 
 @probe("GET", "/bookings/{booking_id}/history")

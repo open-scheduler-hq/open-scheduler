@@ -17,13 +17,14 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 34, (
+    assert len(blocks) == 36, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, rules across resources, approvals, quotas, approval in stages, substitutes, "
-        "carry-over and pro-rating, bridge days, series, the two on permissions, "
+        "carry-over and pro-rating, bridge days, handover, series, the two on permissions, "
         "privacy, the two on events, "
         "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
-        "under another server, and the three on building an app (commands, the server in pieces, purging)"
+        "under another server, the workspace's views, and the three on building an app (commands, the server in "
+        "pieces, purging)"
     )
     monkeypatch.chdir(tmp_path)  # the examples use sqlite:///scheduler.db, a file in the working directory
     namespace: dict[str, object] = {"__name__": "getting_started"}
@@ -466,6 +467,47 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_c() -> None:
         "`os-draft-change`",
         "`Balances`",
         "`onDraftChange`",
+    ):
+        assert words in guide, words
+
+
+def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_d() -> None:
+    """M8 spec §5 (part D): handover's routes, states, refusals, release, overdue and its schedule; the workspace's
+    views and what wins; the strip's units left; handover in the elements (part D plan, decisions 0–30)."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        '`"staff"`',
+        '`"self"`',
+        "`booking.handover`",
+        "`POST /v1/bookings/{id}/check-out`",
+        "`POST /v1/bookings/{id}/return`",
+        "`handover.state`",
+        "`handover.too_early`",
+        "`handover.off`",
+        "`before_check_out`",
+        "`release: true`",
+        "`booking.checked_out`",
+        "`booking.returned`",
+        "`booking.overdue`",
+        "`bookings.overdue`",
+        '`params.reason: "needs_approval"`',
+        "`GET /v1/bookings?overdue=true`",
+        "`checked_out_at`",
+        "`returned_by`",
+        "`views`",
+        "`host`",
+        "4 KiB",
+        "A PATCH replaces the whole object",
+        "One more read",
+        "The user's pick stays",
+        '`utilization="left"`',
+        '"3 of 5"',
+        "`peak`",
+        "`os-checked-out`",
+        "`os-overdue`",
+        "Overdue since",
+        '`status="overdue"`',
+        "End the booking now",
     ):
         assert words in guide, words
 

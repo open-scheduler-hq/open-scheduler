@@ -201,3 +201,135 @@ describe("a series' page", () => {
     expect(await screen.findByText('FREQ=YEARLY;COUNT=3')).toBeTruthy();
   });
 });
+
+describe('handover on a booking’s page (M8 part D decision 30)', () => {
+  const LOAN = { ...VACATION, handover: 'staff' };
+  const people = { users: [{ id: 'u-carol', display_name: 'Carol' }] };
+  const out = booking({
+    status: 'confirmed',
+    checked_out_at: '2026-12-21T08:05:00Z',
+    checked_out_by: 'u-carol',
+    returned_at: null,
+    returned_by: null,
+    overdue: false,
+    end: '2999-12-21T16:00:00Z',
+  });
+  const loanApi = (shown: Record<string, unknown>, allowed: string[], routes: Parameters<typeof apiFor>[2] = {}) =>
+    api({
+      'GET /api/v1/booking-types': () => json(page([LOAN])),
+      'GET /api/v1/bookings/{booking_id}': () => json(shown),
+      'GET /api/v1/bookings': () => json(page([shown], null, { allowed: { 'b-1': allowed }, ...people })),
+      'GET /api/v1/bookings/{booking_id}/history': () =>
+        json(
+          page(
+            [
+              {
+                id: 'h-9',
+                booking_id: 'b-1',
+                status: 'confirmed',
+                comment: 'Charger included',
+                user_id: 'u-carol',
+                created_at: '2026-12-21T08:05:00Z',
+                handover: 'check_out',
+              },
+            ],
+            null,
+            people,
+          ),
+        ),
+      ...routes,
+    });
+
+  it('says it is checked out, when and by whom, and names the check-out in the history', async () => {
+    renderApp('/o/a/bookings/b-1', loanApi(out, []));
+    expect(await screen.findByText(/^Checked out .* by Carol$/)).toBeTruthy();
+    expect(screen.getByText(/Carol checked it out/)).toBeTruthy();
+    expect(screen.getByText('Charger included')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Return' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
+  });
+
+  it('checks it out only when allowed, with its version and a comment', async () => {
+    let seen: FakeRequest | null = null;
+    const soon = new Date(Date.now() + 3_600_000).toISOString();
+    const ready = booking({
+      status: 'confirmed',
+      start: soon,
+      end: '2999-12-21T16:00:00Z',
+      checked_out_at: null,
+      checked_out_by: null,
+      overdue: false,
+    });
+    renderApp(
+      '/o/a/bookings/b-1',
+      loanApi(ready, ['check_out', 'cancel'], {
+        'POST /api/v1/bookings/{booking_id}/check-out': (request) => {
+          seen = request;
+          return json(out);
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByText('Add a comment'));
+    fireEvent.change(screen.getAllByLabelText('Comment (optional)').at(-1) as HTMLElement, {
+      target: { value: 'Charger included' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check out' }));
+    await waitFor(() => expect((seen as FakeRequest | null)?.body).toEqual({ comment: 'Charger included' }));
+    expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"');
+    expect(screen.queryByLabelText(/End the booking now/)).toBeNull();
+  });
+
+  it('offers Return after checking out, without leaving the page (final review I1)', async () => {
+    const soon = new Date(Date.now() + 3_600_000).toISOString();
+    let shown: Record<string, unknown> = booking({ status: 'confirmed', start: soon, end: '2999-12-21T16:00:00Z' });
+    let allowed = ['check_out'];
+    renderApp(
+      '/o/a/bookings/b-1',
+      api({
+        'GET /api/v1/booking-types': () => json(page([LOAN])),
+        'GET /api/v1/bookings/{booking_id}': () => json(shown),
+        'GET /api/v1/bookings': () => json(page([shown], null, { allowed: { 'b-1': allowed }, ...people })),
+        'POST /api/v1/bookings/{booking_id}/check-out': () => {
+          shown = { ...shown, checked_out_at: '2026-12-21T08:05:00Z', checked_out_by: 'u-carol', version: 4 };
+          allowed = ['return'];
+          return json(shown);
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Check out' }));
+    expect(await screen.findByRole('button', { name: 'Return' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
+  });
+
+  it('offers Check out only from a day before the start (final review I5)', async () => {
+    const later = booking({ status: 'confirmed', start: '2999-12-21T08:00:00Z', end: '2999-12-21T16:00:00Z' });
+    renderApp('/o/a/bookings/b-1', loanApi(later, ['check_out', 'cancel']));
+    expect(await screen.findByRole('button', { name: 'Cancel booking' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
+  });
+
+  it('returns it early with release, which it offers only before the end', async () => {
+    let seen: FakeRequest | null = null;
+    renderApp(
+      '/o/a/bookings/b-1',
+      loanApi(out, ['return'], {
+        'POST /api/v1/bookings/{booking_id}/return': (request) => {
+          seen = request;
+          return json({ ...out, returned_at: '2026-12-21T09:00:00Z', returned_by: 'u-carol', version: 5 });
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByLabelText(/End the booking now/));
+    fireEvent.click(screen.getByRole('button', { name: 'Return' }));
+    await waitFor(() => expect((seen as FakeRequest | null)?.body).toEqual({ release: true }));
+    expect(await screen.findByText(/^Returned .* by Carol$/)).toBeTruthy();
+  });
+
+  it('says when a loan is overdue, and offers no release past its end', async () => {
+    const late = { ...out, end: '2026-12-21T16:00:00Z', overdue: true };
+    renderApp('/o/a/bookings/b-1', loanApi(late, ['return']));
+    expect(await screen.findByText(/^Overdue: it was due back /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Return' })).toBeTruthy();
+    expect(screen.queryByLabelText(/End the booking now/)).toBeNull();
+  });
+});

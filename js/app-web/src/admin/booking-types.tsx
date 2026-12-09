@@ -52,7 +52,12 @@ interface Values {
   privacy: 'public' | 'private';
   private_label: string;
   field_defs: FieldDef[];
+  /** Who checks its bookings out and back in (M8 spec §5.1). */
+  handover: Handover;
 }
+
+const HANDOVERS = ['none', 'staff', 'self'] as const;
+type Handover = (typeof HANDOVERS)[number];
 
 function valuesOf(data: FormData, stored: BookingTypeOut | null): Values {
   const amount = textOf(data, 'default_amount');
@@ -73,6 +78,7 @@ function valuesOf(data: FormData, stored: BookingTypeOut | null): Values {
     privacy: one('privacy', ['public', 'private'] as const, 'public'),
     private_label: textOf(data, 'private_label'),
     field_defs: fieldDefsOf(data, 'field_defs', stored?.field_defs ?? []),
+    handover: one('handover', HANDOVERS, 'none'),
   };
 }
 
@@ -91,7 +97,7 @@ export function bookingTypeBody(
 ): BookingTypeIn | BookingTypePatch {
   const values = valuesOf(data, stored);
   if (!stored) {
-    const { minute_step, private_label, ...rest } = values;
+    const { minute_step, private_label, handover, ...rest } = values;
     const rules = rulesOf(data, 'rules', [], null, known);
     const approval_stages = stagesOf(data, 'approval_stages', []);
     return {
@@ -101,6 +107,7 @@ export function bookingTypeBody(
       ...(values.privacy === 'private' ? { private_label } : {}),
       ...(rules.length > 0 ? { rules } : {}),
       ...(approval_stages.length > 0 ? { approval_stages } : {}),
+      ...(handover !== 'none' ? { handover } : {}),
     };
   }
   const changes: BookingTypePatch = {};
@@ -120,6 +127,7 @@ export function bookingTypeBody(
     changes.private_label = values.private_label;
   }
   if (!sameFieldDefs(values.field_defs, stored.field_defs)) changes.field_defs = values.field_defs;
+  if (values.handover !== (stored.handover ?? 'none')) changes.handover = values.handover;
   if (rulesTouched(data, 'rules', stored.rules.length)) {
     const rules = rulesOf(data, 'rules', stored.rules, stored.id, known);
     if (!sameRules(rules, stored.rules)) changes.rules = rules;
@@ -279,6 +287,14 @@ function TypeFields(props: {
           disabled={disabled}
         />
       </div>
+      <SelectField
+        name="handover"
+        label={t('app.bookingTypes.handover')}
+        hint={t('app.bookingTypes.handoverHint')}
+        options={HANDOVERS.map((value) => ({ value, label: t(`app.bookingTypes.handover.${value}`) }))}
+        defaultValue={type?.handover ?? 'none'}
+        disabled={disabled}
+      />
       <FieldDefsEditor
         name="field_defs"
         legend={t('app.bookingTypes.fields')}

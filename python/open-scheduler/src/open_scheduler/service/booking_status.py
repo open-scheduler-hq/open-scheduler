@@ -59,9 +59,11 @@ def record_status(
     *,
     stage: str | None = None,
     on_behalf_of: str | None = None,
+    handover: str | None = None,
 ) -> None:
     """Add a history entry, in the transaction that sets the status (M2 spec §5.3): `stage`, the approval stage the
-    action was at, and `on_behalf_of`, whom a substitute acted for (M8 spec §3.1, §3.3)."""
+    action was at, and `on_behalf_of`, whom a substitute acted for (M8 spec §3.1, §3.3); `handover`, a check-out or a
+    return, which keeps the status (§5.1)."""
     s.add(
         BookingStatusChange(
             booking_id=booking_id,
@@ -70,6 +72,7 @@ def record_status(
             user_id=user_id,
             stage=stage,
             on_behalf_of=on_behalf_of,
+            handover=handover,
         )
     )
 
@@ -133,6 +136,27 @@ def ensure_active(booking: Booking) -> None:
             code="booking.inactive",
             params={"status": booking.status},
         )
+
+
+def is_out(booking: Booking) -> bool:
+    """Checked out and not returned (M8 spec §5.1)."""
+    return booking.checked_out_at is not None and booking.returned_at is None
+
+
+def checked_out(booking: Booking, reason: str | None = None) -> InvalidState:
+    """409 `booking.checked_out` (M8 spec §5.1): the booking is checked out; return it first. `reason`
+    `needs_approval`: the change would need approval again, which a loan that's out can't wait for (part D plan
+    decision 11)."""
+    params: dict[str, object] = {"reason": reason} if reason else {}
+    return InvalidState(
+        f"booking {booking.id} is checked out; return it first", code="booking.checked_out", params=params
+    )
+
+
+def ensure_not_out(booking: Booking) -> None:
+    """Refuse a cancel, decline or delete of a booking that's out (part D plan decision 11)."""
+    if is_out(booking):
+        raise checked_out(booking)
 
 
 def invalid_transition(booking: Booking, action: StatusAction) -> InvalidState:

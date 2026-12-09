@@ -79,7 +79,9 @@ RESERVED: Final = frozenset(
         "external_id",
         "field",
         "forbidden",
+        "bookings",
         "grant",
+        "handover",
         "holidays",
         "http",
         "identity",
@@ -260,9 +262,10 @@ MAX_CHANNEL: Final = 56
 """The longest channel name: each channel's deliveries are jobs of the kind `notices.<channel>`, and `os_job.kind`
 holds 64 characters."""
 
-AUDIENCES: Final = frozenset({"people", "approvers"})
+AUDIENCES: Final = frozenset({"people", "approvers", "handlers"})
 """The audiences a draft names besides users: the subject's people (its creator, the person it's for, the users its
-resources are) and those who may approve it (M7 spec §2.3, §2.4)."""
+resources are), those who may approve it (M7 spec §2.3, §2.4), and those who hand its workspace's bookings over, the
+holders of `booking.handover` (M8 spec §5.1)."""
 
 COMMON_VALUES: Final = ("actor", "workspace", "type", "start", "end", "comment")
 """The values every notice kind's texts may use (`{actor}`, …), filled in at delivery as the recipient may see them."""

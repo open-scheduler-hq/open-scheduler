@@ -76,6 +76,7 @@ class Workspaces:
                 name=data.name,
                 time_zone=data.time_zone,
                 description=data.description,
+                views=data.views.model_dump(mode="json", exclude_none=True),
                 meta=data.metadata,
                 external_id=data.external_id,
             )
@@ -93,6 +94,8 @@ class Workspaces:
             changes = patch.changes()
             if "external_id" in changes:
                 ensure_external_id_free(s, Workspace, changes["external_id"], workspace.id)
+            if "views" in changes:  # stored without the keys left out
+                changes["views"] = patch.views.model_dump(mode="json", exclude_none=True) if patch.views else {}
             for name, value in changes.items():
                 setattr(workspace, "meta" if name == "metadata" else name, value)
             s.flush()

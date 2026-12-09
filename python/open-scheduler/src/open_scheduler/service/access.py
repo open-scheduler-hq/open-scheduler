@@ -56,13 +56,28 @@ def followed_booked_for(stored: str | None, before: Sequence[str], after: Sequen
 
 
 def booking_facts(
-    user_id: str, booked_for: str | None, created_by: str | None, users: Sequence[str], *, private: bool = False
+    user_id: str,
+    booked_for: str | None,
+    created_by: str | None,
+    users: Sequence[str],
+    *,
+    private: bool = False,
+    handover_self: bool = False,
 ) -> BookingFacts:
     """What `user_id` is to a booking (M3 spec §2.3); `users`: the users its resources are; `private`: whether its
-    type is private (§4.1)."""
+    type is private (§4.1); `handover_self`: whether its type says `handover: "self"` (M8 spec §5.1)."""
     own = booked_for == user_id and all(user == user_id for user in users)
     involved = user_id in (created_by, booked_for) or user_id in users
-    return BookingFacts(own=own, involved=involved, private=private)
+    return BookingFacts(own=own, involved=involved, private=private, handover_self=handover_self)
+
+
+def self_handover_types(s: OSSession, type_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    """Whether each of these booking types lets the person a booking is for hand it over (`handover: "self"`)."""
+    ids = list(dict.fromkeys(type_ids))
+    if not ids:
+        return {}
+    rows = s.execute(select(BookingType.id, BookingType.handover).where(BookingType.id.in_(ids)))
+    return {id: handover == "self" for id, handover in rows}
 
 
 def private_types(s: OSSession, type_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, bool]:

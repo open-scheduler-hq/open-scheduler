@@ -129,6 +129,7 @@ class BookingTypes:
                 approval_stages=_dump_stages(data.approval_stages),
                 privacy=data.privacy,
                 private_label=data.private_label,
+                handover=data.handover,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,

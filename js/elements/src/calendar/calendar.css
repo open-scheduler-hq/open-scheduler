@@ -36,3 +36,18 @@
     transparent 6px 12px
   );
 }
+
+/* A loan that's out (M8 spec §5.1): a solid edge; past its end, red stripes on the event itself (the calendar has no
+   clock to draw a tail with: M8 part D decision 27). */
+.b-cal-event-wrap.os-checked-out .b-cal-event {
+  border-inline-start: 4px solid var(--os-checked-out-edge, light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 70%)));
+}
+
+.b-cal-event-wrap.os-overdue .b-cal-event {
+  border-inline-start-color: var(--os-overdue-color, light-dark(#c62828, #ef5350));
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--os-overdue-stripe, light-dark(rgb(198 40 40 / 35%), rgb(239 83 80 / 40%))) 0 4px,
+    transparent 4px 8px
+  );
+}

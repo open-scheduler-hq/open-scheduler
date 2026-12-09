@@ -1,7 +1,8 @@
 /**
  * A workspace's settings, the first of its sections (part H1 plan, decision 9; moved into the workspace's own area by
  * part H2, decision 2): its name, time zone and description; its export as a template (with the tree's resources when
- * asked); and deleting it. Without `admin` in its actions everything here is off.
+ * asked); where its pages start (its `views`: M8 part D decision 30); and deleting it. Without `admin` in its actions
+ * everything here is off.
  */
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { useId, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Field, TextAreaField } from '../ui/field';
+import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Page } from '../ui/page';
 import { DeleteWorkspace } from './delete-workspace';
@@ -68,6 +69,108 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
           {refusal}
         </p>
       )}
+    </section>
+  );
+}
+
+type Views = NonNullable<WorkspaceOut['views']>;
+
+/**
+ * Where the workspace's pages start (M8 part D decision 30): the view, its range, the timeline's grouping and its
+ * utilization strip. Saved as one object, which replaces the stored one: the host's own part goes back as it was, and
+ * a choice set to "Default" is left out.
+ */
+function ViewsSection(props: {
+  workspace: WorkspaceOut;
+  disabled: boolean;
+  replace(workspace: WorkspaceOut): void;
+  reload(): void;
+}) {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const id = useId();
+  const [note, setNote] = useState<string | null>(null);
+  const views: Views = props.workspace.views ?? {};
+  const choices = (prefix: string, values: readonly string[]) => [
+    { value: '', label: t('app.adminWorkspaces.viewsDefault') },
+    ...values.map((value) => ({ value, label: t(`${prefix}.${value}`) })),
+  ];
+
+  const save = async (data: FormData) => {
+    setNote(null);
+    const choice = (name: string) => String(data.get(name) ?? '').trim();
+    const next: Record<string, unknown> = {
+      default: choice('default'),
+      range: choice('range'),
+      group_by: choice('group_by'),
+      utilization: choice('utilization'),
+    };
+    for (const key of Object.keys(next)) if (next[key] === '') delete next[key];
+    if (views.host) next.host = views.host;
+    try {
+      props.replace(
+        await unwrap(
+          library.PATCH('/v1/workspaces/{workspace_id}', {
+            params: { path: { workspace_id: props.workspace.id } },
+            body: { views: next as Views },
+          }),
+        ),
+      );
+    } catch (error) {
+      if (problemOf(error).problem.status === 404) {
+        props.reload();
+        return;
+      }
+      throw error;
+    }
+    setNote(t('app.admin.saved'));
+  };
+
+  return (
+    <section className="admin-section" aria-labelledby={`${id}-heading`}>
+      <h2 id={`${id}-heading`}>{t('app.adminWorkspaces.views')}</h2>
+      <p className="field-hint">{t('app.adminWorkspaces.viewsHint')}</p>
+      <Form
+        key={JSON.stringify(views)}
+        onSubmit={save}
+        submit={t('app.adminWorkspaces.saveViews')}
+        disabled={props.disabled}
+        label={t('app.adminWorkspaces.views')}
+      >
+        <SelectField
+          name="default"
+          label={t('app.adminWorkspaces.startView')}
+          options={choices('app.adminWorkspaces.view', ['timeline', 'calendar', 'list'])}
+          defaultValue={views.default ?? ''}
+          disabled={props.disabled}
+        />
+        <SelectField
+          name="range"
+          label={t('app.adminWorkspaces.range')}
+          options={choices('app.adminWorkspaces.rangeOf', ['day', 'week', 'month', 'year'])}
+          defaultValue={views.range ?? ''}
+          disabled={props.disabled}
+        />
+        <Field
+          name="group_by"
+          label={t('app.adminWorkspaces.groupBy')}
+          hint={t('app.adminWorkspaces.groupByHint')}
+          maxLength={200}
+          autoComplete="off"
+          defaultValue={views.group_by ?? ''}
+          disabled={props.disabled}
+        />
+        <SelectField
+          name="utilization"
+          label={t('app.adminWorkspaces.utilization')}
+          options={choices('app.adminWorkspaces.utilizationOf', ['off', 'percent', 'left'])}
+          defaultValue={views.utilization ?? ''}
+          disabled={props.disabled}
+        />
+      </Form>
+      <p className="list-note" role="status">
+        {note}
+      </p>
     </section>
   );
 }
@@ -140,6 +243,7 @@ export function WorkspaceSettingsPage() {
           disabled={!admin}
         />
       </Form>
+      <ViewsSection workspace={workspace} disabled={!admin} replace={replace} reload={reload} />
       <TemplateExport workspace={workspace} disabled={!admin} />
       <DeleteWorkspace workspace={workspace} disabled={!admin} />
     </Page>

@@ -21,7 +21,8 @@ describe('readOptions', () => {
         timeZone: null,
         live: true,
         controls: true,
-        utilization: false,
+        utilization: null,
+        viewGiven: false,
       },
     });
   });
@@ -57,24 +58,21 @@ describe('readOptions', () => {
         timeZone: 'Asia/Kolkata',
         live: false,
         controls: false,
-        utilization: true,
+        utilization: 'percent',
+        viewGiven: true,
       },
     });
   });
 
-  it('shows utilization only with the `utilization` attribute, unless it is false or off (M5 spec §14)', () => {
+  it('reads utilization as off, percent or left; absent leaves it to the workspace (M8 part D decision 22)', () => {
     const base = { 'api-base': '/scheduler', workspace: 'w1' };
     const utilization = (value?: string) => {
       const read = readOptions(reader(value === undefined ? base : { ...base, utilization: value }), TODAY);
       return 'options' in read ? read.options.utilization : undefined;
     };
-    expect([utilization(), utilization(''), utilization('on'), utilization('off'), utilization('FALSE')]).toEqual([
-      false,
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect(
+      [undefined, '', 'on', 'true', 'off', 'FALSE', ' Left ', 'percent', 'nonsense'].map((value) => utilization(value)),
+    ).toEqual([null, 'percent', 'percent', 'percent', 'off', 'off', 'left', 'percent', 'percent']);
   });
 
   it('follows the workspace’s changes unless `live` is false or off', () => {

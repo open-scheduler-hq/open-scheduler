@@ -45,6 +45,7 @@ import {
   type FilterEntry,
   filterFields,
   filterParts,
+  type HandoverAction,
   isZone,
   type LoadKind,
   listMatcher,
@@ -80,7 +81,7 @@ import { NARROW_PX } from '../narrow';
 import type { HeaderSource } from '../options';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
 import { ResourcePicker } from '../resource-picker';
-import { dialogTexts } from '../status';
+import { dialogTexts, isHandover } from '../status';
 import { type StoredEvent, storeEvent } from '../store';
 import { parseTheme, showTheme } from '../theme';
 import { Toolbar } from '../toolbar';
@@ -168,6 +169,12 @@ export class OsCalendar extends HTMLElement {
   #viewTimer: ReturnType<typeof setTimeout> | undefined;
   #reportedView: string | undefined;
   #viewMoved = false;
+  /**
+   * Whether the page (its `view`) or the user picked the view: the workspace's `views.range` then no longer moves it
+   * (M8 part D decision 21); and the range the element last followed.
+   */
+  #viewPicked = false;
+  #rangeFollowed: string | null | undefined;
 
   constructor() {
     super();
@@ -189,7 +196,10 @@ export class OsCalendar extends HTMLElement {
         forward: () => this.#stepBy(1),
         view: (view) => {
           const known = CALENDAR_VIEWS.find((one) => one === view);
-          if (known) this.#pickView(known);
+          if (known) {
+            this.#viewPicked = true;
+            this.#pickView(known);
+          }
         },
         toggleFilter: (anchor) => this.#panel.toggle(anchor, this.#filter, this.#filterChoices()),
         toggleResources: (anchor) =>
@@ -668,6 +678,7 @@ export class OsCalendar extends HTMLElement {
         inert: isInertRecord(eventRecord),
         creating: Boolean(eventRecord.isCreating),
         waiting: recordWaiting(eventRecord, (typeId) => this.#typeOf(typeId), this.#words),
+        start: eventRecord.startDate as Date,
       },
       (code) => this.#t(code),
       {
@@ -787,6 +798,7 @@ export class OsCalendar extends HTMLElement {
       const read = controller.timeline;
       if (read) this.#keepKnown(read);
       this.#applyFilter();
+      if (read) this.#followRange(read.workspace.views?.range ?? null);
       this.#renderControls();
       this.#viewSoon();
       return true;
@@ -842,6 +854,20 @@ export class OsCalendar extends HTMLElement {
   }
 
   /** Another view, of the day the calendar is on. */
+  /**
+   * The workspace's `views.range` (day, week, month or year) as the view, unless the page or the user picked one; a
+   * read that brings the same range changes nothing. The move reads its window once more when it needs to.
+   */
+  #followRange(range: string | null): void {
+    if (range === this.#rangeFollowed) return;
+    this.#rangeFollowed = range;
+    // A narrow element's agenda stays: the workspace's range is for wide ones.
+    if (this.#viewPicked || this.#options?.view || this.#view === 'agenda') return;
+    const view = CALENDAR_VIEWS.find((one) => one === range && one !== 'agenda');
+    if (!view || view === this.#view) return;
+    this.#pickView(view);
+  }
+
   #pickView(view: CalendarView): void {
     const date = this.#shownDate();
     if (!date || view === this.#view) return;
@@ -1149,12 +1175,15 @@ export class OsCalendar extends HTMLElement {
   }
 
   /** Approve, decline or cancel (M2 spec §5.2): a comment first, then the session sends it. */
-  async #changeStatus(action: StatusAction, id: string): Promise<void> {
+  /** A status action asks for a comment first; a handover from the menu sends at once (part D decision 28). */
+  async #changeStatus(action: StatusAction | HandoverAction, id: string): Promise<void> {
     await this.#session.changeStatus(action, id, () =>
-      askComment(
-        this.#root,
-        dialogTexts(action, (code) => this.#t(code)),
-      ),
+      isHandover(action)
+        ? Promise.resolve({})
+        : askComment(
+            this.#root,
+            dialogTexts(action, (code) => this.#t(code)),
+          ),
     );
   }
 

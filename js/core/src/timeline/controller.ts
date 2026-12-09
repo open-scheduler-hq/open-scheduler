@@ -61,6 +61,20 @@ export type SeriesResult = { ok: true; series: SeriesWrite } | Failure;
 export type SeriesReadResult = { ok: true; series: Series } | Failure;
 export type StatusAction = 'approve' | 'decline' | 'cancel';
 
+/** A handover (M8 spec §5.1): checking a booking out, and returning it. */
+export type HandoverAction = 'check_out' | 'return';
+
+/** What a check-out may say: a comment, and when it happened (now by default; never ahead). */
+export interface HandoverBody {
+  readonly comment?: string;
+  readonly at?: Date;
+}
+
+/** What a return may say besides: `release`, to end the booking at the return when that's before its end. */
+export interface ReturnBody extends HandoverBody {
+  readonly release?: boolean;
+}
+
 /**
  * How to send a create or an update. `dryRun`: run every check and save nothing (M2 spec §8.5); the answer adds
  * `usage`, and the controller remembers nothing of it. `signal`: cancels the request, e.g. when a newer check starts.
@@ -592,6 +606,11 @@ export class TimelineController {
     return [...this.#types.values()];
   }
 
+  /** Every booking of the workspace the controller knows now (the last load and the changes since). */
+  knownBookings(): Booking[] {
+    return [...this.#bookings.values()];
+  }
+
   /** The last version of a booking this controller has seen. */
   known(id: string): Booking | undefined {
     return this.#bookings.get(id);
@@ -744,19 +763,46 @@ export class TimelineController {
   }
 
   /**
-   * Sends `If-Match` with `version`, else the version it knows, and a body only with a comment (trimmed; one of only
-   * spaces is none). Remembers a booking that's still shown and forgets one that isn't.
+   * Checks a booking out (M8 spec §5.1): `comment` into its history, `at` when it happened (now by default). The
+   * answer replaces the booking the controller knows; it stays on the timeline.
    */
-  async #act(action: StatusAction, id: string, comment?: string, version?: number): Promise<StatusResult> {
+  checkOut(id: string, body: HandoverBody = {}, options: VersionOption = {}): Promise<StatusResult> {
+    return this.#act('check_out', id, body.comment, options.version, body);
+  }
+
+  /** Returns a checked-out booking; `release` before its end ends it there, rounded up to its type's grid. */
+  returnBooking(id: string, body: ReturnBody = {}, options: VersionOption = {}): Promise<StatusResult> {
+    return this.#act('return', id, body.comment, options.version, body);
+  }
+
+  /**
+   * Sends `If-Match` with `version`, else the version it knows, and a body only with a comment (trimmed; one of only
+   * spaces is none) or, for a handover, its time and `release`. Remembers a booking that's still shown and forgets
+   * one that isn't.
+   */
+  async #act(
+    action: StatusAction | HandoverAction,
+    id: string,
+    comment?: string,
+    version?: number,
+    handover: ReturnBody = {},
+  ): Promise<StatusResult> {
     const text = comment?.trim() ?? '';
+    const extra = {
+      ...(handover.at ? { at: handover.at.toISOString() } : {}),
+      ...(handover.release ? { release: true } : {}),
+    };
+    const fields = { ...(text === '' ? {} : { comment: text }), ...extra };
     const init = {
       params: { path: { booking_id: id }, header: ifMatch(version ?? this.#bookings.get(id)?.version) },
-      ...(text === '' ? {} : { body: { comment: text } }),
+      ...(Object.keys(fields).length === 0 ? {} : { body: fields }),
     };
     const send = {
       approve: () => this.client.POST('/v1/bookings/{booking_id}/approve', init),
       decline: () => this.client.POST('/v1/bookings/{booking_id}/decline', init),
       cancel: () => this.client.POST('/v1/bookings/{booking_id}/cancel', init),
+      check_out: () => this.client.POST('/v1/bookings/{booking_id}/check-out', init),
+      return: () => this.client.POST('/v1/bookings/{booking_id}/return', init),
     }[action];
     let answer: Answer<Booking>;
     try {
@@ -767,6 +813,12 @@ export class TimelineController {
     if (!answer.data) return failure(problemFromResponse(answer.response, answer.error));
     const booking = answer.data;
     const shown = isShown(booking.status);
+    if (action === 'check_out' || action === 'return') {
+      // Who checked it out may take it back, as the same permission allows both; a return ends the handover. Without
+      // the live stream no reread brings this (final review I8).
+      const kept = this.#allowedFor(booking).filter((right) => right !== 'check_out' && right !== 'return');
+      this.#allowed.set(booking.id, action === 'check_out' ? [...kept, 'return'] : kept);
+    }
     if (shown) {
       this.#gone.delete(booking.id);
       this.#bookings.set(booking.id, booking);

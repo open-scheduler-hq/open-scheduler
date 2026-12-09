@@ -7,7 +7,8 @@
  * times only. Back, Forward and Today move the window by its length.
  *
  * `status="requested"` makes it the approvals inbox: the workspace's requests at any date, up to 1,000 (it says so when
- * there are more), with no navigation. `status="confirmed"` narrows the window's rows; `mine` narrows them to the
+ * there are more), with no navigation. `status="overdue"` reads the same way: the loans still out past their end, at
+ * any date (M8 part D decision 17a). `status="confirmed"` narrows the window's rows; `mine` narrows them to the
  * user's.
  *
  * Every change goes through the API, as on the timeline (spec §2.2): a row's menu edits (in the booking form),
@@ -41,6 +42,8 @@ import {
   filterFields,
   filterParts,
   foldText,
+  type HandoverAction,
+  handsOver,
   INBOX_LIMIT,
   isEmptyFilter,
   isZone,
@@ -76,7 +79,7 @@ import { LIST_ATTRIBUTES, type ListOptions, readListOptions } from './list-optio
 import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
-import { dialogTexts, statusText } from './status';
+import { dialogTexts, isHandover, statusText } from './status';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { isTap } from './touch';
@@ -130,6 +133,7 @@ const STORE_FIELDS = [
   'seriesId',
   'version',
   { name: 'waiting', type: 'object' },
+  'handover',
 ];
 
 export class OsList extends HTMLElement {
@@ -170,6 +174,8 @@ export class OsList extends HTMLElement {
   #warnedCut: string | undefined;
   /** The custom field columns shown, by key. */
   #fieldColumns: ListColumn[] = [];
+  /** Whether the last read had a type that hands over: the Handover column followed it. */
+  #handoverWanted = false;
   #filter: Filter = {};
   /** The workspace the filter's fields and types were the user's choice for. */
   #filterWorkspace: string | undefined;
@@ -359,6 +365,7 @@ export class OsList extends HTMLElement {
     this.#grid = undefined;
     this.#narrowHidden = [];
     this.#fieldColumns = [];
+    this.#handoverWanted = false;
     this.#loaded = undefined;
     this.#window = undefined;
     this.#options = undefined;
@@ -459,8 +466,19 @@ export class OsList extends HTMLElement {
     await this.#session.requestLoad(this.#loaded === undefined ? 'reload' : 'range');
   }
 
+  /** The approvals inbox, or the overdue loans: read at any date, with no window to move (final review I4). */
   #isInbox(): boolean {
-    return this.#options?.status === 'requested';
+    return this.#allDates() !== undefined;
+  }
+
+  #allDates(): 'inbox' | 'overdue' | undefined {
+    const status = this.#options?.status;
+    return status === 'requested' ? 'inbox' : status === 'overdue' ? 'overdue' : undefined;
+  }
+
+  /** The inbox's text, or the overdue list's. */
+  #inboxText(key: 'title' | 'empty' | 'more'): string {
+    return `ui.list.${this.#allDates() === 'overdue' ? 'overdue' : 'inbox'}_${key}`;
   }
 
   /** `#t` as a function to hand on. */
@@ -505,7 +523,7 @@ export class OsList extends HTMLElement {
       const column = columns.getById(id) as Column | undefined;
       if (column) column.text = this.#t(code);
     }
-    grid.emptyText = this.#t(this.#isInbox() ? 'ui.list.inbox_empty' : 'ui.list.empty');
+    grid.emptyText = this.#t(this.#isInbox() ? this.#inboxText('empty') : 'ui.list.empty');
     grid.refreshRows();
   }
 
@@ -519,6 +537,7 @@ export class OsList extends HTMLElement {
       bookedFor: 'ui.list.for',
       createdBy: 'ui.list.created_by',
       description: 'ui.description',
+      handover: 'ui.handover.column',
     };
   }
 
@@ -534,7 +553,7 @@ export class OsList extends HTMLElement {
       height: '100%',
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
-      emptyText: this.#t(this.#isInbox() ? 'ui.list.inbox_empty' : 'ui.list.empty'),
+      emptyText: this.#t(this.#isInbox() ? this.#inboxText('empty') : 'ui.list.empty'),
       // Rows that come or change live are filtered and sorted as the rest (Grid's store skips them otherwise).
       store: {
         fields: STORE_FIELDS,
@@ -610,6 +629,16 @@ export class OsList extends HTMLElement {
           hidden: true,
           filterable: textFilter(shown('description')),
         },
+        {
+          // Shown once a type hands over (M8 part D decision 29): Checked out, Returned, Overdue, or nothing.
+          id: 'handover',
+          field: 'handover',
+          text: t('handover'),
+          width: 140,
+          hidden: true,
+          renderer: ({ record }: { record: Model }) => this.#handoverText(record),
+          filterable: textFilter((record) => this.#handoverText(record)),
+        },
       ],
       features: {
         cellEdit: false,
@@ -682,6 +711,24 @@ export class OsList extends HTMLElement {
     this.#narrowHidden = [];
   }
 
+  /** A row's handover, in words; nothing for none. */
+  #handoverText(record: Model): string {
+    const state = String(record.get('handover') ?? 'none');
+    return state === 'none' ? '' : this.#t(`ui.handover.${state}`);
+  }
+
+  /**
+   * The Handover column shows when the read's types start handing over, and hides when none does; in between, the
+   * user's own choice in the column menu stays.
+   */
+  #syncHandoverColumn(read: Timeline): void {
+    const column = (this.#grid?.columns as ColumnStore | undefined)?.getById('handover') as Column | undefined;
+    const wanted = handsOver(read);
+    if (!column || wanted === this.#handoverWanted) return;
+    this.#handoverWanted = wanted;
+    column.hidden = !wanted;
+  }
+
   /** The custom field columns follow the read's types: one per key, its label the first type's (spec §12.1). */
   #syncFieldColumns(read: Timeline): void {
     const grid = this.#grid;
@@ -743,6 +790,7 @@ export class OsList extends HTMLElement {
 
   /** Whether a row is in the window shown (the read may be wider: before the zone is known it's widened). */
   #inWindow(row: ListRow): boolean {
+    // The inbox and the overdue loans read at any date.
     if (this.#isInbox()) return true;
     const window = this.#window;
     return window !== undefined && row.start < window.end && row.end > window.start;
@@ -754,6 +802,7 @@ export class OsList extends HTMLElement {
     const read = this.#controller?.timeline;
     if (!store || !read || this.#loaded === undefined) return;
     this.#syncFieldColumns(read);
+    this.#syncHandoverColumn(read);
     const options = this.#rowOptions();
     const rows = [
       ...read.bookings.map((booking) => bookingRow(read, booking, options)),
@@ -768,7 +817,8 @@ export class OsList extends HTMLElement {
 
   /** The view's state for the rows: the window's dates, or the inbox. */
   #wanted(): string | undefined {
-    if (this.#isInbox()) return 'inbox';
+    const all = this.#allDates();
+    if (all) return all;
     const window = this.#window;
     return window && `${window.from} ${window.to}`;
   }
@@ -791,13 +841,14 @@ export class OsList extends HTMLElement {
     const locale = this.#options?.locale ?? 'en';
     const current = () => token === this.#loadToken && this.#grid === grid && this.#controller === controller;
     try {
-      if (wanted === 'inbox') {
-        // One day's read gives the types, the tree, the user and the stream's start; then the requests at any date.
+      if (wanted === 'inbox' || wanted === 'overdue') {
+        // One day's read gives the types, the tree, the user and the stream's start; then the requests (or the late
+        // loans) at any date.
         const today = this.#todayShown();
         const day = { start: today, end: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1) };
         await controller.load(day.start, day.end, { locale });
         if (!current()) return false;
-        const inbox = await readInbox(controller.client, controller.workspaceId);
+        const inbox = await readInbox(controller.client, controller.workspaceId, { overdue: wanted === 'overdue' });
         if (!current()) return false;
         controller.takeList(inbox);
         this.#inboxRead = true;
@@ -899,6 +950,7 @@ export class OsList extends HTMLElement {
         allowed: record.get('allowed'),
         inert: record.get('kind') !== 'booking',
         creating: false,
+        start: record.get('start') as Date,
       },
       (code) => this.#t(code),
       {
@@ -959,12 +1011,15 @@ export class OsList extends HTMLElement {
   };
 
   /** Approve, decline or cancel (M2 spec §5.2): a comment first, then the session sends it. */
-  async #changeStatus(action: StatusAction, id: string): Promise<void> {
+  /** A status action asks for a comment first; a handover from the menu sends at once (part D decision 28). */
+  async #changeStatus(action: StatusAction | HandoverAction, id: string): Promise<void> {
     await this.#session.changeStatus(action, id, () =>
-      askComment(
-        this.#root,
-        dialogTexts(action, (code) => this.#t(code)),
-      ),
+      isHandover(action)
+        ? Promise.resolve({})
+        : askComment(
+            this.#root,
+            dialogTexts(action, (code) => this.#t(code)),
+          ),
     );
   }
 
@@ -1004,7 +1059,7 @@ export class OsList extends HTMLElement {
   }
 
   #title(): string {
-    if (this.#isInbox()) return this.#t('ui.list.inbox_title');
+    if (this.#isInbox()) return this.#t(this.#inboxText('title'));
     const window = this.#window;
     if (!window) return '';
     const last = new Date(window.end.getTime() - DAY_MS / 2);
@@ -1018,7 +1073,7 @@ export class OsList extends HTMLElement {
   #renderNote(): void {
     const more = this.#isInbox() && this.#more;
     this.#note.hidden = !more;
-    this.#note.textContent = more ? this.#t('ui.list.inbox_more', { count: INBOX_LIMIT }) : '';
+    this.#note.textContent = more ? this.#t(this.#inboxText('more'), { count: INBOX_LIMIT }) : '';
   }
 
   /** The toolbar's buttons: the toolbar actions visible now, in the element's language (M4 spec §10.3). */
@@ -1117,7 +1172,9 @@ export class OsList extends HTMLElement {
     store.filter({
       id: STATUS_ID,
       filterBy: (record: Model) => {
-        if (status !== null && record.get('status') !== status) return false;
+        if (status === 'overdue') {
+          if (record.get('handover') !== 'overdue') return false;
+        } else if (status !== null && record.get('status') !== status) return false;
         if (!mine) return true;
         return isMine !== undefined && record.get('kind') === 'booking' && isMine(listRowOf(record));
       },
@@ -1183,6 +1240,7 @@ function listRowOf(record: Model): ListRow {
     seriesId: (record.get('seriesId') as string | null | undefined) ?? null,
     version: (record.get('version') as number | null | undefined) ?? null,
     waiting: (record.get('waiting') as WaitingFor | null | undefined) ?? null,
+    handover: (record.get('handover') as ListRow['handover'] | undefined) ?? 'none',
   };
 }
 

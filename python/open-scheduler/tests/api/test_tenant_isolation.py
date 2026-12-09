@@ -706,6 +706,17 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.post(f"/v1/bookings/{a.booking}/approve", json={"comment": "Mine"}, headers={"If-Match": '"1"'}))
 
 
+@check("POST", "/bookings/{booking_id}/check-out")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/bookings/{a.booking}/check-out"))
+    not_found(b.post(f"/v1/bookings/{a.booking}/check-out", json={"comment": "Mine"}, headers={"If-Match": '"1"'}))
+
+
+@check("POST", "/bookings/{booking_id}/return")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/bookings/{a.booking}/return", json={"release": True}))
+
+
 @check("POST", "/bookings/{booking_id}/decline")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.post(f"/v1/bookings/{a.booking}/decline", json={"comment": "Mine"}))

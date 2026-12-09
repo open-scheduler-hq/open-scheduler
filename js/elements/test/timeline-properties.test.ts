@@ -8,7 +8,7 @@ vi.mock('../src/assets', async (original) => ({
   ensureIconFont: () => undefined,
 }));
 
-type Timeline = HTMLElement & { filter: unknown; groupBy: unknown };
+type Timeline = HTMLElement & { filter: unknown; groupBy: unknown; utilization: unknown };
 
 let defined = 0;
 
@@ -66,5 +66,17 @@ describe('<os-timeline>’s filter and groupBy', () => {
     expect([element.filter, element.groupBy]).toEqual([{}, 'tree']);
     element.groupBy = 'none';
     expect(element.groupBy).toBe('none');
+  });
+
+  it('takes utilization as off, percent or left, and true or false as before (M8 part D decision 22)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const element = document.createElement(await define()) as Timeline;
+    document.body.append(element);
+    expect(element.utilization).toBe('off');
+    const seen = [true, 'left', false, ' ON ', 'off', 42].map((value) => {
+      element.utilization = value;
+      return element.utilization;
+    });
+    expect(seen).toEqual(['percent', 'left', 'off', 'percent', 'off', 'off']);
   });
 });

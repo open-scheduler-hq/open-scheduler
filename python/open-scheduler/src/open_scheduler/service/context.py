@@ -56,6 +56,7 @@ WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
+_SELF_HANDOVER = "open_scheduler.self_handover_types"
 _OTHERS_ASSIGNMENTS = "open_scheduler.others_assignments"  # the users a substitute stands in for
 EVENT_FACTS_KEY: Final = "open_scheduler.event_facts"  # event_facts' cache
 ANSWERS_KEY: Final = "open_scheduler.visibility"  # visibility's answers
@@ -415,8 +416,14 @@ class Context:
         known = self._resource_users(s, ids)
         users = {id: user for id in ids if (user := known[id]) is not None}
         private = self.private_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
+        handover_self = self.self_handover_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
         return access.booking_facts(
-            user_id or self.user.id, target.booked_for, target.created_by, access.users_in(ids, users), private=private
+            user_id or self.user.id,
+            target.booked_for,
+            target.created_by,
+            access.users_in(ids, users),
+            private=private,
+            handover_self=handover_self,
         )
 
     def prime_facts(self, s: OSSession, targets: Iterable[BookingTarget]) -> None:
@@ -433,6 +440,7 @@ class Context:
         if self.hooks is not None:
             self._resource_users(s, resource_ids)
             self.private_types(s, type_ids)
+            self.self_handover_types(s, type_ids)
             stages.prime_stages(s, resource_ids, type_ids)
 
     def resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, str | None]:
@@ -458,6 +466,14 @@ class Context:
         missing = [id for id in dict.fromkeys(ids) if id not in known]
         if missing:
             known.update(access.private_types(s, missing))
+        return known
+
+    def self_handover_types(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, bool]:
+        """Whether each booking type says `handover: "self"`, for at least `ids`: each type is read once per session."""
+        known: dict[uuid.UUID, bool] = s.info.setdefault(_SELF_HANDOVER, {})
+        missing = [id for id in dict.fromkeys(ids) if id not in known]
+        if missing:
+            known.update(access.self_handover_types(s, missing))
         return known
 
     def forget_assignments(self, s: OSSession) -> None:

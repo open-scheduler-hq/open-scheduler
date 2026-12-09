@@ -88,6 +88,29 @@
   opacity: 0.85;
 }
 
+/* A loan that's out (M8 spec §5.1): a solid edge where it began; past its end, red stripes on the bar too. Its tail
+   (the time it's late, up to now) lies in the ranges' layer. */
+.b-sch-event-wrap.os-checked-out .b-sch-event,
+.b-sch-event.os-checked-out {
+  border-inline-start: 4px solid var(--os-checked-out-edge, light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 70%)));
+}
+
+.b-sch-event-wrap.os-overdue .b-sch-event,
+.b-sch-event.os-overdue {
+  border-inline-start-color: var(--os-overdue-color, light-dark(#c62828, #ef5350));
+}
+
+.os-overdue-tail {
+  position: absolute;
+  inset-block: 6px;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--os-overdue-color, light-dark(rgb(198 40 40 / 55%), rgb(239 83 80 / 60%))) 0 4px,
+    transparent 4px 8px
+  );
+  border-radius: 2px;
+}
+
 /* The repeat marker before the name of an occurrence of a series (M2 spec §7.1); the tooltip says it in words. */
 .os-repeat {
   margin-inline-end: 0.3em;

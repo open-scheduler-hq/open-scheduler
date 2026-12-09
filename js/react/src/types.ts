@@ -68,7 +68,8 @@ export type TimelineProps = CommonProps &
   EventProps<OsTimelineEventMap> & {
     view?: View;
     date?: string;
-    utilization?: Flag;
+    /** `percent` or `left` (M8 part D decision 22); a flag still means percent or off. */
+    utilization?: Flag | 'percent' | 'left';
     groupBy?: GroupBy;
   };
 

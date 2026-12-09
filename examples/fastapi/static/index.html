@@ -170,8 +170,8 @@
       workspace: params.get('workspace'),
       date: params.get('date'),
       zone: ZONES.includes(params.get('zone')) ? params.get('zone') : '',
-      // `on` or `off`; none: the workspace's default, on in Projects (showUtilization).
-      utilization: ['on', 'off'].includes(params.get('utilization')) ? params.get('utilization') : null,
+      // `on`, `off` or `left` (units left); none: the workspace's default, on in Projects (showUtilization).
+      utilization: ['on', 'off', 'left'].includes(params.get('utilization')) ? params.get('utilization') : null,
       uiPlugins: params.get('ui-plugins') !== 'off',
       // ?theme=dark or auto (M5 spec §16.3); the page itself stays light.
       theme: ['light', 'dark', 'auto'].includes(params.get('theme')) ? params.get('theme') : '',
@@ -303,14 +303,19 @@
       if (!timeline.isConnected) $('main').append(timeline);
     }
 
-    // Projects shows each person's utilization (M5 spec §14); the other workspaces don't, until the toolbar's toggle
-    // turns it on. The address keeps the choice until another workspace is picked. The attribute says it; on a
-    // timeline already shown, the property too, since a toggled strip stays until the attribute changes.
+    // Projects shows each person's utilization (M5 spec §14); the other workspaces follow their own setting (Loans
+    // says the units left: M8 part D), until the toolbar's toggle changes it. The address keeps the choice until
+    // another workspace is picked. The attribute says it; on a timeline already shown, the property too, since a
+    // toggled strip stays until the attribute changes. Without either, the workspace's `views` decide.
     function showUtilization() {
       const projects = $('workspace').selectedOptions[0]?.text === 'Projects';
-      const on = state.utilization ? state.utilization === 'on' : projects;
-      timeline.setAttribute('utilization', on ? 'on' : 'off');
-      if (timeline.isConnected) timeline.utilization = on;
+      const mode = state.utilization ?? (projects ? 'on' : null);
+      if (mode === null) {
+        timeline.removeAttribute('utilization');
+        return;
+      }
+      timeline.setAttribute('utilization', mode);
+      if (timeline.isConnected) timeline.utilization = mode;
     }
 
     function showZone() {
@@ -322,7 +327,7 @@
     function followView({ detail }) {
       state.view = detail.view;
       state.date = detail.date;
-      state.utilization = detail.utilization ? 'on' : 'off';
+      state.utilization = detail.utilization === 'left' ? 'left' : detail.utilization === 'off' ? 'off' : 'on';
       remember();
     }
 

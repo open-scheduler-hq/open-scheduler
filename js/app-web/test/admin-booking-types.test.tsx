@@ -184,6 +184,22 @@ describe('a booking type’s page', () => {
     expect(await saveWith(fake, 2)).toEqual({ name: 'Vacation' });
   });
 
+  it('sends its handover only when it changed, and a new type’s only when not None (part D decision 30)', async () => {
+    const fake = api();
+    renderApp(`${BASE}/bt-vac`, fake);
+    const handover = (await screen.findByLabelText('Handover')) as HTMLSelectElement;
+    expect(handover.value).toBe('none');
+    expect([...handover.options].map((option) => option.text)).toEqual([
+      'None',
+      'By staff',
+      'By the person themselves',
+    ]);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Holiday' } });
+    expect(await saveWith(fake, 1)).toEqual({ name: 'Holiday' });
+    fireEvent.change(screen.getByLabelText('Handover'), { target: { value: 'staff' } });
+    expect(await saveWith(fake, 2)).toEqual({ handover: 'staff' });
+  });
+
   it('sends the rules only when one of them changed (part H2 plan, Task 4)', async () => {
     const fake = api();
     renderApp(`${BASE}/bt-vac`, fake);

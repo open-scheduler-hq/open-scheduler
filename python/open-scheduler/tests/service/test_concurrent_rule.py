@@ -327,7 +327,7 @@ def test_retype_during_update_is_stale(db: Database, monkeypatch: pytest.MonkeyP
     def retype(session: Any) -> None:
         session.execute(sa_update(BookingType).where(BookingType.id == free.id).values(rules=[rule]))
 
-    reread, lock = Bookings._lock_and_reread, Series._lock  # pyright: ignore[reportPrivateUsage]
+    reread, lock = Bookings.lock_and_reread, Series._lock  # pyright: ignore[reportPrivateUsage]
 
     def retyped_meanwhile(self: Any, session: Any, *args: Any, **kw: Any) -> Any:
         retype(session)
@@ -337,10 +337,10 @@ def test_retype_during_update_is_stale(db: Database, monkeypatch: pytest.MonkeyP
         retype(session)
         return lock(self, session, *args, **kw)
 
-    monkeypatch.setattr(Bookings, "_lock_and_reread", retyped_meanwhile)
+    monkeypatch.setattr(Bookings, "lock_and_reread", retyped_meanwhile)
     with scheduler.session("acme", ALICE) as s, pytest.raises(Stale):
         s.bookings.update(eves.id, BookingPatch(end=at(24, 2)))
-    monkeypatch.setattr(Bookings, "_lock_and_reread", reread)
+    monkeypatch.setattr(Bookings, "lock_and_reread", reread)
     monkeypatch.setattr(Series, "_lock", retyped_before_the_series_lock)
     with scheduler.session("acme", ALICE) as s, pytest.raises(Stale):
         s.series.update(made.id, SeriesPatch(description="moved"))

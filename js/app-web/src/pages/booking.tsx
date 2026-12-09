@@ -2,6 +2,7 @@
  * A booking's page (`/o/:org/bookings/:id`, part F plan, decision 11): the booking, its history, a link to its
  * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (review I5;
  * the server still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it.
+ * A loan shows its handover, and "Check out" / "Return" when allowed (M8 part D decision 30).
  */
 import type { ApiClient, Booking, BookingAction, BookingType, User } from '@open-scheduler/core';
 import { useState } from 'react';
@@ -12,6 +13,7 @@ import { useI18n } from '../i18n/provider';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
+import { HandoverActions, HandoverState } from '../reads/handover-actions';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { useClients, useSignedIn } from '../session/session';
@@ -93,6 +95,7 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
 
 export function BookingPage() {
   const { t } = useI18n();
+  const { session } = useSignedIn();
   const { org = '', booking: id = '' } = useParams();
   const { library } = useClients();
   const [changed, setChanged] = useState<Booking | null>(null);
@@ -125,6 +128,16 @@ export function BookingPage() {
             <p>
               <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
             </p>
+            <HandoverState
+              booking={booking}
+              who={(person) =>
+                !person
+                  ? t('app.history.someone')
+                  : person === session.user.id
+                    ? session.user.display_name || session.user.email
+                    : (data.names.user(person) ?? t('app.history.someone'))
+              }
+            />
             <Described item={booking} names={data.names} organization={org} />
             <DecisionActions
               canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
@@ -136,6 +149,22 @@ export function BookingPage() {
               onDecided={(_, result) => {
                 setNote(null);
                 setChanged(result as Booking);
+                state.reload();
+              }}
+              onStale={() => {
+                setChanged(null);
+                setNote(t('app.booking.changed'));
+                state.reload();
+              }}
+            />
+            <HandoverActions
+              library={library}
+              booking={booking}
+              // The read's actions once the reread shows the answer's version or a newer one (final review I1).
+              allowed={booking === read ? data.allowed : null}
+              onDone={(result) => {
+                setNote(null);
+                setChanged(result);
                 state.reload();
               }}
               onStale={() => {
@@ -162,6 +191,8 @@ interface HistoryEntry {
   stage?: string | null;
   /** Whom a substitute acted for (M8 spec §3.3). */
   on_behalf_of?: string | null;
+  /** A check-out or a return, which kept the status (M8 spec §5.1). */
+  handover?: 'check_out' | 'return' | null;
 }
 
 /**
@@ -183,8 +214,9 @@ function History(props: { history: HistoryEntry[]; names: Names; type: BookingTy
   const said = (entry: HistoryEntry) => {
     const name = who(entry.user_id);
     const stage = entry.stage ? stageLabel(entry.stage) : null;
-    const what =
-      stage && (entry.status === 'requested' || entry.status === 'confirmed')
+    const what = entry.handover
+      ? t(entry.handover === 'check_out' ? 'app.history.checked_out' : 'app.history.returned', { who: name })
+      : stage && (entry.status === 'requested' || entry.status === 'confirmed')
         ? t('app.history.stage_approved', { who: name, stage })
         : stage && entry.status === 'declined'
           ? t('app.history.stage_declined', { who: name, stage })

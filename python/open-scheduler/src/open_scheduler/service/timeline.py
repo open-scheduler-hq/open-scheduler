@@ -29,7 +29,7 @@ from functools import partial
 from itertools import pairwise
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import and_, false, or_, select
 
 from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import localized, non_working
@@ -129,7 +129,22 @@ def booking_actions(
     names: list[BookingAction] = [
         name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)
     ]
+    handover = _handover_action(booking)
+    if handover is not None and ctx.allowed("booking.handover", booking, booking=facts):
+        names.append(handover)
     return [*names, "view_private"] if view_private else names
+
+
+def _handover_action(booking: BookingOut) -> BookingAction | None:
+    """The handover a booking's state allows (M8 spec §5.1, part D plan decision 7): `check_out` for a confirmed
+    booking of a type with handover, not out or back; `return` for one that's out. Not the clock: a check-out more than
+    a day before the start is the route's refusal (`handover.too_early`), and clients offer it within a day by their
+    own clock, so an open page's `allowed` doesn't age (final review I5)."""
+    if booking.checked_out_at is not None:
+        return "return" if booking.returned_at is None else None
+    if booking.handover == "none" or booking.status != "confirmed" or booking.returned_at is not None:
+        return None
+    return "check_out"
 
 
 def busy_blocks(
@@ -188,6 +203,13 @@ def build_timeline(
         )
         booking_defs = {t.id: field_defs(t.field_defs) for t in booking_types}
         active = [status.value for status in ACTIVE_STATUSES]
+        now = ctx.now()
+        # A loan still out past its end shows its overdue tail in a later window too (part D plan decision 17a).
+        late = (
+            and_(Booking.checked_out_at.is_not(None), Booking.returned_at.is_(None), Booking.end_at <= start)
+            if start < now
+            else false()
+        )
         bookings = list(
             s.scalars(
                 select(Booking)
@@ -195,11 +217,12 @@ def build_timeline(
                     Booking.workspace_id == workspace_id,
                     Booking.status.in_(active),
                     Booking.start_at < end,
-                    Booking.end_at > start,
+                    or_(Booking.end_at > start, late),
                 )
                 .order_by(Booking.start_at, Booking.id)
             )
         )
+        before_window = {b.id for b in bookings if b.end_at <= start}
 
         using = select(BookingResource.booking_id).where(BookingResource.resource_id.in_(resource_ids))
         others = list(
@@ -224,8 +247,8 @@ def build_timeline(
         other_defs = {id: field_defs(t.field_defs) for id, t in other_types.items()}
 
         # Who sees what (M3 spec §4.7): every check reads the users of the bookings' rows from one query.
-        found = [booking_out(b, booking_defs[b.booking_type_id]) for b in bookings]
-        elsewhere = [booking_out(o, other_defs[o.booking_type_id]) for o in others]
+        found = [booking_out(b, booking_defs[b.booking_type_id], now=now) for b in bookings]
+        elsewhere = [booking_out(o, other_defs[o.booking_type_id], now=now) for o in others]
         visibility.prime([*found, *elsewhere])
         tree = set(resource_ids)
         blocks = {t.id: t.blocks for t in booking_types} | {id: t.blocks for id, t in other_types.items()}
@@ -241,7 +264,12 @@ def build_timeline(
             return any(d.private for d in defs) and visibility.booking_fields(booking, defs)
 
         labels = {t.id: t.private_label for t in booking_types}
-        private = [private_block(b, labels[b.booking_type_id]) for b in found if placed[b.id] == "private_bookings"]
+        # A private loan before the window has no block: a tail would tell a colleague it's late (decision 19).
+        private = [
+            private_block(b, labels[b.booking_type_id])
+            for b in found
+            if placed[b.id] == "private_bookings" and b.id not in before_window
+        ]
         shown = [visibility.redacted(o, other_defs[o.booking_type_id]) for o in elsewhere if placed[o.id] == "others"]
         shown_types = sorted({o.booking_type_id for o in shown})
         shown_workspaces = s.scalars(
@@ -312,7 +340,12 @@ def build_timeline(
     # the read has given its connection back, so a host whose lookup reads its own tables on the same engine doesn't
     # wait for this one's (review of the M6 part A plan, I11).
     # And the principals the shown resources' fields hold: private ones the reader can't see are already gone (M8 §2.1).
-    people = {id for b in answer.bookings for id in (b.created_by, b.booked_for) if id is not None}
+    people = {
+        id
+        for b in answer.bookings
+        for id in (b.created_by, b.booked_for, b.checked_out_by, b.returned_by)
+        if id is not None
+    }
     keys = resources_principal_keys(answer.resources, answer.resource_types)
     users, groups = split_keys(keys)
     named = name_users(ctx.hooks, ctx.tenant_id, people | set(users))

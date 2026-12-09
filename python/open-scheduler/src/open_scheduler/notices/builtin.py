@@ -34,6 +34,7 @@ SERIES_CHANGES: Final = frozenset({"start", "end", "rule", "time_zone", "resourc
 
 PEOPLE: Final[tuple[str, ...]] = ("people",)
 APPROVERS: Final[tuple[str, ...]] = ("approvers",)
+HANDLERS: Final[tuple[str, ...]] = ("handlers",)
 
 
 def _status(event: EventOut) -> object:
@@ -157,28 +158,47 @@ def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
     return NoticeKind(name, events, make, email_default=email, values=ACTED_FOR if acted else ())
 
 
+def _overdue() -> NoticeKind:
+    """A loan out past its end (M8 spec §5.1): to its people and its handlers, naming its resources."""
+
+    def make(context: NoticeContext) -> Sequence[NoticeDraft]:
+        event = context.event
+        if event.type != "booking.overdue":
+            return []
+        ids = [uuid.UUID(str(item["resource_id"])) for item in event.data.get("resources", [])]
+        names = [context.session.resources.get(id).name for id in ids]
+        values = {"resource": ", ".join(names)}
+        return [NoticeDraft("booking", event.subject_id, (*PEOPLE, *HANDLERS), values=values)]
+
+    return NoticeKind("booking.overdue", ("booking.overdue",), make, email_default=True, values=("resource",))
+
+
 def _kinds() -> list[NoticeKind]:
     booking, series = ("booking.*",), ("series.*",)
     return [
-        _kind(f"{subject}.{what}", booking if subject == "booking" else series, email=email)
-        for subject in ("booking", "series")
-        for what, email in (
-            ("requested", True),
-            ("stage_approved", True),
-            ("approved", True),
-            ("declined", True),
-            ("cancelled", True),
-            ("booked_for_you", True),
-            ("changed", False),
-            ("deleted", False),
-        )
+        _overdue(),
+        *[
+            _kind(f"{subject}.{what}", booking if subject == "booking" else series, email=email)
+            for subject in ("booking", "series")
+            for what, email in (
+                ("requested", True),
+                ("stage_approved", True),
+                ("approved", True),
+                ("declined", True),
+                ("cancelled", True),
+                ("booked_for_you", True),
+                ("changed", False),
+                ("deleted", False),
+            )
+        ],
     ]
 
 
 class NoticesPlugin:
     """The built-in notice kinds: requests to the approvers, stage approvals to the next stage's approvers and the
     people, and approvals, declines, cancellations, bookings made for someone, changes and deletions to the booking's
-    people (M7 spec §2.2, M8 spec §3.4)."""
+    people (M7 spec §2.2, M8 spec §3.4); loans out past their end to their people and handlers (§5.1). Checking out
+    and returning tell no one: they're the handler's own acts."""
 
     OPEN_SCHEDULER_NAME = "notices"
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # it ships with the core: a new minor version updates both

@@ -1,5 +1,5 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
-import { canonicalLocale } from '@open-scheduler/core';
+import { canonicalLocale, type UtilizationMode } from '@open-scheduler/core';
 import { parseTheme, type Theme } from './theme';
 
 /** Extra request headers for a view's or a form's requests, e.g. `() => ({ Authorization: 'Bearer …' })`. */
@@ -26,8 +26,28 @@ export interface TimelineOptions {
   live: boolean;
   /** Whether the toolbar shows our controls (navigation, grouping, filter): on unless `false` or `off`. */
   controls: boolean;
-  /** Whether each row shows its utilization strip (M5 spec §14): only with the attribute, unless `false` or `off`. */
-  utilization: boolean;
+  /**
+   * What each row's utilization strip says (M5 spec §14, M8 part D decision 22): `off`, `percent` (the attribute
+   * empty, `on` or `true`) or `left`; null without the attribute: the workspace's `views.utilization`, else off.
+   */
+  utilization: UtilizationMode | null;
+  /** Whether the page named a `view`: without one, the workspace's `views.range` picks it (decision 21). */
+  viewGiven: boolean;
+}
+
+/** The `utilization` attribute's value as a mode; null when it's absent. */
+export function parseUtilization(value: string | null): UtilizationMode | null {
+  if (value === null) return null;
+  const text = value.trim().toLowerCase();
+  if (text === 'false' || text === 'off') return 'off';
+  return text === 'left' ? 'left' : 'percent';
+}
+
+/** A property's value as a mode: `true` is percent, `false` off, a string as the attribute reads it. */
+export function utilizationValue(value: unknown): UtilizationMode {
+  if (value === true) return 'percent';
+  if (typeof value !== 'string') return 'off';
+  return parseUtilization(value) ?? 'off';
 }
 
 export const ATTRIBUTES = [
@@ -81,7 +101,8 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       timeZone: text('time-zone') || null,
       live: !['false', 'off'].includes(text('live').toLowerCase()),
       controls: !['false', 'off'].includes(text('controls').toLowerCase()),
-      utilization: read('utilization') !== null && !['false', 'off'].includes(text('utilization').toLowerCase()),
+      utilization: parseUtilization(read('utilization')),
+      viewGiven: VIEWS.some((view) => view === text('view').toLowerCase()),
     },
   };
 }

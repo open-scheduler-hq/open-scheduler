@@ -32,10 +32,19 @@ function scalesOf(view: WorkspaceView): readonly string[] {
   return [];
 }
 
-/** The page's state from its query; without a view, a narrow screen opens the calendar, a wide one the timeline. */
-export function readWorkspaceUrl(search: URLSearchParams, narrow: boolean): WorkspaceUrl {
+/**
+ * The page's state from its query. Without a view it starts at the workspace's `views.default` (`start`; M8 part D
+ * decision 30), else the timeline; a narrow screen opens the calendar instead of a timeline.
+ */
+export function readWorkspaceUrl(
+  search: URLSearchParams,
+  narrow: boolean,
+  start: WorkspaceView | null = null,
+): WorkspaceUrl {
   const asked = search.get('view');
-  const view = WORKSPACE_VIEWS.find((known) => known === asked) ?? (narrow ? 'calendar' : 'timeline');
+  const first = start ?? 'timeline';
+  const view =
+    WORKSPACE_VIEWS.find((known) => known === asked) ?? (narrow && first === 'timeline' ? 'calendar' : first);
   if (view === 'list') return { view, scale: null, date: null };
   const scale = search.get('scale');
   const date = search.get('date');

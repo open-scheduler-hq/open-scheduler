@@ -128,7 +128,7 @@ def test_presets_create_the_six_roles_once(s: SchedulerSession) -> None:
         ("viewer", "Viewer", ["workspace.view"]),
         ("member", "Member", ["workspace.view", "booking.book_own"]),
         ("planner", "Planner", ["workspace.view", "booking.book_own", "booking.book_any"]),
-        ("approver", "Approver", ["workspace.view", "booking.book_own", "booking.approve"]),
+        ("approver", "Approver", ["workspace.view", "booking.book_own", "booking.approve", "booking.handover"]),
         ("admin", "Admin", ADMIN_PERMISSIONS),
         ("owner", "Owner", list(PERMISSIONS)),
     ]

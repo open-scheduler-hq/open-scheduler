@@ -1,6 +1,7 @@
 /**
  * The approvals inbox's read (M5 spec §12.1): the workspace's requests, which no time window bounds, page by page up
- * to a limit, with what the user may do with each and the names of the people on them.
+ * to a limit, with what the user may do with each and the names of the people on them; or, with `overdue`, its loans
+ * still out past their end, as the list's "Overdue" shows them (M8 part D decision 17a).
  */
 import type { ApiClient } from '../api/client';
 import { networkProblem, ProblemError, problemFromResponse } from '../api/problem';
@@ -23,6 +24,8 @@ export interface Inbox {
 export interface InboxOptions {
   limit?: number;
   page?: number;
+  /** The loans still out past their end instead of the requests (M8 part D decision 17a): the list's "Overdue". */
+  overdue?: boolean;
 }
 
 /** Reads the workspace's requests; a page the server refuses (or that gets no answer) throws its problem. */
@@ -38,7 +41,7 @@ export async function readInbox(client: ApiClient, workspaceId: string, options:
     const size = Math.min(page, limit - bookings.size);
     let answer: Awaited<ReturnType<typeof listPage>>;
     try {
-      answer = await listPage(client, workspaceId, size, cursor);
+      answer = await listPage(client, workspaceId, size, cursor, options.overdue === true);
     } catch (error) {
       throw new ProblemError(networkProblem(error));
     }
@@ -57,12 +60,12 @@ export async function readInbox(client: ApiClient, workspaceId: string, options:
   return { bookings: [...bookings.values()], allowed, users: [...users.values()], more };
 }
 
-function listPage(client: ApiClient, workspaceId: string, limit: number, cursor: string | null) {
+function listPage(client: ApiClient, workspaceId: string, limit: number, cursor: string | null, overdue: boolean) {
   return client.GET('/v1/bookings', {
     params: {
       query: {
         workspace_id: workspaceId,
-        status: ['requested'],
+        ...(overdue ? { overdue: true } : { status: ['requested' as const] }),
         include: 'allowed,users',
         limit,
         ...(cursor === null ? {} : { cursor }),

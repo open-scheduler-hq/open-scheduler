@@ -1055,6 +1055,73 @@
             ],
             "title": "Approval Stage",
             "description": "The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested."
+          },
+          "handover": {
+            "type": "string",
+            "enum": [
+              "none",
+              "staff",
+              "self"
+            ],
+            "title": "Handover",
+            "description": "Its type's `handover`, for the menus (M8 spec §5.1).",
+            "default": "none"
+          },
+          "checked_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out At",
+            "description": "When it was checked out (M8 spec §5.1)."
+          },
+          "checked_out_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out By",
+            "description": "Who checked it out."
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned At",
+            "description": "When it was returned."
+          },
+          "returned_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned By",
+            "description": "Who took it back."
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue",
+            "description": "Checked out, not returned, and past its end, at the time of the read.",
+            "default": false
           }
         },
         "type": "object",
@@ -1111,6 +1178,8 @@
                       "delete",
                       "cancel",
                       "approve",
+                      "check_out",
+                      "return",
                       "view_private"
                     ]
                   },
@@ -1428,6 +1497,17 @@
             "title": "Private Label",
             "default": ""
           },
+          "handover": {
+            "type": "string",
+            "enum": [
+              "none",
+              "staff",
+              "self"
+            ],
+            "title": "Handover",
+            "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).",
+            "default": "none"
+          },
           "description": {
             "anyOf": [
               {
@@ -1596,6 +1676,17 @@
           "private_label": {
             "type": "string",
             "title": "Private Label"
+          },
+          "handover": {
+            "type": "string",
+            "enum": [
+              "none",
+              "staff",
+              "self"
+            ],
+            "title": "Handover",
+            "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).",
+            "default": "none"
           },
           "description": {
             "anyOf": [
@@ -1870,6 +1961,23 @@
             ],
             "title": "Private Label"
           },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "staff",
+                  "self"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover",
+            "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else)."
+          },
           "description": {
             "anyOf": [
               {
@@ -2059,6 +2167,73 @@
             ],
             "title": "Approval Stage",
             "description": "The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested."
+          },
+          "handover": {
+            "type": "string",
+            "enum": [
+              "none",
+              "staff",
+              "self"
+            ],
+            "title": "Handover",
+            "description": "Its type's `handover`, for the menus (M8 spec §5.1).",
+            "default": "none"
+          },
+          "checked_out_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out At",
+            "description": "When it was checked out (M8 spec §5.1)."
+          },
+          "checked_out_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Out By",
+            "description": "Who checked it out."
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned At",
+            "description": "When it was returned."
+          },
+          "returned_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned By",
+            "description": "Who took it back."
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue",
+            "description": "Checked out, not returned, and past its end, at the time of the read.",
+            "default": false
           },
           "warnings": {
             "items": {
@@ -3614,6 +3789,39 @@
         "title": "GroupOut",
         "description": "A group as UIs name it (M8 spec §2.1): the host's id and the name its `get_groups` gives."
       },
+      "HandoverIn": {
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At",
+            "description": "When it happened; now when left out. Never in the future."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "HandoverIn",
+        "description": "The optional body of a check-out (M8 spec §5.1)."
+      },
       "HistoryPage": {
         "properties": {
           "items": {
@@ -3840,6 +4048,8 @@
                 "delete",
                 "cancel",
                 "approve",
+                "check_out",
+                "return",
                 "view_private"
               ]
             },
@@ -7384,6 +7594,45 @@
         "title": "ResourceUtilizationOut",
         "description": "A resource's values, one per bucket."
       },
+      "ReturnIn": {
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At",
+            "description": "When it happened; now when left out. Never in the future."
+          },
+          "release": {
+            "type": "boolean",
+            "title": "Release",
+            "description": "Before its end: end the booking at the return, rounded up to its type's grid. Exempt from the type's rules and from approval.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReturnIn",
+        "description": "The optional body of a return (M8 spec §5.1)."
+      },
       "RoleAssignmentIn": {
         "properties": {
           "role_id": {
@@ -8461,6 +8710,22 @@
               }
             ],
             "title": "On Behalf Of"
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "check_out",
+                  "return"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover",
+            "description": "A check-out or a return (M8 spec §5.1); its `status` is the booking's, which it kept."
           }
         },
         "type": "object",
@@ -8821,6 +9086,8 @@
                   "delete",
                   "cancel",
                   "approve",
+                  "check_out",
+                  "return",
                   "view_private"
                 ]
               },
@@ -9102,6 +9369,21 @@
               }
             ],
             "title": "Ratio"
+          },
+          "peak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak",
+            "description": "The most units in use at once in the bucket's working time, booked or away, in the resource's capacity unit (M8 spec §5.2); null without working time."
           }
         },
         "type": "object",
@@ -9789,6 +10071,10 @@
             ],
             "title": "Description"
           },
+          "views": {
+            "$ref": "#/components/schemas/WorkspaceViews",
+            "description": "The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object."
+          },
           "metadata": {
             "additionalProperties": true,
             "type": "object",
@@ -9840,6 +10126,10 @@
               }
             ],
             "title": "Description"
+          },
+          "views": {
+            "$ref": "#/components/schemas/WorkspaceViews",
+            "description": "The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object."
           },
           "metadata": {
             "additionalProperties": true,
@@ -9979,6 +10269,17 @@
             ],
             "title": "Description"
           },
+          "views": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceViews"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object."
+          },
           "metadata": {
             "anyOf": [
               {
@@ -10008,6 +10309,92 @@
         "additionalProperties": false,
         "type": "object",
         "title": "WorkspacePatch"
+      },
+      "WorkspaceViews": {
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "timeline",
+                  "calendar",
+                  "list"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default",
+            "description": "The view a host starts with. The library's elements don't switch to another."
+          },
+          "range": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Range",
+            "description": "The timeline's and the calendar's starting range."
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By",
+            "description": "The timeline's grouping: `tree`, `none` or a field's key."
+          },
+          "utilization": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "percent",
+                  "left"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization",
+            "description": "The timeline's utilization strip: off, the share of capacity booked, or for quantities the fewest units left in each cell (\"3 of 5\")."
+          },
+          "host": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host",
+            "description": "The host's own view settings, a JSON object the library keeps as it is."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkspaceViews",
+        "description": "The defaults a workspace's elements start with (M8 spec §5.2); an element's own attributes override them.\nEvery key is optional (null: the element's own default); at most 4 KiB as JSON. Reads give every key."
       },
       "ProblemItem": {
         "properties": {
@@ -13979,7 +14366,7 @@
           "bookings"
         ],
         "summary": "List Bookings",
-        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.\n\nAcross workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they\nmay approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches\nevery workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as\nthe caller may see it.",
+        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.\n\nAcross workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they\nmay approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches\nevery workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as\nthe caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`\nalso names who checked each out and took it back.",
         "operationId": "list_bookings",
         "parameters": [
           {
@@ -14126,6 +14513,18 @@
               "title": "Approvable"
             },
             "description": "Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.5)."
+          },
+          {
+            "name": "overdue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only the bookings checked out, not returned and past their end (M8 spec §5.1), across all dates.",
+              "default": false,
+              "title": "Overdue"
+            },
+            "description": "Only the bookings checked out, not returned and past their end (M8 spec §5.1), across all dates."
           },
           {
             "name": "limit",
@@ -14977,6 +15376,284 @@
                 "anyOf": [
                   {
                     "$ref": "#/components/schemas/StatusChangeIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bookings/{booking_id}/check-out": {
+      "post": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Check Out Booking",
+        "description": "Check a confirmed booking out, with an optional comment and time (`at`, default now, never ahead); takes\n`booking.handover`, or, for a type with `handover: \"self\"`, the booking being the user's own. 409\n`handover.off` for a type without handover; 409 `handover.state` (`params.state`) when it isn't confirmed, or is\nout or back already; 409 `handover.too_early` more than a day before its start. Emits `booking.checked_out`.",
+        "operationId": "check_out_booking",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`\"<version>\"`, `W/\"<version>\"` or `*`. An outdated version gives 412.",
+              "title": "If-Match"
+            },
+            "description": "`\"<version>\"`, `W/\"<version>\"` or `*`. An outdated version gives 412."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HandoverIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bookings/{booking_id}/return": {
+      "post": {
+        "tags": [
+          "bookings"
+        ],
+        "summary": "Return Booking",
+        "description": "Return a checked-out booking, with an optional comment and time; takes what a check-out takes. With\n`release` before its end, the booking ends at the return, rounded up to its type's grid (never shorter than one\nstep), exempt from the type's rules and from approval, and gives back the quota it no longer uses. 409\n`handover.state` (`not_checked_out`, `returned`); 422 `value.invalid` at `at` (`future`, `before_check_out`).\nEmits `booking.returned`.",
+        "operationId": "return_booking",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`\"<version>\"`, `W/\"<version>\"` or `*`. An outdated version gives 412.",
+              "title": "If-Match"
+            },
+            "description": "`\"<version>\"`, `W/\"<version>\"` or `*`. An outdated version gives 412."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReturnIn"
                   },
                   {
                     "type": "null"

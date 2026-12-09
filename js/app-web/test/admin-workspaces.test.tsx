@@ -121,6 +121,31 @@ describe('the workspaces in the admin area', () => {
     ]);
   });
 
+  it('saves the views as one object: the host’s part kept as it is, a cleared choice left out (part D decision 30)', async () => {
+    const host = { app: { colors: ['red', ['blue']] }, other: null };
+    let stored = { ...TEAM, views: { range: 'month', group_by: 'department', utilization: 'percent', host } };
+    const fake = api({
+      'GET /api/v1/workspaces/{workspace_id}': () => json(stored),
+      'PATCH /api/v1/workspaces/{workspace_id}': (request) => {
+        stored = { ...stored, ...(request.body as object) };
+        return json(stored);
+      },
+    });
+    renderApp('/o/a/admin/workspaces/w-team', fake);
+    const views = await screen.findByRole('region', { name: 'Views' });
+    expect((within(views).getByLabelText('Range') as HTMLSelectElement).value).toBe('month');
+    expect((within(views).getByLabelText('Group by') as HTMLInputElement).value).toBe('department');
+    fireEvent.change(within(views).getByLabelText('Starting view'), { target: { value: 'calendar' } });
+    fireEvent.change(within(views).getByLabelText('Range'), { target: { value: '' } });
+    fireEvent.change(within(views).getByLabelText('Utilization strip'), { target: { value: 'left' } });
+    fireEvent.click(within(views).getByRole('button', { name: 'Save views' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')).toHaveLength(1));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')[0]?.body).toEqual({
+      views: { default: 'calendar', group_by: 'department', utilization: 'left', host },
+    });
+    expect(await within(views).findByText('Saved.')).toBeTruthy();
+  });
+
   it('lets only the workspace’s administrators change it', async () => {
     renderApp('/o/a/admin/workspaces/w-lab', api());
     expect(await screen.findByText('Only this workspace’s administrators can change it.')).toBeTruthy();

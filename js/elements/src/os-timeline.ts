@@ -65,14 +65,21 @@ import {
   type GroupBy,
   gridOf,
   groupingFields,
+  groupLeft,
   groupUtilization,
+  type HandoverAction,
   isEmptyFilter,
   isZone,
   knownGrouping,
   type LoadKind,
+  leftApplies,
   localProblem,
   networkProblem,
+  type OverdueTail,
+  dateFormat as osDateFormat,
+  overdueTails,
   ProblemError,
+  peakLevel,
   type RangeRow,
   type Registry,
   type ResourceRow,
@@ -85,13 +92,18 @@ import {
   textFieldKeys,
   type Utilization,
   UtilizationFeed,
+  type UtilizationLevel,
+  type UtilizationMode,
   type UtilizationValue,
   type UtilizationWindow,
+  unitsLeft,
   utilizationCells,
+  utilizationLeft,
   utilizationPercent,
   utilizationStep,
   utilizationText,
   ViewSession,
+  type Workspace,
   type WorkspaceAction,
   weekStartDay,
 } from '@open-scheduler/core';
@@ -105,11 +117,19 @@ import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
 import { Narrow } from './narrow';
-import { ATTRIBUTES, type HeaderSource, readOptions, type TimelineOptions, VIEWS, type View } from './options';
+import {
+  ATTRIBUTES,
+  type HeaderSource,
+  readOptions,
+  type TimelineOptions,
+  utilizationValue,
+  VIEWS,
+  type View,
+} from './options';
 import { viewPreset } from './presets';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from './range';
-import { type Resolution, rangeAt, rangesHtml, resolutionFor } from './ranges';
-import { allowedOf, dialogTexts, ITEM_RIGHTS } from './status';
+import { type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
+import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { storeEvent } from './store';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
@@ -121,6 +141,7 @@ import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
+import { followViews } from './views-follow';
 
 export type { HeaderSource } from './options';
 
@@ -274,7 +295,18 @@ export class OsTimeline extends HTMLElement {
    * toggle and the property hold until that changes); the last answer and its entries by resource; and what the feed
    * reads, so a new window reads at once and a new step, controller or week start clears the strip first.
    */
-  #utilization = false;
+  #utilization: UtilizationMode = 'off';
+  /** What the toggle turns on: the workspace's or the page's last mode that wasn't off. */
+  #utilizationOn: 'percent' | 'left' = 'percent';
+  /**
+   * The settings the page or the user picked (M8 part D decision 21): the workspace's `views` no longer moves them;
+   * and the `views` the element last followed, so a read that brings the same ones changes nothing.
+   */
+  readonly #picked = { view: false, groupBy: false, utilization: false };
+  #viewsFollowed: string | undefined;
+  /** The overdue tails (decision 27) by resource, as of the last repaint; their key, to repaint when they change. */
+  #tails = new Map<string, OverdueTail[]>();
+  #tailsKey = '';
   #utilizationAttribute: string | null | undefined;
   #utilizationAnswer: Utilization | null = null;
   #utilizationEntries = new Map<string, Utilization['resources'][number]>();
@@ -313,13 +345,22 @@ export class OsTimeline extends HTMLElement {
         forward: () => this.#stepBy(1),
         view: (view) => {
           const known = VIEWS.find((one) => one === view);
-          if (known) this.#pickView(known);
+          if (known) {
+            this.#picked.view = true;
+            this.#pickView(known);
+          }
         },
-        groupBy: (groupBy) => void this.#regroup(groupBy),
+        groupBy: (groupBy) => {
+          this.#picked.groupBy = true;
+          void this.#regroup(groupBy);
+        },
         expandAll: () => void this.#tree()?.expandAll(),
         collapseAll: () => void this.#tree()?.collapseAll(),
         toggleFilter: (anchor) => this.#panel.toggle(anchor, this.#filter, this.#filterChoices()),
-        toggleUtilization: () => this.#setUtilization(!this.#utilization, true),
+        toggleUtilization: () => {
+          this.#picked.utilization = true;
+          this.#setUtilization(this.#utilization === 'off' ? this.#utilizationOn : 'off', true);
+        },
       },
       this.#words,
     );
@@ -445,19 +486,22 @@ export class OsTimeline extends HTMLElement {
   }
 
   set groupBy(value: unknown) {
+    this.#picked.groupBy = true;
     void this.#regroup(typeof value === 'string' && value.trim() !== '' ? value.trim() : 'tree');
   }
 
   /**
-   * Whether each row shows its utilization strip (M5 spec §14). The `utilization` attribute sets it; the toolbar's
-   * toggle and this property change it until the attribute changes again.
+   * What each row's utilization strip says (M5 spec §14, M8 part D decision 22): `off`, `percent` or `left`. The
+   * `utilization` attribute sets it, else the workspace's `views.utilization`; the toolbar's toggle and this property
+   * (also `true` and `false`) change it until the attribute changes again.
    */
-  get utilization(): boolean {
+  get utilization(): UtilizationMode {
     return this.#utilization;
   }
 
   set utilization(value: unknown) {
-    this.#setUtilization(value === true, true);
+    this.#picked.utilization = true;
+    this.#setUtilization(utilizationValue(value), true);
   }
 
   /** Opens a modal dialog in the element (M4 spec §10.3): answers the id of the action that closed it, or null. */
@@ -612,8 +656,16 @@ export class OsTimeline extends HTMLElement {
     if (attribute !== this.#utilizationAttribute) {
       const first = this.#utilizationAttribute === undefined;
       this.#utilizationAttribute = attribute;
-      if (!first || attribute !== null) this.#setUtilization(options.utilization, !first);
+      if (options.utilization !== null) {
+        this.#picked.utilization = true;
+        this.#setUtilization(options.utilization, !first);
+      } else if (!first) {
+        // Taken away: the workspace's setting again.
+        this.#picked.utilization = false;
+        this.#setUtilization(this.#workspaceViews().utilization ?? 'off', true);
+      }
     }
+    if (options.viewGiven) this.#picked.view = true;
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
     this.#renderControls();
@@ -694,7 +746,7 @@ export class OsTimeline extends HTMLElement {
       infiniteScroll: view !== 'year',
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
-      ...(this.#utilization ? { resourceMargin: STRIP_MARGIN } : {}),
+      ...(this.#utilization !== 'off' ? { resourceMargin: STRIP_MARGIN } : {}),
       // The tag's first day (M5 spec §15.2), whatever Bryntum's locale says: its week rows and the week view follow.
       weekStartDay: this.#weekStart(),
       viewPreset: viewPreset(view),
@@ -800,6 +852,7 @@ export class OsTimeline extends HTMLElement {
     scheduler.assignmentStore.on('change', this.#refilterSoon);
     // An edit, a snap-back or a live change may change utilization: the strip reads again once they settle (§14).
     scheduler.eventStore.on('change', this.#utilizationChanged);
+    scheduler.eventStore.on('change', this.#tailsChanged);
     scheduler.assignmentStore.on('change', this.#utilizationChanged);
     // Hovering the empty schedule names the holiday, exception or blocked period under the pointer.
     const scheduleTooltip = scheduler.features.scheduleTooltip as unknown as ScheduleTip;
@@ -825,6 +878,7 @@ export class OsTimeline extends HTMLElement {
         inert: isInertRecord(eventRecord),
         creating: Boolean(eventRecord.isCreating),
         waiting: recordWaiting(eventRecord, (typeId) => this.#typeOf(typeId), this.#words),
+        start: eventRecord.startDate as Date,
       },
       (code) => this.#t(code),
       {
@@ -957,6 +1011,7 @@ export class OsTimeline extends HTMLElement {
       if (token !== this.#loadToken || this.#scheduler !== scheduler) return false;
       const read = controller.timeline;
       if (read) this.#groupBy = this.#known(this.#groupBy, read);
+      const regrouped = read ? this.#followViews(read.workspace) : undefined;
       // The grouping may have changed while the read was on its way, or not be the workspace's.
       const resources =
         this.#groupBy === asked ? data.resources : (controller.rows(this.#groupBy, this.#noValue) ?? data.resources);
@@ -966,11 +1021,13 @@ export class OsTimeline extends HTMLElement {
       this.#loaded = window;
       this.#plugins.syncTranslator(this.#plugins.translator.locale);
       this.#snapToFinest();
+      this.#refreshTails(false);
       this.#repaintRanges();
       this.#syncUtilization(true);
       this.#startLive();
       this.#renderToolbar();
       if (read) this.#keepKnownFilter(read);
+      if (regrouped) await regrouped;
       this.#applyFilter(); // the rows' bars are known now
       this.#renderControls();
       this.#viewSoon();
@@ -1128,7 +1185,7 @@ export class OsTimeline extends HTMLElement {
       ],
       filterCount: filterParts(this.#filter),
       expandable: this.#expandable,
-      utilization: this.#utilization,
+      utilization: this.#utilization !== 'off',
     });
   }
 
@@ -1521,13 +1578,16 @@ export class OsTimeline extends HTMLElement {
   /**
    * Approve, decline or cancel (M2 spec §5.2): asks for an optional comment, then the session sends it (M5 spec §2.2).
    */
-  async #changeStatus(action: StatusAction, record: EventModel): Promise<void> {
+  /** A status action asks for a comment first; a handover from the menu sends at once (part D decision 28). */
+  async #changeStatus(action: StatusAction | HandoverAction, record: EventModel): Promise<void> {
     if (isInertRecord(record) || record.isCreating) return;
     await this.#session.changeStatus(action, String(record.id), () =>
-      askComment(
-        this.#root,
-        dialogTexts(action, (code) => this.#t(code)),
-      ),
+      isHandover(action)
+        ? Promise.resolve({})
+        : askComment(
+            this.#root,
+            dialogTexts(action, (code) => this.#t(code)),
+          ),
     );
   }
 
@@ -1638,6 +1698,7 @@ export class OsTimeline extends HTMLElement {
     // The strip lies over the shading (whose nights would stripe it), under the current-time line.
     layer.innerHTML =
       rangesHtml(this.#ranges[row] ?? [], axis, x, undefined) +
+      this.#tailsHtml(scheduler, row, axis, x) +
       this.#stripHtml(scheduler, row, axis, x) +
       rangesHtml([], axis, x, this.#controller?.toDisplay(new Date()), this.#t('ui.now'));
   }
@@ -1646,6 +1707,7 @@ export class OsTimeline extends HTMLElement {
   #repaintRanges = (): void => {
     const scheduler = this.#scheduler;
     if (!scheduler) return;
+    this.#refreshTails(false); // the tails reach to now
     for (const layer of this.#root.querySelectorAll<HTMLElement>('.os-ranges')) this.#paintLayer(scheduler, layer);
   };
 
@@ -1664,17 +1726,101 @@ export class OsTimeline extends HTMLElement {
     return lines.map((line) => StringHelper.encodeHtml(line)).join('<br>');
   }
 
+  // --- The workspace's view settings (M8 part D decisions 21, 22) ----------------------------------------------
+
+  /** The workspace's `views` as the last read brought them; none before the first read. */
+  #workspaceViews(): NonNullable<Workspace['views']> {
+    return this.#controller?.timeline?.workspace.views ?? {};
+  }
+
+  /**
+   * Applies the workspace's `views` to what the page and the user didn't pick: the strip, the grouping and the
+   * view's range. A read that brings the same `views` changes nothing, so a toolbar pick stays. A range moves the view
+   * (and reads its window once more); a grouping answers its promise once the rows are in.
+   */
+  #followViews(workspace: Workspace): Promise<void> | undefined {
+    const followed = followViews(workspace.views ?? {}, {
+      picked: this.#picked,
+      view: this.#view,
+      groupBy: this.#groupBy,
+      followed: this.#viewsFollowed,
+      date: this.#options?.date ?? new Date(),
+      anchor: this.#anchor(),
+    });
+    if (!followed) return undefined;
+    this.#viewsFollowed = followed.key;
+    if (followed.utilizationOn) this.#utilizationOn = followed.utilizationOn;
+    if (followed.utilization) this.#setUtilization(followed.utilization, false);
+    if (followed.range) {
+      const { view, anchor } = followed.range;
+      this.#go(view, visibleRange(view, anchor, this.#weekStart()));
+      void this.#session.requestLoad('range');
+    }
+    return followed.groupBy ? this.#regroup(followed.groupBy) : undefined;
+  }
+
+  // --- Overdue tails (M8 part D decision 27) ---------------------------------------------------------------------
+
+  /**
+   * The overdue loans' tails, by resource, as of now. `repaint`: draw the rows again when they changed (a booking was
+   * checked out, returned or moved); the clock's repaint and a load draw them anyway.
+   */
+  #refreshTails(repaint: boolean): void {
+    const controller = this.#controller;
+    const tails = new Map<string, OverdueTail[]>();
+    for (const tail of controller ? overdueTails(controller.knownBookings(), new Date()) : []) {
+      const own = tails.get(tail.resourceId);
+      if (own) own.push(tail);
+      else tails.set(tail.resourceId, [tail]);
+    }
+    const key = JSON.stringify([...tails].map(([id, own]) => [id, own.map((tail) => tail.bookingId)]));
+    this.#tails = tails;
+    if (key === this.#tailsKey) return;
+    this.#tailsKey = key;
+    if (repaint) this.#repaintRanges();
+  }
+
+  /** A booking changed: its tail may come or go. Loads, filters and sorts don't count. */
+  #tailsChanged = ({ action }: { action?: string } = {}): void => {
+    if (action !== undefined && QUIET_ACTIONS.has(action)) return;
+    queueMicrotask(() => this.#refreshTails(true));
+  };
+
+  /** A row's tails, each up to now, at the display zone's wall clock, titled "Overdue since …". */
+  #tailsHtml(scheduler: Scheduler, rowId: string, axis: Range, x: (date: Date) => number): string {
+    const controller = this.#controller;
+    const record = scheduler.resourceStore.getById(rowId) as Model | undefined;
+    if (!controller || !record || !isBookable(record)) return '';
+    const tails = this.#tails.get(String(record.get('resourceId') ?? record.id));
+    if (!tails) return '';
+    const locale = this.#plugins.translator.locale;
+    const format = osDateFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    const now = controller.toDisplay(new Date());
+    const spans = tails.map((tail) => {
+      const start = controller.toDisplay(tail.start);
+      return { start, end: now, title: this.#t('ui.overdue_since', { end: format.format(start) }) };
+    });
+    return tailsHtml(spans, axis, x);
+  }
+
   // --- Utilization (M5 spec §14) ---------------------------------------------------------------------------------
 
-  /** Shows or hides the strip; `moved` when the user or the page did it, not the attribute's first value. */
-  #setUtilization(on: boolean, moved: boolean): void {
-    if (on === this.#utilization) return;
-    this.#utilization = on;
+  /**
+   * Shows, hides or switches the strip (percent or units left); `moved` when the user or the page did it, not the
+   * attribute's first value.
+   */
+  #setUtilization(mode: UtilizationMode, moved: boolean): void {
+    if (mode === this.#utilization) return;
+    const was = this.#utilization !== 'off';
+    const on = mode !== 'off';
+    this.#utilization = mode;
+    if (mode !== 'off') this.#utilizationOn = mode;
     const scheduler = this.#scheduler;
     // Bars lose or get back the strip's band; `null` would keep the old margin (docs/bryntum.md).
-    if (scheduler) scheduler.resourceMargin = on ? STRIP_MARGIN : PLAIN_MARGIN;
-    if (on) this.#syncUtilization();
-    else this.#stopUtilization();
+    if (scheduler && on !== was) scheduler.resourceMargin = on ? STRIP_MARGIN : PLAIN_MARGIN;
+    if (on && !was) this.#syncUtilization();
+    else if (!on) this.#stopUtilization();
+    else this.#repaintRanges(); // another text in the same cells
     if (moved) this.#viewMoved = true;
     this.#renderControls();
     this.#viewSoon();
@@ -1693,8 +1839,8 @@ export class OsTimeline extends HTMLElement {
   #syncUtilization(reload = false): void {
     const controller = this.#controller;
     const loaded = this.#loaded;
-    if (!this.#utilization || !this.#scheduler || !controller || loaded === undefined) {
-      if (!this.#utilization) this.#stopUtilization();
+    if (this.#utilization === 'off' || !this.#scheduler || !controller || loaded === undefined) {
+      if (this.#utilization === 'off') this.#stopUtilization();
       return;
     }
     const window = this.#utilizationWindow(controller, loaded);
@@ -1810,7 +1956,14 @@ export class OsTimeline extends HTMLElement {
   #rowUtilization(
     scheduler: Scheduler,
     rowId: string,
-  ): { record: Model; values: UtilizationValue[]; entry?: Utilization['resources'][number] } | undefined {
+  ):
+    | {
+        record: Model;
+        values: UtilizationValue[];
+        entry?: Utilization['resources'][number];
+        members?: Utilization['resources'][number][];
+      }
+    | undefined {
     const record = scheduler.resourceStore.getById(rowId) as Model | undefined;
     if (!record) return undefined;
     if (isBookable(record)) {
@@ -1821,35 +1974,67 @@ export class OsTimeline extends HTMLElement {
     (record as unknown as { traverse(visit: (node: Model) => void, skipSelf: boolean): void }).traverse((node) => {
       if (isBookable(node)) members.add(String(node.get('resourceId') ?? node.id));
     }, true);
-    const values = groupUtilization(
-      [...members].flatMap((id) => {
-        const entry = this.#utilizationEntries.get(id);
-        return entry ? [entry.values] : [];
-      }),
-    );
-    return { record, values };
+    const entries = [...members].flatMap((id) => {
+      const entry = this.#utilizationEntries.get(id);
+      return entry ? [entry] : [];
+    });
+    return { record, values: groupUtilization(entries.map((entry) => entry.values)), members: entries };
   }
 
   #stripHtml(scheduler: Scheduler, rowId: string, axis: Range, x: (date: Date) => number): string {
     const answer = this.#utilizationAnswer;
     const controller = this.#controller;
-    if (!this.#utilization || !answer || !controller) return '';
+    if (this.#utilization === 'off' || !answer || !controller) return '';
     const found = this.#rowUtilization(scheduler, rowId);
     if (!found) return '';
     const locale = this.#plugins.translator.locale;
     const cells = utilizationCells(answer, found.values, (utc) => controller.toDisplay(utc));
+    const left = this.#utilization === 'left' ? this.#leftTexts(found) : undefined;
     return utilizationHtml(cells, axis, x, {
       group: !found.entry,
       minText: MIN_TEXT_WIDTH,
-      text: (value) => (value.ratio === null ? '' : utilizationPercent(locale, value.ratio)),
+      text: (value, index) =>
+        left?.[index]?.text ?? (value.ratio === null ? '' : utilizationPercent(locale, value.ratio)),
+      level: (_, index) => left?.[index]?.level,
     });
+  }
+
+  /**
+   * "3 of 5" per bucket (M8 part D decision 26), for a resource counted in whole units, or a group whose members all
+   * are, with the level of the most out at once (final review I3); undefined for the others (hours, shares, a mix),
+   * which say their percentage.
+   */
+  #leftTexts(found: {
+    entry?: Utilization['resources'][number];
+    members?: Utilization['resources'][number][];
+  }): ({ text: string; level: UtilizationLevel } | undefined)[] | undefined {
+    const translator = this.#plugins.translator;
+    const said = (left: number, capacity: number) => ({
+      text: utilizationLeft(translator, left, capacity),
+      level: peakLevel(capacity - left, capacity),
+    });
+    const { entry, members } = found;
+    if (entry) {
+      if (!leftApplies(entry.capacity, entry.capacity_unit)) return undefined;
+      return entry.values.map((value) => {
+        const left = unitsLeft(entry.capacity, value);
+        if (left === null) return undefined;
+        // Over capacity, "0 of 5" in the over colour.
+        const peak = value.peak ?? entry.capacity - left;
+        return { text: utilizationLeft(translator, left, entry.capacity), level: peakLevel(peak, entry.capacity) };
+      });
+    }
+    if (!members?.length || !members.every((member) => leftApplies(member.capacity, member.capacity_unit))) {
+      return undefined;
+    }
+    return groupLeft(members).map((sum) => (sum ? said(sum.left, sum.capacity) : undefined));
   }
 
   /** The hover line of the row's cell at `at` (§14): "Alice, Wed, Dec 9: 120 of 100 % booked (120%)". */
   #stripText(scheduler: Scheduler, rowId: string, at: Date): string {
     const answer = this.#utilizationAnswer;
     const controller = this.#controller;
-    if (!this.#utilization || !answer || !controller) return '';
+    if (this.#utilization === 'off' || !answer || !controller) return '';
     const found = this.#rowUtilization(scheduler, rowId);
     if (!found) return '';
     // The cell at the pointer's instant, named by its own day (review I3): the workspace's, wherever it's shown.
@@ -1858,7 +2043,25 @@ export class OsTimeline extends HTMLElement {
     const translator = this.#plugins.translator;
     const period = utilizationPeriod(translator, answer.step, cell.day, this.#weekStart());
     const name = String(found.record.get('name') ?? '');
-    const subject = found.entry ? { name, capacity: found.entry.capacity, unit: found.entry.capacity_unit } : { name };
+    const entry = found.entry;
+    const subject = entry ? { name, capacity: entry.capacity, unit: entry.capacity_unit } : { name };
+    const left =
+      this.#utilization === 'left' &&
+      entry &&
+      leftApplies(entry.capacity, entry.capacity_unit) &&
+      cell.value.state === 'working'
+        ? unitsLeft(entry.capacity, cell.value)
+        : null;
+    if (entry && left !== null) {
+      const amount = new Intl.NumberFormat(translator.locale, { maximumFractionDigits: 1 });
+      return translator.t('ui.utilization.left_cell', {
+        name,
+        period,
+        left: amount.format(left),
+        capacity: amount.format(entry.capacity),
+        unit: entry.capacity_unit ?? '',
+      });
+    }
     return utilizationText(translator, subject, period, cell.value);
   }
 

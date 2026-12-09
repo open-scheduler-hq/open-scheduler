@@ -9,6 +9,7 @@ import { dateFormat } from '../i18n/locale';
 import { wallClock } from '../time/zone';
 import type { CompiledFilter, FilterBooking } from '../timeline/filter';
 import { treeRows } from '../timeline/grouping';
+import { type HandoverState, handoverState } from '../timeline/handover';
 import type { ResourceRow } from '../timeline/mapping';
 
 /** The read's server limit on a window (spec §12.1: "the timeline read's window limit applies"). */
@@ -52,6 +53,8 @@ export interface ListRow {
   version: number | null;
   /** The stage a request waits at, for a type with stages (M8 spec §3.5); null otherwise. */
   waiting: WaitingFor | null;
+  /** The loan's state (M8 spec §5.1) by `ListOptions.now`; `none` without a handover and for a private booking. */
+  handover: HandoverState;
 }
 
 export interface ListOptions {
@@ -64,6 +67,8 @@ export interface ListOptions {
   nameOf?: (id: string | null) => string;
   /** The words for a half-day type's halves ("Morning", "Afternoon"); without them a noon edge shows its time. */
   halfDays?: { am: string; pm: string };
+  /** The clock a row's handover state is read by; now by default. */
+  now?: Date;
 }
 
 export interface ListColumn {
@@ -79,6 +84,11 @@ export function listRows(read: Timeline, options: ListOptions): ListRow[] {
     ...read.bookings.map((booking) => bookingRow(read, booking, options)),
     ...read.private_bookings.map((block) => privateRow(read, block, options)),
   ];
+}
+
+/** Whether any of the read's booking types hands over (M8 spec §5.1): the list then shows its Handover column. */
+export function handsOver(read: Pick<Timeline, 'booking_types'>): boolean {
+  return read.booking_types.some((type) => (type.handover ?? 'none') !== 'none');
 }
 
 /** A booking's row. */
@@ -106,6 +116,7 @@ export function bookingRow(read: Timeline, booking: Booking, options: ListOption
     seriesId: booking.series_id ?? null,
     version: booking.version,
     waiting: waitingFor(booking, type),
+    handover: handoverState(booking, options.now ?? new Date()),
   };
 }
 
@@ -131,6 +142,7 @@ export function privateRow(read: Timeline, block: PrivateBooking, options: ListO
     seriesId: null,
     version: null,
     waiting: null,
+    handover: 'none',
   };
 }
 

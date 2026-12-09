@@ -38,6 +38,7 @@ def facts(s: OSSession, booking_type: BookingType, resource_ids: Iterable[uuid.U
             "resources": [str(id) for id in ids],
             "blocks": booking_type.blocks,
             "privacy": booking_type.privacy,
+            "handover": booking_type.handover,
             "label": booking_type.private_label,
             "private_keys": sorted({d.key for d in field_defs(booking_type.field_defs) if d.private}),
             "users": {str(id): users[id] for id in ids if id in users},
@@ -79,7 +80,10 @@ def asked(
     users: Mapping[str, str] = known["users"]
     listed = list(dict.fromkeys(users[id] for id in known["resources"] if id in users))
     private = known["privacy"] == "private"
-    base = access.booking_facts(user_id, target.booked_for, target.created_by, listed, private=private)
+    handover_self = known.get("handover") == "self"  # facts logged before M8 part D have none
+    base = access.booking_facts(
+        user_id, target.booked_for, target.created_by, listed, private=private, handover_self=handover_self
+    )
     stages: list[Mapping[str, Any]] = known.get("stages", [])
     involved = {target.created_by, target.booked_for, *listed}
     mine = tuple(groups)

@@ -33,6 +33,7 @@ import type {
 } from '../api/types';
 import { wallClock } from '../time/zone';
 import { type GroupBy, groupRows, treeRows } from './grouping';
+import { type HandoverState, handoverState } from './handover';
 
 export interface ResourceRow {
   id: string;
@@ -80,6 +81,8 @@ export interface EventRow {
   /** Whom the booking is for, and who made it: what "Only mine" reads (M5 spec §8.1). */
   bookedFor?: string | null;
   createdBy?: string | null;
+  /** The loan's state when the row was made (M8 spec §5.1); `none` without a handover. */
+  handover?: HandoverState;
 }
 
 export interface AssignmentRow {
@@ -147,8 +150,10 @@ export function bookingRows(
   type: BookingType | undefined,
   allowed: readonly BookingAction[],
   zone?: string,
+  now: Date = new Date(),
 ): BookingRows {
   const editable = allowed.includes('update');
+  const handover = handoverState(booking, now);
   return {
     event: {
       id: booking.id,
@@ -165,7 +170,8 @@ export function bookingRows(
       description: booking.description,
       bookedFor: booking.booked_for,
       createdBy: booking.created_by,
-      cls: classes(booking),
+      cls: classes(booking, now),
+      ...(handover === 'none' ? {} : { handover }),
       allowed: [...allowed],
       readOnly: !editable,
       draggable: editable,
@@ -245,11 +251,17 @@ export function otherRows(
   };
 }
 
-/** `os-pending` for a booking that waits for approval, `os-occurrence` for an occurrence of a series. */
-function classes(booking: Booking): string {
+/**
+ * `os-pending` for a booking that waits for approval, `os-occurrence` for an occurrence of a series; for a loan
+ * (M8 spec §5.1), `os-checked-out` while it's out and `os-overdue` too once it's past its end, by `now`.
+ */
+function classes(booking: Booking, now: Date = new Date()): string {
   const names: string[] = [];
   if (booking.status === 'requested') names.push('os-pending');
   if (booking.series_id) names.push('os-occurrence');
+  const state = handoverState(booking, now);
+  if (state === 'checked_out' || state === 'overdue') names.push('os-checked-out');
+  if (state === 'overdue') names.push('os-overdue');
   return names.join(' ');
 }
 

@@ -82,6 +82,10 @@ const CODES = [
   'booking.inactive',
   'booking.invalid_transition',
   'booking.stale_stage', // another approver moved the request on first (M8 part B, decision 18)
+  'booking.checked_out', // M8 part D: handover (M8 spec §5.1)
+  'handover.off',
+  'handover.state',
+  'handover.too_early',
   'substitute.self', // approval substitutes (M8 spec §3.3)
   'substitute.too_long',
   'substitute.no_view',
@@ -166,6 +170,9 @@ const UI = [
   'ui.list.empty',
   'ui.list.inbox_empty',
   'ui.list.inbox_more',
+  'ui.list.overdue_title',
+  'ui.list.overdue_empty',
+  'ui.list.overdue_more',
   'ui.status.requested',
   'ui.status.confirmed',
   'ui.view.agenda',
@@ -294,6 +301,17 @@ const UI = [
   'ui.utilization.away',
   'ui.utilization.group',
   'ui.utilization.week',
+  'ui.utilization.left',
+  'ui.utilization.left_cell',
+  'ui.check_out',
+  'ui.return',
+  'ui.return_release',
+  'ui.handover.checked_out',
+  'ui.handover.returned',
+  'ui.handover.overdue',
+  'ui.handover.column',
+  'ui.overdue_since',
+  'ui.overdue_filter',
   'ui.balances.title',
   'ui.balances.amount',
   'ui.balances.left',
@@ -366,6 +384,7 @@ const SAMPLE_PARAMS = {
   dates: ['May 4, 2027', 'May 11, 2027'],
   date: 'May 4, 2027',
   period: 'week 2',
+  left: 3,
   booked: '4.8',
   percent: '60%',
   full: '25 days',
@@ -891,6 +910,9 @@ describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
     'too_many',
     'scope_field_type',
     'not_a_principals_field',
+    // M8 part D: a handover's `at`
+    'future',
+    'before_check_out',
   ];
 
   it.each(['en', 'de'])('gives each reason its own sentence in %s, and the generic one otherwise', (tag) => {
@@ -903,6 +925,17 @@ describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
     expect(translator.formatProblem(item(undefined, []))).toBe(
       tag === 'en' ? 'The request isn’t valid.' : 'Die Anfrage ist ungültig.',
     );
+  });
+
+  it('names the handover state and the refusal while a booking is out', () => {
+    const { formatProblem } = createTranslator('en');
+    expect(formatProblem(problem(409, 'handover.state', { params: { state: 'not_checked_out' } }))).toBe(
+      'This booking isn’t checked out, so there’s nothing to return.',
+    );
+    expect(formatProblem(problem(409, 'booking.checked_out', { params: { reason: 'needs_approval' } }))).toContain(
+      'approval',
+    );
+    expect(formatProblem(problem(409, 'booking.checked_out'))).toBe('This booking is checked out: return it first.');
   });
 
   it('says what is wrong in words a form’s reader understands', () => {

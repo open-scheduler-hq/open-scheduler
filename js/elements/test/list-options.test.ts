@@ -65,18 +65,19 @@ describe('readListOptions', () => {
     });
   });
 
-  it('takes `status` only as requested or confirmed', () => {
+  it('takes `status` as requested, confirmed or overdue (M8 part D decision 29)', () => {
     const status = (value: string) => {
       const result = readListOptions(reader({ ...REQUIRED, status: value }));
       return 'options' in result ? result.options.status : undefined;
     };
-    expect([status('requested'), status('confirmed'), status('declined'), status('all'), status('')]).toEqual([
-      'requested',
-      'confirmed',
-      null,
-      null,
-      null,
-    ]);
+    expect([
+      status('requested'),
+      status('confirmed'),
+      status(' Overdue '),
+      status('declined'),
+      status('all'),
+      status(''),
+    ]).toEqual(['requested', 'confirmed', 'overdue', null, null, null]);
   });
 
   it('reads `mine` as a boolean attribute: present is on, unless false or off', () => {

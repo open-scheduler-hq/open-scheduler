@@ -51,7 +51,8 @@ DEFAULT_RETENTION = timedelta(days=30)
 MIN_RETENTION = timedelta(hours=1)
 
 _PENDING = "open_scheduler.pending_events"
-_UNCOUNTED = frozenset({"updated_at", "version"})  # they change with every write, so alone they're no change
+# They change with every write, or with the clock (`overdue`, part D plan decision 0), so alone they're no change.
+_UNCOUNTED = frozenset({"updated_at", "version", "overdue"})
 
 
 @dataclass(frozen=True, slots=True)

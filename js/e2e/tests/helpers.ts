@@ -33,6 +33,10 @@ export interface Booking {
   /** An occurrence's series, and its start in the series' pattern; null for a single booking. */
   series_id: string | null;
   recurrence_id: string | null;
+  /** A loan's handover (M8 spec §5.1); absent on reads from before part D. */
+  checked_out_by?: string | null;
+  returned_by?: string | null;
+  overdue?: boolean;
 }
 
 export interface Series {

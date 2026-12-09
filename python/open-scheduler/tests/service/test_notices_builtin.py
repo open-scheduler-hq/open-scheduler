@@ -242,7 +242,7 @@ def test_the_built_in_kinds_are_listed_with_their_email_defaults(db: Database) -
         for what in (
             "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "changed", "deleted"
         )
-    }  # fmt: skip
+    } | {"booking.overdue"}  # fmt: skip
     assert emailed == {k.name for k in notices.notice_kinds if not k.name.endswith((".changed", ".deleted"))}
     assert notices.builtin
 
@@ -256,7 +256,8 @@ def test_the_kinds_a_substitute_acts_in_offer_whom_they_acted_for() -> None:
     kinds = {kind.name: tuple(kind.values) for kind in NoticesPlugin().notice_kinds()}
     acted = {name for name, values in kinds.items() if values == ("on_behalf_of",)}
     assert acted == {f"{s}.{w}" for s in ("booking", "series") for w in ("approved", "declined", "stage_approved")}
-    assert all(values == () for name, values in kinds.items() if name not in acted)
+    assert kinds["booking.overdue"] == ("resource",)  # the loan's resources (M8 spec §5.1)
+    assert all(values == () for name, values in kinds.items() if name not in {*acted, "booking.overdue"})
     assert MESSAGES["en"]["notices.booking.stage_approved.line.4"] == "Acting for: {on_behalf_of}"
     assert MESSAGES["de"]["notices.series.declined.line.4"] == "In Vertretung für: {on_behalf_of}"
     assert MESSAGES["en"]["notices.booking.requested.line.4"] == "Where: {workspace}"

@@ -89,8 +89,20 @@ export function groupUtilization(members: readonly (readonly UtilizationValue[])
 /** How a cell is drawn (spec §14). */
 export function utilizationLevel(value: UtilizationValue): UtilizationLevel {
   if (value.state !== 'working' || value.ratio === null) return value.state === 'away' ? 'away' : 'off';
-  if (value.ratio <= CALM_UP_TO) return 'calm';
-  return value.ratio <= FULL_UP_TO ? 'full' : 'over';
+  return ratioLevel(value.ratio);
+}
+
+function ratioLevel(ratio: number): Exclude<UtilizationLevel, 'away' | 'off'> {
+  if (ratio <= CALM_UP_TO) return 'calm';
+  return ratio <= FULL_UP_TO ? 'full' : 'over';
+}
+
+/**
+ * A "units left" cell's level (M8 part D decision 26; final review I3): the most units out at once (`peak`) against
+ * the capacity, so all 5 laptops out for two hours of a day is full, whatever the day's average.
+ */
+export function peakLevel(peak: number, capacity: number): Exclude<UtilizationLevel, 'away' | 'off'> {
+  return ratioLevel(capacity > 0 ? peak / capacity : 0);
 }
 
 /** The ratio as the locale writes a whole percentage: "120%", "120 %". */
@@ -126,6 +138,55 @@ export function utilizationText(
     unit: subject.unit ?? '',
     percent,
   });
+}
+
+/** What a strip's cells say (M8 spec §5.2): nothing (`off`), the share booked (`percent`) or the units left (`left`). */
+export type UtilizationMode = 'off' | 'percent' | 'left';
+
+/** A unit that reads as time or as a share ("%", "h/day", "hours", "Stunden", "min"): its rows show percent. */
+const TIME_OR_SHARE = /%|percent|prozent|\bh\b|^h\/|hour|stunde|\bstd\b|\bmin/i;
+
+/**
+ * Whether a row can say how many units are left (part D plan decision 26): a whole-number capacity counted in a unit
+ * that isn't time or a share. Other rows fall back to percent.
+ */
+export function leftApplies(capacity: number, unit: string | null | undefined): boolean {
+  return Number.isInteger(capacity) && capacity > 0 && !TIME_OR_SHARE.test(unit ?? '');
+}
+
+/**
+ * The units a cell leaves free: its capacity less the most in use at once (`peak`), never below zero; null when the
+ * cell has no peak (no working time).
+ */
+export function unitsLeft(capacity: number, value: Pick<UtilizationValue, 'peak'>): number | null {
+  if (value.peak === null || value.peak === undefined) return null;
+  return Math.max(0, capacity - value.peak);
+}
+
+/**
+ * A group row's units (decision 26): its members' left and capacity summed, bucket by bucket, over the members that
+ * can say it; null where none has a peak.
+ */
+export function groupLeft(
+  members: readonly { readonly capacity: number; readonly values: readonly UtilizationValue[] }[],
+): ({ left: number; capacity: number } | null)[] {
+  const length = Math.max(0, ...members.map((member) => member.values.length));
+  return Array.from({ length }, (_, index) => {
+    let [left, capacity, any] = [0, 0, false];
+    for (const member of members) {
+      const value = member.values[index];
+      const free = value ? unitsLeft(member.capacity, value) : null;
+      if (free === null) continue;
+      [left, capacity, any] = [left + free, capacity + member.capacity, true];
+    }
+    return any ? { left, capacity } : null;
+  });
+}
+
+/** "3 of 5", as the strip writes a cell's units left (the locale's digits). */
+export function utilizationLeft(translator: Translator, left: number, capacity: number): string {
+  const amount = new Intl.NumberFormat(translator.locale, { maximumFractionDigits: 1 });
+  return translator.t('ui.utilization.left', { left: amount.format(left), capacity: amount.format(capacity) });
 }
 
 /**

@@ -57,6 +57,7 @@ __all__ = [
 ]
 
 _STATUSES = "status IN ('requested', 'confirmed', 'declined', 'cancelled')"
+_OUT = "checked_out_at IS NOT NULL AND returned_at IS NULL"
 
 
 def _tenant_fk(column: str, target: str) -> ForeignKeyConstraint:
@@ -74,6 +75,8 @@ class Workspace(MainEntity, Base):
 
     name: Mapped[str] = mapped_column(String(200))
     time_zone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
+    # The defaults its elements start with (M8 spec §5.2): a JSON object of at most 4 KiB.
+    views: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, server_default="{}")
 
 
 class Calendar(MainEntity, Base):
@@ -166,6 +169,7 @@ class BookingType(MainEntity, Base):
         CheckConstraint("minute_step BETWEEN 1 AND 1440", name="minute_step"),
         CheckConstraint("approval IN ('none', 'required')", name="approval"),
         CheckConstraint("privacy IN ('public', 'private')", name="privacy"),
+        CheckConstraint("handover IN ('none', 'staff', 'self')", name="handover"),
         Index("ix_os_booking_type_workspace", "tenant_id", "workspace_id"),
     )
 
@@ -184,6 +188,8 @@ class BookingType(MainEntity, Base):
     approval_stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, server_default="[]")
     privacy: Mapped[str] = mapped_column(String(16), default="public", server_default="public")
     private_label: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # Who checks its bookings out and in (M8 spec §5.1): `none`, `staff` (holders of booking.handover) or `self`.
+    handover: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
 
 
 class BlockedPeriod(MainEntity, Base):
@@ -293,6 +299,14 @@ class Booking(MainEntity, Base):
         Index("ix_os_booking_status", "tenant_id", "workspace_id", "status"),
         Index("ix_os_booking_booked_for", "tenant_id", "booked_for"),
         Index("ix_os_booking_created_by", "tenant_id", "created_by"),  # "mine" across workspaces (M7 spec §3.5)
+        # Loans that are out, for the overdue schedule (M8 spec §5.1): a partial index, on both databases.
+        Index(
+            "ix_os_booking_out",
+            "tenant_id",
+            "end_at",
+            sqlite_where=text(_OUT),
+            postgresql_where=text(_OUT),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -309,6 +323,13 @@ class Booking(MainEntity, Base):
     approval_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
     series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     recurrence_id: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Handover (M8 spec §5.1), a state beside the status: when and by whom it was checked out and returned, and when
+    # its `booking.overdue` event went out (cleared when its end moves later).
+    checked_out_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    checked_out_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    returned_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    overdue_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     allocations: Mapped[list["BookingResource"]] = relationship(
         primaryjoin="Booking.id == foreign(BookingResource.booking_id)",
@@ -351,6 +372,7 @@ class BookingStatusChange(Record, Base):
         *_keys(main=False),
         _tenant_fk("booking_id", "os_booking"),
         CheckConstraint(_STATUSES, name="status"),
+        CheckConstraint("handover IS NULL OR handover IN ('check_out', 'return')", name="handover"),
         Index("ix_os_booking_status_change_booking", "tenant_id", "booking_id"),
     )
 
@@ -362,6 +384,8 @@ class BookingStatusChange(Record, Base):
     # that doesn't confirm the booking is an entry with status `requested` and the stage done.
     stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
     on_behalf_of: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # `check_out` or `return` for a handover entry (M8 spec §5.1), which keeps the booking's status; else None.
+    handover: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class ApprovalSubstitute(Record, Base):

@@ -4,6 +4,7 @@ import { compileFilter, type Filter, textFieldKeys } from '../src/timeline/filte
 import { treeRows } from '../src/timeline/grouping';
 import {
   bookingRow,
+  handsOver,
   type ListOptions,
   listColumns,
   listMatcher,
@@ -400,5 +401,26 @@ describe('a request waiting at a stage (M8 spec §3.5)', () => {
     expect(waiting).toEqual({ label: 'HR', index: 2, count: 2 });
     expect(bookingRow(read, booking({ status: 'confirmed' }), OPTIONS).waiting).toBeNull();
     expect(listRows({ ...read, bookings: [] }, OPTIONS)).toEqual([]);
+  });
+});
+
+describe('a row’s handover (M8 part D decision 29)', () => {
+  it('says the loan’s state by the clock it is given, and none for a private block', () => {
+    const out = { checked_out_at: '2026-12-14T08:55:00Z', end: '2026-12-14T11:00:00Z' };
+    const options = { ...OPTIONS, now: new Date('2026-12-14T10:00:00Z') };
+    expect(bookingRow(read(), booking(out), options).handover).toBe('checked_out');
+    expect(bookingRow(read(), booking(out), { ...options, now: new Date('2026-12-15T00:00:00Z') }).handover).toBe(
+      'overdue',
+    );
+    expect(bookingRow(read(), booking(), options).handover).toBe('none');
+  });
+
+  it('knows whether any of the read’s types hands over', () => {
+    expect(handsOver(read())).toBe(false);
+    const base = read();
+    const types = base.booking_types.map((type, index) =>
+      index === 0 ? { ...type, handover: 'staff' as const } : type,
+    );
+    expect(handsOver({ ...base, booking_types: types })).toBe(true);
   });
 });

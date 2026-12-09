@@ -14,7 +14,10 @@ def test_every_kind_is_listed_with_its_actions_in_order(client: TestClient) -> N
     assert listed == [{"kind": kind, "actions": list(actions)} for kind, actions in EVENT_ACTIONS.items()]
     assert {
         "kind": "booking",
-        "actions": ["created", "updated", "deleted", "approved", "declined", "cancelled", "stage_approved"],
+        "actions": [
+            *("created", "updated", "deleted", "approved", "declined", "cancelled", "stage_approved"),
+            *("checked_out", "returned", "overdue"),
+        ],
     } in listed
     assert {"kind": "role_assignment", "actions": ["created", "deleted"]} in listed
     assert {"kind": "approval_substitute", "actions": ["created", "deleted"]} in listed  # M8 spec §3.3

@@ -12,7 +12,7 @@ from open_scheduler.api import create_app
 from open_scheduler.plugins import Template, hookimpl
 from open_scheduler.storage import Database
 
-from .build import call, problem
+from .build import call, create, problem
 from .conftest import HeaderHooks
 
 MEETING: dict[str, Any] = {
@@ -204,6 +204,24 @@ def test_a_workspace_exports_as_a_template_that_applies_again(alice: TestClient)
     )
     without = call(alice, "GET", path, status=200)
     assert without["resources"] == [] and without["tree"] == [{"label": "Building A"}]
+
+
+def test_views_and_handover_travel_with_the_template(alice: TestClient) -> None:
+    """M8 part D plan decision 24: a workspace's `views` and a booking type's `handover` export and apply again."""
+    made = call(
+        alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
+    )
+    workspace = made["workspace"]["id"]
+    views = {"range": "week", "utilization": "left", "host": {"today": True}}
+    call(alice, "PATCH", f"/workspaces/{workspace}", {"views": views}, status=200)
+    create(alice, "/booking-types", {"workspace_id": workspace, "name": "Loan", "handover": "staff"})
+    exported = call(alice, "GET", f"/workspaces/{workspace}/template", status=200)
+    assert exported["workspace"]["views"] == views
+    assert exported["booking_types"][0]["handover"] == "staff"
+    again = call(alice, "POST", "/templates/apply", {"template": exported}, status=201)
+    assert again["workspace"]["views"] == {"default": None, "group_by": None} | views  # reads give every key
+    copied = call(alice, "GET", "/booking-types", status=200, params={"workspace_id": again["workspace"]["id"]})
+    assert copied["items"][0]["handover"] == "staff"
 
 
 def test_an_export_in_a_locale_and_a_malformed_locale(alice: TestClient) -> None:

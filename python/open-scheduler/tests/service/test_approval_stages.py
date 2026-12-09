@@ -186,7 +186,7 @@ def test_racing_approves_dont_skip_a_stage(
     """Review Focus 5: an approve authorized at `lead` that finds the request at `hr` once it holds the lock asks
     again about `hr`, and a refusal there is 409 `booking.stale_stage`, with nothing changed."""
     made = book(s, team.vacation, at(9, 1), at(17, 1), team.bob)
-    original = bookings.Bookings._lock_and_reread  # pyright: ignore[reportPrivateUsage]
+    original = bookings.Bookings.lock_and_reread  # pyright: ignore[reportPrivateUsage]
 
     def raced(self: bookings.Bookings, session: object, booking: Booking, *args: object, **kw: object) -> object:
         # Another approve of the same request committed between this one's first read and its lock.
@@ -195,7 +195,7 @@ def test_racing_approves_dont_skip_a_stage(
         )
         return original(self, session, booking, *args, **kw)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(bookings.Bookings, "_lock_and_reread", raced)
+    monkeypatch.setattr(bookings.Bookings, "lock_and_reread", raced)
     hooks.allow = lambda check: (
         not (check.action == "booking.approve" and getattr(check.target, "approval_stage", None) == "hr")
     )
@@ -213,7 +213,7 @@ def test_racing_approves_both_allowed_move_one_stage_each(
 ) -> None:
     """The positive control: allowed at `hr` too, the approve that found the request at `hr` confirms it."""
     made = book(s, team.vacation, at(9, 1), at(17, 1), team.bob)
-    original = bookings.Bookings._lock_and_reread  # pyright: ignore[reportPrivateUsage]
+    original = bookings.Bookings.lock_and_reread  # pyright: ignore[reportPrivateUsage]
 
     def raced(self: bookings.Bookings, session: object, booking: Booking, *args: object, **kw: object) -> object:
         session.execute(  # type: ignore[attr-defined]
@@ -221,7 +221,7 @@ def test_racing_approves_both_allowed_move_one_stage_each(
         )
         return original(self, session, booking, *args, **kw)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(bookings.Bookings, "_lock_and_reread", raced)
+    monkeypatch.setattr(bookings.Bookings, "lock_and_reread", raced)
     assert s.bookings.approve(made.id).status == "confirmed"
 
 

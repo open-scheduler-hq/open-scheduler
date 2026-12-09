@@ -4,6 +4,7 @@ export {
   bookingRow,
   DEFAULT_LIST_DAYS,
   type FilterEntry,
+  handsOver,
   type ListColumn,
   type ListOptions,
   type ListRow,

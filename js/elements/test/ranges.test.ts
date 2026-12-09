@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Grid, RangeRow } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { rangeAt, rangesHtml, resolutionFor } from '../src/ranges';
+import { rangeAt, rangesHtml, resolutionFor, tailsHtml } from '../src/ranges';
 
 const HOUR = 3_600_000;
 const AXIS = { start: new Date(2026, 11, 14), end: new Date(2026, 11, 15) };
@@ -104,5 +104,31 @@ describe('resolutionFor', () => {
     [{ granularity: 'any', minuteStep: 1 }, undefined],
   ])('%j → %j', (grid, resolution) => {
     expect(resolutionFor(grid as Grid)).toEqual(resolution);
+  });
+});
+
+describe('tailsHtml (M8 part D decision 27)', () => {
+  function tails(spans: { start: Date; end: Date; title: string }[]) {
+    const layer = document.createElement('div');
+    layer.innerHTML = tailsHtml(spans, AXIS, x);
+    return [...layer.children].map((child) => [
+      child.className,
+      child.getAttribute('style'),
+      child.getAttribute('title'),
+    ]);
+  }
+
+  it('draws an overdue stretch from the end to now, clipped to the axis, its title escaped', () => {
+    expect(
+      tails([
+        { start: at(14, 10), end: at(14, 15), title: 'Overdue since <10:00>' },
+        { start: at(10, 9), end: at(14, 6), title: 'Long ago' },
+        { start: at(16, 9), end: at(16, 10), title: 'Not on the axis' },
+      ]),
+    ).toEqual([
+      ['os-overdue-tail', 'left:100px;width:50px', 'Overdue since <10:00>'],
+      ['os-overdue-tail', 'left:0px;width:60px', 'Long ago'],
+    ]);
+    expect(tailsHtml([], AXIS, x)).toBe('');
   });
 });

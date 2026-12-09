@@ -121,6 +121,7 @@ def _value(found: Measure) -> UtilizationValueOut:
         available=_rounded(found.available),
         booked=_rounded(found.booked),
         ratio=None if ratio is None else _rounded(ratio),
+        peak=None if found.peak is None else _rounded(found.peak),
     )
 
 

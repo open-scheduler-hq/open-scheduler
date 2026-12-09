@@ -7,7 +7,7 @@ it adds. A booking that already breaks a rule can still be edited, as long as th
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import cast
 from zoneinfo import ZoneInfo
@@ -222,6 +222,49 @@ def on_grid(t: datetime, granularity: Granularity, minute_step: int, tz: ZoneInf
         return False
     skipped = t.astimezone(tz).replace(tzinfo=None) - (after - before)
     return (skipped.hour * 60 + skipped.minute) % step == 0 and to_utc(skipped, tz) == t
+
+
+# More than any zone's DST shift (Lord Howe's is 30 minutes, the rest at most 2 hours): how far a wall-clock line may
+# sit from its moment.
+_DST_REACH_MINUTES = 180
+
+
+def round_up_to_grid(t: datetime, granularity: Granularity, minute_step: int, tz: ZoneInfo) -> datetime:
+    """The first moment at or after `t` that is on the type's grid in `tz` (M8 spec §5.1, returning early with
+    `release`); `t` itself when it's on the grid or the type has no grid.
+
+    Each wall-clock grid line is tried at both its occurrences (the repeated hour's two passes) and, inside a DST gap,
+    where the gap ends, as `on_grid` accepts; the lines start a few hours before `t`'s own, since its local time may be
+    a fold's second pass (final review I6). The earliest moment at or after `t` wins."""
+    step = _step(granularity, minute_step)
+    if step is None or on_grid(t, granularity, minute_step, tz):
+        return t
+    local = t.astimezone(tz).replace(tzinfo=None)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    elapsed = (local - midnight).total_seconds() / 60
+    line = int((elapsed - _DST_REACH_MINUTES) // step)
+    best: datetime | None = None
+    while True:
+        wall = midnight + timedelta(minutes=line * step)
+        if best is not None and wall - timedelta(minutes=_DST_REACH_MINUTES) > best.astimezone(tz).replace(tzinfo=None):
+            return best
+        for fold in (0, 1):
+            candidate = wall.replace(tzinfo=tz, fold=fold).astimezone(UTC)
+            if (
+                candidate >= t
+                and (best is None or candidate < best)
+                and on_grid(candidate, granularity, minute_step, tz)
+            ):
+                best = candidate
+        line += 1
+
+
+def grid_step_after(t: datetime, granularity: Granularity, minute_step: int, tz: ZoneInfo) -> datetime:
+    """The first grid line strictly after `t` (a released booking's shortest end, part D plan decision 8); for a type
+    without a grid, one minute after `t`."""
+    if _step(granularity, minute_step) is None:
+        return t + timedelta(minutes=1)
+    return round_up_to_grid(t + timedelta(microseconds=1), granularity, minute_step, tz)
 
 
 def added_time(candidate: BookingSpec, stored: BookingSpec | None) -> dict[str, list[Interval]]:

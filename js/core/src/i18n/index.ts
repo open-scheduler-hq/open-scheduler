@@ -142,6 +142,13 @@ function present(value: unknown): 'yes' | 'no' {
   return typeof value === 'string' && value !== '' ? 'yes' : 'no';
 }
 
+/** The params a message selects its sentence by, empty unless the problem gives them. */
+const SELECTED_BY = new Map<string, string[]>([
+  ['value.invalid', ['reason']],
+  ['handover.state', ['state']],
+  ['booking.checked_out', ['reason']],
+]);
+
 function prepare(code: string, params: Params, path: Path, context: Context): Record<string, unknown> {
   const { locale, timeZone } = context;
   // FastAPI's items start with where the value was sent: the body is what the person filled in, so it goes unsaid.
@@ -161,8 +168,9 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     // the other bookings a conflict names, those the user may see (M5 spec §4.5)
     hasBookings: Array.isArray(params.bookings) && params.bookings.length > 0 ? 'yes' : 'no',
   };
-  // `value.invalid` selects its sentence by the item's reason; one without a reason takes the generic sentence
-  if (code === 'value.invalid') values.reason = '';
+  // A message that selects its sentence by a param takes the generic sentence without it: `value.invalid` by the
+  // item's reason, a handover refusal by the booking's state or why it's refused (M8 spec §5.1).
+  for (const key of SELECTED_BY.get(code) ?? []) values[key] = '';
   for (const [key, value] of Object.entries(params)) {
     if (typeof value === 'string' && DURATION_PARAMS.get(code) === key)
       values[key] = durationText(value, context.words);

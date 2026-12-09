@@ -50,6 +50,18 @@ describe('readInbox', () => {
     expect(new URL(fake.requests[1]?.url ?? '').searchParams.get('cursor')).toBe('200');
   });
 
+  it('reads the loans still out past their end instead, at any date (M8 part D 17a; final review I4)', async () => {
+    const fake = server(3);
+    const overdue = await readInbox(client(fake.fetch), WS, { overdue: true });
+    expect(overdue.bookings).toHaveLength(3);
+    expect(Object.fromEntries(new URL(fake.requests[0]?.url ?? '').searchParams)).toEqual({
+      workspace_id: WS,
+      overdue: 'true',
+      include: 'allowed,users',
+      limit: '200',
+    });
+  });
+
   it('merges what the user may do and the names across pages', async () => {
     const inbox = await readInbox(client(server(450).fetch), WS);
     expect(Object.keys(inbox.allowed)).toHaveLength(450);

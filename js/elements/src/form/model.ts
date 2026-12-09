@@ -20,6 +20,8 @@ import {
   type FieldDef,
   fromPicker,
   gridOf,
+  type HandoverAction,
+  handoverOffered,
   isComplete,
   localProblem,
   makerAllowed,
@@ -62,7 +64,7 @@ import {
   type WriteOptions,
   waitingFor,
 } from '@open-scheduler/core';
-import { STATUS_ACTIONS, statusItems } from '../status';
+import { HANDOVER_ACTIONS, STATUS_ACTIONS, statusItems } from '../status';
 import { type DryRunScheduler, scheduleDryRun } from './dryrun';
 import { allOverridable } from './feedback';
 
@@ -83,7 +85,7 @@ function plainSeries(series: Series | SeriesWrite): Series {
 }
 
 /** A button of the form besides Save and Close (spec §4.6). */
-export type FormAction = StatusAction | 'delete';
+export type FormAction = StatusAction | HandoverAction | 'delete';
 /** A series' button (spec §7.3). */
 export type FormSeriesAction = StatusAction | 'delete';
 
@@ -629,8 +631,22 @@ export class FormModel {
     if (!stored || this.#options.readOnly || this.deleted || !this.#inRead) return [];
     const offered = statusItems(stored.status, this.allowed);
     const actions: FormAction[] = STATUS_ACTIONS.filter((action) => offered[action]);
+    const now = this.#now();
+    actions.push(
+      ...HANDOVER_ACTIONS.filter(
+        (action) => this.allowed.includes(action) && handoverOffered(action, stored.start, now),
+      ),
+    );
     if (this.allowed.includes('delete')) actions.push('delete');
     return actions;
+  }
+
+  /** Whether a return can end the booking early (M8 part D decision 28): Return is offered and the end is ahead. */
+  get releasable(): boolean {
+    const stored = this.stored;
+    return (
+      stored !== undefined && this.statusActions.includes('return') && Date.parse(stored.end) > this.#now().getTime()
+    );
   }
 
   /** Whether the form edits a series (spec §7.3). */
@@ -981,6 +997,33 @@ export class FormModel {
     if (result.ok) {
       this.#show(result.booking);
       if (!result.shown) this.#inRead = false; // declined or cancelled: only shown now
+    } else {
+      await this.#failed(stored, result.problem);
+    }
+    this.#changed();
+    return result;
+  }
+
+  /**
+   * Checks the booking out or returns it (M8 spec §5.1). The answer carries no actions: a check-out offers Return
+   * next (the same right returns it), a return neither.
+   */
+  async handover(action: HandoverAction, body: { comment?: string; release?: boolean } = {}): Promise<StatusResult> {
+    const stored = this.#editing();
+    this.#checks.cancel();
+    this.checking = false;
+    this.saving = true;
+    this.#changed();
+    const options = { version: stored.version };
+    const result =
+      action === 'check_out'
+        ? await this.controller.checkOut(stored.id, body.comment ? { comment: body.comment } : {}, options)
+        : await this.controller.returnBooking(stored.id, body, options);
+    this.saving = false;
+    if (result.ok) {
+      this.#show(result.booking);
+      const others = this.allowed.filter((right) => right !== 'check_out' && right !== 'return');
+      this.allowed = action === 'check_out' ? [...others, 'return'] : others;
     } else {
       await this.#failed(stored, result.problem);
     }

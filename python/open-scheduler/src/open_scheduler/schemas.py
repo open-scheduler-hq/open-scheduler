@@ -376,6 +376,9 @@ OnViolation = Literal["reject", "warn"]
 Granularity = Literal["any", "minute", "half_day", "day"]
 Approval = Literal["none", "required"]
 Privacy = Literal["public", "private"]
+# Who checks a type's bookings out and in (M8 spec §5.1): nobody, holders of `booking.handover`, or also the person
+# the booking is for.
+Handover = Literal["none", "staff", "self"]
 PrivateLabel = Annotated[str, Field(max_length=200)]
 BookingStatusName = Literal["requested", "confirmed", "declined", "cancelled"]
 ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may ask for (M2 spec §5.2)
@@ -479,7 +482,7 @@ class Page(BaseModel, Generic[T]):
 # `booking.<name>` for a booking's (`approve` covers declining). `view_private`: the user may see the booking's private
 # fields, listed only for bookings of types that have some (M5 spec §3.3).
 WorkspaceAction = Literal["book", "book_others", "approve", "override", "admin"]
-BookingAction = Literal["update", "delete", "cancel", "approve", "view_private"]
+BookingAction = Literal["update", "delete", "cancel", "approve", "check_out", "return", "view_private"]
 SeriesAction = Literal["update", "delete", "cancel", "approve"]  # asked on the series' template (M5 spec §7.1)
 # What a series read with `include=allowed` lists: its actions, and `view_private` as for a booking (M5 spec §7.1).
 SeriesRight = Literal["update", "delete", "cancel", "approve", "view_private"]
@@ -547,10 +550,45 @@ class MeOut(_Out):
 # --- workspaces ---------------------------------------------------------------------------------------------------
 
 
+class WorkspaceViews(BaseModel):
+    """The defaults a workspace's elements start with (M8 spec §5.2); an element's own attributes override them.
+    Every key is optional (null: the element's own default); at most 4 KiB as JSON. Reads give every key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: Literal["timeline", "calendar", "list"] | None = Field(
+        default=None, description="The view a host starts with. The library's elements don't switch to another."
+    )
+    range: Literal["day", "week", "month", "year"] | None = Field(
+        default=None, description="The timeline's and the calendar's starting range."
+    )
+    group_by: str | None = Field(
+        default=None, max_length=200, description="The timeline's grouping: `tree`, `none` or a field's key."
+    )
+    utilization: Literal["off", "percent", "left"] | None = Field(
+        default=None,
+        description="The timeline's utilization strip: off, the share of capacity booked, or for quantities the "
+        'fewest units left in each cell ("3 of 5").',
+    )
+    host: dict[str, Any] | None = Field(
+        default=None, description="The host's own view settings, a JSON object the library keeps as it is."
+    )
+
+
+def _views_size(value: WorkspaceViews) -> WorkspaceViews:
+    json_object_check("views")(value.model_dump(mode="json", exclude_none=True))
+    return value
+
+
+Views = Annotated[WorkspaceViews, AfterValidator(_views_size)]
+_VIEWS_DOC = "The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object."
+
+
 class WorkspaceIn(_In):
     name: Name
     time_zone: TimeZoneName = "UTC"  # the reference zone of days, half days and rule durations (M2 spec §2.1)
     description: Description | None = None
+    views: Views = Field(default_factory=WorkspaceViews, description=_VIEWS_DOC)
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
 
@@ -559,10 +597,11 @@ class WorkspacePatch(_Patch):
     name: Name | None = None
     time_zone: TimeZoneName | None = None
     description: Description | None = None
+    views: Views | None = Field(default=None, description=_VIEWS_DOC)
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
 
-    _check = field_validator("name", "time_zone", "metadata")(_refuse_null)
+    _check = field_validator("name", "time_zone", "views", "metadata")(_refuse_null)
 
 
 class WorkspaceOut(_Out):
@@ -570,6 +609,7 @@ class WorkspaceOut(_Out):
     name: str
     time_zone: str
     description: str | None
+    views: WorkspaceViews = Field(default_factory=WorkspaceViews, description=_VIEWS_DOC)
     metadata: dict[str, Any]
     external_id: str | None
     created_at: datetime
@@ -994,6 +1034,12 @@ _STAGES_DOC = (
 )
 
 
+_HANDOVER_DOC = (
+    "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or "
+    "`self` (also the person a booking is for, when none of its resources is someone else)."
+)
+
+
 class BookingTypeIn(_In):
     workspace_id: uuid.UUID
     name: Name
@@ -1009,6 +1055,7 @@ class BookingTypeIn(_In):
     approval_stages: ApprovalStages = Field(default_factory=list[ApprovalStageIn], description=_STAGES_DOC)
     privacy: Privacy = "public"  # `private`: users who may not see its bookings see a block instead (M3 spec §4.1)
     private_label: PrivateLabel = ""  # what that block says; empty: the UI's word for "Private"
+    handover: Handover = Field(default="none", description=_HANDOVER_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -1028,6 +1075,7 @@ class BookingTypePatch(_Patch):
     approval_stages: ApprovalStages | None = Field(default=None, description=_STAGES_DOC)
     privacy: Privacy | None = None
     private_label: PrivateLabel | None = None
+    handover: Handover | None = Field(default=None, description=_HANDOVER_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -1045,6 +1093,7 @@ class BookingTypePatch(_Patch):
         "approval_stages",
         "privacy",
         "private_label",
+        "handover",
         "metadata",
     )(_refuse_null)
 
@@ -1065,6 +1114,7 @@ class BookingTypeOut(_Out):
     approval_stages: list[ApprovalStageIn] = Field(default_factory=list[ApprovalStageIn], description=_STAGES_DOC)
     privacy: Privacy
     private_label: str
+    handover: Handover = Field(default="none", description=_HANDOVER_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -1469,6 +1519,14 @@ class BookingOut(_Out):
         default=None,
         description="The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.",
     )
+    handover: Handover = Field(default="none", description="Its type's `handover`, for the menus (M8 spec §5.1).")
+    checked_out_at: datetime | None = Field(default=None, description="When it was checked out (M8 spec §5.1).")
+    checked_out_by: str | None = Field(default=None, description="Who checked it out.")
+    returned_at: datetime | None = Field(default=None, description="When it was returned.")
+    returned_by: str | None = Field(default=None, description="Who took it back.")
+    overdue: bool = Field(
+        default=False, description="Checked out, not returned, and past its end, at the time of the read."
+    )
 
 
 class BookingPage(Page[BookingOut]):
@@ -1514,6 +1572,25 @@ class StatusChangeIn(_In):
     comment: Comment | None = None
 
 
+class HandoverIn(_In):
+    """The optional body of a check-out (M8 spec §5.1)."""
+
+    comment: Comment | None = None
+    at: UtcDateTime | None = Field(
+        default=None, description="When it happened; now when left out. Never in the future."
+    )
+
+
+class ReturnIn(HandoverIn):
+    """The optional body of a return (M8 spec §5.1)."""
+
+    release: bool = Field(
+        default=False,
+        description="Before its end: end the booking at the return, rounded up to its type's grid. Exempt from the "
+        "type's rules and from approval.",
+    )
+
+
 class StatusChangeOut(_Out):
     """One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve
     it (M2 spec §5.3). `stage`: the approval stage the action was at (M8 spec §3.1); an entry with status
@@ -1528,6 +1605,10 @@ class StatusChangeOut(_Out):
     created_at: datetime
     stage: str | None = None
     on_behalf_of: str | None = None
+    handover: Literal["check_out", "return"] | None = Field(
+        default=None,
+        description="A check-out or a return (M8 spec §5.1); its `status` is the booking's, which it kept.",
+    )
 
 
 # --- series (M2 spec §7) ------------------------------------------------------------------------------------------
@@ -1933,6 +2014,11 @@ class UtilizationValueOut(_Out):
     available: Number
     booked: Number
     ratio: Number | None
+    peak: Number | None = Field(
+        default=None,
+        description="The most units in use at once in the bucket's working time, booked or away, in the resource's "
+        "capacity unit (M8 spec §5.2); null without working time.",
+    )
 
 
 class ResourceUtilizationOut(_Out):
@@ -2090,7 +2176,8 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
     ),
     "role_assignment": ("created", "deleted"),  # assignments are made and removed, never changed
     "approval_substitute": ("created", "deleted"),  # rows too (M8 spec §3.3)
-    "booking": (*_CHANGED, *_DECIDED, "stage_approved"),  # a stage approved, the request moved on (M8 spec §3.4)
+    # a stage approved, the request moved on (M8 spec §3.4); checked out, returned, overdue (§5.1)
+    "booking": (*_CHANGED, *_DECIDED, "stage_approved", "checked_out", "returned", "overdue"),
     "series": (*_CHANGED, *_DECIDED, "stage_approved"),
 }
 """The kinds of the event log, each with the actions its writes append (M3 spec §5.2): an event's type is

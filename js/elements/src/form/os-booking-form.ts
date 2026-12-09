@@ -397,6 +397,8 @@ const ACTION_TEXTS: Readonly<Record<FormAction, string>> = {
   approve: MENU_ITEMS.approve.text,
   decline: MENU_ITEMS.decline.text,
   cancel: MENU_ITEMS.cancel.text,
+  check_out: 'ui.check_out',
+  return: 'ui.return',
   delete: 'ui.form.delete',
 };
 
@@ -501,6 +503,9 @@ class FormView {
   readonly #lines: HTMLDivElement;
   readonly #backToApproval: HTMLParagraphElement;
   readonly #overrideField: HTMLLabelElement;
+  /** "End the booking now", beside Return before the end (M8 part D decision 28). */
+  readonly #releaseField: HTMLLabelElement;
+  readonly #release: HTMLInputElement;
   readonly #override: HTMLInputElement;
   readonly #save: HTMLButtonElement;
   readonly #actions = new Map<FormAction, HTMLButtonElement>();
@@ -619,7 +624,14 @@ class FormView {
     this.#save.type = 'submit';
     this.#save.name = 'save';
     buttons.append(this.#save);
-    for (const action of ['approve', 'decline', 'cancel', 'delete'] as const) {
+    this.#releaseField = this.#el('label', 'osf-check');
+    this.#release = this.#el('input');
+    this.#release.type = 'checkbox';
+    this.#release.name = 'release';
+    const releaseText = this.#el('span');
+    releaseText.textContent = t('ui.return_release');
+    this.#releaseField.append(this.#release, releaseText);
+    for (const action of ['approve', 'decline', 'cancel', 'check_out', 'return', 'delete'] as const) {
       const button = this.#el('button');
       button.type = 'button';
       button.name = action;
@@ -627,6 +639,7 @@ class FormView {
       button.addEventListener('click', () => void this.#act(action));
       this.#actions.set(action, button);
       buttons.append(button);
+      if (action === 'return') buttons.append(this.#releaseField);
     }
     for (const action of ['approve', 'decline', 'cancel', 'delete'] as const) {
       const button = this.#el('button');
@@ -786,6 +799,9 @@ class FormView {
       button.hidden = !offered.has(action);
       button.disabled = model.saving;
     }
+    this.#releaseField.hidden = !model.releasable;
+    this.#release.disabled = model.saving;
+    if (this.#releaseField.hidden) this.#release.checked = false;
     const seriesOffered = new Set(model.seriesActions);
     for (const [action, button] of this.#seriesActions) {
       button.hidden = !seriesOffered.has(action);
@@ -817,11 +833,16 @@ class FormView {
 
   /**
    * A status button (spec §4.6): Approve, Decline and Cancel booking ask for a comment, as the timeline's menu does;
-   * Delete asks to confirm.
+   * Delete asks to confirm. Check out and Return send at once, Return with "End the booking now" if it's ticked.
    */
   async #act(action: FormAction): Promise<void> {
     const model = this.#model;
     const { host } = this.#view;
+    if (action === 'check_out' || action === 'return') {
+      const release = action === 'return' && this.#release.checked && !this.#releaseField.hidden;
+      this.#view.acted(await model.handover(action, release ? { release } : {}));
+      return;
+    }
     if (action === 'delete') {
       const answer = await openDialog(host, {
         title: this.#t('ui.form.delete_title'),

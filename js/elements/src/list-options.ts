@@ -3,7 +3,8 @@ import { parseLocale } from './options';
 import { parseTheme, type Theme } from './theme';
 
 /** The statuses `status` narrows the list to; `requested` makes it the approvals inbox (spec §12.1). */
-export type ListStatus = 'requested' | 'confirmed';
+/** `overdue`: the loans out past their end (M8 part D decision 29), whatever their status. */
+export type ListStatus = 'requested' | 'confirmed' | 'overdue';
 
 export interface ListOptions {
   /** Where the host mounted the API. */
@@ -45,7 +46,7 @@ export const LIST_ATTRIBUTES = [
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
-const STATUSES: readonly ListStatus[] = ['requested', 'confirmed'];
+const STATUSES: readonly ListStatus[] = ['requested', 'confirmed', 'overdue'];
 
 export type ListReadResult = { options: ListOptions } | { missing: string[] };
 

@@ -794,6 +794,60 @@ up, so a schedule's job makes things as they should be now. `OPEN_SCHEDULER_SCHE
 `create_app`) turns them all off for a host with its own cron, which calls `POST /v1/schedules/{name}/run` for each
 tenant as `tenant.admin` instead, e.g. `quotas.carry_over` once an hour.
 
+### Handover
+
+Things that are lent out are handed over and come back. A booking type's `handover` says whether its bookings are:
+`"none"` (the default), `"staff"` (people with the permission `booking.handover` check them out and take them back) or
+`"self"` (also the person the booking is for, when none of its resources is someone else's: a lab without a desk). The
+handover state is apart from the approval status, which stays `confirmed`.
+
+- **`POST /v1/bookings/{id}/check-out`** takes an optional `comment` and `at` (default now, never in the future). The
+  booking must be `confirmed`, not out or back already (409 `handover.state`), and start at most a day after `at` (409
+  `handover.too_early`); a type without handover answers 409 `handover.off`. It emits `booking.checked_out`.
+- **`POST /v1/bookings/{id}/return`** takes the same, and `release`. A return can't be before its check-out (422
+  `value.invalid`, reason `before_check_out`). Before the booking's end, `release: true` ends the booking at the
+  return, rounded up to its type's grid and never shorter than one step, exempt from the type's rules and from
+  approval, and gives back the quota it no longer uses. It emits `booking.returned`.
+- **Reads** carry `checked_out_at`, `checked_out_by`, `returned_at`, `returned_by`, and `overdue`: out, not back, and
+  past its end at the time of the read. Busy blocks and private rows carry none of them. A history row of a handover
+  has `handover` (`check_out` or `return`) and keeps the booking's status; its comment shows to those who see comments
+  and to holders of `booking.handover`.
+- **While it's out**, the booking can't be cancelled, deleted or declined, nor have its start, resources, amounts, type
+  or `booked_for` changed, nor its end moved earlier (409 `booking.checked_out`): return it first. Its end may move
+  later through the usual checks, unless that change would need approval again (`params.reason: "needs_approval"`). A
+  series write leaves checked-out occurrences as it leaves started ones.
+- **Overdue.** The library's `bookings.overdue` schedule runs every 5 minutes and emits `booking.overdue` once per
+  booking; its notice goes to the booking's people and to the holders of `booking.handover` who may view it. An
+  overdue loan doesn't grow into the next booking. The timeline read also brings loans still out from before its
+  window, and `GET /v1/bookings?overdue=true` lists every one, whatever its dates.
+
+```python
+from datetime import timedelta
+from decimal import Decimal
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    loans = s.workspaces.create(WorkspaceIn(name="Loans"))
+    pool = s.resources.create(ResourceIn(resource_type_id=device.id, name="Loaner laptops", capacity=Decimal(5)))
+    s.nodes.create(loans.id, NodeIn(resource_id=pool.id))
+    loan_type = s.booking_types.create(
+        BookingTypeIn(workspace_id=loans.id, name="Loan", handover="staff", granularity="minute", minute_step=30)
+    )
+    this_hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    lent = s.bookings.create(
+        BookingIn(
+            booking_type_id=loan_type.id,
+            start=this_hour,
+            end=this_hour + timedelta(hours=6),
+            resources=[AllocationIn(resource_id=pool.id, amount=Decimal(1))],
+        )
+    )
+    out = s.handover.check_out(lent.id, comment="Charger included")
+    back = s.handover.return_(lent.id, release=True)  # early: the booking ends now, on the half hour
+
+print(out.checked_out_by, out.overdue)  # alice False
+print(back.returned_by, back.end < lent.end)  # alice True
+```
+
 ## 7. Series
 
 A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.
@@ -913,13 +967,13 @@ standalone bundle holds all four, with one copy of Bryntum.
 | `workspace` | the workspace's id (required) | |
 | `locale` | a BCP 47 tag such as `en`, `en-GB`, `de` or `de-AT`: German texts for German tags, English for the rest, and dates, numbers and the first day of the week as the tag has them (section 16) | `en` |
 | `theme` | `light`, `dark`, or `auto`, which follows the system's setting (section 16) | `light` |
-| `view` | `day`, `week`, `month` or `year` (section 16) | `month` |
+| `view` | `day`, `week`, `month` or `year` (section 16) | the workspace's `views.range`, else `month` |
 | `date` | a day of the period to show first, `YYYY-MM-DD` | today |
 | `time-zone` | the zone to show times in: an IANA name such as `America/New_York`, or `local` for the browser's | the workspace's |
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
 | `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
 | `controls` | the toolbar's navigation, grouping and filter (section 16); `false` or `off` hides them, for a page with its own | on |
-| `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off` | off |
+| `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off`; `left` writes the units left ("3 of 5") | the workspace's `views.utilization`, else off |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -943,7 +997,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-booking-deleted` | `{ id }` |
 | `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
 | `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
-| `os-view-change` | `{ view, date, start, end, groupBy, utilization }`: the user (or the page) moved the view, grouped the rows another way, or turned the utilization strip on or off (section 16) |
+| `os-view-change` | `{ view, date, start, end, groupBy, utilization }`: the user (or the page) moved the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 
 ```js
@@ -2456,7 +2510,7 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
   doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
   `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), the visible range as
-  `start` and `end`, the `groupBy`, and whether the utilization strip shows. The first render isn't a change. Attributes that name the view and the day
+  `start` and `end`, the `groupBy`, and the utilization strip's mode (`off`, `percent` or `left`). The first render isn't a change. Attributes that name the view and the day
   already shown change nothing, so a page may copy each event back into `view` and `date` without undoing the user's
   scroll. The demo page keeps `view` and `date` in its address this way, so a reload comes back to the same place.
 
@@ -2513,6 +2567,39 @@ resources that isn't private, and "None".
   or a private field's, shows the tree, with one warning in the console. Another grouping takes the rows from the
   last read; it doesn't ask the server again.
 
+**The workspace's views.** A workspace's `views` says where its elements start, set by `workspace.admin` (the app's
+"Views" section) or a template: `default` (`timeline`, `calendar` or `list`: for the host, since an element doesn't
+switch to another), `range` (`day`, `week`, `month` or `year`), `group_by` (as `groupBy`), `utilization` (`off`,
+`percent` or `left`) and `host`, an object of the host's own that the library keeps as it is; at most 4 KiB. A PATCH
+replaces the whole object, so send `host` back with it. Reads give every key, null where the element keeps its own
+default.
+
+- **What wins:** an element's own attribute, then the workspace's `views` from its first read, then the element's
+  default. `<os-timeline>` takes `range` as its `view`, `group_by` and `utilization`; `<os-calendar>` takes `range`
+  (a narrow screen's agenda and a view the page or the user picked stay); `<os-list>` takes none.
+- **One more read:** without a `view` attribute the first read is the month's; when `views.range` is another, the
+  element reads its range once more.
+- **The user's pick stays:** a later read with other `views` changes only what the user hasn't picked in the toolbar.
+
+```python
+from open_scheduler.schemas import WorkspaceViews
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    s.workspaces.update(loans.id, WorkspacePatch(views=WorkspaceViews(range="week", utilization="left")))
+    shown = s.workspaces.get(loans.id).views
+
+print(shown.model_dump(exclude_none=True))  # {'range': 'week', 'utilization': 'left'}
+```
+
+**Handover on screen.** A booking that's out has a solid left edge (`os-checked-out`); an overdue one is striped red
+(`os-overdue`), and the timeline draws its tail from its end up to now, titled "Overdue since …", repainted on the
+clock and never a bar of its own. The calendar marks overdue bookings as of its last read and draws no tail. The
+booking menu and the form offer "Check out" (from a day before the start, by the page's clock) and "Return" when the
+read's `actions` have them; the menu sends at once, and the form, before the end, offers "End the booking now"
+(`release`). `<os-list>` adds a "Handover" column when one of the workspace's types hands over, and `status="overdue"`
+lists the loans still out past their end at any date, as the inbox lists requests: up to 1,000, with no window to move
+(it reads `GET /v1/bookings?overdue=true`).
+
 ### Utilization
 
 With the `utilization` attribute, `<os-timeline>` draws a strip 14 px high at the bottom of each resource's row: how
@@ -2544,6 +2631,11 @@ locale's first day) in the year view. It's off by default, since only some works
   their shares, which is why its hover names only the percentage.
 - **The bars** end 18 px above the row's bottom while the strip shows (Bryntum's `resourceMargin`), so the strip sits
   under them; without it they get their usual 10 px back.
+- **Units left:** `utilization="left"` (or the workspace's `views.utilization: "left"`) writes, for a resource that
+  holds a whole number of things, the fewest left at once in each cell: "3 of 5" (the read's `peak`, the most units
+  out at once, booked or away). A resource whose capacity is time or a share, or not whole, keeps the percentage, and
+  a group row shows its units left only when all its members do. The toggle switches between off and the mode set,
+  and `os-view-change`'s `utilization` names the mode (`off`, `percent` or `left`).
 - **Fresh numbers:** the strip reads the API for the window the bars were loaded for, when it's turned on, after each
   load, and 500 ms after the last of a burst of changes to the bookings, made here, by the server's refusal or live
   from elsewhere. An answer for a window or step that has moved on is dropped (its request is aborted), and nothing is

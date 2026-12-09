@@ -72,6 +72,7 @@ ACTIONS = (
     "booking.approve",
     "booking.cancel",
     "booking.override",
+    "booking.handover",
     "role.write",
     "role.assign",
     "booking.view",
@@ -119,8 +120,9 @@ class BookingFacts:
     `stage_permission`: the permission whose holders approve the stage, None when the field names someone who isn't
     involved. For a booking that isn't requested, `booking.approve`, and `stage_approver` says whether the user approves
     any field stage of its type (who sees an approved booking's comments). `escalation`: whether `workspace.admin`
-    approves any stage; False when the library asks as the user a substitute stands in for (§3.3). The defaults are
-    M3's, for hosts and tests that build facts by hand."""
+    approves any stage; False when the library asks as the user a substitute stands in for (§3.3). `handover_self`:
+    the booking's type lets the person it's for check it out and return it (`handover: "self"`, M8 spec §5.1). The
+    defaults are M3's, for hosts and tests that build facts by hand."""
 
     own: bool
     involved: bool
@@ -128,6 +130,7 @@ class BookingFacts:
     stage_approver: bool = False
     stage_permission: str | None = "booking.approve"
     escalation: bool = True
+    handover_self: bool = False
 
 
 @dataclass(frozen=True, slots=True)

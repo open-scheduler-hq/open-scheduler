@@ -123,3 +123,30 @@ describe('utilizationPeriod (M5 spec §14: the hover names the bucket’s own da
     expect(utilizationPeriod(de, 'week', '2027-01-04', 1)).toBe('KW 1');
   });
 });
+
+describe('utilizationHtml text by bucket (M8 part D decision 26)', () => {
+  it('takes a bucket’s level from the strip when it gives one: the peak, in left mode (final review I3)', () => {
+    const layer = document.createElement('div');
+    layer.innerHTML = utilizationHtml([cell(0, working(0.25)), cell(1, working(0.25))], AXIS, x, {
+      group: false,
+      minText: 36,
+      text: () => '',
+      level: (_, index) => (index === 0 ? 'full' : undefined),
+    });
+    expect([...(layer.firstElementChild?.children ?? [])].map((child) => child.className)).toEqual([
+      'os-u os-u-full',
+      'os-u os-u-calm',
+    ]);
+  });
+
+  it('hands the text the bucket’s index, so a strip can say the units left there', () => {
+    const left = ['3 of 5', '5 of 5'];
+    const layer = document.createElement('div');
+    layer.innerHTML = utilizationHtml([cell(0, working(0.4)), cell(1, working(0))], AXIS, x, {
+      group: false,
+      minText: 36,
+      text: (_value, index) => left[index] ?? '',
+    });
+    expect([...layer.querySelectorAll('.os-u')].map((child) => child.textContent)).toEqual(['3 of 5', '5 of 5']);
+  });
+});

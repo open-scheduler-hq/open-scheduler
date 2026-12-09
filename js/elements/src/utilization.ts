@@ -8,6 +8,7 @@ import {
   type Translator,
   type Utilization,
   type UtilizationCell,
+  type UtilizationLevel,
   type UtilizationValue,
   utilizationLevel,
 } from '@open-scheduler/core';
@@ -19,8 +20,10 @@ export interface StripOptions {
   readonly group: boolean;
   /** The narrowest cell, in px, that shows its percentage. */
   readonly minText: number;
-  /** The cell's text: its percentage in the element's language. */
-  readonly text: (value: UtilizationValue) => string;
+  /** The cell's text: its percentage in the element's language, or the units left in its bucket (`index`). */
+  readonly text: (value: UtilizationValue, index: number) => string;
+  /** The bucket's level when the strip sets it (the peak, in "units left" mode); else its share booked's. */
+  readonly level?: (value: UtilizationValue, index: number) => UtilizationLevel | undefined;
 }
 
 /** The narrowest cell that shows its percentage. */
@@ -65,16 +68,17 @@ export function utilizationHtml(
   options: StripOptions,
 ): string {
   const parts: string[] = [];
-  for (const cell of cells) {
-    const level = utilizationLevel(cell.value);
-    if (level === 'off') continue;
+  for (const [index, cell] of cells.entries()) {
+    const own = utilizationLevel(cell.value);
+    if (own === 'off') continue;
+    const level = own === 'away' ? own : (options.level?.(cell.value, index) ?? own);
     const start = Math.max(cell.start.getTime(), axis.start.getTime());
     const end = Math.min(cell.end.getTime(), axis.end.getTime());
     if (start >= end) continue;
     const [from, to] = [x(new Date(start)), x(new Date(end))];
     const width = Math.abs(to - from);
     const ratio = cell.value.ratio === null ? '' : ` data-ratio="${Math.round(cell.value.ratio * 10_000) / 10_000}"`;
-    const text = level !== 'away' && width >= options.minText ? options.text(cell.value) : '';
+    const text = level !== 'away' && width >= options.minText ? options.text(cell.value, index) : '';
     parts.push(
       `<div class="os-u os-u-${level}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}>${text}</div>`,
     );

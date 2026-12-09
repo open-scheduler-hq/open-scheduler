@@ -114,6 +114,25 @@ describe('a workspace', () => {
     expect(props('timeline')).toMatchObject({ view: 'week', date: '2026-12-14' });
   });
 
+  it('starts at the workspace’s own view, and the address wins (part D decision 30)', async () => {
+    const views = { default: 'list', range: 'month' };
+    const fake = apiFor(sessionOut(), undefined, {
+      'GET /api/v1/workspaces': () => json({ items: [workspace], next_cursor: null, actions: { 'w-1': ['book'] } }),
+      'GET /api/v1/workspaces/{workspace_id}': () => json({ ...workspace, views }),
+      'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    });
+    renderApp('/o/a/w/w-1', fake);
+    await screen.findByTestId('list');
+    expect(screen.queryByTestId('timeline')).toBeNull();
+    expect(screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('leaves the range to the element when the address names no scale', async () => {
+    renderApp('/o/a/w/w-1?view=calendar', api());
+    await screen.findByTestId('calendar');
+    expect(props('calendar')).not.toHaveProperty('view');
+  });
+
   it('keeps the filter across the views, and gives the list neither scale nor date', async () => {
     renderApp('/o/a/w/w-1?view=timeline&scale=week&date=2026-12-14', api());
     await screen.findByTestId('timeline');

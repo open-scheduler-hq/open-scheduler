@@ -10,6 +10,18 @@ describe('the workspace page’s address', () => {
     expect(read('view=list', true)).toEqual({ view: 'list', scale: null, date: null });
   });
 
+  it('starts at the workspace’s default view when the address names none (part D decision 30)', () => {
+    const at = (query: string, start: 'timeline' | 'calendar' | 'list' | null, narrow = false) =>
+      readWorkspaceUrl(new URLSearchParams(query), narrow, start).view;
+    expect(at('', 'list')).toBe('list');
+    expect(at('', 'calendar')).toBe('calendar');
+    expect(at('view=timeline', 'list')).toBe('timeline');
+    expect(at('', null)).toBe('timeline');
+    // A narrow screen keeps the calendar over a default timeline; the other defaults stand.
+    expect(at('', 'timeline', true)).toBe('calendar');
+    expect(at('', 'list', true)).toBe('list');
+  });
+
   it("keeps a scale of the view's and a real date", () => {
     expect(read('view=timeline&scale=month&date=2026-12-14')).toEqual({
       view: 'timeline',

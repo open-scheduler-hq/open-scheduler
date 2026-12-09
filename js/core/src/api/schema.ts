@@ -497,7 +497,8 @@ export interface paths {
          *     Across workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they
          *     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
          *     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
-         *     the caller may see it.
+         *     the caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`
+         *     also names who checked each out and took it back.
          */
         get: operations["list_bookings"];
         put?: never;
@@ -598,6 +599,53 @@ export interface paths {
          *     counting.
          */
         post: operations["cancel_booking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bookings/{booking_id}/check-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Out Booking
+         * @description Check a confirmed booking out, with an optional comment and time (`at`, default now, never ahead); takes
+         *     `booking.handover`, or, for a type with `handover: "self"`, the booking being the user's own. 409
+         *     `handover.off` for a type without handover; 409 `handover.state` (`params.state`) when it isn't confirmed, or is
+         *     out or back already; 409 `handover.too_early` more than a day before its start. Emits `booking.checked_out`.
+         */
+        post: operations["check_out_booking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bookings/{booking_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Booking
+         * @description Return a checked-out booking, with an optional comment and time; takes what a check-out takes. With
+         *     `release` before its end, the booking ends at the return, rounded up to its type's grid (never shorter than one
+         *     step), exempt from the type's rules and from approval, and gives back the quota it no longer uses. 409
+         *     `handover.state` (`not_checked_out`, `returned`); 422 `value.invalid` at `at` (`future`, `before_check_out`).
+         *     Emits `booking.returned`.
+         */
+        post: operations["return_booking"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2210,6 +2258,39 @@ export interface components {
              * @description The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.
              */
             approval_stage?: string | null;
+            /**
+             * Handover
+             * @description Its type's `handover`, for the menus (M8 spec §5.1).
+             * @default none
+             * @enum {string}
+             */
+            handover?: "none" | "staff" | "self";
+            /**
+             * Checked Out At
+             * @description When it was checked out (M8 spec §5.1).
+             */
+            checked_out_at?: string | null;
+            /**
+             * Checked Out By
+             * @description Who checked it out.
+             */
+            checked_out_by?: string | null;
+            /**
+             * Returned At
+             * @description When it was returned.
+             */
+            returned_at?: string | null;
+            /**
+             * Returned By
+             * @description Who took it back.
+             */
+            returned_by?: string | null;
+            /**
+             * Overdue
+             * @description Checked out, not returned, and past its end, at the time of the read.
+             * @default false
+             */
+            overdue?: boolean;
         };
         /**
          * BookingPage
@@ -2223,7 +2304,7 @@ export interface components {
             next_cursor?: string | null;
             /** Allowed */
             allowed?: {
-                [key: string]: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
+                [key: string]: ("update" | "delete" | "cancel" | "approve" | "check_out" | "return" | "view_private")[];
             } | null;
             /** Users */
             users?: components["schemas"]["UserOut"][] | null;
@@ -2317,6 +2398,13 @@ export interface components {
              * @default
              */
             private_label?: string;
+            /**
+             * Handover
+             * @description Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).
+             * @default none
+             * @enum {string}
+             */
+            handover?: "none" | "staff" | "self";
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2374,6 +2462,13 @@ export interface components {
             privacy: "public" | "private";
             /** Private Label */
             private_label: string;
+            /**
+             * Handover
+             * @description Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).
+             * @default none
+             * @enum {string}
+             */
+            handover?: "none" | "staff" | "self";
             /** Description */
             description: string | null;
             /** Metadata */
@@ -2422,6 +2517,11 @@ export interface components {
             privacy?: ("public" | "private") | null;
             /** Private Label */
             private_label?: string | null;
+            /**
+             * Handover
+             * @description Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).
+             */
+            handover?: ("none" | "staff" | "self") | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2506,6 +2606,39 @@ export interface components {
              * @description The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.
              */
             approval_stage?: string | null;
+            /**
+             * Handover
+             * @description Its type's `handover`, for the menus (M8 spec §5.1).
+             * @default none
+             * @enum {string}
+             */
+            handover?: "none" | "staff" | "self";
+            /**
+             * Checked Out At
+             * @description When it was checked out (M8 spec §5.1).
+             */
+            checked_out_at?: string | null;
+            /**
+             * Checked Out By
+             * @description Who checked it out.
+             */
+            checked_out_by?: string | null;
+            /**
+             * Returned At
+             * @description When it was returned.
+             */
+            returned_at?: string | null;
+            /**
+             * Returned By
+             * @description Who took it back.
+             */
+            returned_by?: string | null;
+            /**
+             * Overdue
+             * @description Checked out, not returned, and past its end, at the time of the read.
+             * @default false
+             */
+            overdue?: boolean;
             /** Warnings */
             warnings?: components["schemas"]["WarningOut"][];
             /** Usage */
@@ -3109,6 +3242,19 @@ export interface components {
             name: string;
         };
         /**
+         * HandoverIn
+         * @description The optional body of a check-out (M8 spec §5.1).
+         */
+        HandoverIn: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * At
+             * @description When it happened; now when left out. Never in the future.
+             */
+            at?: string | null;
+        };
+        /**
          * HistoryPage
          * @description A page of a booking's history; with `include=users`, the names of the people who acted and of those a substitute
          *     acted for (M8 part B plan, decision 28).
@@ -3216,7 +3362,7 @@ export interface components {
             op: "booking";
             booking: components["schemas"]["BookingOut"];
             /** Allowed */
-            allowed: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
+            allowed: ("update" | "delete" | "cancel" | "approve" | "check_out" | "return" | "view_private")[];
         };
         /**
          * LiveBookingRemovedOp
@@ -4542,6 +4688,25 @@ export interface components {
             values: components["schemas"]["UtilizationValueOut"][];
         };
         /**
+         * ReturnIn
+         * @description The optional body of a return (M8 spec §5.1).
+         */
+        ReturnIn: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * At
+             * @description When it happened; now when left out. Never in the future.
+             */
+            at?: string | null;
+            /**
+             * Release
+             * @description Before its end: end the booking at the return, rounded up to its type's grid. Exempt from the type's rules and from approval.
+             * @default false
+             */
+            release?: boolean;
+        };
+        /**
          * RoleAssignmentIn
          * @description A role given to a principal in one workspace, or tenant-wide without `workspace_id` (M3 spec §3.2).
          */
@@ -4965,6 +5130,11 @@ export interface components {
             stage?: string | null;
             /** On Behalf Of */
             on_behalf_of?: string | null;
+            /**
+             * Handover
+             * @description A check-out or a return (M8 spec §5.1); its `status` is the booking's, which it kept.
+             */
+            handover?: ("check_out" | "return") | null;
         };
         /**
          * Step
@@ -5115,7 +5285,7 @@ export interface components {
             actions: ("book" | "book_others" | "approve" | "override" | "admin")[];
             /** Allowed */
             allowed: {
-                [key: string]: ("update" | "delete" | "cancel" | "approve" | "view_private")[];
+                [key: string]: ("update" | "delete" | "cancel" | "approve" | "check_out" | "return" | "view_private")[];
             };
             /** Series Allowed */
             series_allowed: {
@@ -5215,6 +5385,11 @@ export interface components {
             booked: number;
             /** Ratio */
             ratio: number | null;
+            /**
+             * Peak
+             * @description The most units in use at once in the bucket's working time, booked or away, in the resource's capacity unit (M8 spec §5.2); null without working time.
+             */
+            peak?: number | null;
         };
         /**
          * WarningOut
@@ -5499,6 +5674,8 @@ export interface components {
             time_zone?: string;
             /** Description */
             description?: string | null;
+            /** @description The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object. */
+            views?: components["schemas"]["WorkspaceViews"];
             /** Metadata */
             metadata?: {
                 [key: string]: unknown;
@@ -5519,6 +5696,8 @@ export interface components {
             time_zone: string;
             /** Description */
             description: string | null;
+            /** @description The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object. */
+            views?: components["schemas"]["WorkspaceViews"];
             /** Metadata */
             metadata: {
                 [key: string]: unknown;
@@ -5558,12 +5737,48 @@ export interface components {
             time_zone?: string | null;
             /** Description */
             description?: string | null;
+            /** @description The defaults the workspace's elements start with (M8 spec §5.2); a PATCH replaces the whole object. */
+            views?: components["schemas"]["WorkspaceViews"] | null;
             /** Metadata */
             metadata?: {
                 [key: string]: unknown;
             } | null;
             /** External Id */
             external_id?: string | null;
+        };
+        /**
+         * WorkspaceViews
+         * @description The defaults a workspace's elements start with (M8 spec §5.2); an element's own attributes override them.
+         *     Every key is optional (null: the element's own default); at most 4 KiB as JSON. Reads give every key.
+         */
+        WorkspaceViews: {
+            /**
+             * Default
+             * @description The view a host starts with. The library's elements don't switch to another.
+             */
+            default?: ("timeline" | "calendar" | "list") | null;
+            /**
+             * Range
+             * @description The timeline's and the calendar's starting range.
+             */
+            range?: ("day" | "week" | "month" | "year") | null;
+            /**
+             * Group By
+             * @description The timeline's grouping: `tree`, `none` or a field's key.
+             */
+            group_by?: string | null;
+            /**
+             * Utilization
+             * @description The timeline's utilization strip: off, the share of capacity booked, or for quantities the fewest units left in each cell ("3 of 5").
+             */
+            utilization?: ("off" | "percent" | "left") | null;
+            /**
+             * Host
+             * @description The host's own view settings, a JSON object the library keeps as it is.
+             */
+            host?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** ProblemItem */
         ProblemItem: {
@@ -8398,6 +8613,8 @@ export interface operations {
                 mine?: boolean;
                 /** @description Only requested ones the caller may approve, as the approve endpoint decides. Without `workspace_id`, in every workspace they may approve in (M7 spec §3.5). */
                 approvable?: boolean;
+                /** @description Only the bookings checked out, not returned and past their end (M8 spec §5.1), across all dates. */
+                overdue?: boolean;
                 /** @description Page size (1–1000). */
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */
@@ -8968,6 +9185,190 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["StatusChangeIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    check_out_booking: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                booking_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HandoverIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    return_booking: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"<version>"`, `W/"<version>"` or `*`. An outdated version gives 412. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                booking_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReturnIn"] | null;
             };
         };
         responses: {

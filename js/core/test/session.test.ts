@@ -445,6 +445,23 @@ describe('ViewSession: status changes and deletes', () => {
     ]);
   });
 
+  it('checks out and returns through the same path, with release only on a return', async () => {
+    const out = await setUp(() => jsonResponse(booking({ checked_out_at: '2026-12-14T09:00:00Z', version: 4 })));
+    await out.session.changeStatus('check_out', B1, async () => ({ comment: 'With charger', release: true }));
+    let sent = out.requests.at(-1);
+    expect(new URL(sent?.url ?? '').pathname).toMatch(/\/check-out$/);
+    expect(await sent?.json()).toEqual({ comment: 'With charger' });
+    expect(out.host.told).toEqual([
+      ['put', B1, 4],
+      ['saved', B1, 4],
+    ]);
+    const back = await setUp(() => jsonResponse(booking({ returned_at: '2026-12-14T10:00:00Z', version: 4 })));
+    await back.session.changeStatus('return', B1, async () => ({ release: true }));
+    sent = back.requests.at(-1);
+    expect(new URL(sent?.url ?? '').pathname).toMatch(/\/return$/);
+    expect(await sent?.json()).toEqual({ release: true });
+  });
+
   it('holds the booking while the user decides, and tells of a refusal', async () => {
     const { host, session, stream } = await setUp(() => jsonResponse(problem(412, 'precondition_failed'), 412));
     session.startLive(true, true);

@@ -50,6 +50,31 @@ describe('bookingMenuEntries', () => {
     expect(shown(bookingMenuEntries(record(), words, handlers()))).not.toContain('waitingFor');
   });
 
+  it('offers Check out and Return only when the read allows them, after the status items (M8 part D)', () => {
+    const status = vi.fn();
+    const entries =
+      bookingMenuEntries(record({ status: 'confirmed', allowed: ['check_out'] }), words, handlers({ status })) ?? [];
+    expect(entries.filter((entry) => !entry.hidden).map((entry) => [entry.id, entry.text])).toEqual([
+      ['checkOutBooking', '[ui.check_out]'],
+    ]);
+    entries.find((entry) => entry.id === 'checkOutBooking')?.onItem();
+    expect(status).toHaveBeenCalledWith('check_out');
+    expect(
+      shown(bookingMenuEntries(record({ status: 'confirmed', allowed: ['return', 'update'] }), words, handlers())),
+    ).toEqual(['editBooking', 'returnBooking']);
+    // More than a day before its start, Check out waits (final review I5: the read's `allowed` doesn't age).
+    const later = { start: new Date('2027-01-20T08:00:00Z'), now: new Date('2027-01-18T08:00:00Z') };
+    expect(
+      shown(bookingMenuEntries(record({ status: 'confirmed', allowed: ['check_out'], ...later }), words, handlers())),
+    ).toEqual([]);
+    expect(shown(bookingMenuEntries(record({ allowed: ['check_out'], creating: true }), words, handlers()))).toEqual(
+      [],
+    );
+    expect(shown(bookingMenuEntries(record({ status: 'confirmed' }), words, handlers()))).not.toContain(
+      'checkOutBooking',
+    );
+  });
+
   it('offers what the status allows and the user may do', () => {
     expect(shown(bookingMenuEntries(record({ status: 'confirmed' }), words, handlers()))).toEqual([
       'editBooking',

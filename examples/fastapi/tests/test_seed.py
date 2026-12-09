@@ -83,7 +83,7 @@ def calendars(s: SchedulerSession) -> dict[str, CalendarOut]:
     return {c.name: c for c in s.calendars.list().items}
 
 
-def test_five_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
+def test_six_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None:
     with open_session(scheduler) as s:
         names = {id: name for name, id in resource_ids(s).items()}
         trees = {w.name: tree(s.nodes.list(w.id), names) for w in s.workspaces.list().items}
@@ -92,6 +92,7 @@ def test_five_workspaces_with_the_trees_of_the_spec(scheduler: Scheduler, report
         "Vacation": [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris"])],
         "Projects": [("Engineering", ["Alice", "Bob"]), ("Design", ["Chris", "Designer (open)"])],
         "On-call": ["Alice", "Bob"],
+        "Loans": ["Loaner laptops", "Tablets"],
         "Meeting rooms": [("Building A", ["Room A", "Room B"])],  # from the demo plugin's template
     }
     assert set(report.workspaces) == set(trees)
@@ -114,7 +115,7 @@ def test_every_workspace_keeps_berlin_time(scheduler: Scheduler, report: SeedRep
     with open_session(scheduler) as s:
         zones = {w.name: w.time_zone for w in s.workspaces.list().items}
     assert zones == dict.fromkeys(
-        ["Lab equipment", "Vacation", "Projects", "On-call", "Meeting rooms"], "Europe/Berlin"
+        ["Lab equipment", "Vacation", "Projects", "On-call", "Loans", "Meeting rooms"], "Europe/Berlin"
     )
 
 
@@ -151,6 +152,7 @@ def test_booking_types_and_their_rules(scheduler: Scheduler, report: SeedReport)
         ],
         "Projects": [("Allocation", "shared", "warn", Decimal(50), "day", 1, [])],
         "On-call": [("On-call", "workspace", "warn", None, "any", 1, [weekends])],
+        "Loans": [("Loan", "shared", "reject", Decimal(1), "minute", 30, [])],
         "Meeting rooms": [("Meeting", "shared", "reject", None, "minute", 30, [at_most_4_hours, working_time])],
     }
 
@@ -194,6 +196,8 @@ def test_calendars_of_the_spec(scheduler: Scheduler, report: SeedReport) -> None
         "Microscope 1": None,
         "Microscope 2": None,
         "Laptops": None,
+        "Loaner laptops": None,
+        "Tablets": None,
         "Room A": None,
         "Room B": None,
     }
@@ -437,6 +441,7 @@ def test_vacations_need_approval_and_the_sample_ones_are_confirmed(scheduler: Sc
         "Sick leave": "none",
         "Allocation": "none",
         "On-call": "none",
+        "Loan": "none",
         "Meeting": "none",
     }
     assert {b.status for b in report.bookings.values()} == {"confirmed"}
@@ -514,11 +519,13 @@ def test_who_may_do_what_as_the_spec_says(scheduler: Scheduler, report: SeedRepo
         ("viewer", "user", "dana", "Lab equipment"),
         ("viewer", "user", "dana", "Projects"),
         ("viewer", "everyone", None, "On-call"),
+        ("approver", "user", "bob", "Loans"),
         ("member", "everyone", None, "Meeting rooms"),  # the template's
     }
     people = {"Alice": "alice", "Bob": "bob", "Chris": "chris", "Designer (open)": None}  # an open role: no one's
     rooms = {"Room A": None, "Room B": None}
-    assert users == {**people, "Microscope 1": None, "Microscope 2": None, "Laptops": None, **rooms}
+    loans = {"Loaner laptops": None, "Tablets": None}
+    assert users == {**people, "Microscope 1": None, "Microscope 2": None, "Laptops": None, **loans, **rooms}
     assert report.bookings["chris_vacation"].booked_for == "chris"  # on his row, so his, though the sample made it
     assert report.bookings["microscope_1_imaging"].booked_for == "demo-seed"
     assert report.requests["bob_vacation"].booked_for == "bob"
@@ -530,8 +537,8 @@ def test_who_may_do_what_as_the_spec_says(scheduler: Scheduler, report: SeedRepo
             seen[user] = [w.name for w in s.workspaces.list().items]
     everything = ["Lab equipment", "Vacation", "Projects", "On-call", "Meeting rooms"]
     assert seen == {
-        "alice": everything,
-        "bob": ["Lab equipment", "Vacation", "On-call", "Meeting rooms"],
+        "alice": ["Lab equipment", "Vacation", "Projects", "On-call", "Loans", "Meeting rooms"],
+        "bob": ["Lab equipment", "Vacation", "On-call", "Loans", "Meeting rooms"],
         "chris": everything,
         "dana": ["Lab equipment", "Projects", "On-call", "Meeting rooms"],
     }
@@ -597,7 +604,7 @@ def test_main_seeds_a_file_once_unless_told_to_start_fresh(tmp_path: Path, capsy
     assert f"Webhook deliveries go to {INBOX}, where the demo host shows them." in capsys.readouterr().out
     scheduler = Scheduler(f"sqlite:///{db}", load_entry_points=False)
     with open_session(scheduler) as s:
-        assert len(s.workspaces.list().items) == 5
+        assert len(s.workspaces.list().items) == 6
         assert [webhook.url for webhook in s.webhooks.list().items] == [INBOX]
     scheduler.db.engine.dispose()
 
@@ -654,3 +661,27 @@ def test_done_when_12_alice_exports_vacation_and_applies_it(scheduler: Scheduler
         after = (len(s.resource_types.list().items), len(s.resources.list().items), len(s.calendars.list().items))
         assert after == before
         assert [t.name for t in s.resource_types.list().items].count("Person") == 1
+
+
+def test_loans_hand_over_and_one_is_overdue_by_the_clock(scheduler: Scheduler, report: SeedReport) -> None:
+    """Part D's demo (M8 spec §5): the strip says units left; two loaner laptops overlap on the sample's Tuesday;
+    by the clock, a tablet loan that ended yesterday is out and overdue, and one from this hour waits to go out."""
+    loans = report.workspaces["Loans"]
+    assert loans.views.utilization == "left"
+    with open_session(scheduler) as s:
+        [loan] = s.booking_types.list(loans.id).items
+        assert loan.handover == "staff"
+        lent = {
+            b.description: b
+            for b in s.bookings.list(
+                loans.id, start=berlin(report.monday), end=berlin(report.monday + timedelta(days=2))
+            ).items
+        }
+    assert {lent["Field trip"].start, lent["Workshop"].start} == {
+        berlin(report.monday + timedelta(days=1), 9),
+        berlin(report.monday + timedelta(days=1), 13),
+    }
+    overdue, ready = report.loans["tablet_overdue"], report.loans["tablet_ready"]
+    now = scheduler.clock()
+    assert overdue.checked_out_at is not None and overdue.returned_at is None and overdue.end < now
+    assert (ready.checked_out_at, ready.start <= now < ready.end) == (None, True)

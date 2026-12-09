@@ -57,6 +57,31 @@ export function rangesHtml(
   return parts.join('');
 }
 
+/** An overdue loan's stretch on a row (M8 part D decision 27): from its end to now, in the display zone. */
+export interface TailSpan {
+  start: Date;
+  end: Date;
+  /** "Overdue since …", escaped here. */
+  title: string;
+}
+
+/**
+ * The overdue tails of a row, clipped to the time axis: red stripes drawn like the ranges, so they're no events (no
+ * filtering, stacking or selection) and they move on with the clock.
+ */
+export function tailsHtml(spans: readonly TailSpan[], axis: Axis, x: (date: Date) => number): string {
+  const parts: string[] = [];
+  for (const span of spans) {
+    const start = Math.max(span.start.getTime(), axis.start.getTime());
+    const end = Math.min(span.end.getTime(), axis.end.getTime());
+    if (start >= end) continue;
+    const [from, to] = [x(new Date(start)), x(new Date(end))];
+    const place = `left:${px(Math.min(from, to))};width:${px(Math.abs(to - from))}`;
+    parts.push(`<div class="os-overdue-tail" style="${place}"${title(span.title)}></div>`);
+  }
+  return parts.join('');
+}
+
 /** The range at `date` that has a name to show: a blocked period before a holiday or exception. */
 export function rangeAt(ranges: readonly RangeRow[], date: Date): RangeRow | undefined {
   const named = ranges.filter((range) => range.name !== '' && range.start <= date && date < range.end);

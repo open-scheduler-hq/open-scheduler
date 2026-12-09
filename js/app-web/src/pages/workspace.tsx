@@ -4,7 +4,8 @@
  * filter is kept across the views. The elements' refused requests go through the app's connection, which ends the
  * session or moves the page where it should; what it leaves shows in a line under the view. When the workspace has
  * quotas, the person's own balances show above the view, and the new-booking dialog shows the balances of the one
- * resource the form books beside it (M8 plan decision 30).
+ * resource the form books beside it (M8 plan decision 30). Without a view in the address the page starts at the
+ * workspace's `views.default`; without a scale the elements start at its `views.range` themselves (part D decision 30).
  */
 import type { Filter, Problem } from '@open-scheduler/core';
 import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
@@ -34,7 +35,6 @@ export function WorkspacePage() {
   const { library, connection } = useClients();
   const narrow = useNarrow();
   const [search, setSearch] = useSearchParams();
-  const url = readWorkspaceUrl(search, narrow);
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -46,6 +46,7 @@ export function WorkspacePage() {
       unwrap(library.GET('/v1/workspaces/{workspace_id}', { params: { path: { workspace_id: id } }, signal })),
     [library, id],
   );
+  const url = readWorkspaceUrl(search, narrow, state.data?.views?.default ?? null);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(

@@ -674,6 +674,31 @@ about the booking is new.
 - The list has a "Handover" column and an "Overdue" filter.
 - The booking form and the menu have "Check out" and "Return".
 
+*Amended in part D:*
+- **`overdue` is read with a clock.** A read route sets it from the request's time; event data is built without one
+  (`overdue` false) and the flag isn't counted as a change, so a clock passing an end is never an update. A live client
+  derives the state from `checked_out_at`, `returned_at`, `end` and its own clock.
+- **`own` isn't new:** the fact exists since M3 §2.3. `"self"` adds `BookingFacts.handover_self` (the type says
+  `"self"`); the ready-made model allows the action when that and `own` are both true, or with `booking.handover`, and
+  always with `workspace.view`.
+- **Release's rounding:** the return's time rounded up to the type's grid in the workspace's zone (`any` keeps it),
+  then clamped to at least one grid step after the start (a minute for `any`) and at most the current end, so an
+  off-grid end never grows. A return before the start keeps that shortest booking. On or after the end, `release` is
+  ignored.
+- **While it's out,** decline, a change of the type, the amounts or `booked_for`, and moving the end earlier are
+  refused too. Moving the end later is refused with `params.reason: "needs_approval"` when the change would need
+  approval again, since a loan that's out can't wait for a decision.
+- **Series:** an occurrence that was checked out counts as started wherever a series write asks; a rescheduled
+  series lists its date in `excluded`, so the new series doesn't book it twice.
+- **Overdue outside the window:** the timeline read also brings, for full rows, loans still out that ended before
+  its window when the window starts before now, so a loan due ten days ago has its tail today; `GET /v1/bookings`
+  gains `overdue=true`, which the list's "Overdue" filter reads across all dates.
+- **Busy-only and private reads** carry none of the handover fields, and get no tail or column: a tail would tell a
+  colleague an item is late.
+- **Handover comments** show to those who see a booking's comments and to holders of `booking.handover`.
+- **The calendar has no clock:** it marks overdue events (red stripes on the event) as of its last read and draws no
+  tail.
+
 ### 5.2 View settings
 
 A workspace gains `views`, at most 4 KiB: the defaults its elements start with. `workspace.admin` and templates set it,
@@ -694,6 +719,20 @@ and an element's own attributes override it.
 
 `utilization: left` needs each cell's peak load: the utilization read gains `peak` per cell, the most units in use at
 once. The timeline read carries `views`, so an element needs no second request.
+
+*Amended in part D:*
+- **A second read when the range differs.** Without a `view` attribute an element's first read is the month's; when
+  `views.range` is another, it reads its range once more. The "no second request" holds only for the default range.
+  A later read with other `views` changes only the settings the user hasn't picked in the toolbar.
+- **`peak` counts away units too:** the most units in use at once in the cell's working time, booked or away (a
+  booking blocking `everywhere`, such as maintenance), so two laptops in repair leave "3 of 5"; null where nothing
+  works.
+- **Which rows say "left":** a whole-number capacity whose unit isn't time or a share; others keep the percentage, and
+  a group row shows units left only when all its members do. The toggle switches between off and the mode set, and
+  `os-view-change` names the mode.
+- **The app:** the type editor's "Handover", the workspace's "Views" section (which sends `host` back as it was), the
+  workspace page's start at `views.default` (a narrow screen keeps the calendar over a default timeline), and the
+  booking page's state, buttons, comment and release.
 
 ## 6. Files and a resource's page (part E)
 

@@ -3,11 +3,32 @@
  * the texts of the dialog that asks for a comment. What the user may do comes with the timeline (M3 spec §3.8); the
  * server still has the last word, and a refusal comes back as a toast.
  */
-import { type BookingAction, type StatusAction, type WaitingFor, waitingText } from '@open-scheduler/core';
+import {
+  type BookingAction,
+  type HandoverAction,
+  type StatusAction,
+  type WaitingFor,
+  waitingText,
+} from '@open-scheduler/core';
 
 export const STATUS_ACTIONS: readonly StatusAction[] = ['approve', 'decline', 'cancel'];
 
-const BOOKING_ACTIONS: readonly BookingAction[] = ['update', 'delete', 'cancel', 'approve', 'view_private'];
+const BOOKING_ACTIONS: readonly BookingAction[] = [
+  'update',
+  'delete',
+  'cancel',
+  'approve',
+  'view_private',
+  'check_out',
+  'return',
+];
+
+/** The handovers a menu offers (M8 spec §5.1), when the read's `actions` allow them. */
+export const HANDOVER_ACTIONS: readonly HandoverAction[] = ['check_out', 'return'];
+
+export function isHandover(action: StatusAction | HandoverAction): action is HandoverAction {
+  return (HANDOVER_ACTIONS as readonly string[]).includes(action);
+}
 
 export type Offered = Record<StatusAction, boolean>;
 
@@ -65,6 +86,12 @@ export const MENU_ITEMS: Readonly<Record<StatusAction, MenuItem>> = {
   approve: { id: 'approveBooking', text: 'ui.approve', icon: 'b-icon b-icon-check', weight: 200 },
   decline: { id: 'declineBooking', text: 'ui.decline', icon: 'b-icon b-icon-close', weight: 210 },
   cancel: { id: 'cancelBooking', text: 'ui.cancel_booking', icon: 'b-icon b-icon-remove-circle', weight: 220 },
+};
+
+/** Check out and Return, after the status items: the server lists them only where they apply (part D decision 28). */
+export const HANDOVER_ITEMS: Readonly<Record<HandoverAction, MenuItem>> = {
+  check_out: { id: 'checkOutBooking', text: 'ui.check_out', icon: 'b-icon b-icon-circle-arrow-up', weight: 230 },
+  return: { id: 'returnBooking', text: 'ui.return', icon: 'b-icon b-icon-undo', weight: 240 },
 };
 
 export interface DialogTexts {

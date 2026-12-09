@@ -72,7 +72,11 @@ test('the API says who is signed in, and what each user may do in each workspace
   expect(names).toEqual(expect.arrayContaining(['Vacation', 'Lab equipment', 'On-call']));
   expect(names).not.toContain('Projects'); // Bob has no role there
   expect(bobs.actions[await workspaceId(page, 'Vacation')]).toContain('book');
-  for (const workspace of bobs.items) expect(bobs.actions[workspace.id]).not.toContain('approve');
+  // Bob approves (and hands loans over) only in Loans, where he's the approver (M8 part D's demo).
+  for (const workspace of bobs.items) {
+    const approves = bobs.actions[workspace.id]?.includes('approve');
+    expect([workspace.name, approves]).toEqual([workspace.name, workspace.name === 'Loans']);
+  }
 
   await signInAs(page.request, 'alice');
   const alices = await json<WorkspacePage>(page.request.get('/scheduler/v1/workspaces?include=actions&limit=100'));

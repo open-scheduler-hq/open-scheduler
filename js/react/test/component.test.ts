@@ -3,7 +3,7 @@ import { act, createElement, createRef, type ReactElement, StrictMode } from 're
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Balances, BookingForm, Timeline } from '../src/index';
+import { Balances, BookingForm, BookingList, Timeline } from '../src/index';
 
 // The elements stay out: the tests look at the bare tags React makes and what the components set on them.
 vi.mock('@open-scheduler/elements', () => ({}));
@@ -45,6 +45,13 @@ describe('component() (M5 spec §17)', () => {
     expect(element.getAttribute('locale')).toBe('de');
     expect(element.getAttribute('live')).toBe('false');
     expect(element.getAttribute('utilization')).toBe('true');
+  });
+
+  it('passes utilization as percent or left, and the list’s overdue status (M8 part D decisions 22, 29)', () => {
+    const timeline = render(createElement(Timeline, { apiBase: '/s', workspace: 'w', utilization: 'left' }));
+    expect(timeline.getAttribute('utilization')).toBe('left');
+    const list = render(createElement(BookingList, { apiBase: '/s', workspace: 'w', status: 'overdue' }));
+    expect(list.getAttribute('status')).toBe('overdue');
   });
 
   it('passes Balances its props: attributes in kebab case, getHeaders as a property (M8 plan decision 29)', () => {

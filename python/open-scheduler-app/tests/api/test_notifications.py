@@ -32,14 +32,21 @@ from ..smtp_server import SmtpServer
 from .conftest import World, email_text, make_world, problem
 
 APP = "/api/app/v1"
+# M8 part D adds booking.overdue: a loan out past its end, emailed by default.
 KINDS = sorted(
-    f"{subject}.{what}"
-    for subject in ("booking", "series")
-    for what in (
-        "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "changed", "deleted"
-    )
+    [
+        *(
+            f"{subject}.{what}"
+            for subject in ("booking", "series")
+            for what in (
+                "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "changed",
+                "deleted",
+            )
+        ),
+        "booking.overdue",
+    ]
 )  # fmt: skip
-EMAILED = {"requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you"}
+EMAILED = {"requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "overdue"}
 
 
 @dataclass

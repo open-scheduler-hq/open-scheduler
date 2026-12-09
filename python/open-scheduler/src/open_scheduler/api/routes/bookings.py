@@ -13,7 +13,9 @@ from ...schemas import (
     BookingPatch,
     BookingStatusName,
     BookingWrite,
+    HandoverIn,
     HistoryPage,
+    ReturnIn,
     StatusChangeIn,
 )
 from ..routing import (
@@ -51,6 +53,12 @@ StatusFilter = Annotated[
     list[BookingStatusName] | None, Query(alias="status", description="Only bookings with one of these statuses.")
 ]
 SeriesFilter = Annotated[uuid.UUID | None, Query(description="Only the occurrences of this series.")]
+OverdueFilter = Annotated[
+    bool,
+    Query(
+        description="Only the bookings checked out, not returned and past their end (M8 spec §5.1), across all dates."
+    ),
+]
 _DRY_RUN: dict[int | str, dict[str, Any]] = {
     200: {"description": "A dry run: the booking as it would be saved, its warnings and usage.", "model": BookingWrite}
 }
@@ -67,6 +75,7 @@ def list_bookings(
     series_id: SeriesFilter = None,
     mine: Mine = False,
     approvable: Approvable = False,
+    overdue: OverdueFilter = False,
     limit: Limit = 100,
     cursor: Cursor = None,
     include: Include = None,
@@ -80,7 +89,8 @@ def list_bookings(
     Across workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they
     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
-    the caller may see it."""
+    the caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`
+    also names who checked each out and took it back."""
     return s.bookings.list(
         workspace_id,
         start=start,
@@ -90,6 +100,7 @@ def list_bookings(
         series_id=series_id,
         mine=mine,
         approvable=approvable,
+        overdue=overdue,
         limit=limit,
         cursor=cursor,
         include=included(include, ("allowed", "users")),
@@ -187,6 +198,55 @@ def cancel_booking(
     """`requested` or `confirmed` → `cancelled`, with an optional comment; takes `booking.cancel`. The booking stops
     counting."""
     done = s.bookings.cancel(booking_id, body.comment if body else None, expected_version=expected_version(if_match))
+    set_etag(response, done.version)
+    return done
+
+
+# --- handover (M8 spec §5.1) ------------------------------------------------------------------------------------------
+
+
+@bookings.post("/bookings/{booking_id}/check-out", responses=problems(403, 404, 409, 412, 415, 422))
+def check_out_booking(
+    s: Session,
+    booking_id: uuid.UUID,
+    response: Response,
+    body: HandoverIn | None = None,
+    if_match: IfMatch = None,
+) -> BookingOut:
+    """Check a confirmed booking out, with an optional comment and time (`at`, default now, never ahead); takes
+    `booking.handover`, or, for a type with `handover: "self"`, the booking being the user's own. 409
+    `handover.off` for a type without handover; 409 `handover.state` (`params.state`) when it isn't confirmed, or is
+    out or back already; 409 `handover.too_early` more than a day before its start. Emits `booking.checked_out`."""
+    done = s.handover.check_out(
+        booking_id,
+        comment=body.comment if body else None,
+        at=body.at if body else None,
+        expected_version=expected_version(if_match),
+    )
+    set_etag(response, done.version)
+    return done
+
+
+@bookings.post("/bookings/{booking_id}/return", responses=problems(403, 404, 409, 412, 415, 422))
+def return_booking(
+    s: Session,
+    booking_id: uuid.UUID,
+    response: Response,
+    body: ReturnIn | None = None,
+    if_match: IfMatch = None,
+) -> BookingOut:
+    """Return a checked-out booking, with an optional comment and time; takes what a check-out takes. With
+    `release` before its end, the booking ends at the return, rounded up to its type's grid (never shorter than one
+    step), exempt from the type's rules and from approval, and gives back the quota it no longer uses. 409
+    `handover.state` (`not_checked_out`, `returned`); 422 `value.invalid` at `at` (`future`, `before_check_out`).
+    Emits `booking.returned`."""
+    done = s.handover.return_(
+        booking_id,
+        comment=body.comment if body else None,
+        at=body.at if body else None,
+        release=body.release if body else False,
+        expected_version=expected_version(if_match),
+    )
     set_etag(response, done.version)
     return done
 

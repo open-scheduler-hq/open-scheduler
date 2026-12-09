@@ -27,6 +27,7 @@ NOW = datetime(2026, 12, 1, tzinfo=UTC)
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 DAILY_2 = "FREQ=DAILY;COUNT=2"
 PRESETS = 6  # owner, admin, planner, approver, member, viewer
+JOBS = {"booking.overdue"}  # appended by a job, not a route: the `bookings.overdue` schedule (M8 spec §5.1)
 OFFICE = {"name": "Office", "time_zone": "Europe/Berlin"}
 HOOK = {"url": "https://hooks.example.com/open-scheduler"}
 
@@ -292,6 +293,24 @@ def two_stages(c: TestClient, a: Seed) -> str:
 @variant("POST", "/bookings/{booking_id}/approve", "booking.stage_approved")
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/bookings/{booking(c, a, two_stages(c, a), 14)}/approve", None, status=200)
+
+
+def lent(c: TestClient, a: Seed) -> str:
+    """A booking of a staff-handover type starting this morning, so it may be checked out now (M8 spec §5.1)."""
+    body = {"workspace_id": a.workspace, "name": "Loan", "handover": "staff"}
+    return booking(c, a, create(c, "/booking-types", body)["id"], 1)
+
+
+@route("POST", "/bookings/{booking_id}/check-out", "booking.checked_out")
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/bookings/{lent(c, a)}/check-out", {"comment": "Charger too"}, status=200)
+
+
+@route("POST", "/bookings/{booking_id}/return", "booking.returned")
+def _(c: TestClient, a: Seed) -> Act:
+    lent_id = lent(c, a)
+    call(c, "POST", f"/bookings/{lent_id}/check-out", status=200)
+    return post(c, f"/bookings/{lent_id}/return", {"release": True}, status=200)
 
 
 @route("POST", "/bookings/{booking_id}/decline", "booking.declined")
@@ -637,6 +656,7 @@ def test_webhooks_can_name_every_type_the_routes_append_and_no_other() -> None:
     named = {f"{kind}.{action}" for kind, actions in EVENT_ACTIONS.items() for action in actions}
     appended = {type_ for types, _ in TABLE.values() for type_ in types}
     appended |= {type_ for _, _, types, _ in VARIANTS for type_ in types}
+    appended |= JOBS
     assert appended == named
 
 

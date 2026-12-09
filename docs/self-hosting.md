@@ -294,8 +294,9 @@ The jobs can run in the web processes (`RUN_JOBS=true`, the default; they share 
 own: `OPEN_SCHEDULER_RUN_JOBS=false` for the web processes, and `open-scheduler app worker` with the same settings. A
 worker also runs the housekeeping (ended sessions and used codes deleted) and never makes a setup code.
 
-The jobs process also runs the periodic schedules, such as `quotas.carry_over`, which gives every quota that carries
-over its carried days within an hour of a new period. To run them from your own cron instead, set
+The jobs process also runs the periodic schedules: `quotas.carry_over` every hour, which gives every quota that carries
+over its carried days within an hour of a new period, and `bookings.overdue` every 5 minutes, which tells the borrower
+and the staff when a loan that was checked out is past its end. To run them from your own cron instead, set
 `OPEN_SCHEDULER_SCHEDULES=false` and call `POST /api/v1/schedules/{name}/run` for each organization, with an
 organization admin's API token (see [API tokens](#api-tokens)) and its `X-Open-Scheduler-Organization` header; it queues
 that organization's job, which the jobs process runs:
@@ -304,6 +305,8 @@ that organization's job, which the jobs process runs:
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "X-Open-Scheduler-Organization: $ORG" \
   https://scheduler.example/api/v1/schedules/quotas.carry_over/run
 ```
+
+Call `bookings.overdue` the same way, as often as you want an overdue loan noticed; it tells about each loan once.
 
 ## Sessions
 

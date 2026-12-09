@@ -105,11 +105,25 @@ def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: T
     assert by_day["buckets"][-1]["end"] == berlin(18)
     assert ratios(by_day, t.alice) == [0.6, 0.6, 1.2, 1.2, 1.2, None, None]
     assert [value["state"] for value in values(by_day, t.bob)] == ["working"] * 3 + ["away"] * 2 + ["off"] * 2
-    assert values(by_day, t.alice)[2] == {"state": "working", "present": 8, "available": 8, "booked": 9.6, "ratio": 1.2}
-    assert values(by_day, t.bob)[3] == {"state": "away", "present": 0, "available": 0, "booked": 0, "ratio": None}
+    assert values(by_day, t.alice)[2] == {
+        "state": "working",
+        "present": 8,
+        "available": 8,
+        "booked": 9.6,
+        "ratio": 1.2,
+        "peak": 120,
+    }
+    assert values(by_day, t.bob)[3] == {
+        "state": "away",
+        "present": 0,
+        "available": 0,
+        "booked": 0,
+        "ratio": None,
+        "peak": 150,
+    }
 
     [week] = values(read(client, t.workspace, step="week"), t.bob)
-    assert week == {"state": "working", "present": 24, "available": 24, "booked": 12, "ratio": 0.5}
+    assert week == {"state": "working", "present": 24, "available": 24, "booked": 12, "ratio": 0.5, "peak": 150}
     entry = next(e for e in by_day["resources"] if e["resource_id"] == t.bob)
     assert (entry["capacity"], entry["capacity_unit"]) == (100, "%")
 
@@ -165,7 +179,7 @@ def test_away_at_partial_load_halves_what_is_available(client: TestClient) -> No
     book(client, t.vacation, t.bob, berlin(11), berlin(12), 50)
     book(client, t.allocation, t.bob, berlin(11), berlin(12), 25)
     [monday, *_] = values(read(client, t.workspace), t.bob)
-    assert monday == {"state": "working", "present": 8, "available": 4, "booked": 2, "ratio": 0.5}
+    assert monday == {"state": "working", "present": 8, "available": 4, "booked": 2, "ratio": 0.5, "peak": 75}
 
 
 def test_a_booking_across_the_window_counts_its_part_inside(client: TestClient) -> None:
@@ -220,3 +234,22 @@ def test_it_needs_workspace_view_and_a_workspace(client: TestClient, hooks: Head
     )
     hooks.deny.add("workspace.view")
     problem(client.get(f"/v1/workspaces/{t.workspace}/utilization", params=WEEK), 403, "forbidden")
+
+
+def test_peak_is_the_most_units_out_at_once(client: TestClient) -> None:
+    """Part D done-when 6: five laptops (units), two loans of one overlapping on Friday → peak 2; a day without any →
+    0; the weekend, not working → null."""
+    workspace = create(client, "/workspaces", {"name": "Lab", "time_zone": "Europe/Berlin"})["id"]
+    days = {day: [{"start": "09:00", "end": "17:00"}] for day in ("mon", "tue", "wed", "thu", "fri")}
+    office = create(client, "/calendars", {"name": "Lab", "time_zone": "Europe/Berlin", "weeks": [{"days": days}]})
+    device = create(
+        client, "/resource-types", {"name": "Laptop pool", "capacity_unit": "units", "calendar_id": office["id"]}
+    )["id"]
+    laptops = create(client, "/resources", {"resource_type_id": device, "name": "Laptops", "capacity": 5})["id"]
+    create(client, f"/workspaces/{workspace}/nodes", {"resource_id": laptops})
+    loan = create(client, "/booking-types", {"workspace_id": workspace, "name": "Loan", "blocks": "shared"})["id"]
+    book(client, loan, laptops, berlin(15, 9), berlin(15, 17), 1)
+    book(client, loan, laptops, berlin(15, 13), berlin(15, 15), 1)
+    answer = read(client, workspace, **{"from": berlin(14), "to": berlin(21), "step": "day"})
+    peaks = [value["peak"] for value in values(answer, laptops)]
+    assert peaks == [0, 2, None, None, 0, 0, 0]  # Thursday 14 January 2027 to Wednesday 20
