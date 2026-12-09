@@ -12,6 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
+from .prorate import Employment, ProRate, pro_rated
 from .rules import OnViolation
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "AllowanceSpec",
     "Balance",
     "Bucket",
+    "CarryOver",
     "GrantSpec",
     "Period",
     "QuotaCheck",
@@ -37,6 +39,7 @@ __all__ = [
     "check_quota",
     "combined",
     "deductions",
+    "full_allowance_for",
     "period_of",
 ]
 
@@ -69,8 +72,20 @@ class QuotaPeriod(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class CarryOver:
+    """What's left of a period carried into the next (M8 spec §4.2): at most `max` (None: all of it), valid for
+    `expires_after` (an ISO 8601 period of years, months, weeks or days; None: without end)."""
+
+    max: Decimal | None = None
+    expires_after: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class QuotaSpec:
-    """A quota as the engine sees it (spec §6.1). `allowance` None: each subject has only what grants give."""
+    """A quota as the engine sees it (spec §6.1; M8 spec §4.2–§4.5). `allowance` None: each subject has only what
+    grants give. `pro_rate`: how a resource's allowance shrinks with its employment; `weight`: whether hours count a
+    booking's share of each resource's capacity; `carry_over`: what's left of a period that moves into the next;
+    `balances`: who may read a subject's balance."""
 
     id: str
     name: str
@@ -81,6 +96,10 @@ class QuotaSpec:
     year_start_month: int = 1
     allowance: Decimal | None = None
     on_exceed: OnViolation = OnViolation.REJECT
+    pro_rate: ProRate | None = None
+    weight: Literal["time", "share"] = "time"
+    carry_over: CarryOver | None = None
+    balances: Literal["everyone", "own"] = "everyone"
 
 
 def period_of(day: date, period: QuotaPeriod, year_start_month: int = 1) -> Period | None:
@@ -116,10 +135,12 @@ def _months(first: date, count: int) -> Period:
 
 @dataclass(frozen=True, slots=True)
 class AllowanceSpec:
-    """A subject's own allowance per period, from the period that contains `valid_from` on."""
+    """A subject's own allowance per period, from the period that contains `valid_from` on. `pro_rate` False: taken
+    as it is, even when the quota pro-rates (M8 spec §4.3)."""
 
     amount: Decimal
     valid_from: date
+    pro_rate: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,27 +172,50 @@ class Bucket:
         return (self.first is None or self.first <= period[1]) and (self.last is None or period[0] <= self.last)
 
 
-def allowance_for(quota: QuotaSpec, allowances: Sequence[AllowanceSpec], period: Period | None) -> Decimal | None:
-    """A subject's allowance for `period`: its own row with the latest `valid_from` whose period starts no later than
-    this one (for `none`: its latest row), else the quota's."""
+def _own_row(allowances: Sequence[AllowanceSpec], period: Period | None) -> AllowanceSpec | None:
     rows = [row for row in allowances if period is None or row.valid_from <= period[1]]
-    if not rows:
-        return quota.allowance
-    return max(rows, key=lambda row: row.valid_from).amount
+    return max(rows, key=lambda row: row.valid_from) if rows else None
+
+
+def full_allowance_for(quota: QuotaSpec, allowances: Sequence[AllowanceSpec], period: Period | None) -> Decimal | None:
+    """A subject's allowance for `period` before pro-rating: its own row with the latest `valid_from` whose period
+    starts no later than this one (for `none`: its latest row), else the quota's."""
+    row = _own_row(allowances, period)
+    return quota.allowance if row is None else row.amount
+
+
+def allowance_for(
+    quota: QuotaSpec,
+    allowances: Sequence[AllowanceSpec],
+    period: Period | None,
+    employment: Employment | None = None,
+) -> Decimal | None:
+    """A subject's allowance for `period`: the full allowance, pro-rated by `employment` when the quota pro-rates,
+    the subject has an employment, and its own row (if that's where the amount comes from) doesn't say otherwise
+    (M8 spec §4.3)."""
+    full = full_allowance_for(quota, allowances, period)
+    row = _own_row(allowances, period)
+    if full is None or quota.pro_rate is None or employment is None or period is None or (row and not row.pro_rate):
+        return full
+    return pro_rated(full, period, employment, quota.pro_rate)
 
 
 def buckets(
-    quota: QuotaSpec, allowances: Sequence[AllowanceSpec], grants: Sequence[GrantSpec], days: Iterable[date]
+    quota: QuotaSpec,
+    allowances: Sequence[AllowanceSpec],
+    grants: Sequence[GrantSpec],
+    days: Iterable[date],
+    employment: Employment | None = None,
 ) -> list[Bucket]:
-    """The allowance of every period that contains one of `days`, then every grant with a positive amount, in the
-    order given (oldest first)."""
+    """The allowance of every period that contains one of `days` (pro-rated by `employment`), then every grant with a
+    positive amount, in the order given (oldest first)."""
     periods = sorted(
         {period_of(day, quota.period, quota.year_start_month) for day in days},
         key=lambda period: date.min if period is None else period[0],
     )
     found: list[Bucket] = []
     for period in periods:
-        amount = allowance_for(quota, allowances, period)
+        amount = allowance_for(quota, allowances, period, employment)
         if amount is not None and amount > 0:
             first, last = (None, None) if period is None else period
             found.append(Bucket(amount, first, last, "allowance"))
@@ -326,6 +370,7 @@ class Balance:
 
     period: Period | None
     allowance: Decimal | None
+    allowance_full: Decimal | None
     granted: Decimal
     deducted: Decimal
     used: Decimal
@@ -341,6 +386,7 @@ def balance(
     requested: Mapping[date, Decimal],
     allowances: Sequence[AllowanceSpec],
     grants: Sequence[GrantSpec],
+    employment: Employment | None = None,
 ) -> Balance:
     """`booked`: the usage of the subject's bookings, `requested` the part of it still waiting for a decision.
 
@@ -351,7 +397,7 @@ def balance(
     usage = combined(booked, deductions(grants))
     if period is not None:
         usage = {when: amount for when, amount in usage.items() if when <= period[1]}
-    found = buckets(quota, allowances, grants, [*usage, day])
+    found = buckets(quota, allowances, grants, [*usage, day], employment)
     allocated = allocate(usage, found)
     over = sum((amount for when, amount in allocated.over.items() if _in(when, period)), Decimal(0))
     valid = [index for index, bucket in enumerate(found) if bucket.valid_on(day)]
@@ -364,7 +410,8 @@ def balance(
     )
     return Balance(
         period=period,
-        allowance=allowance_for(quota, allowances, period),
+        allowance=allowance_for(quota, allowances, period, employment),
+        allowance_full=full_allowance_for(quota, allowances, period),
         granted=sum((g.amount for g in grants if g.amount > 0 and _in(g.valid_from, period)), Decimal(0)),
         deducted=sum((-g.amount for g in grants if g.amount < 0 and _in(g.valid_from, period)), Decimal(0)),
         used=sum((amount for when, amount in booked.items() if _in(when, period)), Decimal(0)),

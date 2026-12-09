@@ -28,6 +28,7 @@ from .declarations import (
     PluginRoutes,
     PurgeContext,
     RuleKind,
+    Schedule,
     Template,
 )
 from .read import WorkspaceRead
@@ -138,6 +139,11 @@ class HookSpec:
     @hookspec
     def job_kinds(self) -> list[JobKind]:
         """The plugin's kinds of jobs (M4 spec §4.1)."""
+        raise NotImplementedError
+
+    @hookspec
+    def schedules(self) -> list[Schedule]:
+        """The plugin's periodic schedules (M8 spec §4.1), each of a job kind the plugin declares."""
         raise NotImplementedError
 
     @hookspec

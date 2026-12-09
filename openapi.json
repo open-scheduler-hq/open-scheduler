@@ -376,6 +376,20 @@
             ],
             "title": "Allowance"
           },
+          "allowance_full": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowance Full"
+          },
           "granted": {
             "anyOf": [
               {
@@ -2092,6 +2106,78 @@
         "title": "BookingWrite",
         "description": "The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`). A dry run\nadds `usage`: what the booking would use of each quota (M2 spec §8.5)."
       },
+      "BridgeDaysOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BridgeOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "BridgeDaysOut"
+      },
+      "BridgeOffOut": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "days"
+        ],
+        "title": "BridgeOffOut",
+        "description": "The run of days off a bridge gives: `from` to `to`, `days` long."
+      },
+      "BridgeOut": {
+        "properties": {
+          "take": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Take"
+          },
+          "off": {
+            "$ref": "#/components/schemas/BridgeOffOut"
+          },
+          "holidays": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Holidays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "take",
+          "off",
+          "holidays"
+        ],
+        "title": "BridgeOut",
+        "description": "A bridge-day suggestion (M8 spec §4.6): the working days to `take`, the days `off` that gives, and the names of\nthe holidays and days off by exception in it, in the order they fall."
+      },
       "BusyBlock": {
         "properties": {
           "resource_id": {
@@ -2512,6 +2598,89 @@
         "additionalProperties": false,
         "type": "object",
         "title": "CalendarPatch"
+      },
+      "CarryOverIn": {
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "expires_after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires After"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CarryOverIn",
+        "description": "What's left at a period's end, carried into the next as a grant (M8 spec §4.2): at most `max` (null: all of\nit), valid for `expires_after` (an ISO 8601 period of years, months, weeks or days, at least a day; null: without\nend). Needs a `period` other than `none`."
+      },
+      "CarryOverOut": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "updated",
+          "unchanged"
+        ],
+        "title": "CarryOverOut",
+        "description": "What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood."
+      },
+      "CarryOverRunIn": {
+        "properties": {
+          "period": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CarryOverRunIn",
+        "description": "Carry one period over now (`POST /v1/quotas/{id}/carry-over`; M8 plan decision 12): `period`, any day of the\nperiod to carry *from* (null: the one before the current period, in the workspace's zone). `force` includes a\nperiod that ended before the quota was set up and resources added after it ended, which the schedule skips."
       },
       "ConcurrentRuleIn": {
         "properties": {
@@ -5377,6 +5546,73 @@
         "title": "PrivateBookingOut",
         "description": "A booking the user may not view, as the timeline shows it (M3 spec §4.7): where, when, and its type's\n`private_label` (empty: the UI's word for \"Private\"). `id` is derived from the booking's id (a name-based UUID): the\nsame across changes, without telling when the booking was made."
       },
+      "ProRateIn": {
+        "properties": {
+          "start_field": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Field"
+          },
+          "end_field": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Field"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "full_months",
+              "months_15",
+              "days"
+            ],
+            "title": "By",
+            "default": "full_months"
+          },
+          "part_time_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 7.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Time Days"
+          },
+          "round": {
+            "type": "string",
+            "enum": [
+              "none",
+              "up_half_day",
+              "half_up_half_day",
+              "half_or_more_up",
+              "up_day"
+            ],
+            "title": "Round",
+            "default": "half_or_more_up"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProRateIn",
+        "description": "How a `per: resource` quota pro-rates its allowance (M8 spec §4.3): by the resource's date fields `start_field`\nand `end_field` (the first and last day employed; at least one), the employed share counted `by` whole months,\nmonths of 15 days or more, or days, times the part-time share (the days a week the resource's calendar works over\n`part_time_days`; null: none), rounded by `round`."
+      },
       "QuotaAllowanceIn": {
         "properties": {
           "subject": {
@@ -5395,6 +5631,11 @@
             "type": "string",
             "format": "date",
             "title": "Valid From"
+          },
+          "pro_rate": {
+            "type": "boolean",
+            "title": "Pro Rate",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -5404,7 +5645,7 @@
           "valid_from"
         ],
         "title": "QuotaAllowanceIn",
-        "description": "A subject's own allowance per period, from the period that contains `valid_from` on, until a later row\n(M2 spec §6.3)."
+        "description": "A subject's own allowance per period, from the period that contains `valid_from` on, until a later row\n(M2 spec §6.3). `pro_rate` false: taken as it is, even when the quota pro-rates (M8 spec §4.3)."
       },
       "QuotaAllowanceOut": {
         "properties": {
@@ -5437,6 +5678,11 @@
             "type": "string",
             "format": "date",
             "title": "Valid From"
+          },
+          "pro_rate": {
+            "type": "boolean",
+            "title": "Pro Rate",
+            "default": true
           },
           "created_at": {
             "type": "string",
@@ -5487,6 +5733,17 @@
               }
             ],
             "title": "Valid From"
+          },
+          "pro_rate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pro Rate"
           }
         },
         "additionalProperties": false,
@@ -5634,6 +5891,18 @@
               }
             ],
             "title": "External Id"
+          },
+          "carried_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From"
           },
           "created_at": {
             "type": "string",
@@ -5826,6 +6095,44 @@
             "title": "On Exceed",
             "default": "reject"
           },
+          "carry_over": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarryOverIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pro_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProRateIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight": {
+            "type": "string",
+            "enum": [
+              "time",
+              "share"
+            ],
+            "title": "Weight",
+            "default": "time"
+          },
+          "balances": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "own"
+            ],
+            "title": "Balances",
+            "default": "everyone"
+          },
           "description": {
             "anyOf": [
               {
@@ -5950,6 +6257,44 @@
               "warn"
             ],
             "title": "On Exceed"
+          },
+          "carry_over": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarryOverIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pro_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProRateIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight": {
+            "type": "string",
+            "enum": [
+              "time",
+              "share"
+            ],
+            "title": "Weight",
+            "default": "time"
+          },
+          "balances": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "own"
+            ],
+            "title": "Balances",
+            "default": "everyone"
           },
           "description": {
             "anyOf": [
@@ -6134,6 +6479,56 @@
             ],
             "title": "On Exceed"
           },
+          "carry_over": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarryOverIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pro_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProRateIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "time",
+                  "share"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "balances": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "everyone",
+                  "own"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balances"
+          },
           "description": {
             "anyOf": [
               {
@@ -6175,7 +6570,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "QuotaPatch",
-        "description": "`unit` and `per` can't change: only their current value is accepted."
+        "description": "`unit`, `per` and `weight` can't change: only their current value is accepted."
       },
       "QuotaRecomputeIn": {
         "properties": {
@@ -7294,6 +7689,26 @@
         "additionalProperties": false,
         "type": "object",
         "title": "RolePatch"
+      },
+      "ScheduleRunOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "job_id"
+        ],
+        "title": "ScheduleRunOut",
+        "description": "A periodic schedule's job, queued for the caller's tenant (M8 plan decision 6): the worker runs it."
       },
       "SeriesIn": {
         "properties": {
@@ -16699,6 +17114,117 @@
         }
       }
     },
+    "/v1/quotas/{quota_id}/carry-over": {
+      "post": {
+        "tags": [
+          "quotas"
+        ],
+        "summary": "Carry Over Quota",
+        "description": "Carries one period over now: each subject's grant out of the period that contains `period` (default: the one\nbefore the current period) is made, or set right even if it has expired. The hourly schedule does this by itself;\nuse it to redo a period or, with `force`, to include one that ended before the quota was set up and people added\nafter it ended. Needs `workspace.admin`.",
+        "operationId": "carry_over_quota",
+        "parameters": [
+          {
+            "name": "quota_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Quota Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CarryOverRunIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarryOverOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/quotas/{quota_id}/grants": {
       "get": {
         "tags": [
@@ -20800,6 +21326,236 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Export Workspace"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/{name}/run": {
+      "post": {
+        "tags": [
+          "schedules"
+        ],
+        "summary": "Run Schedule",
+        "description": "Queue the periodic schedule `name`'s job for the caller's tenant now; the worker runs it. A host that switches\nthe schedules off (`OPEN_SCHEDULER_SCHEDULES=off`) calls this per tenant from its own cron. `tenant.admin`. 404\n`schedule.not_found` for a schedule that doesn't exist.",
+        "operationId": "run_schedule",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The schedule's name.",
+              "title": "Name"
+            },
+            "description": "The schedule's name."
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleRunOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace_id}/bridge-days": {
+      "get": {
+        "tags": [
+          "bridges"
+        ],
+        "summary": "Bridge Days",
+        "description": "Suggestions of 1 to `max_days` working days that join days off, at least one of them a holiday or a day off\nby exception, into a break at least twice as long, from the person's own calendar; the days to take lie in the\nwindow, at most 366 days long (422 `bridge.window`). Bookings aren't read: a client leaves out the days the person\nalready has booked. Needs `workspace.view`; 404 for a resource that isn't in the workspace's tree.",
+        "operationId": "bridge_days",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The person (a resource in the workspace's tree).",
+              "title": "Resource"
+            },
+            "description": "The person (a resource in the workspace's tree)."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The window's first day (default: 1 January of this year).",
+              "title": "From"
+            },
+            "description": "The window's first day (default: 1 January of this year)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The window's last day (default: 31 December of this year).",
+              "title": "To"
+            },
+            "description": "The window's last day (default: 31 December of this year)."
+          },
+          {
+            "name": "max_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 3,
+              "minimum": 1,
+              "description": "The most days one suggestion takes.",
+              "default": 2,
+              "title": "Max Days"
+            },
+            "description": "The most days one suggestion takes."
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+              "description": "The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeDaysOut"
                 }
               }
             }

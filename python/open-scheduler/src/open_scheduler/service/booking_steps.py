@@ -352,7 +352,7 @@ def check(
     resolved = resolved_calendars(s, {c for c in uses.values() if c is not None})
     calendars = {str(r): None if c is None else resolved.get(c) for r, c in uses.items()}
     specs = quota_specs(quotas)
-    usage = usage_of(specs, candidate, calendars, zone(workspace.time_zone)) if specs else {}
+    usage = usage_of(specs, candidate, calendars, zone(workspace.time_zone), capacities) if specs else {}
     booking_check = BookingCheck(
         candidate=candidate,
         stored=before,
@@ -406,7 +406,10 @@ def _quota_shown(visibility: Visibility, quotas: Sequence[Quota], findings: Sequ
     for finding in findings:
         if (found := about(finding)) is not None:
             named.setdefault(found[0], []).append(found[1])
-    allowed = {id: visibility.quota_subjects(quota_out(known[id]), subjects) for id, subjects in named.items()}
+    allowed = {
+        id: visibility.quota_subjects(quota_out(known[id]), subjects, own_balances=False)  # M8 spec §4.5's last point
+        for id, subjects in named.items()
+    }
     shown: list[Finding] = []
     for finding in findings:
         found = about(finding)

@@ -23,6 +23,7 @@ __all__ = [
     "flag",
     "items",
     "load_object",
+    "locale",
     "retention",
     "secret",
     "value",
@@ -70,6 +71,17 @@ def duration(text: str, *, units: str = "smhd", zero: bool = False) -> timedelta
     if not delta and not zero:
         raise ValueError(f"write {_forms(units, zero)}, such as {example}, not {text!r}")
     return delta
+
+
+_LOCALE_TAG: Final = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
+
+
+def locale(text: str) -> str:
+    """A language tag (`en`, `de`, `de-AT`): the language of the texts jobs write, such as a carry-over grant's note
+    (M8 plan decision 14). Languages without the server's texts fall back to English."""
+    if _LOCALE_TAG.fullmatch(text) is None or len(text) > 35:
+        raise ValueError(f"write a language tag such as en, de or de-AT, not {text!r}")
+    return text
 
 
 def flag(text: str) -> bool:

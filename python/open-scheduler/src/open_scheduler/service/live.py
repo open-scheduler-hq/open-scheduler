@@ -56,6 +56,7 @@ _log = logging.getLogger(__name__)
 
 _RELOAD_ANYWHERE = frozenset({"booking_type", "calendar", "resource_type"})  # another workspace's types name `others`
 _ROLES = frozenset({"role", "role_assignment"})
+_QUOTAS = frozenset({"quota", "quota_grant", "quota_allowance"})
 
 
 @dataclass
@@ -168,6 +169,8 @@ class _Looking:
             return self._reload(kind, tree=True) if ours else None
         if kind == "blocked_period":
             return self._reload(kind) if ours else None
+        if kind in _QUOTAS:  # what balances read (M8 plan decision 28); the reason names no quota or subject
+            return self._reload("quota") if ours else None
         if kind in _RELOAD_ANYWHERE:
             return self._reload(kind)
         if kind == "resource" and row.subject_id in viewer.tree:
@@ -182,7 +185,7 @@ class _Looking:
             if not self._ctx.allowed("workspace.view", viewer.workspace):
                 return "forbidden"
             return self._reload(kind)
-        return None  # series (their occurrences' events carry them), quotas, other workspaces' trees, …
+        return None  # series (their occurrences' events carry them), other workspaces' trees and quotas, …
 
     def _workspace(self, row: Event) -> Change | None:
         viewer = self._viewer

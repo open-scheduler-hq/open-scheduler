@@ -352,6 +352,7 @@ def test_one_subjects_balance(s: SchedulerSession, office: Office) -> None:
         "period_start": "2027-01-01",
         "period_end": "2027-12-31",
         "allowance": 25,
+        "allowance_full": 25,
         "granted": 3,
         "deducted": 2,
         "used": 1,

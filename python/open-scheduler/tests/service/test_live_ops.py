@@ -8,6 +8,8 @@ import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import event
@@ -33,6 +35,8 @@ from open_scheduler.schemas import (
     OtherWorkspaceOut,
     Principal,
     PrivateBookingOut,
+    QuotaAllowanceIn,
+    QuotaGrantIn,
     QuotaIn,
     ResourceOut,
     ResourcePatch,
@@ -51,6 +55,8 @@ from open_scheduler.storage.tenant import OSSession
 from .build import alloc, at, book, booking_type, place, resource, workspace
 from .rules import Decided, Rules, always, private_unless_involved
 from .series_build import repeat, week
+
+DAY = date(2026, 1, 1)
 
 AGENDA = FieldDef(key="agenda", label="Agenda", type=FieldType.TEXT, private=True)
 ROOM = FieldDef(key="room", label="Room", type=FieldType.TEXT)
@@ -316,10 +322,17 @@ def test_what_the_ops_dont_carry_reloads(setup: SchedulerSession, vera: Schedule
     setup.calendars.create(CalendarIn(name="Office", time_zone="Europe/Berlin"))
     setup.workspaces.update(team.lab.id, WorkspacePatch(description="Theirs"))  # nothing
     setup.workspaces.update(team.lab.id, WorkspacePatch(name="Labs"))  # names `others`
-    setup.quotas.create(
+    days = setup.quotas.create(
         QuotaIn(workspace_id=team.team.id, name="Days", booking_type_ids=[team.meeting.id], unit="days",
                 per="resource", period="year")
     )  # fmt: skip
+    # Balances follow (M8 plan decision 28); the reason names no quota or subject.
+    setup.quota_grants.create(days.id, QuotaGrantIn(subject=str(shed.id), amount=Decimal(1), valid_from=DAY))
+    setup.quota_allowances.create(days.id, QuotaAllowanceIn(subject=str(shed.id), amount=Decimal(2), valid_from=DAY))
+    setup.quotas.create(
+        QuotaIn(workspace_id=team.lab.id, name="Lab days", booking_type_ids=[team.local.id], unit="days",
+                per="resource", period="year")
+    )  # fmt: skip  # the lab's: nothing
     assert brief([found for _, found in vera.live.changes(viewer, start).items]) == [
         [("reload", "workspace")],
         [("reload", "resource_type")],  # the shed's own type: `resource()` makes one
@@ -332,6 +345,9 @@ def test_what_the_ops_dont_carry_reloads(setup: SchedulerSession, vera: Schedule
         [("reload", "blocked_period")],
         [("reload", "calendar")],
         [("reload", "workspace")],
+        [("reload", "quota")],
+        [("reload", "quota")],
+        [("reload", "quota")],
     ]
 
 

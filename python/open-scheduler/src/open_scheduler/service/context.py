@@ -138,6 +138,9 @@ class Context:
     """Whether this context's writes queue notices (M7 spec §2.2): set by schedulers whose hooks have `get_user`, for
     their sessions and their jobs alike."""
     rule_read_limit: int = RULE_READ_LIMIT
+    locale: str = "en"
+    """The engine's language (`OPEN_SCHEDULER_LOCALE`) for texts it writes, unless the hooks' `TenantLocale` says
+    otherwise (M8 plan decision 14)."""
     """The most rows a rule's read of the workspace gives (M8 spec §2.3)."""
     _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
     """The users the caller stands in for, as `get_user` answered before an operation (`prepare_stages`): None for

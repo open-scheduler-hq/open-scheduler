@@ -1,8 +1,10 @@
 """Storage rows → output models. Custom field values are filtered to the keys still defined (spec §2.3)."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
+from typing import Any
 
 from ..engine.fields import FieldDef, visible_values
 from ..schemas import (
@@ -12,9 +14,11 @@ from ..schemas import (
     BookingTypeOut,
     CalendarExceptionIn,
     CalendarOut,
+    CarryOverIn,
     HolidayRegionIn,
     NodeOut,
     PrincipalOut,
+    ProRateIn,
     QuotaAllowanceOut,
     QuotaGrantOut,
     QuotaOut,
@@ -55,6 +59,8 @@ __all__ = [
     "booking_out",
     "booking_type_out",
     "calendar_out",
+    "carry_over_in",
+    "carry_over_stored",
     "node_out",
     "quota_allowance_out",
     "quota_grant_out",
@@ -254,6 +260,20 @@ def status_change_out(c: BookingStatusChange, *, show_comment: bool) -> StatusCh
     )
 
 
+def carry_over_stored(given: CarryOverIn | None) -> dict[str, Any] | None:
+    """A quota's `carry_over` as stored: its cap as a string, so no decimal is lost to a JSON float."""
+    if given is None:
+        return None
+    return {"max": None if given.max is None else str(given.max), "expires_after": given.expires_after}
+
+
+def carry_over_in(stored: Mapping[str, Any] | None) -> CarryOverIn | None:
+    if stored is None:
+        return None
+    cap = stored.get("max")
+    return CarryOverIn(max=None if cap is None else Decimal(str(cap)), expires_after=stored.get("expires_after"))
+
+
 def quota_out(q: Quota) -> QuotaOut:
     return QuotaOut(
         id=q.id,
@@ -266,6 +286,10 @@ def quota_out(q: Quota) -> QuotaOut:
         year_start_month=q.year_start_month,
         allowance=q.allowance,
         on_exceed=q.on_exceed,  # pyright: ignore[reportArgumentType]
+        carry_over=carry_over_in(q.carry_over),
+        pro_rate=None if q.pro_rate is None else ProRateIn.model_validate(q.pro_rate),
+        weight=q.weight,  # pyright: ignore[reportArgumentType]
+        balances=q.balances,  # pyright: ignore[reportArgumentType]
         description=q.description,
         metadata=q.meta,
         external_id=q.external_id,
@@ -285,6 +309,7 @@ def quota_grant_out(g: QuotaGrant) -> QuotaGrantOut:
         note=g.note,
         metadata=g.meta,
         external_id=g.external_id,
+        carried_from=g.carried_from,
         created_at=g.created_at,
         updated_at=g.updated_at,
     )
@@ -297,6 +322,7 @@ def quota_allowance_out(a: QuotaAllowance) -> QuotaAllowanceOut:
         subject=a.subject,
         amount=a.amount,
         valid_from=a.valid_from,
+        pro_rate=a.pro_rate,
         created_at=a.created_at,
         updated_at=a.updated_at,
     )

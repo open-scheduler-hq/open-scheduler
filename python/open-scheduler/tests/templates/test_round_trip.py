@@ -141,20 +141,32 @@ def templates(draw: st.DrawFn) -> dict[str, Any]:
             named = draw(st.lists(st.sampled_from(booking_refs), unique=True))
             rules.append({"kind": "overlap", "booking_types": [{"$ref": r} for r in named]})
         booking_types.append({"ref": booking_ref, "name": draw(NAMES), "rules": draw(st.permutations(rules))})
-    quotas = [
-        {
+    quotas: list[dict[str, Any]] = []
+    for _ in range(draw(st.integers(0, 2))):
+        unit = draw(st.sampled_from(["hours", "bookings", "days"]))
+        per = draw(st.sampled_from(["resource", "user", "workspace"]))
+        period = draw(st.sampled_from(["year", "month", "none"]))
+        quota: dict[str, Any] = {
             "ref": ref(),
             "name": draw(NAMES),
             "booking_types": [
                 {"$ref": r} for r in draw(st.lists(st.sampled_from(booking_refs), min_size=1, unique=True))
             ],
-            "unit": draw(st.sampled_from(["hours", "bookings", "days"])),
-            "per": draw(st.sampled_from(["resource", "user", "workspace"])),
-            "period": draw(st.sampled_from(["year", "month", "none"])),
+            "unit": unit,
+            "per": per,
+            "period": period,
             **({"allowance": draw(st.integers(0, 40))} if draw(st.booleans()) else {}),
         }
-        for _ in range(draw(st.integers(0, 2)))
-    ]
+        # The settings over time (M8 spec §4), in combinations the server takes.
+        if period != "none" and draw(st.booleans()):
+            quota["carry_over"] = {"max": draw(st.sampled_from([None, 5, 2.5])), "expires_after": "P3M"}
+        if per == "resource" and period != "none" and draw(st.booleans()):
+            quota["pro_rate"] = {"start_field": "joined", "by": draw(st.sampled_from(["full_months", "days"]))}
+        if unit == "hours" and draw(st.booleans()):
+            quota["weight"] = "share"
+        if draw(st.booleans()):
+            quota["balances"] = "own"
+        quotas.append(quota)
     blocked_periods = [
         {
             "ref": ref(),

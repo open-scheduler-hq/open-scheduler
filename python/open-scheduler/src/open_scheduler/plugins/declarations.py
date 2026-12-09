@@ -20,6 +20,7 @@ from ..hooks import AuthCheck, User
 from ..retries import WEBHOOK_RETRIES
 
 if TYPE_CHECKING:
+    from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
     from ..schemas import BookingOut, EventOut, PrivateBookingOut, SeriesOut
@@ -51,6 +52,7 @@ __all__ = [
     "PurgeContext",
     "RenderedTexts",
     "RuleKind",
+    "Schedule",
     "Template",
     "notice_text_key",
 ]
@@ -71,11 +73,13 @@ RESERVED: Final = frozenset(
         # the first segments of the core's error codes
         "booking",
         "booking_type",
+        "bridge",
         "calendar",
         "events",
         "external_id",
         "field",
         "forbidden",
+        "grant",
         "holidays",
         "http",
         "identity",
@@ -108,6 +112,7 @@ RESERVED: Final = frozenset(
         "blocked_period",
         "quota_allowance",
         "quota_grant",
+        "quotas",
         "tenant",
         "workspace",
         # words the core uses, or will
@@ -123,6 +128,8 @@ RESERVED: Final = frozenset(
         "plugins",
         "rule",
         "rules",
+        "schedule",
+        "schedules",
         "system",
         "template",
         "templates",
@@ -162,6 +169,20 @@ class JobKind:
     retries: tuple[timedelta, ...] = ()
     jitter: float = 0.0
     lane: Callable[[dict[str, Any]], str | None] | None = None
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """A periodic schedule (M8 spec §4.1): every `every` (an ISO 8601 duration from `PT5M` to `P1D` that divides a day,
+    so slots line up with midnight UTC), the worker queues one job of `job_kind`, a kind the same plugin declares, for
+    each tenant `tenants` returns (default: the tenants that have workspaces). `tenants` gets the database's
+    SQLAlchemy engine and must not use a tenant's session. A slot missed while no worker ran isn't queued: the kind's
+    work must make things as they should be now, never assume it ran at every slot."""
+
+    name: str
+    job_kind: str
+    every: str
+    tenants: "Callable[[Engine], list[str]] | None" = None
 
 
 @dataclass(frozen=True)

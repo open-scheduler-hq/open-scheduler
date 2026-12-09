@@ -168,19 +168,35 @@ class Visibility:
         private = self._ctx.private_types(self._s, quota.booking_type_ids)
         return any(private.get(id, False) for id in quota.booking_type_ids)
 
-    def quota_subject(self, quota: QuotaOut, subject: str, user_id: str | None) -> bool:
-        """Whether the user may see the subject's numbers of the quota (`quota.view_private`), asked only when the
-        quota counts a private type. `user_id`: the user the subject is (M3 spec §4.5)."""
-        if self._ctx.hooks is None or not self.quota_counts_private(quota):
-            return True
-        return self._ask("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+    def quota_action(self, quota: QuotaOut, *, own_balances: bool = True) -> str | None:
+        """The action that guards a subject's numbers of the quota, if any: `quota.view_private` when it counts a
+        private type (M3 spec §4.5); else `quota.view_balance` when its `balances` is `own` (M8 spec §4.5) and
+        `own_balances`, which the booking check's findings and usage lines leave out (§4.5's last point)."""
+        if self._ctx.hooks is None:
+            return None
+        if self.quota_counts_private(quota):
+            return "quota.view_private"
+        if own_balances and quota.balances == "own":
+            return "quota.view_balance"
+        return None
 
-    def quota_subject_then(self, quota: QuotaOut, subject: str, user_id: str | None, *, counted_private: bool) -> bool:
-        """`quota_subject` as an event knew it: whether the quota counted a private type then, and the user the subject
-        was (M3 spec §5.3). Not kept."""
-        if self._ctx.hooks is None or not counted_private:
+    def quota_subject(self, quota: QuotaOut, subject: str, user_id: str | None, *, own_balances: bool = True) -> bool:
+        """Whether the user may see the subject's numbers of the quota, asked with `quota_action`'s action when there
+        is one. `user_id`: the user the subject is (M3 spec §4.5)."""
+        action = self.quota_action(quota, own_balances=own_balances)
+        if action is None:
             return True
-        return self._ctx.allowed("quota.view_private", QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+        return self._ask(action, QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+
+    def quota_subject_then(
+        self, quota: QuotaOut, subject: str, user_id: str | None, *, counted_private: bool, balances_own: bool = False
+    ) -> bool:
+        """`quota_subject` as an event knew it: whether the quota counted a private type then, or had `balances: own`,
+        and the user the subject was (M3 spec §5.3). Not kept."""
+        if self._ctx.hooks is None or not (counted_private or balances_own):
+            return True
+        action = "quota.view_private" if counted_private else "quota.view_balance"
+        return self._ctx.allowed(action, QuotaSubject(quota=quota, subject=subject, user_id=user_id))
 
     def publishes_quota(self, before: Sequence[uuid.UUID], after: Sequence[uuid.UUID]) -> bool:
         """Whether a quota that counts the booking types `before`, at least one of them private, would count none once
@@ -191,29 +207,35 @@ class Visibility:
         private = self._ctx.private_types(self._s, [*before, *after])
         return any(private.get(id, False) for id in before) and not any(private.get(id, False) for id in after)
 
-    def hides_quota_subjects(self, quota: QuotaOut) -> bool:
-        """Whether some subject's numbers of the quota may be hidden from the user: it counts a private type, and a
-        host decides (M3 spec §4.5)."""
-        return self._ctx.hooks is not None and self.quota_counts_private(quota)
+    def hides_quota_subjects(self, quota: QuotaOut, *, own_balances: bool = True) -> bool:
+        """Whether some subject's numbers of the quota may be hidden from the user: a host decides, and the quota
+        counts a private type or keeps balances to their own (M3 spec §4.5, M8 spec §4.5)."""
+        return self.quota_action(quota, own_balances=own_balances) is not None
 
-    def quota_subjects(self, quota: QuotaOut, subjects: Iterable[str]) -> set[str]:
-        """The subjects whose numbers of the quota the user may see (M3 spec §4.5): every one, unless the quota counts
-        a private type; then those `quota.view_private` allows, each asked with the user the subject is."""
+    def quota_subjects(self, quota: QuotaOut, subjects: Iterable[str], *, own_balances: bool = True) -> set[str]:
+        """The subjects whose numbers of the quota the user may see: every one, unless `quota_action` names an action;
+        then those it allows, each asked with the user the subject is."""
         listed = list(dict.fromkeys(subjects))
-        if not listed or not self.hides_quota_subjects(quota):
+        if not listed or not self.hides_quota_subjects(quota, own_balances=own_balances):
             return set(listed)
         users = subject_users(self._s, quota.per, listed)
-        return {subject for subject in listed if self.quota_subject(quota, subject, users.get(subject))}
+        return {
+            subject
+            for subject in listed
+            if self.quota_subject(quota, subject, users.get(subject), own_balances=own_balances)
+        }
 
     def require_quota_subject(self, quota: QuotaOut, subject: str) -> None:
-        """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5)."""
+        """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5, M8 spec §4.5)."""
         if subject not in self.quota_subjects(quota, [subject]):
-            raise Forbidden("quota.view_private is not allowed")
+            raise Forbidden(f"{self.quota_action(quota)} is not allowed")
 
     def usage(self, quotas: Iterable[QuotaOut], items: Sequence[UsageOut]) -> list[UsageOut]:
         """A dry run's `usage` without the subjects whose numbers the user may not see (M3 spec §4.5)."""
         allowed = {
-            quota.id: self.quota_subjects(quota, [item.subject for item in items if item.quota_id == quota.id])
+            quota.id: self.quota_subjects(
+                quota, [item.subject for item in items if item.quota_id == quota.id], own_balances=False
+            )
             for quota in quotas
         }
         return [item for item in items if item.subject in allowed.get(item.quota_id, set())]

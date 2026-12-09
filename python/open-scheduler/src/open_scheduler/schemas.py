@@ -64,11 +64,17 @@ __all__ = [
     "BookingTypeOut",
     "BookingTypePatch",
     "BookingWrite",
+    "BridgeDaysOut",
+    "BridgeOffOut",
+    "BridgeOut",
     "BusyBlock",
     "CalendarExceptionIn",
     "CalendarIn",
     "CalendarOut",
     "CalendarPatch",
+    "CarryOverIn",
+    "CarryOverOut",
+    "CarryOverRunIn",
     "ChosenStatus",
     "ConcurrentRuleIn",
     "CurrentUserOut",
@@ -128,10 +134,14 @@ __all__ = [
     "PrincipalKind",
     "PrincipalOut",
     "PrivateBookingOut",
+    "ProRateBy",
+    "ProRateIn",
+    "ProRateRound",
     "PurgeReport",
     "QuotaAllowanceIn",
     "QuotaAllowanceOut",
     "QuotaAllowancePatch",
+    "QuotaBalancesName",
     "QuotaDate",
     "QuotaGrantIn",
     "QuotaGrantOut",
@@ -144,6 +154,7 @@ __all__ = [
     "QuotaRecomputeIn",
     "QuotaRecomputeOut",
     "QuotaUnitName",
+    "QuotaWeightName",
     "RefusedResource",
     "RejectedOccurrence",
     "ResourceIn",
@@ -160,6 +171,7 @@ __all__ = [
     "RolePatch",
     "RuleIn",
     "RuleText",
+    "ScheduleRunOut",
     "SeriesConflictMode",
     "SeriesIn",
     "SeriesOut",
@@ -370,6 +382,18 @@ ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may 
 Comment = Annotated[str, Field(max_length=2000)]
 QuotaUnitName = Literal["days", "hours", "working_hours", "bookings"]
 QuotaPerName = Literal["resource", "user", "workspace"]
+QuotaWeightName = Literal["time", "share"]  # M8 spec §4.4
+QuotaBalancesName = Literal["everyone", "own"]  # M8 spec §4.5
+ProRateBy = Literal["full_months", "months_15", "days"]  # M8 spec §4.3
+ProRateRound = Literal["none", "up_half_day", "half_up_half_day", "half_or_more_up", "up_day"]
+FieldKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+CarryMax = Annotated[
+    Decimal,
+    BeforeValidator(_number_only),
+    Field(ge=0, max_digits=12, decimal_places=4),
+    PlainSerializer(_json_number, when_used="json"),
+    WithJsonSchema({"type": "number", "minimum": 0, "maximum": 99999999.9999}),  # both ways: quotas send it back
+]
 QuotaPeriodName = Literal["year", "quarter", "month", "week", "day", "none"]
 # Whose balance: a resource id (`per: resource`), a user id (`per: user`) or "" (`per: workspace`).
 Subject = Annotated[str, Field(max_length=255)]
@@ -1102,6 +1126,28 @@ class BlockedPeriodOut(_Out):
 # --- quotas (M2 spec §6) --------------------------------------------------------------------------------------------
 
 
+class CarryOverIn(_In):
+    """What's left at a period's end, carried into the next as a grant (M8 spec §4.2): at most `max` (null: all of
+    it), valid for `expires_after` (an ISO 8601 period of years, months, weeks or days, at least a day; null: without
+    end). Needs a `period` other than `none`."""
+
+    max: CarryMax | None = None
+    expires_after: Annotated[str, Field(min_length=2, max_length=32)] | None = None
+
+
+class ProRateIn(_In):
+    """How a `per: resource` quota pro-rates its allowance (M8 spec §4.3): by the resource's date fields `start_field`
+    and `end_field` (the first and last day employed; at least one), the employed share counted `by` whole months,
+    months of 15 days or more, or days, times the part-time share (the days a week the resource's calendar works over
+    `part_time_days`; null: none), rounded by `round`."""
+
+    start_field: FieldKey | None = None
+    end_field: FieldKey | None = None
+    by: ProRateBy = "full_months"
+    part_time_days: Annotated[int, Field(strict=True, ge=1, le=7)] | None = None
+    round: ProRateRound = "half_or_more_up"
+
+
 class QuotaIn(_In):
     """How much bookings of `booking_type_ids` may use per `period`, per resource, user or workspace (M2 spec §6.1).
     `allowance` is what each subject gets per period; null: only what grants give."""
@@ -1115,13 +1161,17 @@ class QuotaIn(_In):
     year_start_month: YearStartMonth = 1
     allowance: NonNegativeAmount | None = None
     on_exceed: OnViolation = "reject"
+    carry_over: CarryOverIn | None = None
+    pro_rate: ProRateIn | None = None
+    weight: QuotaWeightName = "time"
+    balances: QuotaBalancesName = "everyone"
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
 
 
 class QuotaPatch(_Patch):
-    """`unit` and `per` can't change: only their current value is accepted."""
+    """`unit`, `per` and `weight` can't change: only their current value is accepted."""
 
     name: Name | None = None
     booking_type_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
@@ -1131,12 +1181,25 @@ class QuotaPatch(_Patch):
     year_start_month: YearStartMonth | None = None
     allowance: NonNegativeAmount | None = None
     on_exceed: OnViolation | None = None
+    carry_over: CarryOverIn | None = None
+    pro_rate: ProRateIn | None = None
+    weight: QuotaWeightName | None = None
+    balances: QuotaBalancesName | None = None
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
 
     _check = field_validator(
-        "name", "booking_type_ids", "unit", "per", "period", "year_start_month", "on_exceed", "metadata"
+        "name",
+        "booking_type_ids",
+        "unit",
+        "per",
+        "period",
+        "year_start_month",
+        "on_exceed",
+        "weight",
+        "balances",
+        "metadata",
     )(_refuse_null)
 
 
@@ -1151,6 +1214,10 @@ class QuotaOut(_Out):
     year_start_month: int
     allowance: Number | None
     on_exceed: OnViolation
+    carry_over: CarryOverIn | None = None
+    pro_rate: ProRateIn | None = None
+    weight: QuotaWeightName = "time"
+    balances: QuotaBalancesName = "everyone"
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -1192,24 +1259,27 @@ class QuotaGrantOut(_Out):
     note: str | None
     metadata: dict[str, Any]
     external_id: str | None
+    carried_from: date | None = None  # a carry-over's: the first day of the period it came from (M8 spec §4.2)
     created_at: datetime
     updated_at: datetime
 
 
 class QuotaAllowanceIn(_In):
     """A subject's own allowance per period, from the period that contains `valid_from` on, until a later row
-    (M2 spec §6.3)."""
+    (M2 spec §6.3). `pro_rate` false: taken as it is, even when the quota pro-rates (M8 spec §4.3)."""
 
     subject: Subject = ""
     amount: NonNegativeAmount
     valid_from: QuotaDate
+    pro_rate: bool = True
 
 
 class QuotaAllowancePatch(_Patch):
     amount: NonNegativeAmount | None = None
     valid_from: QuotaDate | None = None
+    pro_rate: bool | None = None
 
-    _check = field_validator("amount", "valid_from")(_refuse_null)
+    _check = field_validator("amount", "valid_from", "pro_rate")(_refuse_null)
 
 
 class QuotaAllowanceOut(_Out):
@@ -1218,6 +1288,7 @@ class QuotaAllowanceOut(_Out):
     subject: str
     amount: Number
     valid_from: date
+    pro_rate: bool = True
     created_at: datetime
     updated_at: datetime
 
@@ -1236,6 +1307,7 @@ class BalanceOut(_Out):
     period_start: date | None
     period_end: date | None
     allowance: Number | None
+    allowance_full: Number | None = None  # before pro-rating (M8 spec §4.3); the same as `allowance` without it
     granted: Number
     deducted: Number
     used: Number
@@ -1256,6 +1328,23 @@ class QuotaRecomputeIn(_In):
 
 class QuotaRecomputeOut(_Out):
     bookings: int  # how many bookings got their usage recomputed
+
+
+class CarryOverRunIn(_In):
+    """Carry one period over now (`POST /v1/quotas/{id}/carry-over`; M8 plan decision 12): `period`, any day of the
+    period to carry *from* (null: the one before the current period, in the workspace's zone). `force` includes a
+    period that ended before the quota was set up and resources added after it ended, which the schedule skips."""
+
+    period: QuotaDate | None = None
+    force: bool = False
+
+
+class CarryOverOut(_Out):
+    """What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood."""
+
+    created: int
+    updated: int
+    unchanged: int
 
 
 # --- bookings -----------------------------------------------------------------------------------------------------
@@ -1722,6 +1811,36 @@ class PurgeReport(_Out):
     resources: int = 0  # resources whose `principals` fields named them (M8 spec §2.1)
     approval_substitutes: int = 0  # substitute rows naming them, on either side (M8 spec §3.3)
     plugins: dict[str, int]
+
+
+class BridgeOffOut(_Out):
+    """The run of days off a bridge gives: `from` to `to`, `days` long."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    from_: date = Field(alias="from")
+    to: date
+    days: int
+
+
+class BridgeOut(_Out):
+    """A bridge-day suggestion (M8 spec §4.6): the working days to `take`, the days `off` that gives, and the names of
+    the holidays and days off by exception in it, in the order they fall."""
+
+    take: list[date]
+    off: BridgeOffOut
+    holidays: list[str]
+
+
+class BridgeDaysOut(_Out):
+    items: list[BridgeOut]
+
+
+class ScheduleRunOut(_Out):
+    """A periodic schedule's job, queued for the caller's tenant (M8 plan decision 6): the worker runs it."""
+
+    name: str
+    job_id: uuid.UUID
 
 
 # --- timeline -----------------------------------------------------------------------------------------------------

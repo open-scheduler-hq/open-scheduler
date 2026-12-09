@@ -284,10 +284,18 @@ def test_facts_say_what_reading_the_log_must_hide(db: Database, setup: Scheduler
     assert facts == [
         ("resource.created", {"private_keys": ["note"]}),
         ("resource.updated", {"private_keys": ["note"]}),  # the private keys of the type before and after
-        ("quota_grant.created", {"counts_private": True, "user_id": "bob", "quota": days.model_dump(mode="json")}),
+        (
+            "quota_grant.created",
+            {"counts_private": True, "balances_own": False, "user_id": "bob", "quota": days.model_dump(mode="json")},
+        ),
         (
             "quota_allowance.created",
-            {"counts_private": False, "user_id": "chris", "quota": rooms.model_dump(mode="json")},
+            {
+                "counts_private": False,
+                "balances_own": False,
+                "user_id": "chris",
+                "quota": rooms.model_dump(mode="json"),
+            },
         ),
     ]
     resource_event = next(e for e in since(db, 0) if e.type == "resource.created")

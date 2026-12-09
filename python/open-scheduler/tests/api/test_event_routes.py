@@ -364,6 +364,13 @@ def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/quotas/{days}/recompute", None, status=200)
 
 
+@route("POST", "/quotas/{quota_id}/carry-over", "quota_grant.created")
+def _(c: TestClient, a: Seed) -> Act:
+    days = quota(c, a)
+    call(c, "PATCH", f"/quotas/{days}", {"carry_over": {"max": 5}}, status=200)
+    return post(c, f"/quotas/{days}/carry-over", {"force": True}, status=200)  # last year, before the seed was made
+
+
 @route("POST", "/quotas/{quota_id}/grants", "quota_grant.created")
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/quotas/{quota(c, a)}/grants", {"subject": a.resource, "amount": 2, "valid_from": "2026-01-01"})
@@ -550,6 +557,14 @@ def _(c: TestClient, a: Seed) -> Act:
 @route("DELETE", "/users")  # no event; these hooks keep no users, so the host knows nobody
 def _(c: TestClient, a: Seed) -> Act:
     return lambda: call(c, "DELETE", "/users", status=404, params={"id": "bob"})
+
+
+# --- periodic schedules: running one queues a job; the job's own writes record their events (M8 plan decision 6) -----
+
+
+@route("POST", "/schedules/{name}/run")  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    return lambda: call(c, "POST", "/schedules/quotas.carry_over/run", status=202)
 
 
 # --- the inbox: marking notices read changes nothing the log records (M7 spec §2.6) ----------------------------------

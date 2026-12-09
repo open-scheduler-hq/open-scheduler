@@ -50,6 +50,7 @@ def test_the_least_environment_gives_the_specs_defaults(minimal: dict[str, str],
     assert found.webhook_timeout == Timeout("15s", timedelta(seconds=15))
     assert found.webhooks_allow_private_networks is False
     assert found.stream_max_age == timedelta(minutes=15)
+    assert (found.schedules, found.locale) == (True, "en")
     assert (found.role_map, found.known_users, found.known_user_max_age) == (None, True, timedelta(days=90))
     jwt = token_settings(found)
     assert (jwt.issuer, jwt.audience, jwt.key_source, jwt.leeway) == (ISSUER, (AUDIENCE,), "pem", timedelta(seconds=30))
@@ -66,6 +67,8 @@ def test_every_setting_is_read(minimal: dict[str, str], tmp_path: Path) -> None:
         FORWARDED_ALLOW_IPS="10.0.0.1, 10.1.0.0/16",
         MIGRATE="false",
         RUN_JOBS="no",
+        SCHEDULES="off",
+        LOCALE="de-AT",
         CORS_ORIGINS="https://app.example.com,http://localhost:5173",
         CORS_HEADERS="X-Tickets-Token",
         MAX_BODY_BYTES="2048",
@@ -94,6 +97,7 @@ def test_every_setting_is_read(minimal: dict[str, str], tmp_path: Path) -> None:
     assert (found.public_url, found.root_path) == ("https://scheduler.example.com/api", "/api")
     assert found.forwarded_allow_ips == ("10.0.0.1", "10.1.0.0/16")
     assert (found.migrate, found.run_jobs, found.serve_openapi, found.access_log) == (False, False, False, True)
+    assert (found.schedules, found.locale) == (False, "de-AT")
     assert found.cors_origins == ("https://app.example.com", "http://localhost:5173")
     assert (found.cors_headers, found.max_body_bytes, found.log_level) == (("X-Tickets-Token",), 2048, "warning")
     assert (found.plugins, found.disabled_plugins) == (("my_host.plugins:plugin",), ("csv",))
@@ -298,6 +302,17 @@ def test_the_root_path_follows_the_public_url(minimal: dict[str, str]) -> None:
 def test_a_notice_retention_that_cant_be_one_is_a_problem(minimal: dict[str, str], value: str) -> None:
     [problem] = problems(minimal, NOTICE_RETENTION=value)
     assert problem.startswith("OPEN_SCHEDULER_NOTICE_RETENTION: ")
+
+
+@pytest.mark.parametrize("value", ["english", "e", "de_AT", "de-", "1x"])
+def test_a_locale_that_cant_be_one_is_a_problem(minimal: dict[str, str], value: str) -> None:
+    [problem] = problems(minimal, LOCALE=value)
+    assert problem.startswith("OPEN_SCHEDULER_LOCALE: ")
+
+
+def test_describe_lists_the_schedules_and_the_locale(minimal: dict[str, str]) -> None:
+    shown = dict(describe(settings(minimal, SCHEDULES="false", LOCALE="de")))
+    assert (shown[P + "SCHEDULES"], shown[P + "LOCALE"]) == ("false", "de")
 
 
 def test_notices_are_kept_90_days_by_default(minimal: dict[str, str]) -> None:

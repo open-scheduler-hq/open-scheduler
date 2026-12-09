@@ -34,6 +34,7 @@ from ..storage import Database
 from .plugin_routes import check_routes, include_plugin
 from .problems import Problem, install_problem_handlers
 from .routes.bookings import bookings
+from .routes.bridges import bridges as bridges_router
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
@@ -45,6 +46,7 @@ from .routes.plugins import plugins as plugins_router
 from .routes.principals import principals
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
+from .routes.schedules import schedules as schedules_router
 from .routes.series import series
 from .routes.substitutes import approval_substitutes
 from .routes.templates import templates
@@ -74,6 +76,8 @@ def create_app(
     webhooks_allow_private_networks: bool = False,
     webhook_timeout: timedelta = DEFAULT_TIMEOUT,
     notice_retention: timedelta = DEFAULT_NOTICE_RETENTION,
+    schedules: bool = True,
+    locale: str = "en",
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `disabled_plugins` names plugins to switch off, built-in ones included (M4 spec
@@ -106,6 +110,8 @@ def create_app(
         webhooks_allow_private_networks=webhooks_allow_private_networks,
         webhook_timeout=webhook_timeout,
         notice_retention=notice_retention,
+        schedules=schedules,
+        locale=locale,
     )
     _say_about_notices(hooks)
     if isinstance(hooks, BindScheduler):  # M6 spec §2.7: once the plugins are known, before serving
@@ -155,6 +161,8 @@ def create_app(
         plugins_router,  # `plugins` is the parameter
         plugin_ui,  # before the plugins' own routes: none can stand in for /plugins/<name>/ui.js
         templates,
+        schedules_router,
+        bridges_router,
     )
     for router in routers:
         v1.include_router(router)

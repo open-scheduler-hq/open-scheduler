@@ -20,6 +20,7 @@
   "date.weekday.5": "Samstag",
   "date.weekday.6": "Sonntag",
   "feed.busy": "Belegt",
+  "quota.carried_over_note": "Übertrag aus {period}",
   "status.cancelled": "Storniert",
   "status.confirmed": "Bestätigt",
   "status.declined": "Abgelehnt",

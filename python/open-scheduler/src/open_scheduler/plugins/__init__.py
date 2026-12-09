@@ -28,6 +28,7 @@ from .declarations import (
     PurgeContext,
     RenderedTexts,
     RuleKind,
+    Schedule,
     Template,
 )
 from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins, UiModule
@@ -75,6 +76,7 @@ __all__ = [
     "RuleKind",
     "RuleViolation",
     "Running",
+    "Schedule",
     "Session",
     "SystemTable",
     "Template",

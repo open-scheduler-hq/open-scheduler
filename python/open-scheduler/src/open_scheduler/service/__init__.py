@@ -22,13 +22,24 @@ from ..engine.utilization import Step
 from ..errors import NotFound
 from ..hooks import ACTIONS, SYSTEM_USER_ID, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
-from ..plugins import Plugins, UiModule
-from ..schemas import CurrentUserOut, MeOut, NoticeKindOut, PluginOut, PurgeReport, TimelineOut, UtilizationOut
+from ..plugins import Plugins, Schedule, UiModule
+from ..schemas import (
+    CurrentUserOut,
+    MeOut,
+    NoticeKindOut,
+    PluginOut,
+    PurgeReport,
+    ScheduleRunOut,
+    TimelineOut,
+    UtilizationOut,
+)
 from ..storage import Database, OSSession
+from . import carry_over as carry_over  # registers its job kinds and schedule, as delivery does
 from . import events, holders, jobs, notices
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
+from .bridges import Bridges
 from .calendars import Calendars
 from .context import RULE_READ_LIMIT, BookingTarget, Context, check_filters, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
@@ -47,6 +58,7 @@ from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
 from .resources import Resources
 from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
+from .schedules import CORE_SCHEDULES, check_every, queue_now, queue_slot, slot_start
 from .series import Series
 from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
 from .substitutes import ApprovalSubstitutes
@@ -74,6 +86,7 @@ class SchedulerSession:
         self._ctx = ctx
         self._hub = hub
         self.workspaces = Workspaces(ctx)
+        self.bridges = Bridges(ctx)
         self.resource_types = ResourceTypes(ctx)
         self.resources = Resources(ctx)
         self.calendars = Calendars(ctx)
@@ -123,6 +136,19 @@ class SchedulerSession:
         would be left; 422 for an id that can't be a user's. The host's own records are its `forget_user`'s."""
         refuse_user_id(user_id)
         return purge_user(self._ctx, user_id)
+
+    def run_schedule(self, name: str) -> ScheduleRunOut:
+        """Queue the periodic schedule `name`'s job for this tenant now (`POST /v1/schedules/{name}/run`; M8 plan
+        decision 6), for a host that runs schedules itself: the worker runs it. `tenant.admin`. `NotFound`
+        (`schedule.not_found`) for a schedule that doesn't exist."""
+        ctx = self._ctx
+        with ctx.read():
+            ctx.authorize("tenant.admin", None)
+        schedule = ctx.plugins.schedules.get(name) or CORE_SCHEDULES.get(name)
+        if schedule is None:
+            raise NotFound(f"no periodic schedule {name!r}", code="schedule.not_found", params={"name": name})
+        kind = ctx.plugins.job_kinds.get(schedule.job_kind) or jobs.KINDS[schedule.job_kind]
+        return ScheduleRunOut(name=name, job_id=queue_now(ctx.db, schedule, kind, ctx.tenant_id, ctx.now()))
 
     def remove_user(self, user_id: str) -> PurgeReport:
         """`purge_user`, then the host's `forget_user` (`DELETE /v1/users`, M7 spec §3.6): `tenant.admin` is asked once,
@@ -283,6 +309,8 @@ class Scheduler:
         webhooks_allow_private_networks: bool = False,
         webhook_timeout: timedelta = DEFAULT_TIMEOUT,
         notice_retention: timedelta = DEFAULT_NOTICE_RETENTION,
+        schedules: bool = True,
+        locale: str = "en",
     ) -> None:
         """`plugins`: plugin objects in code, besides the built-in and installed ones (`load_entry_points=False`
         skips the installed ones); `disabled_plugins`: names of plugins to switch off, built-in ones included (M4 spec
@@ -294,7 +322,9 @@ class Scheduler:
         (M3 spec §6.5), so that changes to a host's own rules reach open timelines; positive, else `ValueError`.
         `webhooks_allow_private_networks`: deliver webhooks to private, loopback and other non-global addresses too
         (§7.6; demos and tests). `webhook_timeout`: how long a delivery may take, the whole request (§7.5); positive
-        and at most a minute, so it ends well inside its job's lease, else `ValueError`."""
+        and at most a minute, so it ends well inside its job's lease, else `ValueError`. `schedules`: queue the periodic
+        schedules' jobs (M8 spec §4.1; False: a host runs them itself, through the route). `locale`: the language of the
+        texts jobs write when the hooks have no `TenantLocale` (M8 plan decision 14)."""
         if event_retention < MIN_RETENTION:
             raise ValueError("event_retention must be at least one hour")
         if notice_retention < MIN_RETENTION:
@@ -319,6 +349,10 @@ class Scheduler:
         self._notice_kinds = notices.kinds_for(self)
         self._worker: Worker | None = None
         self._worker_lock = threading.Lock()
+        self.schedules_on = schedules
+        self.locale = locale
+        self._slots: dict[str, datetime] = {}  # each schedule's last slot this process queued
+        self._slots_lock = threading.Lock()
 
     @property
     def stream_max_age(self) -> timedelta:
@@ -353,6 +387,7 @@ class Scheduler:
             self.clock,
             notices=self.notices,
             rule_read_limit=self.rule_read_limit,
+            locale=self.locale,
         )
         yield SchedulerSession(ctx, self.hub)
 
@@ -476,11 +511,35 @@ class Scheduler:
                 if self._worker is worker:
                     self._worker = None
 
+    @property
+    def schedules(self) -> Mapping[str, Schedule]:
+        """The periodic schedules this scheduler queues (M8 spec §4.1): the library's (`CORE_SCHEDULES`) and its
+        plugins'."""
+        return ChainMap(self.plugins.schedules, CORE_SCHEDULES)
+
+    def queue_schedules(self, now: datetime) -> list[str]:
+        """Queue, for each schedule whose slot `now` falls in this process hasn't handled yet, its jobs, one per tenant,
+        each once whichever worker gets there first (plan decision 2). Returns the keys inserted. Nothing when this
+        scheduler's `schedules` is off. The worker calls it before each claim, `run_due_jobs` at its start."""
+        if not self.schedules_on:
+            return []
+        inserted: list[str] = []
+        for name, schedule in self.schedules.items():
+            slot = slot_start(now, check_every(schedule.every))
+            with self._slots_lock:
+                if self._slots.get(name) == slot:
+                    continue
+            inserted += queue_slot(self.db, schedule, self.kinds, now)
+            with self._slots_lock:
+                self._slots[name] = slot
+        return inserted
+
     def run_due_jobs(self) -> JobsRun:
         """Run the jobs that are due by the scheduler's clock, one after another in this thread, until none is due, and
         say how they went (M3 spec §7.2); a job that comes due meanwhile, such as one a job queued, runs too. Tests and
         the demo use it; hosts run a worker. Claims are as a worker's, so it can run beside workers."""
         outcomes = Counter[jobs.Outcome]()
+        self.queue_schedules(self.clock())
         while claimed := jobs.claim(self.db, self.clock(), limit=1, kinds=self.kinds):
             for job in claimed:
                 outcomes[jobs.run(self, job)] += 1

@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, delete, select
@@ -21,8 +22,10 @@ from sqlalchemy.orm import selectinload
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.calendars import Calendar
 from ..engine.localtime import zone
+from ..engine.prorate import Employment, ProRate
 from ..engine.quotas import (
     AllowanceSpec,
+    CarryOver,
     GrantSpec,
     QuotaCheck,
     QuotaPer,
@@ -38,16 +41,18 @@ from ..engine.quotas import (
 )
 from ..engine.rules import OnViolation
 from ..engine.usage import booking_usage
-from ..schemas import BalanceOut, ExpiringOut, UsageOut
+from ..schemas import BalanceOut, ExpiringOut, ProRateIn, UsageOut
 from ..storage import Database
 from ..storage.models import Booking, BookingType, Quota, QuotaAllowance, QuotaGrant, QuotaUsage, Resource, Workspace
 from ..storage.tenant import OSSession
 from .calendars import resolved_calendars, resource_calendar_id
+from .convert import carry_over_in
 
 __all__ = [
     "Usage",
     "allowance_specs",
     "drop_usage",
+    "employments",
     "grant_specs",
     "lock_booking_quotas",
     "quota_checks",
@@ -95,6 +100,8 @@ def lock_booking_quotas(
 
 
 def quota_spec(quota: Quota) -> QuotaSpec:
+    carry = carry_over_in(quota.carry_over)
+    rule = quota.pro_rate
     return QuotaSpec(
         id=str(quota.id),
         name=quota.name,
@@ -105,14 +112,68 @@ def quota_spec(quota: Quota) -> QuotaSpec:
         year_start_month=quota.year_start_month,
         allowance=quota.allowance,
         on_exceed=OnViolation(quota.on_exceed),
+        pro_rate=None if rule is None else ProRate(**ProRateIn.model_validate(rule).model_dump()),
+        weight="share" if quota.weight == "share" else "time",
+        carry_over=None if carry is None else CarryOver(carry.max, carry.expires_after),
+        balances="own" if quota.balances == "own" else "everyone",
     )
 
 
 def usage_of(
-    quotas: Sequence[QuotaSpec], booking: BookingSpec, calendars: Mapping[str, Calendar | None], tz: ZoneInfo
+    quotas: Sequence[QuotaSpec],
+    booking: BookingSpec,
+    calendars: Mapping[str, Calendar | None],
+    tz: ZoneInfo,
+    capacities: Mapping[str, Decimal] | None = None,
 ) -> Usage:
-    """What `booking` would use of each of `quotas`; quotas it doesn't use are left out."""
-    return {quota.id: found for quota in quotas if (found := booking_usage(quota, booking, calendars, tz))}
+    """What `booking` would use of each of `quotas`; quotas it doesn't use are left out. `capacities`, by resource id,
+    weigh quotas counted by share (M8 spec §4.4)."""
+    return {
+        quota.id: found
+        for quota in quotas
+        if (found := booking_usage(quota, booking, calendars, tz, capacities=capacities))
+    }
+
+
+def employments(s: OSSession, quota: QuotaSpec, subjects: Sequence[str]) -> dict[str, Employment]:
+    """The employments of the subjects of a quota that pro-rates (M8 spec §4.3; plan decision 16): each resource's
+    start and end fields (a value that isn't a date is no bound) and its calendar's week patterns. A resource whose
+    type has neither field is left out: it counts as employed the whole period, full time. None for other quotas."""
+    rule = quota.pro_rate
+    if rule is None or quota.per is not QuotaPer.RESOURCE or not subjects:
+        return {}
+    ids: list[uuid.UUID] = []
+    for subject in subjects:
+        try:
+            ids.append(uuid.UUID(subject))
+        except ValueError:
+            continue
+    resources = list(
+        s.scalars(select(Resource).where(Resource.id.in_(ids)).options(selectinload(Resource.resource_type)))
+    )
+    wanted = {rule.start_field, rule.end_field} - {None}
+    kept = [r for r in resources if wanted & {d.get("key") for d in r.resource_type.field_defs}]
+    calendars = _calendars(s, {r.id for r in kept})
+    found: dict[str, Employment] = {}
+    for resource in kept:
+        calendar = calendars.get(str(resource.id))
+        found[str(resource.id)] = Employment(
+            start=_field_date(resource.fields, rule.start_field),
+            end=_field_date(resource.fields, rule.end_field),
+            weeks=() if calendar is None else calendar.weeks,
+        )
+    return found
+
+
+def _field_date(values: Mapping[str, Any], key: str | None) -> date | None:
+    """A date field's value; anything else, or a field without a value, is no bound."""
+    value = None if key is None else values.get(key)
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def stored_usage(s: OSSession, booking_id: uuid.UUID) -> Usage:
@@ -148,7 +209,7 @@ def allowance_specs(s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str]) 
         select(QuotaAllowance).where(QuotaAllowance.quota_id == quota_id, QuotaAllowance.subject.in_(subjects))
     )
     for row in rows:
-        found[row.subject].append(AllowanceSpec(row.amount, row.valid_from))
+        found[row.subject].append(AllowanceSpec(row.amount, row.valid_from, row.pro_rate))
     return found
 
 
@@ -167,12 +228,13 @@ def quota_checks(s: OSSession, quotas: Sequence[QuotaSpec], booking_id: uuid.UUI
         grants = grant_specs(s, quota_id, subjects)
         allowances = allowance_specs(s, quota_id, subjects)
         others = _others(s, quota_id, subjects, booking_id)
+        employed = employments(s, quota, subjects)
         found: list[SubjectUsage] = []
         for subject in subjects:
             theirs = combined(others.get(subject, {}), deductions(grants[subject]))
             mine, candidate = before.get(subject, {}), after.get(subject, {})
             days = {*theirs, *mine, *candidate}
-            available = buckets(quota, allowances[subject], grants[subject], days)
+            available = buckets(quota, allowances[subject], grants[subject], days, employment=employed.get(subject))
             found.append(SubjectUsage(subject, theirs, mine, candidate, tuple(available)))
         checks.append(QuotaCheck(quota, tuple(found)))
     return checks
@@ -264,7 +326,9 @@ def recount(
             .where(Booking.id.in_(batch))
             .options(selectinload(Booking.allocations))
         ).all()
-        calendars = _calendars(s, {a.resource_id for booking, _ in rows for a in booking.allocations})
+        held = {a.resource_id for booking, _ in rows for a in booking.allocations}
+        calendars = _calendars(s, held)
+        capacities = _capacities(s, held) if spec.weight == "share" else None
         stale = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(batch))
         if subject is not None:
             stale = stale.where(QuotaUsage.subject == subject)
@@ -272,7 +336,7 @@ def recount(
             stale = stale.where(QuotaUsage.date >= since)
         s.execute(stale.execution_options(**_NO_SYNC))
         for booking, booking_type in rows:
-            found = booking_usage(spec, _booking_spec(booking, booking_type), calendars, tz)
+            found = booking_usage(spec, _booking_spec(booking, booking_type), calendars, tz, capacities=capacities)
             kept = {
                 who: {day: amount for day, amount in days.items() if since is None or day >= since}
                 for who, days in found.items()
@@ -289,6 +353,11 @@ def _calendars(s: OSSession, resource_ids: set[uuid.UUID]) -> dict[str, Calendar
     uses = {resource.id: resource_calendar_id(resource) for resource in resources}
     resolved = resolved_calendars(s, {id for id in uses.values() if id is not None})
     return {str(resource): None if id is None else resolved.get(id) for resource, id in uses.items()}
+
+
+def _capacities(s: OSSession, resource_ids: set[uuid.UUID]) -> dict[str, Decimal]:
+    rows = s.execute(select(Resource.id, Resource.capacity).where(Resource.id.in_(resource_ids)))
+    return {str(id): capacity for id, capacity in rows}
 
 
 def _booking_spec(booking: Booking, booking_type: BookingType) -> BookingSpec:
@@ -326,15 +395,25 @@ def subject_balances(s: OSSession, quota: Quota, day: date, subjects: Sequence[s
             totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount
     grants = grant_specs(s, quota.id, subjects)
     allowances = allowance_specs(s, quota.id, subjects)
+    employed = employments(s, spec, subjects)
     found: list[BalanceOut] = []
     for subject in subjects:
-        result = balance(spec, day, booked[subject], requested[subject], allowances[subject], grants[subject])
+        result = balance(
+            spec,
+            day,
+            booked[subject],
+            requested[subject],
+            allowances[subject],
+            grants[subject],
+            employment=employed.get(subject),
+        )
         found.append(
             BalanceOut(
                 subject=subject,
                 period_start=None if result.period is None else result.period[0],
                 period_end=None if result.period is None else result.period[1],
                 allowance=result.allowance,
+                allowance_full=result.allowance_full,
                 granted=result.granted,
                 deducted=result.deducted,
                 used=result.used,

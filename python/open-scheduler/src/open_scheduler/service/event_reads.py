@@ -139,13 +139,17 @@ class _Reader:
 
     def _quota_subject(self, row: Event) -> bool:
         """An allowance's or a grant's event shows only with `quota.view_private` when its quota counted a private
-        type, asked with the quota and the user its subject was (M3 spec §4.5)."""
+        type, else with `quota.view_balance` when it kept balances to their own, asked with the quota and the user its
+        subject was (M3 spec §4.5, M8 spec §4.5)."""
         known = row.facts
-        if not known.get("counts_private"):
+        counted_private, balances_own = bool(known.get("counts_private")), bool(known.get("balances_own"))
+        if not (counted_private or balances_own):
             return True
         quota = QuotaOut.model_validate(known["quota"])
         subject: str = row.data["subject"]
-        return self._visibility.quota_subject_then(quota, subject, known.get("user_id"), counted_private=True)
+        return self._visibility.quota_subject_then(
+            quota, subject, known.get("user_id"), counted_private=counted_private, balances_own=balances_own
+        )
 
 
 def event_out(row: Event, data: dict[str, Any], changes: dict[str, Any] | None, comment: str | None) -> EventOut:

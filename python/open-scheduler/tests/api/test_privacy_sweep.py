@@ -392,6 +392,13 @@ def _(frank: TestClient, s: Seed) -> None:
         ask(reader, "POST", "/notices/read", {"all": True}, status=204)
 
 
+@probe("POST", "/schedules/{name}/run")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", "/schedules/nothing.here/run", status=403)  # whether a name exists isn't told
+    ask(frank, "POST", "/schedules/quotas.carry_over/run", status=403)
+    ask(auditor(frank), "POST", "/schedules/nothing.here/run", status=404)
+
+
 @probe("DELETE", "/users")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", "/users?id=bob", status=403)  # tenant admins only
@@ -443,6 +450,13 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("DELETE", "/nodes/{node_id}")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", f"/nodes/{s.group}", status=204)
+
+
+@probe("GET", "/workspaces/{workspace_id}/bridge-days")
+def _(frank: TestClient, s: Seed) -> None:
+    found = ask(frank, "GET", f"/workspaces/{s.clinic}/bridge-days", status=200, params={"resource": s.bob})
+    for item in found["items"]:  # a fact about the calendar: nothing booked shows
+        assert item.keys() == {"take", "off", "holidays"}
 
 
 @probe("GET", "/workspaces/{workspace_id}/utilization")
@@ -861,6 +875,11 @@ def _(frank: TestClient, s: Seed) -> None:
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", f"/quotas/{s.sick_days}/recompute", {"subject": "bob"}, status=403)
     ask(frank, "POST", f"/quotas/{s.sick_days}/recompute", {}, status=200)
+
+
+@probe("POST", "/quotas/{quota_id}/carry-over")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "POST", f"/quotas/{s.sick_days}/carry-over", {"force": True}, status=409)  # it carries nothing over
 
 
 @probe("GET", "/quotas/{quota_id}/grants")

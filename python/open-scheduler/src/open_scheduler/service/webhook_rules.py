@@ -90,12 +90,13 @@ def matches(webhook: Webhook, event_type: str, workspace_id: uuid.UUID | None) -
 def private_subject(subject_kind: str, facts: Mapping[str, Any]) -> bool:
     """Whether an event is about something private, from its facts (M3 spec §7.4): a booking or a series that is
     private before or after the change, or an allowance or a grant of a quota that counts a private type (the log
-    shows those only with `quota.view_private`, §4.5). Only webhooks with `include_private` get such events."""
+    shows those only with `quota.view_private`, §4.5), or of one that keeps balances to their own (M8 spec §4.5).
+    Only webhooks with `include_private` get such events."""
     if subject_kind in ("booking", "series"):
         states: list[Mapping[str, Any] | None] = [facts.get("before"), facts.get("after")]
         return any(state is not None and state.get("privacy") == "private" for state in states)
     if subject_kind in ("quota_allowance", "quota_grant"):
-        return bool(facts.get("counts_private"))
+        return bool(facts.get("counts_private") or facts.get("balances_own"))
     return False
 
 

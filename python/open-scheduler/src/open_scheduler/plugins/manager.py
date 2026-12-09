@@ -55,6 +55,7 @@ from .declarations import (
     PluginRoutes,
     PurgeContext,
     RuleKind,
+    Schedule,
     Template,
     notice_text_key,
 )
@@ -86,7 +87,17 @@ VERSION_ATTRIBUTE = "OPEN_SCHEDULER_VERSION"
 _log = logging.getLogger(__name__)
 
 D = TypeVar(
-    "D", JobKind, EventHandler, Permission, Action, CustomFieldType, RuleKind, Template, NoticeKind, NotificationChannel
+    "D",
+    JobKind,
+    EventHandler,
+    Permission,
+    Action,
+    CustomFieldType,
+    RuleKind,
+    Template,
+    NoticeKind,
+    NotificationChannel,
+    Schedule,
 )
 
 LOCALE: Final = re.compile(r"[a-z]{2,3}(-[a-z0-9]{1,8})*")
@@ -546,6 +557,28 @@ class Plugins:
                 declared.append((plugin, item))
         return declared
 
+    def _schedules(self) -> dict[str, Schedule]:
+        """Each schedule checked: its name, its `every`, its kind (one the same plugin declares), its `tenants`."""
+        from ..service.schedules import check_every  # the service package imports this one
+
+        declared = self._declared("schedules", Schedule, "periodic schedule")
+        _check_unique(declared, "periodic schedule")
+        own = {(plugin, kind.name) for plugin, kind in self.job_kind_declarations}
+        for plugin, schedule in declared:
+            try:
+                check_every(schedule.every)
+            except ValueError as error:
+                raise PluginError(
+                    f"plugin {plugin!r}: the periodic schedule {schedule.name!r}'s every: {error}"
+                ) from None
+            if (plugin, schedule.job_kind) not in own:
+                raise PluginError(
+                    f"plugin {plugin!r}: the periodic schedule {schedule.name!r} names the job kind "
+                    f"{schedule.job_kind!r}, which the plugin doesn't declare"
+                )
+            _check_callable(plugin, schedule, "tenants", optional=True)
+        return {schedule.name: schedule for _, schedule in declared}
+
     def _collect(self) -> None:
         self.routes: dict[str, PluginRoutes] = {}
         for plugin, value in self._results("api_routes"):
@@ -579,6 +612,8 @@ class Plugins:
             **kinds_of(self.job_kind_declarations),
             **handler_kinds_of(self.handler_declarations),
         }
+        self.schedules: dict[str, Schedule] = self._schedules()
+        """The plugins' periodic schedules, by name (M8 spec §4.1)."""
         """The plugins' job kinds as the worker runs them, by name (M4 spec §4.1), with one per event handler, which
         runs it for one event (§4.2)."""
         self.handler_names: frozenset[str] = frozenset(handler.name for _, handler in self.handler_declarations)

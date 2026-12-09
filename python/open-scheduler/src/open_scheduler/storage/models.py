@@ -20,6 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -400,6 +401,8 @@ class Quota(MainEntity, Base):
         CheckConstraint("period IN ('year', 'quarter', 'month', 'week', 'day', 'none')", name="period"),
         CheckConstraint("year_start_month BETWEEN 1 AND 12", name="year_start_month"),
         CheckConstraint("on_exceed IN ('reject', 'warn')", name="on_exceed"),
+        CheckConstraint("weight IN ('time', 'share')", name="weight"),
+        CheckConstraint("balances IN ('everyone', 'own')", name="balances"),
         Index("ix_os_quota_workspace", "tenant_id", "workspace_id"),
     )
 
@@ -412,6 +415,10 @@ class Quota(MainEntity, Base):
     year_start_month: Mapped[int] = mapped_column(Integer, default=1)
     allowance: Mapped[Decimal | None] = mapped_column(DecimalType, nullable=True)
     on_exceed: Mapped[str] = mapped_column(String(16))
+    carry_over: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)  # M8 spec §4.2
+    pro_rate: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)  # M8 spec §4.3
+    weight: Mapped[str] = mapped_column(String(16), default="time", server_default="time")  # M8 spec §4.4
+    balances: Mapped[str] = mapped_column(String(16), default="everyone", server_default="everyone")  # M8 spec §4.5
 
 
 class QuotaAllowance(Record, Base):
@@ -429,6 +436,7 @@ class QuotaAllowance(Record, Base):
     subject: Mapped[str] = mapped_column(String(255))
     amount: Mapped[Decimal] = mapped_column(DecimalType)
     valid_from: Mapped[dt.date] = mapped_column(Date)
+    pro_rate: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())  # M8 spec §4.3
 
 
 class QuotaGrant(Record, Base):
@@ -442,6 +450,7 @@ class QuotaGrant(Record, Base):
         UniqueConstraint("tenant_id", "external_id"),
         CheckConstraint("valid_until IS NULL OR valid_until >= valid_from", name="valid_range"),
         Index("ix_os_quota_grant_subject", "tenant_id", "quota_id", "subject"),
+        UniqueConstraint("tenant_id", "quota_id", "subject", "carried_from"),  # one carry-over per period (§4.2)
     )
 
     quota_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -452,6 +461,7 @@ class QuotaGrant(Record, Base):
     note: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     meta: Mapped[dict[str, Any]] = mapped_column("metadata", JSONType, nullable=False, default=dict)
     external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    carried_from: Mapped[dt.date | None] = mapped_column(Date, nullable=True)  # the period's first day (M8 §4.2)
 
 
 class QuotaUsage(Record, Base):
@@ -582,6 +592,7 @@ class Job(Base):
         CheckConstraint("status IN ('queued', 'running', 'done', 'failed')", name="status"),
         Index("ix_os_job_due", "status", "run_at"),
         Index("ix_os_job_lane", "lane", "status", "run_at"),
+        Index("ix_os_job_key", "key", unique=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
@@ -596,6 +607,7 @@ class Job(Base):
     locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    key: Mapped[str | None] = mapped_column(String(200), nullable=True)  # a schedule's slot (M8 spec §4.1): once
 
 
 class KnownUserRow(Base):

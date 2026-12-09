@@ -295,6 +295,12 @@ def _(b: TestClient, a: Seed) -> None:
     problem(b.delete("/v1/users", params={"id": "alice"}), 404, "user.not_found")
 
 
+@check("POST", "/schedules/{name}/run")
+def _(b: TestClient, a: Seed) -> None:
+    # Queued for the caller's tenant only: the job is b's, and a's rows are untouched (test_carry_over_api.py).
+    assert b.post("/v1/schedules/quotas.carry_over/run").status_code == 202
+
+
 @check("GET", "/principals")
 def _(b: TestClient, a: Seed) -> None:
     # The test hooks can't find people: 501. A host's is asked with the caller's tenant (test_principals_api.py).
@@ -548,6 +554,13 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/bookings/{booking_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/bookings/{a.booking}"))
+
+
+@check("GET", "/workspaces/{workspace_id}/bridge-days")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/bridge-days", params={"resource": a.resource}))
+    own = lab(b, "Globex")  # the other tenant's resource isn't in its tree
+    not_found(b.get(f"/v1/workspaces/{own.workspace}/bridge-days", params={"resource": a.resource}))
 
 
 @check("GET", "/workspaces/{workspace_id}/utilization")
@@ -839,6 +852,11 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.post(f"/v1/quotas/{a.quota}/recompute"))
     reference_not_found(b.post(f"/v1/quotas/{own_quota(b)}/recompute", json={"subject": a.resource}), "subject")
+
+
+@check("POST", "/quotas/{quota_id}/carry-over")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.post(f"/v1/quotas/{a.quota}/carry-over", json={"force": True}))
 
 
 @check("GET", "/quotas/{quota_id}/grants")

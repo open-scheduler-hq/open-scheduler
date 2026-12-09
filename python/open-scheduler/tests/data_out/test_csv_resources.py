@@ -85,6 +85,7 @@ BALANCE_TITLES = [
     "Period start",
     "Period end",
     "Allowance",
+    "Full allowance",
     "Granted",
     "Deducted",
     "Used",
@@ -98,6 +99,7 @@ BALANCE_GERMAN = [
     "Zeitraum ab",
     "Zeitraum bis",
     "Anspruch",
+    "Voller Anspruch",
     "Gewährt",
     "Abgezogen",
     "Verbraucht",
@@ -347,6 +349,7 @@ def test_one_row_per_subject_by_name(client: TestClient) -> None:
             "Period start": "2027-01-01",
             "Period end": "2027-12-31",
             "Allowance": "25",
+            "Full allowance": "25",
             "Granted": "3",
             "Deducted": "0",
             "Used": "5",
@@ -360,6 +363,7 @@ def test_one_row_per_subject_by_name(client: TestClient) -> None:
             "Period start": "2027-01-01",
             "Period end": "2027-12-31",
             "Allowance": "15",
+            "Full allowance": "15",
             "Granted": "0",
             "Deducted": "0",
             "Used": "0",
@@ -413,6 +417,20 @@ def test_a_subject_whose_numbers_the_user_may_not_see_is_left_out(client: TestCl
     assert [r["subject"] for r in records(balances(client, t.sick, headers="keys"))] == ["Alice Liddell", "Bob Baker"]
     assert [r["subject"] for r in records(balances(bob, t.sick, headers="keys"))] == ["Bob Baker"]
     assert [r["subject"] for r in records(balances(bob, t.annual, headers="keys"))] == ["Alice Liddell", "Bob Baker"]
+
+
+def test_an_own_quota_shows_bob_only_his_row(client: TestClient, hooks: HeaderHooks) -> None:
+    """M8 plan decision 23: the export asks `quota.view_balance` for a quota with `balances: "own"`."""
+    t = team(client)
+    call(client, "PATCH", f"/quotas/{t.annual}", {"balances": "own"}, status=200)
+
+    def only_their_own(check: AuthCheck) -> bool:
+        target = check.target
+        return check.action == "quota.view_balance" and isinstance(target, QuotaSubject) and target.user_id != "bob"
+
+    hooks.refuse = only_their_own
+    bob = TestClient(client.app, headers={"X-User": "bob"})
+    assert [r["subject"] for r in records(balances(bob, t.annual, headers="keys"))] == ["Bob Baker"]
 
 
 def test_balance_errors_and_the_row_limit(client: TestClient, db: Database, hooks: HeaderHooks) -> None:

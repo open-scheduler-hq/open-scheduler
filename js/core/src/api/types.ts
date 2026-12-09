@@ -50,6 +50,10 @@ export type SeriesAction = Timeline['series_allowed'][string][number];
 export type Warning = Schemas['WarningOut'];
 /** A quota (M2 spec §6): how much bookings of some types may use per period. */
 export type Quota = Schemas['QuotaOut'];
+/** A subject's balance of a quota for one period (M2 spec §6.5; M8 spec §4.3: `allowance_full` before pro-rating). */
+export type Balance = Schemas['BalanceOut'];
+/** A bridge-day suggestion (M8 spec §4.6). */
+export type BridgeDay = Schemas['BridgeOut'];
 /** What a booking uses of a quota for one subject in one period; a write's and a dry run's `usage` (M5 spec §3.5). */
 export type Usage = Schemas['UsageOut'];
 /** One message of a workspace's stream (M3 spec §6.2). */

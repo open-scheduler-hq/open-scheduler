@@ -119,6 +119,8 @@ def decide(check: AuthCheck) -> bool:
     - `booking.view_private`: `workspace.view`, and they're involved or `booking.view_private`.
     - `workspace.view_private`: `workspace.view` and `booking.view_private`.
     - `quota.view_private`: the subject is the user, or `workspace.view` and `booking.view_private`.
+    - `quota.view_balance`: `workspace.view`, and the subject is the user, or `workspace.admin`, or
+      `booking.view_private` (M8 spec §4.5).
     - `resource.view_private`: `tenant.admin` (tenant-wide), or the resource is the user.
     - `substitute.manage`, on an approval substitute row (M8 spec §3.3): the user's own row; another's with
       `workspace.view`, `workspace.admin` and `booking.approve` in its workspace, or `tenant.admin` for a tenant-wide
@@ -171,6 +173,13 @@ def decide(check: AuthCheck) -> bool:
         if isinstance(target, QuotaSubject) and target.user_id is not None and target.user_id == check.user.id:
             return True
         return "workspace.view" in held and "booking.view_private" in held
+    if action == "quota.view_balance":
+        target = check.target
+        if "workspace.view" not in held:
+            return False
+        if isinstance(target, QuotaSubject) and target.user_id is not None and target.user_id == check.user.id:
+            return True
+        return "workspace.admin" in held or "booking.view_private" in held
     if action == "workspace.view_private":
         return "workspace.view" in held and "booking.view_private" in held
     if action not in _WORKSPACE_BOOKING and not action.startswith("booking."):

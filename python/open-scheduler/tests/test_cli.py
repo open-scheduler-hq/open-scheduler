@@ -21,9 +21,11 @@ from open_scheduler.api import openapi_document
 from open_scheduler.cli import (
     ENV_ALLOW_PRIVATE,
     ENV_DISABLED_PLUGINS,
+    ENV_LOCALE,
     ENV_NOTICE_RETENTION,
     ENV_PLUGINS,
     ENV_RETENTION,
+    ENV_SCHEDULES,
     ENV_URL,
     ENV_WEBHOOK_TIMEOUT,
     main,
@@ -301,7 +303,7 @@ def test_events_prune_usage_errors(
     assert complaint in capsys.readouterr().err
 
 
-WORKER_ENV = (ENV_URL, ENV_RETENTION, ENV_ALLOW_PRIVATE, ENV_WEBHOOK_TIMEOUT)
+WORKER_ENV = (ENV_URL, ENV_RETENTION, ENV_ALLOW_PRIVATE, ENV_WEBHOOK_TIMEOUT, ENV_SCHEDULES, ENV_LOCALE)
 
 
 @pytest.fixture
@@ -334,12 +336,18 @@ def test_worker_runs_a_worker_with_the_settings_of_the_environment(
     )
     worker_env.setenv(ENV_ALLOW_PRIVATE, "off")
     worker_env.setenv(ENV_WEBHOOK_TIMEOUT, "1m")
+    worker_env.setenv(ENV_SCHEDULES, "off")
+    worker_env.setenv(ENV_LOCALE, "de")
     assert main(["worker"]) == 0
-    settings = [(s.event_retention, s.webhooks_allow_private_networks, s.webhook_timeout) for s in started]
+    assert "periodic schedules off" in capsys.readouterr().out
+    settings = [
+        (s.event_retention, s.webhooks_allow_private_networks, s.webhook_timeout, s.schedules_on, s.locale)
+        for s in started
+    ]
     assert settings == [
-        (timedelta(days=30), False, timedelta(seconds=15)),
-        (timedelta(days=7), True, timedelta(seconds=2.5)),
-        (timedelta(days=7), False, timedelta(minutes=1)),
+        (timedelta(days=30), False, timedelta(seconds=15), True, "en"),
+        (timedelta(days=7), True, timedelta(seconds=2.5), True, "en"),
+        (timedelta(days=7), False, timedelta(minutes=1), False, "de"),
     ]
 
 
@@ -359,6 +367,8 @@ def test_worker_needs_an_upgraded_database(
     ("name", "value"),
     [
         (ENV_ALLOW_PRIVATE, "maybe"),
+        (ENV_SCHEDULES, "sometimes"),
+        (ENV_LOCALE, "english"),
         (ENV_WEBHOOK_TIMEOUT, "0"),
         (ENV_WEBHOOK_TIMEOUT, "-5"),
         (ENV_WEBHOOK_TIMEOUT, "fast"),

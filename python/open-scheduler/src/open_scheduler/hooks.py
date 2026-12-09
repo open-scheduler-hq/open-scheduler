@@ -26,6 +26,7 @@ __all__ = [
     "NotificationPreferences",
     "PermissionHolders",
     "PrincipalSearch",
+    "TenantLocale",
     "User",
     "UserBatchLookup",
     "UserDirectory",
@@ -51,6 +52,8 @@ __all__ = [
 # - `booking.view_private`: the same, before showing a booking's private fields.
 # - `workspace.view_private`: the workspace, before making private data public (M3 spec §4.8).
 # - `quota.view_private`: a `QuotaSubject`, before showing a subject's numbers of a quota that counts a private type.
+# - `quota.view_balance`: a `QuotaSubject`, before showing a subject's numbers of a quota with `balances: "own"`
+#   that counts no private type (M8 spec §4.5).
 # - `resource.view_private`: the `ResourceOut`, before showing its private fields.
 # `open_scheduler.permissions.decide()` answers them from the user's role assignments (M3 spec §3.3).
 # A host whose `authorize` refuses actions it doesn't know must allow the new ones: from M3 part B on, every read of a
@@ -75,6 +78,7 @@ ACTIONS = (
     "booking.view_private",
     "workspace.view_private",
     "quota.view_private",
+    "quota.view_balance",
     "resource.view_private",
     "substitute.manage",
 )
@@ -200,6 +204,15 @@ class UserRecords(Protocol):
     `DELETE /v1/users`; whether it knew them. Without it, the route answers 404 `user.not_found`."""
 
     def forget_user(self, tenant_id: str, user_id: str) -> bool: ...
+
+
+@runtime_checkable
+class TenantLocale(Protocol):
+    """An optional host method (M8 plan decision 14): the language of the texts the library writes into a tenant's
+    data, such as a carry-over grant's note ("Carried over from 2027"), as a language tag; None, or without it: the
+    engine's `OPEN_SCHEDULER_LOCALE`. Jobs ask the scheduler's hooks, so it mustn't need a request."""
+
+    def tenant_locale(self, tenant_id: str) -> str | None: ...
 
 
 @runtime_checkable

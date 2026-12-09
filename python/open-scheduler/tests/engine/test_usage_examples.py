@@ -1,14 +1,17 @@
 """What a booking uses of a quota, per subject and local date (spec §6.1, §6.2)."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from open_scheduler.engine import BookingStatus
-from open_scheduler.engine.calendars import resolve, valued_working_time, working_time
+from open_scheduler.engine.calendars import Calendar, resolve, valued_working_time, working_time
 from open_scheduler.engine.localtime import at, zone
 from open_scheduler.engine.quotas import QuotaPer, QuotaPeriod, QuotaUnit, by_period, period_of
+from open_scheduler.engine.types import Allocation, BookingSpec
+from open_scheduler.engine.usage import booking_usage
 
 from .calendar_helpers import level, week
 from .quota_helpers import (
@@ -231,3 +234,64 @@ def test_local_dates_follow_the_workspace_zone() -> None:
     assert usage(hours, item, {"alice-row": None}) == {"alice-row": {date(2027, 1, 11): n("1")}}
     tokyo = zone("Asia/Tokyo")
     assert usage(hours, item, {"alice-row": None}, tokyo) == {"alice-row": {date(2027, 1, 12): n("1")}}
+
+
+# Weighted by share (M8 spec §4.4)
+
+
+def _week_of(*allocations: tuple[str, str | None]) -> BookingSpec:
+    """Mon 2027-03-01 to Sat 00:00, with each resource's amount (None: its full capacity)."""
+    return replace(
+        booking(local(2027, 3, 1), local(2027, 3, 6)),
+        allocations=tuple(
+            Allocation(resource, None if amount is None else n(amount)) for resource, amount in allocations
+        ),
+    )
+
+
+SHARE = replace(quota(QuotaUnit.WORKING_HOURS, allowance=None), weight="share")
+CAPACITY = {"ann": n("100"), "ben": n("100")}
+
+
+def test_share_counts_a_resources_part_of_its_capacity() -> None:
+    """Half of Ann's capacity over a week of 20 working hours (mornings) uses 10 hours."""
+    found = booking_usage(SHARE, _week_of(("ann", "50")), {"ann": MORNINGS}, BERLIN, HOLIDAYS, CAPACITY)
+    assert sum(found["ann"].values()) == n("10")
+
+
+def test_share_per_workspace_adds_each_resources_share() -> None:
+    """Time counts the week once while anyone works (20 hours); share adds a quarter of Ann's and half of Ben's."""
+    week = _week_of(("ann", "25"), ("ben", "50"))
+    calendars: dict[str, Calendar | None] = {"ann": MORNINGS, "ben": MORNINGS}
+    time = replace(SHARE, per=QuotaPer.WORKSPACE, weight="time")
+    share = replace(SHARE, per=QuotaPer.WORKSPACE)
+    assert sum(booking_usage(time, week, calendars, BERLIN, HOLIDAYS, CAPACITY)[""].values()) == n("20")
+    assert sum(booking_usage(share, week, calendars, BERLIN, HOLIDAYS, CAPACITY)[""].values()) == n("15")
+
+
+def test_share_two_people_at_full_capacity_per_workspace() -> None:
+    week = _week_of(("ann", None), ("ben", None))
+    calendars: dict[str, Calendar | None] = {"ann": MORNINGS, "ben": MORNINGS}
+    share = replace(SHARE, per=QuotaPer.WORKSPACE)
+    assert sum(booking_usage(share, week, calendars, BERLIN, HOLIDAYS, CAPACITY)[""].values()) == n("40")
+
+
+def test_share_per_user_adds_each_resource_too() -> None:
+    week = replace(_week_of(("ann", "50"), ("ben", "50")), booked_for="carol")
+    share = replace(SHARE, per=QuotaPer.USER)
+    found = booking_usage(share, week, {"ann": MORNINGS, "ben": MORNINGS}, BERLIN, HOLIDAYS, CAPACITY)
+    assert sum(found["carol"].values()) == n("20")
+
+
+def test_share_of_elapsed_hours() -> None:
+    hours = replace(SHARE, unit=QuotaUnit.HOURS)
+    day = replace(_week_of(("ann", "50")), end=local(2027, 3, 2))
+    assert booking_usage(hours, day, {"ann": None}, BERLIN, HOLIDAYS, CAPACITY) == {"ann": {date(2027, 3, 1): n("12")}}
+
+
+def test_share_without_a_capacity_counts_the_whole_time() -> None:
+    hours = replace(SHARE, unit=QuotaUnit.HOURS)
+    day = replace(_week_of(("ann", "50")), end=local(2027, 3, 2))
+    for capacities in ({}, {"ann": n("0")}, None):
+        found = booking_usage(hours, day, {"ann": None}, BERLIN, HOLIDAYS, capacities)
+        assert found == {"ann": {date(2027, 3, 1): n("24")}}

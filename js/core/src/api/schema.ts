@@ -898,6 +898,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/quotas/{quota_id}/carry-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry Over Quota
+         * @description Carries one period over now: each subject's grant out of the period that contains `period` (default: the one
+         *     before the current period) is made, or set right even if it has expired. The hourly schedule does this by itself;
+         *     use it to redo a period or, with `force`, to include one that ended before the quota was set up and people added
+         *     after it ended. Needs `workspace.admin`.
+         */
+        post: operations["carry_over_quota"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/quotas/{quota_id}/grants": {
         parameters: {
             query?: never;
@@ -1564,6 +1587,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/schedules/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Schedule
+         * @description Queue the periodic schedule `name`'s job for the caller's tenant now; the worker runs it. A host that switches
+         *     the schedules off (`OPEN_SCHEDULER_SCHEDULES=off`) calls this per tenant from its own cron. `tenant.admin`. 404
+         *     `schedule.not_found` for a schedule that doesn't exist.
+         */
+        post: operations["run_schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/bridge-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bridge Days
+         * @description Suggestions of 1 to `max_days` working days that join days off, at least one of them a holiday or a day off
+         *     by exception, into a break at least twice as long, from the person's own calendar; the days to take lie in the
+         *     window, at most 366 days long (422 `bridge.window`). Bookings aren't read: a client leaves out the days the person
+         *     already has booked. Needs `workspace.view`; 404 for a resource that isn't in the workspace's tree.
+         */
+        get: operations["bridge_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plugins/csv/bookings": {
         parameters: {
             query?: never;
@@ -1892,6 +1960,8 @@ export interface components {
             period_end: string | null;
             /** Allowance */
             allowance: number | null;
+            /** Allowance Full */
+            allowance_full?: number | null;
             /** Granted */
             granted: number;
             /** Deducted */
@@ -2441,6 +2511,41 @@ export interface components {
             /** Usage */
             usage?: components["schemas"]["UsageOut"][] | null;
         };
+        /** BridgeDaysOut */
+        BridgeDaysOut: {
+            /** Items */
+            items: components["schemas"]["BridgeOut"][];
+        };
+        /**
+         * BridgeOffOut
+         * @description The run of days off a bridge gives: `from` to `to`, `days` long.
+         */
+        BridgeOffOut: {
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+            /** Days */
+            days: number;
+        };
+        /**
+         * BridgeOut
+         * @description A bridge-day suggestion (M8 spec §4.6): the working days to `take`, the days `off` that gives, and the names of
+         *     the holidays and days off by exception in it, in the order they fall.
+         */
+        BridgeOut: {
+            /** Take */
+            take: string[];
+            off: components["schemas"]["BridgeOffOut"];
+            /** Holidays */
+            holidays: string[];
+        };
         /**
          * BusyBlock
          * @description Load that other workspaces put on a resource: no ids, types or details (spec §5.3).
@@ -2579,6 +2684,45 @@ export interface components {
             } | null;
             /** External Id */
             external_id?: string | null;
+        };
+        /**
+         * CarryOverIn
+         * @description What's left at a period's end, carried into the next as a grant (M8 spec §4.2): at most `max` (null: all of
+         *     it), valid for `expires_after` (an ISO 8601 period of years, months, weeks or days, at least a day; null: without
+         *     end). Needs a `period` other than `none`.
+         */
+        CarryOverIn: {
+            /** Max */
+            max?: number | null;
+            /** Expires After */
+            expires_after?: string | null;
+        };
+        /**
+         * CarryOverOut
+         * @description What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood.
+         */
+        CarryOverOut: {
+            /** Created */
+            created: number;
+            /** Updated */
+            updated: number;
+            /** Unchanged */
+            unchanged: number;
+        };
+        /**
+         * CarryOverRunIn
+         * @description Carry one period over now (`POST /v1/quotas/{id}/carry-over`; M8 plan decision 12): `period`, any day of the
+         *     period to carry *from* (null: the one before the current period, in the workspace's zone). `force` includes a
+         *     period that ended before the quota was set up and resources added after it ended, which the schedule skips.
+         */
+        CarryOverRunIn: {
+            /** Period */
+            period?: string | null;
+            /**
+             * Force
+             * @default false
+             */
+            force?: boolean;
         };
         /**
          * ConcurrentRuleIn
@@ -3771,9 +3915,36 @@ export interface components {
             label: string;
         };
         /**
+         * ProRateIn
+         * @description How a `per: resource` quota pro-rates its allowance (M8 spec §4.3): by the resource's date fields `start_field`
+         *     and `end_field` (the first and last day employed; at least one), the employed share counted `by` whole months,
+         *     months of 15 days or more, or days, times the part-time share (the days a week the resource's calendar works over
+         *     `part_time_days`; null: none), rounded by `round`.
+         */
+        ProRateIn: {
+            /** Start Field */
+            start_field?: string | null;
+            /** End Field */
+            end_field?: string | null;
+            /**
+             * By
+             * @default full_months
+             * @enum {string}
+             */
+            by?: "full_months" | "months_15" | "days";
+            /** Part Time Days */
+            part_time_days?: number | null;
+            /**
+             * Round
+             * @default half_or_more_up
+             * @enum {string}
+             */
+            round?: "none" | "up_half_day" | "half_up_half_day" | "half_or_more_up" | "up_day";
+        };
+        /**
          * QuotaAllowanceIn
          * @description A subject's own allowance per period, from the period that contains `valid_from` on, until a later row
-         *     (M2 spec §6.3).
+         *     (M2 spec §6.3). `pro_rate` false: taken as it is, even when the quota pro-rates (M8 spec §4.3).
          */
         QuotaAllowanceIn: {
             /**
@@ -3788,6 +3959,11 @@ export interface components {
              * Format: date
              */
             valid_from: string;
+            /**
+             * Pro Rate
+             * @default true
+             */
+            pro_rate?: boolean;
         };
         /** QuotaAllowanceOut */
         QuotaAllowanceOut: {
@@ -3811,6 +3987,11 @@ export interface components {
              */
             valid_from: string;
             /**
+             * Pro Rate
+             * @default true
+             */
+            pro_rate?: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -3827,6 +4008,8 @@ export interface components {
             amount?: number | null;
             /** Valid From */
             valid_from?: string | null;
+            /** Pro Rate */
+            pro_rate?: boolean | null;
         };
         /**
          * QuotaGrantIn
@@ -3888,6 +4071,8 @@ export interface components {
             };
             /** External Id */
             external_id: string | null;
+            /** Carried From */
+            carried_from?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3959,6 +4144,20 @@ export interface components {
              * @enum {string}
              */
             on_exceed?: "reject" | "warn";
+            carry_over?: components["schemas"]["CarryOverIn"] | null;
+            pro_rate?: components["schemas"]["ProRateIn"] | null;
+            /**
+             * Weight
+             * @default time
+             * @enum {string}
+             */
+            weight?: "time" | "share";
+            /**
+             * Balances
+             * @default everyone
+             * @enum {string}
+             */
+            balances?: "everyone" | "own";
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -4008,6 +4207,20 @@ export interface components {
              * @enum {string}
              */
             on_exceed: "reject" | "warn";
+            carry_over?: components["schemas"]["CarryOverIn"] | null;
+            pro_rate?: components["schemas"]["ProRateIn"] | null;
+            /**
+             * Weight
+             * @default time
+             * @enum {string}
+             */
+            weight?: "time" | "share";
+            /**
+             * Balances
+             * @default everyone
+             * @enum {string}
+             */
+            balances?: "everyone" | "own";
             /** Description */
             description: string | null;
             /** Metadata */
@@ -4029,7 +4242,7 @@ export interface components {
         };
         /**
          * QuotaPatch
-         * @description `unit` and `per` can't change: only their current value is accepted.
+         * @description `unit`, `per` and `weight` can't change: only their current value is accepted.
          */
         QuotaPatch: {
             /** Name */
@@ -4048,6 +4261,12 @@ export interface components {
             allowance?: number | null;
             /** On Exceed */
             on_exceed?: ("reject" | "warn") | null;
+            carry_over?: components["schemas"]["CarryOverIn"] | null;
+            pro_rate?: components["schemas"]["ProRateIn"] | null;
+            /** Weight */
+            weight?: ("time" | "share") | null;
+            /** Balances */
+            balances?: ("everyone" | "own") | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -4430,6 +4649,19 @@ export interface components {
             } | null;
             /** External Id */
             external_id?: string | null;
+        };
+        /**
+         * ScheduleRunOut
+         * @description A periodic schedule's job, queued for the caller's tenant (M8 plan decision 6): the worker runs it.
+         */
+        ScheduleRunOut: {
+            /** Name */
+            name: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /**
          * SeriesIn
@@ -10112,6 +10344,86 @@ export interface operations {
             };
         };
     };
+    carry_over_quota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quota_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CarryOverRunIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarryOverOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_quota_grants: {
         parameters: {
             query?: {
@@ -13057,6 +13369,134 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    run_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The schedule's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRunOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bridge_days: {
+        parameters: {
+            query: {
+                /** @description The person (a resource in the workspace's tree). */
+                resource: string;
+                /** @description The window's first day (default: 1 January of this year). */
+                from?: string | null;
+                /** @description The window's last day (default: 31 December of this year). */
+                to?: string | null;
+                /** @description The most days one suggestion takes. */
+                max_days?: number;
+                /** @description The language of holiday names, such as `en` or `de-AT`. Where a country's holidays have no names in it, they come in the country's own language. */
+                locale?: string;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeDaysOut"];
                 };
             };
             /** @description Unauthorized */

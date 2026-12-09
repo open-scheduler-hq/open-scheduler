@@ -20,6 +20,7 @@
   "date.weekday.5": "Saturday",
   "date.weekday.6": "Sunday",
   "feed.busy": "Busy",
+  "quota.carried_over_note": "Carried over from {period}",
   "status.cancelled": "Cancelled",
   "status.confirmed": "Confirmed",
   "status.declined": "Declined",

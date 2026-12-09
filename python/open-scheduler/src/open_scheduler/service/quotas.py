@@ -12,13 +12,20 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
+from ..engine.carry import check_expiry
 from ..engine.fields import Issue
 from ..engine.localtime import at, local_date, zone
+from ..engine.quotas import QuotaPeriod, period_of
+from ..errors import InvalidState
 from ..schemas import (
     EARLIEST_DATE,
     LATEST_DATE,
     BalanceOut,
+    CarryOverIn,
+    CarryOverOut,
+    CarryOverRunIn,
     Page,
+    ProRateIn,
     QuotaAllowanceIn,
     QuotaAllowanceOut,
     QuotaAllowancePatch,
@@ -57,14 +64,17 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import quota_allowance_out, quota_grant_out, quota_out, workspace_out
+from .convert import carry_over_in, carry_over_stored, quota_allowance_out, quota_grant_out, quota_out, workspace_out
 from .quota_usage import recount, subject_balances
 from .visibility import Visibility, subject_users
 
 __all__ = ["QuotaAllowances", "QuotaGrants", "Quotas"]
 
 _COLUMNS = {"metadata": "meta"}
-_FIXED = ("unit", "per")
+_FIXED = ("unit", "per", "weight")
+_MONTH_RULES = ("full_months", "months_15")
+_MONTH_PERIODS = ("year", "quarter", "month")
+_HOURS = ("hours", "working_hours")
 _NO_SYNC = {"synchronize_session": False}
 
 
@@ -78,6 +88,37 @@ def _type_issues(s: OSSession, workspace_id: uuid.UUID, ids: Sequence[uuid.UUID]
         for position, id in enumerate(ids)
         if id not in found
     ]
+
+
+def _settings_issues(
+    unit: str, per: str, period: str, carry_over: CarryOverIn | None, pro_rate: ProRateIn | None, weight: str
+) -> list[Issue]:
+    """The quota's settings over time, checked together (M8 spec §4; plan decisions 9, 19, 21)."""
+    issues: list[Issue] = []
+    if weight == "share" and unit not in _HOURS:
+        issues.append(Issue("value.invalid", ("weight",), {"reason": "weight_unit"}))
+    if carry_over is not None:
+        if period == "none":
+            issues.append(Issue("value.invalid", ("carry_over",), {"reason": "carry_over_period"}))
+        if carry_over.expires_after is not None:
+            try:
+                check_expiry(carry_over.expires_after)
+            except ValueError:
+                issues.append(Issue("value.invalid", ("carry_over", "expires_after"), {"reason": "expiry"}))
+    if pro_rate is not None:
+        if per != "resource":
+            issues.append(Issue("value.invalid", ("pro_rate",), {"reason": "pro_rate_per"}))
+        elif period == "none" or (pro_rate.by in _MONTH_RULES and period not in _MONTH_PERIODS):
+            issues.append(Issue("value.invalid", ("pro_rate",), {"reason": "pro_rate_period"}))
+        if pro_rate.start_field is None and pro_rate.end_field is None:
+            issues.append(Issue("value.invalid", ("pro_rate",), {"reason": "pro_rate_fields"}))
+        elif pro_rate.start_field == pro_rate.end_field:
+            issues.append(Issue("value.invalid", ("pro_rate", "end_field"), {"reason": "pro_rate_fields"}))
+    return issues
+
+
+def _pro_rate_in(stored: dict[str, Any] | None) -> ProRateIn | None:
+    return None if stored is None else ProRateIn.model_validate(stored)
 
 
 def _subject(s: OSSession, quota: Quota, subject: str, path: tuple[str | int, ...]) -> tuple[str, list[Issue]]:
@@ -193,7 +234,12 @@ class Quotas(_QuotaAccess):
             raise_issues(issues)
             assert workspace is not None
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
-            raise_issues(_type_issues(s, workspace.id, data.booking_type_ids))
+            raise_issues(
+                [
+                    *_type_issues(s, workspace.id, data.booking_type_ids),
+                    *_settings_issues(data.unit, data.per, data.period, data.carry_over, data.pro_rate, data.weight),
+                ]
+            )
             ensure_external_id_free(s, Quota, data.external_id)
             quota = Quota(
                 workspace_id=workspace.id,
@@ -205,6 +251,10 @@ class Quotas(_QuotaAccess):
                 year_start_month=data.year_start_month,
                 allowance=data.allowance,
                 on_exceed=data.on_exceed,
+                carry_over=carry_over_stored(data.carry_over),
+                pro_rate=None if data.pro_rate is None else data.pro_rate.model_dump(mode="json"),
+                weight=data.weight,
+                balances=data.balances,
                 description=data.description,
                 meta=data.metadata,
                 external_id=data.external_id,
@@ -240,6 +290,30 @@ class Quotas(_QuotaAccess):
             ]
             if "booking_type_ids" in changes:
                 issues.extend(_type_issues(s, quota.workspace_id, changes["booking_type_ids"]))
+            moved = [
+                name
+                for name in ("period", "year_start_month")
+                if name in changes and changes[name] != getattr(quota, name)
+            ]
+            if moved and s.scalar(
+                select(QuotaGrant.id)
+                .where(QuotaGrant.quota_id == quota.id, QuotaGrant.carried_from.is_not(None))
+                .limit(1)
+            ):
+                # Carried grants belong to the periods they were made for: other periods would mismatch them, and the
+                # hourly run would fail or carry twice (final review, finding 1). Remove them first.
+                issues.extend(Issue("value.invalid", (name,), {"reason": "carried"}) for name in moved)
+            if {"period", "carry_over", "pro_rate"} & changes.keys():
+                issues.extend(
+                    _settings_issues(
+                        quota.unit,
+                        quota.per,
+                        changes.get("period", quota.period),
+                        changes["carry_over"] if "carry_over" in changes else carry_over_in(quota.carry_over),
+                        changes["pro_rate"] if "pro_rate" in changes else _pro_rate_in(quota.pro_rate),
+                        quota.weight,
+                    )
+                )
             raise_issues(issues)
             if "external_id" in changes:
                 ensure_external_id_free(s, Quota, changes["external_id"], quota.id)
@@ -249,6 +323,10 @@ class Quotas(_QuotaAccess):
                     continue
                 if name == "booking_type_ids":
                     value = [str(item) for item in value]
+                elif name == "carry_over":
+                    value = carry_over_stored(value)
+                elif name == "pro_rate":
+                    value = None if value is None else value.model_dump(mode="json")
                 setattr(quota, _COLUMNS.get(name, name), value)
             s.flush()
             if "booking_type_ids" in changes:
@@ -310,6 +388,30 @@ class Quotas(_QuotaAccess):
             s.flush()
             return QuotaRecomputeOut(bookings=counted)
 
+    def carry_over(self, id: uuid.UUID, data: CarryOverRunIn) -> CarryOverOut:
+        """Carry one period of the quota over now (M8 plan decision 12): every subject's grant out of the period that
+        contains `data.period` (default: the one before the current period) is made, or set right whether or not it
+        has expired. `workspace.admin`. 409 `quota.no_carry_over` for a quota that doesn't carry over; 422
+        `period_not_ended` for a period that hasn't ended in the workspace's zone."""
+        from .carry_over import carry_period, note_locale, previous_period  # it imports this module
+
+        with self._ctx.read() as s:
+            quota = get_or_404(s, Quota, id)
+            workspace = get_or_404(s, Workspace, quota.workspace_id)
+            self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            if quota.carry_over is None or quota.period == QuotaPeriod.NONE.value:
+                raise InvalidState(f"quota {id} doesn't carry over", code="quota.no_carry_over")
+            today = local_date(self._ctx.now(), zone(workspace.time_zone))
+            if data.period is None:
+                period = previous_period(quota, today)
+            else:
+                period = period_of(data.period, QuotaPeriod(quota.period), quota.year_start_month)
+            assert period is not None  # the period isn't `none`
+            if period[1] >= today:
+                raise_issues([Issue("value.invalid", ("period",), {"reason": "period_not_ended"})])
+        locale = note_locale(self._ctx.hooks, self._ctx.tenant_id, self._ctx.locale)
+        return carry_period(self._ctx, quota.id, period, rerun=True, force=data.force, locale=locale)
+
     def balances(
         self,
         id: uuid.UUID,
@@ -344,7 +446,7 @@ class Quotas(_QuotaAccess):
                 for name in sorted(names):
                     visibility.require_quota_subject(shown, name)
             else:
-                names = _every_subject(s, quota)
+                names = every_subject(s, quota)
             ordered = sorted(name for name in names if after is None or name > after)
             page, more = _first_shown(visibility, shown, ordered, limit)
             items = subject_balances(s, quota, day, page)
@@ -364,7 +466,7 @@ class Quotas(_QuotaAccess):
             return paginate(s, base, Quota, limit=limit, cursor=cursor, convert=quota_out)
 
 
-def _every_subject(s: OSSession, quota: Quota) -> set[str]:
+def every_subject(s: OSSession, quota: Quota) -> set[str]:
     match quota.per:
         case "resource":
             nodes = select(WorkspaceNode.resource_id).where(
@@ -409,7 +511,7 @@ class QuotaGrants(_QuotaAccess):
             s.flush()
             out = quota_grant_out(grant)
             events.created(
-                s, "quota_grant", out, workspace_id=quota.workspace_id, facts=_subject_facts(s, quota, subject)
+                s, "quota_grant", out, workspace_id=quota.workspace_id, facts=subject_facts(s, quota, subject)
             )
             return out
 
@@ -419,6 +521,7 @@ class QuotaGrants(_QuotaAccess):
             quota = self._writable(s, grant.quota_id)
             self._require_subject(s, quota, grant.subject)
             s.refresh(grant)
+            _refuse_carried(quota, grant)
             before = quota_grant_out(grant)
             changes = patch.changes()
             raise_issues(
@@ -432,7 +535,7 @@ class QuotaGrants(_QuotaAccess):
                 setattr(grant, _COLUMNS.get(name, name), value)
             s.flush()
             out = quota_grant_out(grant)
-            facts = _subject_facts(s, quota, grant.subject)
+            facts = subject_facts(s, quota, grant.subject)
             events.updated(s, "quota_grant", before, out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
@@ -441,7 +544,8 @@ class QuotaGrants(_QuotaAccess):
             grant = get_or_404(s, QuotaGrant, id)
             quota = self._writable(s, grant.quota_id)
             self._require_subject(s, quota, grant.subject)
-            facts = _subject_facts(s, quota, grant.subject)
+            _refuse_carried(quota, grant)
+            facts = subject_facts(s, quota, grant.subject)
             events.deleted(s, "quota_grant", quota_grant_out(grant), workspace_id=quota.workspace_id, facts=facts)
             s.delete(grant)
 
@@ -467,6 +571,13 @@ class QuotaGrants(_QuotaAccess):
             )
 
 
+def _refuse_carried(quota: Quota, grant: QuotaGrant) -> None:
+    """409 `grant.carried_over` for a carry-over grant while its quota carries over: the schedule keeps it right (M8
+    plan decision 13). Without `carry_over`, it's an ordinary grant."""
+    if grant.carried_from is not None and quota.carry_over is not None:
+        raise InvalidState(f"grant {grant.id} is a carry-over, kept by the quota", code="grant.carried_over")
+
+
 def _range_issues(valid_from: date, valid_until: date | None) -> list[Issue]:
     if valid_until is not None and valid_until < valid_from:
         return [Issue("value.invalid", ("valid_until",), {"reason": "before_start"})]
@@ -487,11 +598,17 @@ class QuotaAllowances(_QuotaAccess):
             raise_issues(issues)
             self._require_subject(s, quota, subject)
             raise_issues(_duplicate_issues(s, quota.id, subject, data.valid_from))
-            row = QuotaAllowance(quota_id=quota.id, subject=subject, amount=data.amount, valid_from=data.valid_from)
+            row = QuotaAllowance(
+                quota_id=quota.id,
+                subject=subject,
+                amount=data.amount,
+                valid_from=data.valid_from,
+                pro_rate=data.pro_rate,
+            )
             s.add(row)
             s.flush()
             out = quota_allowance_out(row)
-            facts = _subject_facts(s, quota, subject)
+            facts = subject_facts(s, quota, subject)
             events.created(s, "quota_allowance", out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
@@ -509,7 +626,7 @@ class QuotaAllowances(_QuotaAccess):
                 setattr(row, name, value)
             s.flush()
             out = quota_allowance_out(row)
-            facts = _subject_facts(s, quota, row.subject)
+            facts = subject_facts(s, quota, row.subject)
             events.updated(s, "quota_allowance", before, out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
@@ -518,7 +635,7 @@ class QuotaAllowances(_QuotaAccess):
             row = get_or_404(s, QuotaAllowance, id)
             quota = self._writable(s, row.quota_id)
             self._require_subject(s, quota, row.subject)
-            facts = _subject_facts(s, quota, row.subject)
+            facts = subject_facts(s, quota, row.subject)
             events.deleted(s, "quota_allowance", quota_allowance_out(row), workspace_id=quota.workspace_id, facts=facts)
             s.delete(row)
 
@@ -558,13 +675,15 @@ def _duplicate_issues(
     return [Issue("value.invalid", ("valid_from",), {"reason": "duplicate"})]
 
 
-def _subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
+def subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
     """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether the quota
-    counts a private type, the user the subject is, and the quota, which may be gone by then."""
+    counts a private type or keeps balances to their own (M8 spec §4.5), the user the subject is, and the quota, which
+    may be gone by then."""
     counted = [uuid.UUID(t) for t in quota.booking_type_ids]
     private = access.private_types(s, counted)
     return {
         "counts_private": any(private.get(t, False) for t in counted),
+        "balances_own": quota.balances == "own",
         "user_id": subject_users(s, quota.per, [subject]).get(subject),
         "quota": quota_out(quota).model_dump(mode="json"),
     }

@@ -153,6 +153,8 @@ def create_server(
                 run_jobs=False,  # the lifespan starts the worker (decision 8)
                 webhooks_allow_private_networks=settings.webhooks_allow_private_networks,
                 webhook_timeout=settings.webhook_timeout.delta,
+                schedules=settings.schedules,
+                locale=settings.locale,
             )
         except ValueError as error:
             if roles is not None and not roles.bound:

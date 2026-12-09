@@ -136,6 +136,7 @@ def test_balances_and_recompute(client: TestClient) -> None:
             "period_start": "2027-01-01",
             "period_end": "2027-12-31",
             "allowance": 25,
+            "allowance_full": 25,
             "granted": 0,
             "deducted": 0,
             "used": 5,
@@ -223,3 +224,51 @@ def test_quota_dates_outside_the_years_2_to_9998_are_invalid(client: TestClient)
     for day in ("0002-01-01", "9998-12-31"):
         call(client, "GET", f"/quotas/{quota}/balances", status=200, params={"date": day})
     call(client, "POST", "/bookings", booking_body(team, *days("2026-12-14", "2026-12-15")), status=201)
+
+
+def test_the_settings_over_time_travel_as_json(client: TestClient) -> None:
+    """M8 spec §4: `carry_over`'s cap and `pro_rate` come back as given, numbers as numbers; allowance rows say whether
+    they're pro-rated; balances carry the full allowance; grants their `carried_from`."""
+    team = office(client)
+    quota = annual_leave(
+        client,
+        team,
+        carry_over={"max": 5.5, "expires_after": "P3M"},
+        pro_rate={"start_field": "joined", "part_time_days": 5},
+        balances="own",
+    )
+    assert quota["carry_over"] == {"max": 5.5, "expires_after": "P3M"}
+    assert quota["pro_rate"] == {
+        "start_field": "joined",
+        "end_field": None,
+        "by": "full_months",
+        "part_time_days": 5,
+        "round": "half_or_more_up",
+    }
+    assert (quota["weight"], quota["balances"]) == ("time", "own")
+    assert error_items(client.post("/v1/quotas", json={**quota_body(team), "carry_over": {"max": "5"}})) == [
+        ("value.invalid", ["carry_over", "max"])
+    ]
+    row = create(
+        client,
+        f"/quotas/{quota['id']}/allowances",
+        {"subject": team.resource, "amount": 20, "valid_from": "2027-01-01", "pro_rate": False},
+    )
+    assert row["pro_rate"] is False
+    given = {"subject": team.resource, "amount": 2, "valid_from": "2027-01-01"}
+    grant = create(client, f"/quotas/{quota['id']}/grants", given)
+    assert grant["carried_from"] is None
+    balances = call(client, "GET", f"/quotas/{quota['id']}/balances", status=200, params={"date": "2027-06-01"})
+    [alice] = balances["items"]
+    assert (alice["allowance"], alice["allowance_full"]) == (20, 20)
+
+
+def quota_body(team: Lab) -> dict[str, Any]:
+    return {
+        "workspace_id": team.workspace,
+        "name": "Other",
+        "booking_type_ids": [team.booking_type],
+        "unit": "days",
+        "per": "resource",
+        "period": "year",
+    }

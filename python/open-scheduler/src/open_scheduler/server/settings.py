@@ -21,6 +21,7 @@ from typing import Any, Final, NamedTuple, TypeVar, cast
 from urllib.parse import parse_qsl, urlsplit
 
 from ..env import EnvError, Retention, Timeout, database_url, duration, flag, items, retention, secret, value
+from ..env import locale as parse_locale
 from ..env import webhook_timeout as parse_webhook_timeout
 from ..identity.settings import JwtSettings
 
@@ -45,6 +46,8 @@ _NAMES: Final = (
     "FORWARDED_ALLOW_IPS",
     "MIGRATE",
     "RUN_JOBS",
+    "SCHEDULES",
+    "LOCALE",
     "CORS_ORIGINS",
     "CORS_HEADERS",
     "MAX_BODY_BYTES",
@@ -139,6 +142,8 @@ class EngineSettings:
     forwarded_allow_ips: tuple[str, ...] = ("127.0.0.1",)
     migrate: bool = True
     run_jobs: bool = True
+    schedules: bool = True
+    locale: str = "en"
     cors_origins: tuple[str, ...] = ()
     cors_headers: tuple[str, ...] = ()
     max_body_bytes: int = 1048576
@@ -445,6 +450,8 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False, own_hoo
         forwarded_allow_ips=read.parsed("FORWARDED_ALLOW_IPS", _addresses, ("127.0.0.1",)),
         migrate=read.flag("MIGRATE", True),
         run_jobs=read.flag("RUN_JOBS", True),
+        schedules=read.flag("SCHEDULES", True),
+        locale=read.parsed("LOCALE", parse_locale, "en"),
         cors_origins=read.parsed("CORS_ORIGINS", _origins, ()),
         cors_headers=read.parsed("CORS_HEADERS", _header_names, ()),
         max_body_bytes=read.parsed("MAX_BODY_BYTES", _body_bytes, 1048576),
@@ -626,6 +633,8 @@ def _engine_lines(settings: EngineSettings) -> list[tuple[str, str]]:
         ("FORWARDED_ALLOW_IPS", _listed(settings.forwarded_allow_ips)),
         ("MIGRATE", _flagged(settings.migrate)),
         ("RUN_JOBS", _flagged(settings.run_jobs)),
+        ("SCHEDULES", _flagged(settings.schedules)),
+        ("LOCALE", settings.locale),
         ("CORS_ORIGINS", _listed(settings.cors_origins)),
         ("CORS_HEADERS", _listed(settings.cors_headers)),
         ("MAX_BODY_BYTES", str(settings.max_body_bytes)),

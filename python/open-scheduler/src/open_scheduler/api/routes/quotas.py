@@ -8,6 +8,8 @@ from fastapi import Query, Response
 
 from ...schemas import (
     BalanceOut,
+    CarryOverOut,
+    CarryOverRunIn,
     LocalDate,
     Page,
     QuotaAllowanceIn,
@@ -103,6 +105,15 @@ def recompute_quota(s: Session, quota_id: uuid.UUID, body: QuotaRecomputeIn | No
     hours changed: those of `subject` (default: all) that end after `from`, for the days from `from` on (default: all
     days). Bookings aren't checked again."""
     return s.quotas.recompute(quota_id, body or QuotaRecomputeIn())
+
+
+@quotas.post("/quotas/{quota_id}/carry-over", responses=problems(409, 415))
+def carry_over_quota(s: Session, quota_id: uuid.UUID, body: CarryOverRunIn | None = None) -> CarryOverOut:
+    """Carries one period over now: each subject's grant out of the period that contains `period` (default: the one
+    before the current period) is made, or set right even if it has expired. The hourly schedule does this by itself;
+    use it to redo a period or, with `force`, to include one that ended before the quota was set up and people added
+    after it ended. Needs `workspace.admin`."""
+    return s.quotas.carry_over(quota_id, body or CarryOverRunIn())
 
 
 # --- grants -----------------------------------------------------------------------------------------------------------

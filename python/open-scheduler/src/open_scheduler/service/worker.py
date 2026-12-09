@@ -102,6 +102,7 @@ class Worker:
                 self._wake.clear()
                 try:
                     self._maintain()
+                    self._schedule()
                     self._claim()
                 except Exception:  # a bug, or worse than a database that's gone: log it, wait, go on (M4 spec §4.3)
                     wait = RECOVER_AFTER.total_seconds()
@@ -129,6 +130,15 @@ class Worker:
             self._busy += len(claimed)
         for job in claimed:
             self._todo.put(job)
+
+    def _schedule(self) -> None:
+        """Queue the periodic schedules' jobs whose slot came (M8 spec §4.1)."""
+        try:
+            self._scheduler.queue_schedules(self._scheduler.clock())
+        except Exception:
+            self._trouble("could not queue the periodic schedules")
+            return
+        self._fine("could not queue the periodic schedules")
 
     def _maintain(self) -> None:
         """Prune events (M3 spec §5.4), notices (M7 spec §2.6), jobs (§7.1) and webhook attempts (§7.5), and fail the

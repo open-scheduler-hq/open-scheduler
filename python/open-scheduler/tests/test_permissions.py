@@ -288,6 +288,18 @@ def test_a_quota_subjects_numbers_show_to_the_subject_and_to_view_private() -> N
     assert not decide(check("quota.view_private", *without("booking.view_private"), target=quota_subject(None)))
 
 
+def test_an_own_balance_shows_to_the_subject_admins_and_view_private() -> None:
+    """M8 plan decision 22: `quota.view_balance` for a quota with `balances: "own"`."""
+    assert decide(check("quota.view_balance", "workspace.view", target=quota_subject("alice")))
+    assert not decide(check("quota.view_balance", target=quota_subject("alice")))  # not even her own, unseen
+    assert decide(check("quota.view_balance", "workspace.view", "workspace.admin", target=quota_subject("bob")))
+    assert decide(check("quota.view_balance", "workspace.view", "booking.view_private", target=quota_subject("bob")))
+    assert not decide(check("quota.view_balance", "workspace.admin", target=quota_subject("bob")))
+    viewer = [p for p in PERMISSIONS if p not in ("workspace.admin", "booking.view_private", "tenant.admin")]
+    assert not decide(check("quota.view_balance", *viewer, target=quota_subject("bob")))
+    assert not decide(check("quota.view_balance", *viewer, target=quota_subject(None)))
+
+
 def test_a_resources_private_fields_show_to_tenant_admins_and_to_the_user_it_is() -> None:
     assert decide(check("resource.view_private", target=person("alice"), workspace_id=None))
     assert decide(check("resource.view_private", "tenant.admin", target=person("bob"), workspace_id=None))
@@ -342,7 +354,7 @@ def checks(draw: st.DrawFn) -> AuthCheck:
         target = role(*draw(permission_sets))
     elif action == "role.assign":
         target = assignment(role(*draw(permission_sets)), workspace_id=draw(st.sampled_from([scope, None, WS])))
-    elif action == "quota.view_private":
+    elif action in ("quota.view_private", "quota.view_balance"):
         target = quota_subject(draw(users))
     elif action == "resource.view_private":
         target = person(draw(users))

@@ -31,6 +31,7 @@ def booking_usage(
     calendars: Mapping[str, Calendar | None],
     tz: ZoneInfo,
     holidays: HolidayLookup = holiday_names,
+    capacities: Mapping[str, Decimal] | None = None,
 ) -> dict[str, dict[date, Decimal]]:
     """What `booking` uses of `quota`, per subject and local date in `tz`; dates that use nothing are left out.
 
@@ -38,6 +39,10 @@ def booking_usage(
     the user it's for (`per: user`, none for nobody) or `""` (`per: workspace`), working when any of the booking's
     resources works. A
     resource without a calendar, or missing from `calendars`, works all the time.
+
+    With `weight: "share"` on an hours unit (M8 spec §4.4), each resource's time counts times the booking's amount on
+    it over its capacity (`capacities`, by resource id; a missing or non-positive capacity, or no amount, counts
+    whole), and the user's or the workspace's usage adds up each resource's share instead of counting the time once.
     """
     if not booking.active or booking.booking_type_id not in quota.booking_type_ids:
         return {}
@@ -53,10 +58,46 @@ def booking_usage(
         case QuotaPer.WORKSPACE:
             groups = {"": [calendars.get(resource) for resource in resources]}
     result: dict[str, dict[date, Decimal]] = {}
+    if quota.weight == "share" and quota.unit in (QuotaUnit.HOURS, QuotaUnit.WORKING_HOURS):
+        shares = _shares(booking, capacities or {})
+        for subject in groups:
+            members = [subject] if quota.per is QuotaPer.RESOURCE else resources
+            parts = [
+                {
+                    day: amount * shares[resource]
+                    for day, amount in _measure(
+                        quota.unit, booking.start, booking.end, [calendars.get(resource)], tz, holidays
+                    ).items()
+                }
+                for resource in members
+            ]
+            total: dict[date, Decimal] = {}
+            for part in parts:
+                for day, amount in part.items():
+                    total[day] = total.get(day, Decimal(0)) + amount
+            if amounts := {
+                day: rounded for day, amount in total.items() if (rounded := amount.quantize(QUANTUM, ROUND_HALF_UP))
+            }:
+                result[subject] = amounts
+        return result
     for subject, group in groups.items():
         if amounts := _measure(quota.unit, booking.start, booking.end, group, tz, holidays):
             result[subject] = amounts
     return result
+
+
+def _shares(booking: BookingSpec, capacities: Mapping[str, Decimal]) -> dict[str, Decimal]:
+    """Each resource's part of its capacity: the booking's amounts on it over its capacity; 1 without an amount or a
+    positive capacity."""
+    shares: dict[str, Decimal] = {}
+    for allocation in booking.allocations:
+        capacity = capacities.get(allocation.resource_id)
+        if allocation.amount is None or capacity is None or capacity <= 0:
+            share = Decimal(1)
+        else:
+            share = allocation.amount / capacity
+        shares[allocation.resource_id] = shares.get(allocation.resource_id, Decimal(0)) + share
+    return shares
 
 
 def _measure(

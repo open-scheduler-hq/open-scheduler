@@ -52,9 +52,11 @@ __all__ = [
     "ENTRY_POINT_GROUP",
     "ENV_ALLOW_PRIVATE",
     "ENV_DISABLED_PLUGINS",
+    "ENV_LOCALE",
     "ENV_NOTICE_RETENTION",
     "ENV_PLUGINS",
     "ENV_RETENTION",
+    "ENV_SCHEDULES",
     "ENV_URL",
     "ENV_WEBHOOK_TIMEOUT",
     "CliCommands",
@@ -67,6 +69,8 @@ ENV_RETENTION = "OPEN_SCHEDULER_EVENT_RETENTION"
 ENV_NOTICE_RETENTION = "OPEN_SCHEDULER_NOTICE_RETENTION"
 ENV_WEBHOOK_TIMEOUT = "OPEN_SCHEDULER_WEBHOOK_TIMEOUT"
 ENV_ALLOW_PRIVATE = "OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS"
+ENV_SCHEDULES = "OPEN_SCHEDULER_SCHEDULES"
+ENV_LOCALE = "OPEN_SCHEDULER_LOCALE"
 ENV_PLUGINS = "OPEN_SCHEDULER_PLUGINS"
 ENV_DISABLED_PLUGINS = "OPEN_SCHEDULER_DISABLED_PLUGINS"
 _DEFAULT_RETENTION = "30d"
@@ -98,6 +102,7 @@ def _argument(read: Callable[[str], T]) -> Callable[[str], T]:
 
 _retention = _argument(env.retention)
 _flag = _argument(env.flag)
+_locale = _argument(env.locale)
 _webhook_timeout = _argument(env.webhook_timeout)
 
 
@@ -496,7 +501,9 @@ def _parser() -> argparse.ArgumentParser:
         "at start, then daily. Hosts that run it pass run_jobs=False to create_app, and give it the same plugins as "
         "the API: a plugin's jobs run only in a worker that runs the plugin. Its settings come from the "
         f"environment: ${ENV_RETENTION} (default {_DEFAULT_RETENTION}), ${ENV_WEBHOOK_TIMEOUT} (seconds, at most 60; "
-        f"default {_DEFAULT_WEBHOOK_TIMEOUT}) and ${ENV_ALLOW_PRIVATE} (true or false; default false).",
+        f"default {_DEFAULT_WEBHOOK_TIMEOUT}), ${ENV_ALLOW_PRIVATE} (true or false; default false), "
+        f"${ENV_SCHEDULES} (whether it queues the periodic schedules' jobs; true or false, default true) and "
+        f"${ENV_LOCALE} (the language of the texts jobs write without the host's TenantLocale; default en).",
     )
     worker.add_argument("--url", help=url_help)
     _plugin_arguments(worker)
@@ -680,6 +687,8 @@ class _WorkerSettings(NamedTuple):
     notice_retention: _Retention
     timeout: _Timeout
     allow_private: bool
+    schedules: bool = True
+    locale: str = "en"
 
 
 def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
@@ -696,6 +705,8 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             notice_retention=settings.notice_retention.delta,
             webhook_timeout=settings.timeout.delta,
             webhooks_allow_private_networks=settings.allow_private,
+            schedules=settings.schedules,
+            locale=settings.locale,
         )
         if not _up_to_date(database.engine, scheduler.plugins):
             return 1
@@ -709,6 +720,8 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             notes.insert(0, f"plugins {', '.join(scheduler.plugins.names)}")
         if settings.allow_private:
             notes.append("webhooks may reach private networks")
+        if not settings.schedules:
+            notes.append("periodic schedules off")
         print(f"worker started ({'; '.join(notes)})", flush=True)
         _until_stopped(scheduler.run_worker)
         print("worker stopped", flush=True)
@@ -814,6 +827,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             notice_retention=_from_environment(parser, ENV_NOTICE_RETENTION, _DEFAULT_NOTICE_RETENTION, _retention),
             timeout=_from_environment(parser, ENV_WEBHOOK_TIMEOUT, _DEFAULT_WEBHOOK_TIMEOUT, _webhook_timeout),
             allow_private=_from_environment(parser, ENV_ALLOW_PRIVATE, "false", _flag),
+            schedules=_from_environment(parser, ENV_SCHEDULES, "true", _flag),
+            locale=_from_environment(parser, ENV_LOCALE, "en", _locale),
         )
         return _worker(url, plugins, settings)
     except PluginError as error:
