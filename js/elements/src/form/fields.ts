@@ -12,12 +12,14 @@ import {
   type FieldEditorContribution,
   fallbackText,
   fallbackValue,
+  type PrincipalSource,
   type Registry,
   type ServerPlugins,
 } from '@open-scheduler/core';
+import { multiSelectEditor, principalsEditor } from './lists';
 
 /** The types every server has (M4 spec §7); any other type is a server plugin's. */
-export const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select'] as const;
+export const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals'] as const;
 export type CoreType = (typeof CORE_TYPES)[number];
 
 export type BuiltinEditor = (field: FieldDef, context: FieldEditorContext, document: Document) => FieldEditor;
@@ -32,6 +34,11 @@ export interface FieldOptions {
   readonly document: Document;
   /** Built-in editors to use instead of these, e.g. the form's date editor on Bryntum's `DateField`. */
   readonly builtins?: Partial<Record<CoreType, BuiltinEditor>>;
+  /**
+   * Where a `principals` field's editor finds and names users and groups (`principalSource(client)`); without one,
+   * the field shows ids, read-only (M8 spec §2.1).
+   */
+  readonly principals?: PrincipalSource;
 }
 
 /** A field's editor in the form. */
@@ -129,6 +136,8 @@ const BUILTINS: Record<CoreType, BuiltinEditor> = {
       context.readOnly,
     );
   },
+  // a principals field's editor needs the form's source, which `buildField` gives it
+  principals: (_, context, document) => principalsEditor(context, document, undefined),
   select: (field, context, document) => {
     const element = document.createElement('select');
     for (const { value, label } of [{ value: '', label: '' }, ...(field.options ?? [])]) {
@@ -187,7 +196,12 @@ export function buildField(def: FieldDef, options: FieldOptions): FieldSlot {
     }
   }
   if (!editor && isCore(def.type)) {
-    const build = options.builtins?.[def.type] ?? BUILTINS[def.type];
+    const build: BuiltinEditor =
+      def.type === 'select' && def.multiple === true
+        ? multiSelectEditor
+        : def.type === 'principals' && !options.builtins?.principals
+          ? (_, context, document) => principalsEditor(context, document, options.principals)
+          : (options.builtins?.[def.type] ?? BUILTINS[def.type]);
     editor = build(def, context, document);
     if (initial !== undefined) editor.value = initial;
     source = 'core';

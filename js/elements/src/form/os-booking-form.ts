@@ -47,7 +47,7 @@ import { buildField, type FieldSlot } from './fields';
 import { type ForChoice, type FormAction, FormModel, type FormSeriesAction } from './model';
 import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormInit, readFormOptions } from './options';
 import { RepeatSection } from './repeat-section';
-import { amountShown, matching, type PickerItem, pickerItems } from './resources';
+import { amountShown, matching, type PickerItem, pickerItems, refusalText } from './resources';
 import own from './styles.css?inline';
 
 /** A view's read and controller, so a form opened from it needn't read again (spec §4.1, §6). */
@@ -457,6 +457,8 @@ class FormView {
   readonly #search: HTMLInputElement;
   readonly #list: HTMLDivElement;
   readonly #options = new Map<string, HTMLInputElement>();
+  /** Each resource's mark that an `allowed_users` rule refuses the booking's user (M8 spec §2.5). */
+  readonly #refusals = new Map<string, HTMLSpanElement>();
   readonly #amounts: HTMLDivElement;
   #amountKey = '';
   readonly #times: HTMLFieldSetElement;
@@ -694,7 +696,10 @@ class FormView {
     this.#options.set(item.id, box);
     const name = this.#el('span');
     name.textContent = item.name;
-    label.append(box, name);
+    const refused = this.#el('span', 'osf-refused');
+    refused.hidden = true;
+    this.#refusals.set(item.id, refused);
+    label.append(box, name, refused);
     return label;
   }
 
@@ -730,7 +735,13 @@ class FormView {
     const picked = new Set(draft.resources.map((r) => r.resourceId));
     for (const [id, box] of this.#options) {
       box.checked = picked.has(id);
-      box.disabled = readOnly;
+      box.disabled = readOnly; // never for a refusal: someone allowed may override the rule
+    }
+    for (const [id, mark] of this.#refusals) {
+      const code = refusalText(model.refused.get(id));
+      mark.hidden = code === undefined;
+      mark.textContent = code === undefined ? '' : this.#t(code);
+      mark.parentElement?.classList.toggle('osf-option-refused', code !== undefined);
     }
     this.#syncAmounts();
     this.#syncTimes();

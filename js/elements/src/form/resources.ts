@@ -84,3 +84,14 @@ export function amountShown(
   const amount = type?.default_amount ?? null;
   return !(resource.capacity === 1 && (amount === null || amount === 1));
 }
+
+/**
+ * Why a resource is marked in the picker (M8 spec §2.5): a rejecting `allowed_users` rule can't book it (unless the
+ * user may override the rules), a warning one will warn; never disabled, so an override stays possible.
+ */
+export function refusalText(
+  reject: boolean | undefined,
+): 'ui.form.refused_reject' | 'ui.form.refused_warn' | undefined {
+  if (reject === undefined) return undefined;
+  return reject ? 'ui.form.refused_reject' : 'ui.form.refused_warn';
+}

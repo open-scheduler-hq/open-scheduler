@@ -163,6 +163,12 @@ export class FormModel {
   checking = false;
   /** The workspace's quotas by id, read once, when a check's answer first uses one (spec §4.5). */
   quotas: ReadonlyMap<string, Quota> = new Map();
+  /**
+   * The tree's resources the chosen type's `allowed_users` rules refuse the booking's user, each with whether the rule
+   * rejects (else it warns) (M8 spec §2.5); empty without such a rule, or when they can't be read.
+   */
+  refused: ReadonlyMap<string, boolean> = new Map();
+  #refusedKey = '';
   /** Whether the user deleted the booking from the form. */
   deleted = false;
   /**
@@ -204,7 +210,38 @@ export class FormModel {
   }
 
   #changed(): void {
+    this.#readRefused();
     for (const listener of [...this.#listeners]) listener();
+  }
+
+  /** Reads the refused resources when the type or the user changed; a later read wins over an earlier one. */
+  #readRefused(): void {
+    if (this.state !== 'ready' || this.#draft === undefined) return;
+    const type = this.type;
+    const ruled = type?.rules.some((rule) => rule.kind === 'allowed_users') ?? false;
+    const user = this.bookedFor ?? this.timeline.user.id;
+    const key = ruled && type ? `${type.id}|${user}` : '';
+    if (key === this.#refusedKey) return;
+    this.#refusedKey = key;
+    const had = this.refused.size > 0;
+    this.refused = new Map();
+    if (key === '' || !type) {
+      if (had) queueMicrotask(() => this.#changed());
+      return;
+    }
+    const asked = key;
+    const params = {
+      path: { workspace_id: this.timeline.workspace.id },
+      query: { booking_type_id: type.id, user },
+    };
+    this.controller.client.GET('/v1/workspaces/{workspace_id}/allowed-resources', { params }).then(
+      (answer) => {
+        if (asked !== this.#refusedKey || !answer.data) return;
+        this.refused = new Map(answer.data.refused.map((r) => [r.resource_id, r.reject]));
+        this.#changed();
+      },
+      () => undefined, // a failed read marks nothing
+    );
   }
 
   /**

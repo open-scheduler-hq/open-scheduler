@@ -64,6 +64,7 @@ import {
   finestGrid,
   type GroupBy,
   gridOf,
+  groupingFields,
   groupUtilization,
   isEmptyFilter,
   isZone,
@@ -1111,7 +1112,7 @@ export class OsTimeline extends HTMLElement {
   #renderControls(): void {
     const read = this.#controller?.timeline;
     const anchor = this.#anchor();
-    const fields = read ? filterFields(read) : [];
+    const fields = read ? groupingFields(read) : []; // a list field can't group (M8 spec §2.2)
     this.#controls.render({
       view: this.#view,
       title: anchor
@@ -1167,7 +1168,7 @@ export class OsTimeline extends HTMLElement {
 
   /** `wanted`, if the read's resources have it to group by; else the tree, with a warning once. */
   #known(wanted: GroupBy, read: Timeline): GroupBy {
-    const known = knownGrouping(wanted, filterFields(read));
+    const known = knownGrouping(wanted, groupingFields(read));
     if (known !== wanted && this.#warnedGroup !== wanted) {
       this.#warnedGroup = wanted;
       console.warn(

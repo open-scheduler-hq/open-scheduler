@@ -151,4 +151,22 @@ describe('FilterPanel (M5 spec §8.2)', () => {
     panel.toggle(anchor, {}, { fields: [], types: [] });
     expect(panel.isOpen).toBe(false);
   });
+
+  it('lists a principals field’s options by name, keyed kind:id (M8 spec §2.1)', () => {
+    const who: FilterField = {
+      key: 'who',
+      label: 'Who',
+      multiple: true,
+      options: [
+        { value: 'group:g1', label: 'Imaging' },
+        { value: 'user:u1', label: 'Ulla' },
+      ],
+    };
+    panel.open(anchor, {}, { fields: [who], types: [] });
+    const box = named<HTMLInputElement>('filter-field-who', 'user:u1');
+    expect(box.parentElement?.textContent).toBe('Ulla');
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(changes.at(-1)?.fields).toEqual({ who: ['user:u1'] });
+  });
 });
