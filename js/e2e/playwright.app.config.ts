@@ -5,7 +5,8 @@
  *
  * The app is on 127.0.0.1 and the identity provider on localhost: another site, so the cookies' SameSite rules take
  * part in every sign-in through it. The `setup` project sets the installation up through its screen and seeds the
- * people (Alice, the owner; Bob); `chromium` runs every spec, `german` and `phone` the main flow only.
+ * people (Alice, the owner; Bob); `chromium` runs every spec, `german` the main flow and the fields and rules across
+ * resources (M8 part A), `phone` the main flow only.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,7 +61,12 @@ export default defineConfig({
   projects: [
     { name: 'setup', testMatch: /\.setup\.ts$/, retries: 0, use: { ...desktop, locale: 'en-US' } },
     { name: 'chromium', dependencies: ['setup'], use: { ...desktop, locale: 'en-US' } },
-    { name: 'german', dependencies: ['setup'], testMatch: MAIN_FLOW, use: { ...desktop, locale: 'de-DE' } },
+    {
+      name: 'german',
+      dependencies: ['setup'],
+      testMatch: [MAIN_FLOW, /admin-fields-rules\.spec\.ts/],
+      use: { ...desktop, locale: 'de-DE' },
+    },
     {
       name: 'phone',
       dependencies: ['setup'],

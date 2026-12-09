@@ -5,6 +5,8 @@
  * hint about the values saved under it. Rows move up and down and are removed with buttons; their controls are named
  * by the body's paths (`field_defs.2.options`), so the server's errors land at them. A row nobody touched is sent as
  * the object that was read (the library takes a definition of a plugin that's off only when it equals the stored one).
+ * A choice list may hold "Several values" (`multiple`); "People and groups" (`principals`) is offered where the library
+ * allows it, on resource types (M8 spec §2.1, §2.2).
  */
 import type { FieldDef, Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
@@ -23,18 +25,28 @@ export interface FieldTypeOption {
   group?: string;
 }
 
-const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select'] as const;
+const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals'] as const;
 
 function isCore(type: string): boolean {
   return (CORE_TYPES as readonly string[]).includes(type);
 }
 
-/** The core types by name, then each active plugin's `field_types` under the plugin's name. */
-export function useFieldTypes(): { types: readonly FieldTypeOption[]; problem: Problem | null; reload(): void } {
+/**
+ * The core types by name, then each active plugin's `field_types` under the plugin's name; `principals` only with
+ * `principalsAllowed` (resource types).
+ */
+export function useFieldTypes(options: { principalsAllowed?: boolean } = {}): {
+  types: readonly FieldTypeOption[];
+  problem: Problem | null;
+  reload(): void;
+} {
   const { library } = useClients();
   const { t } = useI18n();
   const plugins = useApi<PluginOut[]>((signal) => unwrap(library.GET('/v1/plugins', { signal })), [library]);
-  const core = CORE_TYPES.map((type) => ({ value: type, label: t(`app.fieldType.${type}`) }));
+  const core = CORE_TYPES.filter((type) => type !== 'principals' || options.principalsAllowed).map((type) => ({
+    value: type,
+    label: t(`app.fieldType.${type}`),
+  }));
   const added = (plugins.data ?? []).flatMap((plugin) =>
     plugin.field_types.map((type) => ({ value: type, label: type, group: plugin.name })),
   );
@@ -109,6 +121,7 @@ export function fieldDefsOf(data: FormData, name: string, stored: readonly Field
     };
     const description = text(data, `${at}.description`).trim();
     if (description) def.description = description;
+    if (type === 'select' && data.get(`${at}.multiple`) === 'on') def.multiple = true;
     if (type === 'select') def.options = optionsOf(text(data, `${at}.options`));
     if (!isCore(type)) {
       const settings = text(data, `${at}.settings`).trim();
@@ -290,6 +303,13 @@ export function FieldDefsEditor(props: {
                 defaultValue={optionsText(def?.options)}
                 disabled={off}
               />
+              <CheckboxField
+                name={`${at}.multiple`}
+                label={t('app.fieldDefs.multiple')}
+                hint={t('app.fieldDefs.multipleHint')}
+                defaultChecked={def?.multiple ?? false}
+                disabled={off}
+              />
             </div>
             <div hidden={isCore(row.type)}>
               <TextAreaField
@@ -370,6 +390,7 @@ function normalDef(def: FieldDef): string {
       private: def.private ?? false,
       description: def.description || null,
       options: def.options ?? null,
+      multiple: def.multiple ?? false,
       settings: def.settings ?? null,
     }),
   );

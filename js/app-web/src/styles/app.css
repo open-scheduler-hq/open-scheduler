@@ -1344,6 +1344,38 @@ a {
   max-width: 100%;
 }
 
+/* A list value's chips in a custom field (M8 spec §2.1, §2.2): people and groups, a choice list's several values. */
+.custom-fields .osf-chips,
+.custom-fields .osf-principals-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.custom-fields .osf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--os-app-border);
+  border-radius: 999px;
+}
+
+.custom-fields .osf-chip-remove,
+.custom-fields .osf-principals-results button {
+  min-height: var(--os-app-touch);
+}
+
+.custom-fields .osf-multi,
+.custom-fields .osf-principals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 /* A workspace's own admin area (part H2 plan, decision 2): its sections' links wrap under its name. */
 .workspace-admin .back-link {
   margin: 1rem 0 0;

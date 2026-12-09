@@ -17,9 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 29, (
+    assert len(blocks) == 30, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
-        "calendars, booking rules, approvals, quotas, series, the two on permissions, privacy, the two on events, "
+        "calendars, booking rules, rules across resources, approvals, quotas, series, the two on permissions, "
+        "privacy, the two on events, "
         "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
         "under another server, and the three on building an app (commands, the server in pieces, purging)"
     )

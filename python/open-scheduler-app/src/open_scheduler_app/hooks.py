@@ -4,17 +4,19 @@ request (notices, feeds, names) read the app's tables, one organization at a tim
 
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.hooks import AuthCheck, FoundPrincipal, User
 from open_scheduler.permissions import decide
 from open_scheduler.storage import Database
 
+from .accounts import email_key
 from .storage import GroupMemberRow, GroupRow, MembershipRow, UserRow, reading
 from .web import caller_of
 
@@ -39,9 +41,25 @@ def _organization(tenant_id: str) -> uuid.UUID | None:
     return None if tenant_id == INSTANCE_TENANT else _uuid(tenant_id)
 
 
+_CASEFOLD: Final = "os_casefold"
+
+
+def _casefold(value: object) -> object:
+    return value.casefold() if isinstance(value, str) else value
+
+
+def _folding(s: Session) -> tuple[Callable[[Any], Any], Callable[[str], str]]:
+    """How names are compared whatever their letters' case: in SQL, and in Python for the query. SQLite's own `lower()`
+    folds ASCII only, so on SQLite the connection gets a Python `casefold` (the final review's I3)."""
+    if s.get_bind().dialect.name != "sqlite":
+        return func.lower, str.lower
+    s.connection().connection.driver_connection.create_function(_CASEFOLD, 1, _casefold, deterministic=True)  # type: ignore[union-attr]
+    return getattr(func, _CASEFOLD), str.casefold
+
+
 class AppHooks:
-    """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry and NotificationPreferences,
-    for the app's accounts. `attach` gives it the app's state, which is made after it."""
+    """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, NotificationPreferences and
+    PrincipalSearch, for the app's accounts. `attach` gives it the app's state, which is made after it."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -138,6 +156,64 @@ class AppHooks:
                 .where(MembershipRow.organization_id == organization, UserRow.disabled_at.is_(None))
             )
             return [str(user_id) for user_id in found]
+
+    # --- people and groups for `principals` fields (M8 spec §2.1) -----------------------------------------------------
+
+    def search_principals(
+        self, tenant_id: str, query: str, kinds: Collection[str], limit: int
+    ) -> Sequence[FoundPrincipal]:
+        """The organization's enabled members whose name holds `query` (any case) or whose email is exactly it, and its
+        groups whose name holds it; users first, by name. Never by part of an email, and an answer carries no email
+        (part A plan, decision 15)."""
+        organization = _organization(tenant_id)
+        text = query.strip()
+        if organization is None or not text or limit < 1:
+            return []
+        found: list[FoundPrincipal] = []
+        with reading(self._database) as s:
+            fold, folded = _folding(s)
+            if "user" in kinds:
+                people = s.execute(
+                    select(UserRow.id, UserRow.display_name)
+                    .join(MembershipRow, MembershipRow.user_id == UserRow.id)
+                    .where(
+                        MembershipRow.organization_id == organization,
+                        UserRow.disabled_at.is_(None),
+                        or_(
+                            fold(UserRow.display_name).contains(folded(text), autoescape=True),
+                            UserRow.email_key == email_key(text),
+                        ),
+                    )
+                    .order_by(UserRow.display_name, UserRow.id)
+                    .limit(limit)
+                )
+                found += [FoundPrincipal("user", str(id), name) for id, name in people]
+            if "group" in kinds and len(found) < limit:
+                groups = s.execute(
+                    select(GroupRow.id, GroupRow.name)
+                    .where(
+                        GroupRow.organization_id == organization,
+                        fold(GroupRow.name).contains(folded(text), autoescape=True),
+                    )
+                    .order_by(GroupRow.name, GroupRow.id)
+                    .limit(limit - len(found))
+                )
+                found += [FoundPrincipal("group", str(id), name) for id, name in groups]
+        return found
+
+    def get_groups(self, tenant_id: str, ids: Collection[str]) -> Mapping[str, str]:
+        """The names of the organization's groups among `ids`; others are left out."""
+        organization = _organization(tenant_id)
+        wanted = {found: given for given in ids if (found := _uuid(given)) is not None}
+        if organization is None or not wanted:
+            return {}
+        with reading(self._database) as s:
+            rows = s.execute(
+                select(GroupRow.id, GroupRow.name).where(
+                    GroupRow.organization_id == organization, GroupRow.id.in_(wanted)
+                )
+            )
+            return {wanted[id]: name for id, name in rows}
 
     # --- notification preferences -------------------------------------------------------------------------------------
 

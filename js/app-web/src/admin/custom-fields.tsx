@@ -5,14 +5,16 @@
  * (`ui.form.editor_missing`, `ui.form.field_unavailable`) and its error from the surrounding `Form`
  * (`<name>.<key>`), which marks it invalid so the form focuses it. Nothing is built until the server's plugins are
  * read (a type's plugin may be off); a type whose plugin is off is read-only and reads its value back unchanged.
- * Changing the definitions builds the editors again, keeping the values of the keys both have.
+ * Changing the definitions builds the editors again, keeping the values of the keys both have. A `principals` field
+ * finds and names people and groups through the library's `GET /v1/principals` (M8 spec §2.1).
  */
-import type { FieldDef } from '@open-scheduler/core';
+import { type FieldDef, principalSource } from '@open-scheduler/core';
 import { buildField, type FieldSlot } from '@open-scheduler/elements/fields';
-import { type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
+import { useClients } from '../session/session';
 import { useFormState } from '../ui/form';
 
 export interface CustomFieldsHandle {
@@ -54,6 +56,8 @@ export function CustomFields(props: {
   const { org = '' } = useParams();
   const { registry, server, ready, failed } = usePlugins(org);
   const { translator, tag, t } = useI18n();
+  const { library } = useClients();
+  const principals = useMemo(() => principalSource(library), [library]);
   const { errors } = useFormState();
   const id = useId();
   const slots = useRef<Map<string, FieldSlot>>(new Map());
@@ -94,6 +98,7 @@ export function CustomFields(props: {
           initial: values[def.key],
           context,
           document,
+          principals,
         }),
       );
     }
@@ -108,7 +113,7 @@ export function CustomFields(props: {
     slots.current = next;
     setBuilt([...next.values()]);
     setUnfit(misfits);
-  }, [usable, defsKey, registry, server, translator, tag, readOnly]);
+  }, [usable, defsKey, registry, server, translator, tag, readOnly, principals]);
 
   useEffect(
     () => () => {

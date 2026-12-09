@@ -64,10 +64,15 @@ function Harness(props: { defs: FieldDef[]; next?: FieldDef[]; values?: Record<s
   );
 }
 
-function show(props: Parameters<typeof Harness>[0], plugins: unknown[] = [], registry: Registry = createRegistry()) {
+function show(
+  props: Parameters<typeof Harness>[0],
+  plugins: unknown[] = [],
+  registry: Registry = createRegistry(),
+  routes: Parameters<typeof apiFor>[2] = {},
+) {
   return renderTree(
     '/o/a/x',
-    apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => json(plugins) }),
+    apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => json(plugins), ...routes }),
     <Routes>
       <Route path="/o/:org/x" element={<Harness {...props} />} />
     </Routes>,
@@ -219,5 +224,37 @@ describe('CustomFields', () => {
     expect((screen.getByLabelText('Serial') as HTMLInputElement).value).toBe('X');
     expect(screen.queryByLabelText('Size')).toBeNull();
     expect(handle?.read()).toEqual({ serial: 'X' });
+  });
+});
+
+describe('people and groups (M8 spec §2.1)', () => {
+  const PEOPLE = [
+    { kind: 'user', id: 'u-ann', name: 'Ann' },
+    { kind: 'user', id: 'u-bob', name: 'Bob' },
+  ];
+  const routes = {
+    'GET /api/v1/principals': (request: { query: URLSearchParams }) => {
+      const named = request.query.getAll('principal');
+      if (named.length > 0) return json(PEOPLE.filter((p) => named.includes(`${p.kind}:${p.id}`)));
+      const query = (request.query.get('query') ?? '').toLowerCase();
+      return json(PEOPLE.filter((p) => p.name.toLowerCase().startsWith(query)));
+    },
+  };
+
+  it('names the stored people and finds more through the library’s search', async () => {
+    const defs: FieldDef[] = [{ key: 'qualified', label: 'Qualified', type: 'principals' }];
+    show({ defs, values: { qualified: [{ kind: 'user', id: 'u-ann' }] } }, [], createRegistry(), routes);
+    await screen.findByText('Ann');
+    const search = document.querySelector<HTMLInputElement>('.osf-principals-search');
+    expect(search).not.toBeNull();
+    fireEvent.input(search as HTMLInputElement, { target: { value: 'bo' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Bob' }, { timeout: 2000 }));
+    expect(handle?.read()).toEqual({
+      qualified: [
+        { kind: 'user', id: 'u-ann' },
+        { kind: 'user', id: 'u-bob' },
+      ],
+    });
+    expect(handle?.changed()).toBe(true);
   });
 });

@@ -4,6 +4,7 @@
  * refusals of the browser's own and the server's at their rows and bounds, and removing rows.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type RuleIn, RulesEditor, rulesOf, sameRules } from '../src/admin/rules-editor';
@@ -17,14 +18,34 @@ const TYPES = [
   { id: 'bt-b', name: 'Maintenance' },
 ];
 const KINDS = [{ name: 'demo.max_per_day', plugin: 'demo' }];
+const FIELDS = [
+  { key: 'site', label: 'Site', type: 'select' },
+  { key: 'room', label: 'Room', type: 'text' },
+  { key: 'qualified', label: 'Qualified', type: 'principals' },
+  { key: 'count', label: 'Count', type: 'number' },
+];
 
 let sent: RuleIn[] | null = null;
 
-function Harness(props: { stored: RuleIn[]; self: string | null; refuse?: ApiProblem; disabled?: boolean }) {
+function Harness(props: {
+  stored: RuleIn[];
+  self: string | null;
+  refuse?: ApiProblem;
+  disabled?: boolean;
+  fields?: typeof FIELDS;
+  /** The fields arrive only after "Load fields" is clicked, as a read does (the final review's I1). */
+  late?: boolean;
+}) {
+  const [loaded, setLoaded] = useState(!props.late);
   const known = new Set([...TYPES.map((type) => type.id), ...(props.self ? [props.self] : [])]);
   return (
     <Form
       submit="Save"
+      actions={
+        <button type="button" onClick={() => setLoaded(true)}>
+          Load fields
+        </button>
+      }
       onSubmit={async (data) => {
         sent = rulesOf(data, 'rules', props.stored, props.self, known);
         if (props.refuse) throw props.refuse;
@@ -36,13 +57,23 @@ function Harness(props: { stored: RuleIn[]; self: string | null; refuse?: ApiPro
         self={props.self}
         types={TYPES}
         ruleKinds={KINDS}
+        resourceFields={loaded ? (props.fields ?? FIELDS) : []}
         disabled={props.disabled}
       />
     </Form>
   );
 }
 
-function show(stored: RuleIn[] = [], options: { self?: string | null; refuse?: ApiProblem; disabled?: boolean } = {}) {
+function show(
+  stored: RuleIn[] = [],
+  options: {
+    self?: string | null;
+    refuse?: ApiProblem;
+    disabled?: boolean;
+    fields?: typeof FIELDS;
+    late?: boolean;
+  } = {},
+) {
   return renderTree(
     '/o/a/x',
     apiFor(sessionOut()),
@@ -55,6 +86,8 @@ function show(stored: RuleIn[] = [], options: { self?: string | null; refuse?: A
             self={options.self === undefined ? 'bt-self' : options.self}
             refuse={options.refuse}
             disabled={options.disabled}
+            fields={options.fields}
+            late={options.late}
           />
         }
       />
@@ -240,6 +273,137 @@ describe('RulesEditor', () => {
     await screen.findByRole('group', { name: 'Rule 2: Working time' });
     fireEvent.click(row(1, 'Notice').getByRole('button', { name: 'Remove this rule' }));
     expect(await save()).toEqual([{ kind: 'working_time', scope: 'entire' }]);
+  });
+});
+
+describe('rules across resources (M8 spec §2.4, §2.5)', () => {
+  it('adds "At most at once" with a number, a field of the resource types and the counted types', async () => {
+    show();
+    await screen.findByRole('group', { name: 'Rules' });
+    add('concurrent');
+    const at = row(1, 'At most at once');
+    // Only select and text fields can scope it.
+    const scopes = [...(at.getByLabelText('Counted among') as HTMLSelectElement).options].map((o) => o.text);
+    expect(scopes).toEqual(['Each group of the tree', 'The whole workspace', 'The same Site', 'The same Room']);
+    fireEvent.change(at.getByLabelText('Busy at once, at most'), { target: { value: '2' } });
+    fireEvent.change(at.getByLabelText('Counted among'), { target: { value: 'field:site' } });
+    fireEvent.click(at.getByLabelText('Maintenance'));
+    expect(await save()).toEqual([
+      {
+        kind: 'concurrent',
+        max: 2,
+        scope: { field: 'site' },
+        booking_type_ids: ['bt-self', 'bt-b'],
+        on_violation: 'reject',
+      },
+    ]);
+  });
+
+  it('counts this type alone by default, within the tree’s group, and refuses a number that isn’t whole', async () => {
+    show();
+    await screen.findByRole('group', { name: 'Rules' });
+    add('concurrent');
+    fireEvent.change(row(1, 'At most at once').getByLabelText('Busy at once, at most'), { target: { value: '1.5' } });
+    await refusal();
+    fireEvent.change(row(1, 'At most at once').getByLabelText('Busy at once, at most'), { target: { value: '0' } });
+    expect(await save()).toEqual([
+      { kind: 'concurrent', max: 0, scope: 'group', booking_type_ids: [], on_violation: 'reject' },
+    ]);
+  });
+
+  it('adds "Listed people only" on a people-and-groups field, with what an empty field means', async () => {
+    show();
+    await screen.findByRole('group', { name: 'Rules' });
+    add('allowed_users');
+    const at = row(1, 'Listed people only');
+    const fields = [...(at.getByLabelText('People listed in') as HTMLSelectElement).options].map((o) => o.text);
+    expect(fields).toEqual(['Qualified']);
+    fireEvent.change(at.getByLabelText('When the field is empty'), { target: { value: 'no_one' } });
+    fireEvent.change(at.getByLabelText('When it’s broken'), { target: { value: 'warn' } });
+    expect(await save()).toEqual([
+      { kind: 'allowed_users', field: 'qualified', if_empty: 'no_one', on_violation: 'warn' },
+    ]);
+  });
+
+  it('says so, and refuses the row, when no resource type has a people-and-groups field', async () => {
+    show([], { fields: FIELDS.filter((field) => field.type !== 'principals') });
+    await screen.findByRole('group', { name: 'Rules' });
+    add('allowed_users');
+    expect(
+      row(1, 'Listed people only').getByText('No resource type has a field of people and groups yet.'),
+    ).toBeTruthy();
+    await refusal();
+  });
+
+  it('keeps a stored field the resource types no longer have, "As saved", and sends both as read', async () => {
+    const stored: RuleIn[] = [
+      { kind: 'concurrent', max: 3, scope: { field: 'gone' }, booking_type_ids: ['bt-self', 'bt-gone'] },
+      { kind: 'allowed_users', field: 'gone_people' },
+    ];
+    show(stored);
+    await screen.findByRole('group', { name: 'Rule 2: Listed people only' });
+    expect((row(1, 'At most at once').getByLabelText('Counted among') as HTMLSelectElement).value).toBe('field:gone');
+    expect(row(1, 'At most at once').getByRole('option', { name: 'As saved: gone' })).toBeTruthy();
+    expect((row(2, 'Listed people only').getByLabelText('People listed in') as HTMLSelectElement).value).toBe(
+      'gone_people',
+    );
+    expect(await save()).toEqual([
+      { kind: 'concurrent', max: 3, scope: { field: 'gone' }, booking_type_ids: ['bt-self'] },
+      stored[1],
+    ]);
+  });
+
+  it('keeps stored fields when the resource types are read after the rows are shown (final review I1)', async () => {
+    show(
+      [
+        { kind: 'concurrent', max: 3, scope: { field: 'site' } },
+        { kind: 'allowed_users', field: 'qualified' },
+      ],
+      { late: true },
+    );
+    await screen.findByRole('group', { name: 'Rule 2: Listed people only' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load fields' }));
+    await waitFor(() => expect(row(1, 'At most at once').getByRole('option', { name: 'The same Site' })).toBeTruthy());
+    const scope = row(1, 'At most at once').getByLabelText('Counted among') as HTMLSelectElement;
+    expect(scope.value).toBe('field:site');
+    expect((row(2, 'Listed people only').getByLabelText('People listed in') as HTMLSelectElement).value).toBe(
+      'qualified',
+    );
+    fireEvent.change(row(1, 'At most at once').getByLabelText('Busy at once, at most'), { target: { value: '4' } });
+    expect((await save())[0]).toEqual({
+      kind: 'concurrent',
+      max: 4,
+      scope: { field: 'site' },
+      booking_type_ids: [],
+      on_violation: 'reject',
+    });
+  });
+
+  it('keeps a stored field scope "As saved" while the number changes', async () => {
+    show([{ kind: 'concurrent', max: 3, scope: { field: 'gone' } }]);
+    await screen.findByRole('group', { name: 'Rule 1: At most at once' });
+    fireEvent.change(row(1, 'At most at once').getByLabelText('Busy at once, at most'), { target: { value: '4' } });
+    expect(await save()).toEqual([
+      { kind: 'concurrent', max: 4, scope: { field: 'gone' }, booking_type_ids: [], on_violation: 'reject' },
+    ]);
+  });
+
+  it('reads defaults as the same rule', () => {
+    expect(
+      sameRules(
+        [{ kind: 'concurrent', max: 1 }],
+        [{ kind: 'concurrent', max: 1, scope: 'group', booking_type_ids: [], on_violation: 'reject' }],
+      ),
+    ).toBe(true);
+    expect(
+      sameRules(
+        [{ kind: 'concurrent', max: 1, scope: { field: 'a' } }],
+        [{ kind: 'concurrent', max: 1, scope: { field: 'b' } }],
+      ),
+    ).toBe(false);
+    expect(
+      sameRules([{ kind: 'allowed_users', field: 'q' }], [{ kind: 'allowed_users', field: 'q', if_empty: 'anyone' }]),
+    ).toBe(true);
   });
 });
 

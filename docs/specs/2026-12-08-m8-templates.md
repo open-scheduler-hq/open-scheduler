@@ -176,13 +176,19 @@ types' field definitions; a booking type's field definitions refuse it (`field.t
   - The library doesn't check that they exist: a removed user in a field matches no one.
   - `purge_user` removes the user from every resource's `principals` values in the tenant. Bookings keep nothing of
     this type, so they're untouched, as M7 §3.6 keeps them.
+  - *Amended in part A:* a value the removal would empty keeps `{"kind": "user", "id": "open-scheduler:purged"}`,
+    which matches no one: an empty field lets anyone book under `allowed_users`' default `if_empty: "anyone"`, and a
+    purge must not open a resource. `open-scheduler:` user ids are the library's own (`reserved_user_id`).
 - **Reads keep the stored shape** (M3 §4.6). Names come beside them, in the reads' `users` map (M5 §12.5) and a new
   `groups` map, filled with `include=users`. Group names come from the new hook's `get_groups`.
+  - *Amended in part A:* the timeline's `users` also names the users its resources' `principals` values hold, and its
+    `groups` names the groups. `GET /v1/resources?include=users` answers a page with `items`, `next_cursor`, `users`
+    and `groups`, as the bookings' page does. A private field the reader can't see adds no names.
 - A `private` field is left out at the reader's level, like other private fields (M3 §4.1).
 - The CSV export writes names joined by `; `. The timeline's filter (M5 §8) matches a resource whose field contains
   any picked principal.
 
-**Finding people.** A new optional host hook, `Principals`, has two methods:
+**Finding people.** A new optional host hook, `PrincipalSearch` (named `Principals` before part A), has two methods:
 - `search_principals(tenant_id, query, kinds, limit) -> Sequence[Principal]`, where a `Principal` is kind, id and name;
 - `get_groups(tenant_id, ids) -> Mapping[str, str]`, giving names.
 
@@ -191,6 +197,10 @@ types' field definitions; a booking type's field definitions refuse it (`field.t
   the member directory isn't for everyone (M7 §6.4);
 - with a query of at least 2 characters and at most 20 results, each an id and a name only;
 - with 501 `principals.unsupported` without the hook.
+
+*Amended in part A:* the same route also **names** principals: `?principal=user:<id>&principal=group:<id>` (at most
+50) answers their names, with the same permission and the same 501. One the hook can't name comes back with its id as
+name and `known: false`. The field editor asks for the names of a stored value this way, 50 at a time.
 
 The app implements the hook with the organization's members and groups. `@open-scheduler/elements` gets the
 `principals` field editor: a search box with chips, through that route.
@@ -203,7 +213,12 @@ A `select` field definition gains `multiple: true`. Its value is then a list of 
 - The filter matches any picked option, and the CSV joins labels with `; `.
 - The editor is a list of checkboxes, or a chip input past ten options.
 - This gives skills and tags.
-- Changing `multiple` on a definition with stored values is refused (`field.multiple_change`), as a type change is.
+- *Amended in part A:* a definition change that changes the **shape** of the values a key holds is refused while
+  values are stored (`field.shape_change`, at the definition's `multiple` or `type`): turning `multiple` on or off, or
+  changing the type to or from `principals`. A key removed and added back counts the same. Other type changes stay
+  allowed, as before, so every reader tolerates a value of the wrong shape: the timeline and the CSV show it as stored,
+  and the rules and the filter treat it as no value. `multiple` on anything but a `select` is `value.invalid`
+  (`reason: multiple_only_for_select`).
 
 ### 2.3 Rules that read beyond the booking
 
@@ -217,6 +232,14 @@ write's transaction, so under the write's locks, and offers:
 - `user_groups(user_id)`: the groups of the booking's user.
   - When that user is the caller, they come from `current_user`.
   - Otherwise they come from `get_user(...).groups` (M3's `UserLookup`), and are empty without it.
+- *Amended in part A:* `resource_types()`: each resource type's field definitions, so a kind can tell a field's
+  type and its options' labels.
+
+*Amended in part A:* the view is the Protocol `WorkspaceRead` in `open_scheduler.plugins`, with its row types and
+`ReadLimitExceeded`. A write makes one view (a series' occurrences share it), which keeps the tree, the types and
+users' groups once read. A check made without a view (a plugin's own unit test) gives the built-in kinds below
+`rule.unavailable`, as a plugin kind whose plugin is off does. The cap is the `Scheduler`'s `rule_read_limit`
+(10,000).
 
 The view never writes, and it's filtered by tenant like every query. Bookings in other workspaces aren't visible to it:
 a rule about a workspace stays in it.
@@ -280,9 +303,13 @@ The finding, `booking.not_allowed_user`, has the resource's path in the booking.
 - It runs on a create, and when the resources, the type or the user change. Changing only the times doesn't re-check
   it, as M3 §2.2's checks of who it's for.
 - Like every rule, it's overridable with `booking.override_rules`.
-- `GET /v1/workspaces/{id}/timeline` and the resources read take `include=allowed&booking_type_id=&user=` (default
-  user: the caller). Each resource then gets `allowed`, from the same check, so the booking form can hide or mark
-  those the type's `allowed_users` rules would refuse.
+- *Amended in part A:* the booking form changes type and user without reading the timeline again, so "allowed" is a
+  read of its own, not `include=allowed`: `GET /v1/workspaces/{id}/allowed-resources?booking_type_id=&user=`
+  (default user: the caller) answers `{"refused": [{"resource_id", "rule_index", "reject", "overridable"}]}` for the
+  tree's resources that the type's `allowed_users` rules (warning or rejecting) would refuse the user. It needs
+  `workspace.view`, and `workspace.book_others` for another user. The rule and this read call the same function, so
+  they can't disagree. The form **marks** such resources with the reason and never turns them off, so someone with
+  `booking.override_rules` can still pick one.
 
 ### 2.6 Screens
 
@@ -917,7 +944,9 @@ The engine image gains the file settings, schedules and every library feature, s
 - balances: `allowance_full`;
 - workspaces: `views`;
 - utilization cells: `tentative`, `peak`;
-- timeline and resources reads: `include=allowed`;
+- timeline and resources reads: the `groups` map; the resources read's `include=users` (amended in part A);
+- `GET /v1/workspaces/{id}/allowed-resources`, replacing `include=allowed` (amended in part A, §2.5);
+- `GET /v1/principals?principal=…` names principals (amended in part A, §2.1);
 - events: `booking.stage_approved`, `series.stage_approved`, `booking.checked_out`, `booking.returned`,
   `booking.overdue`, `approval_substitute.created` and `.deleted`;
 - facts: `BookingFacts.stage_approver`;
@@ -945,7 +974,7 @@ regenerated.
     - a property-based test (Hypothesis): over any sequence of creates and updates of one rule-carrying type in a
       fixed tree, rejecting writes never let more than `max` resources overlap;
   - `allowed_users` with users, groups, `if_empty` and override, and when it re-checks;
-  - `include=allowed`.
+  - `GET /v1/workspaces/{id}/allowed-resources` agreeing with the rule (amended in part A, §2.5).
 - **Part B:**
   - stages through approve, decline, cancel, escalation and approval again;
   - field approvers: the fallback (an empty field, or only involved people), never through their own booking, and

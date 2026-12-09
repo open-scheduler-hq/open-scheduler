@@ -219,7 +219,7 @@ export function NewResourceTypePage() {
   const navigate = useNavigate();
   const catalog = useApi((signal) => readCatalog(library, signal, { calendars: true }), [library]);
   useRereadOnForbidden(catalog.problem);
-  const fieldTypes = useFieldTypes();
+  const fieldTypes = useFieldTypes({ principalsAllowed: true });
 
   const create = async (data: FormData) => {
     const type = await unwrap(library.POST('/v1/resource-types', { body: valuesOf(data, []) }));
@@ -253,7 +253,7 @@ export function ResourceTypePage() {
   );
   const catalog = useApi((signal) => readCatalog(library, signal, { calendars: true }), [library]);
   useRereadOnForbidden(read.problem ?? catalog.problem);
-  const fieldTypes = useFieldTypes();
+  const fieldTypes = useFieldTypes({ principalsAllowed: true });
   const [saved, setSaved] = useState<ResourceTypeOut | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState<string | null>(null);

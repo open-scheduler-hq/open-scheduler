@@ -23,7 +23,7 @@ import { Page } from '../ui/page';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
-import { RulesEditor, rulesOf, rulesTouched, sameRules, useRuleKinds } from './rules-editor';
+import { RulesEditor, rulesOf, rulesTouched, sameRules, useResourceFields, useRuleKinds } from './rules-editor';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 const BLOCKS = ['everywhere', 'shared', 'workspace'] as const;
@@ -165,6 +165,7 @@ function TypeFields(props: {
   const { t } = useI18n();
   const fieldTypes = useFieldTypes();
   const ruleKinds = useRuleKinds();
+  const resourceFields = useResourceFields();
   const { type, disabled } = props;
   const [granularity, setGranularity] = useState<string>(type?.granularity ?? 'any');
   const [privacy, setPrivacy] = useState<string>(type?.privacy ?? 'public');
@@ -285,6 +286,7 @@ function TypeFields(props: {
         self={type?.id ?? null}
         types={props.types.filter((item) => item.id !== type?.id)}
         ruleKinds={ruleKinds}
+        resourceFields={resourceFields}
         disabled={disabled}
       />
     </>

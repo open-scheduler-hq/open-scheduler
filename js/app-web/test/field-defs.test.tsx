@@ -7,7 +7,7 @@ import type { FieldDef } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FieldDefsEditor, fieldDefsOf, keyFrom, useFieldTypes } from '../src/admin/field-defs';
+import { FieldDefsEditor, fieldDefsOf, keyFrom, sameFieldDefs, useFieldTypes } from '../src/admin/field-defs';
 import { ApiProblem } from '../src/api/problems';
 import { Form } from '../src/ui/form';
 import { pluginOut } from './admin';
@@ -16,8 +16,8 @@ import { apiFor, renderTree, sessionOut } from './render';
 
 let sent: FieldDef[] | null = null;
 
-function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem; disabled?: boolean }) {
-  const { types } = useFieldTypes();
+function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem; disabled?: boolean; principals?: boolean }) {
+  const { types } = useFieldTypes({ principalsAllowed: props.principals });
   return (
     <Form
       submit="Save"
@@ -37,14 +37,24 @@ function Harness(props: { stored: FieldDef[]; refuse?: ApiProblem; disabled?: bo
   );
 }
 
-function show(stored: FieldDef[] = [], options: { plugins?: unknown[]; refuse?: ApiProblem; disabled?: boolean } = {}) {
+function show(
+  stored: FieldDef[] = [],
+  options: { plugins?: unknown[]; refuse?: ApiProblem; disabled?: boolean; principals?: boolean } = {},
+) {
   return renderTree(
     '/o/a/x',
     apiFor(sessionOut(), undefined, { 'GET /api/v1/plugins': () => json(options.plugins ?? []) }),
     <Routes>
       <Route
         path="/o/:org/x"
-        element={<Harness stored={stored} refuse={options.refuse} disabled={options.disabled} />}
+        element={
+          <Harness
+            stored={stored}
+            refuse={options.refuse}
+            disabled={options.disabled}
+            principals={options.principals}
+          />
+        }
       />
     </Routes>,
   );
@@ -261,6 +271,75 @@ describe('FieldDefsEditor', () => {
     const result = await save();
     expect(result[0]).toBe(GONE);
     expect(result[1]).toEqual({ ...SERIAL, label: 'Serial no.' });
+  });
+});
+
+describe('lists of values (M8 spec §2.1, §2.2)', () => {
+  it('offers "People and groups" only where it’s allowed (resource types), without settings', async () => {
+    show([], { principals: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const select = row(1).getByLabelText('Type') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.text)).toContain('People and groups');
+    fireEvent.change(select, { target: { value: 'principals' } });
+    expect(row(1).queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
+    type(row(1).getByLabelText('Label'), 'Qualified');
+    expect(await save()).toEqual([
+      { key: 'qualified', label: 'Qualified', type: 'principals', required: false, private: false },
+    ]);
+  });
+
+  it('doesn’t offer it elsewhere (booking types)', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const select = row(1).getByLabelText('Type') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.text)).not.toContain('People and groups');
+  });
+
+  it('sends "Several values" on a choice list only', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    expect(row(1).queryByRole('checkbox', { name: 'Several values' })).toBeNull();
+    type(row(1).getByLabelText('Label'), 'Skills');
+    fireEvent.change(row(1).getByLabelText('Type'), { target: { value: 'select' } });
+    type(row(1).getByLabelText('Options'), 'a\nb');
+    fireEvent.click(row(1).getByRole('checkbox', { name: 'Several values' }));
+    expect(await save()).toEqual([
+      {
+        key: 'skills',
+        label: 'Skills',
+        type: 'select',
+        required: false,
+        private: false,
+        multiple: true,
+        options: [
+          { value: 'a', label: 'a' },
+          { value: 'b', label: 'b' },
+        ],
+      },
+    ]);
+  });
+
+  it('shows the server’s field.shape_change at "Several values"', async () => {
+    const refuse = new ApiProblem({
+      status: 422,
+      title: '',
+      code: 'validation_failed',
+      detail: '',
+      params: {},
+      errors: [{ code: 'field.shape_change', path: ['body', 'field_defs', 0, 'multiple'], params: { key: 'room' } }],
+    } as ConstructorParameters<typeof ApiProblem>[0]);
+    show([ROOM], { refuse });
+    await screen.findByRole('group', { name: 'Field 1' });
+    fireEvent.click(row(1).getByRole('checkbox', { name: 'Several values' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const box = row(1).getByRole('checkbox', { name: 'Several values' });
+    await waitFor(() => expect(box.getAttribute('aria-invalid')).toBe('true'));
+    expect(row(1).getByText(/“room” has stored values/)).toBeTruthy();
+  });
+
+  it('reads a missing "Several values" as one value', () => {
+    expect(sameFieldDefs([ROOM], [{ ...ROOM, multiple: false }])).toBe(true);
+    expect(sameFieldDefs([ROOM], [{ ...ROOM, multiple: true }])).toBe(false);
   });
 });
 

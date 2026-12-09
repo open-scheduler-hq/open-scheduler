@@ -7,6 +7,11 @@
  * with its settings as JSON; one whose plugin is off is kept as it is. A row nobody touched is sent as it was read,
  * except an overlap row's gone types (the Global Constraints). Controls are named by the body's paths
  * (`rules.2.max`), so the server's texts land where they belong.
+ *
+ * Rules across resources (M8 spec §2.4, §2.5): "At most at once" (`concurrent`) has a number, what it's counted
+ * among (the tree's group, the workspace, or the resources sharing a `select` or `text` field's value) and the types
+ * it counts, chosen as "No overlap"'s are; "Listed people only" (`allowed_users`) names a `principals` field of the
+ * resource types and what an empty field means. A stored field the resource types no longer have is kept "As saved".
  */
 import type { Schemas } from '@open-scheduler/core';
 import { type ReactNode, useId, useRef, useState } from 'react';
@@ -15,7 +20,8 @@ import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { readCatalog } from './catalog';
 import { DURATION_UNITS, type DurationUnit, joinDuration, splitDuration } from './duration';
 import { GoneNote, keptIds } from './gone-ids';
 import { formProblem } from './refusal';
@@ -25,12 +31,30 @@ export type RuleIn =
   | Schemas['NoticeRuleIn']
   | Schemas['WorkingTimeRuleIn']
   | Schemas['OverlapRuleIn']
+  | Schemas['ConcurrentRuleIn']
+  | Schemas['AllowedUsersRuleIn']
   | Schemas['PluginRuleIn'];
 type Kind = RuleIn['kind'];
 
+/** A field of the organization's resource types, which the rules across resources name. */
+export interface ResourceFieldChoice {
+  key: string;
+  label: string;
+  type: string;
+}
+
 /** The library's limit on a type's rules. */
 export const MAX_RULES = 20;
-const KINDS: readonly Kind[] = ['duration', 'notice', 'working_time', 'overlap', 'plugin'];
+const KINDS: readonly Kind[] = [
+  'duration',
+  'notice',
+  'working_time',
+  'overlap',
+  'concurrent',
+  'allowed_users',
+  'plugin',
+];
+const SCOPE_TYPES = new Set(['select', 'text']);
 const SELF = 'self';
 
 /** The active plugins' rule kinds, each under its plugin's name. */
@@ -38,6 +62,15 @@ export function useRuleKinds(): readonly { name: string; plugin: string }[] {
   const { library } = useClients();
   const plugins = useApi<PluginOut[]>((signal) => unwrap(library.GET('/v1/plugins', { signal })), [library]);
   return (plugins.data ?? []).flatMap((plugin) => plugin.rule_kinds.map((name) => ({ name, plugin: plugin.name })));
+}
+
+/** The fields of the organization's resource types (every page), for the rules across resources; none until read. */
+export function useResourceFields(): readonly ResourceFieldChoice[] {
+  const { library } = useClients();
+  const read = useApi((signal) => readCatalog(library, signal, { resourceTypes: true }), [library]);
+  return (read.data?.resourceTypes ?? []).flatMap((type) =>
+    type.field_defs.map((field) => ({ key: field.key, label: field.label, type: field.type })),
+  );
 }
 
 interface Row {
@@ -106,6 +139,48 @@ function OnViolation(props: { at: string; value: string | undefined; disabled: b
   );
 }
 
+/** A row's booking types: "This type" and, once the type is saved, the workspace's others. */
+function TypeChoices(props: {
+  at: string;
+  legend: string;
+  ids: readonly string[];
+  stored: boolean;
+  self: string | null;
+  others: readonly { id: string; name: string }[];
+  known: ReadonlySet<string>;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const { ids } = props;
+  const self = !props.stored || ids.length === 0 || (props.self !== null && ids.includes(props.self));
+  const gone = ids.filter((id) => !props.known.has(id)).length;
+  return (
+    <FieldGroup name={props.at} legend={props.legend}>
+      <div className="choices">
+        <label className="choice">
+          <input type="checkbox" name={props.at} value={SELF} defaultChecked={self} disabled={props.disabled} />{' '}
+          {t('app.rules.thisType')}
+        </label>
+        {props.self !== null &&
+          props.others.map((type) => (
+            <label key={type.id} className="choice">
+              <input
+                type="checkbox"
+                name={props.at}
+                value={type.id}
+                defaultChecked={ids.includes(type.id)}
+                disabled={props.disabled}
+              />{' '}
+              {type.name}
+            </label>
+          ))}
+      </div>
+      {props.self === null && <p className="field-hint">{t('app.rules.overlapNew')}</p>}
+      <GoneNote count={gone} />
+    </FieldGroup>
+  );
+}
+
 export function RulesEditor(props: {
   name: string;
   defaultValue: readonly RuleIn[];
@@ -115,6 +190,8 @@ export function RulesEditor(props: {
   types: readonly { id: string; name: string }[];
   /** The active plugins' rule kinds. */
   ruleKinds: readonly { name: string; plugin: string }[];
+  /** The fields of the organization's resource types, for the rules across resources. */
+  resourceFields?: readonly ResourceFieldChoice[];
   disabled?: boolean;
 }) {
   const { t } = useI18n();
@@ -128,6 +205,9 @@ export function RulesEditor(props: {
   const addButton = useRef<HTMLButtonElement>(null);
   const known = new Set([...props.types.map((type) => type.id), ...(props.self ? [props.self] : [])]);
   const others = props.types.filter((type) => type.id !== props.self);
+  const fields = props.resourceFields ?? [];
+  const scopeFields = unique(fields.filter((field) => SCOPE_TYPES.has(field.type)));
+  const principalsFields = unique(fields.filter((field) => field.type === 'principals'));
 
   const touch = (id: number) =>
     setRows((before) => before.map((row) => (row.id === id && !row.edited ? { ...row, edited: true } : row)));
@@ -178,40 +258,102 @@ export function RulesEditor(props: {
       }
       case 'overlap': {
         const rule = stored?.kind === 'overlap' ? stored : undefined;
-        const ids = rule?.booking_type_ids ?? [];
-        const self = !rule || ids.length === 0 || (props.self !== null && ids.includes(props.self));
-        const gone = ids.filter((id) => !known.has(id)).length;
         return (
           <>
-            <FieldGroup name={`${at}.booking_type_ids`} legend={t('app.rules.overlapWith')}>
-              <div className="choices">
-                <label className="choice">
-                  <input
-                    type="checkbox"
-                    name={`${at}.booking_type_ids`}
-                    value={SELF}
-                    defaultChecked={self}
-                    disabled={off}
-                  />{' '}
-                  {t('app.rules.thisType')}
-                </label>
-                {props.self !== null &&
-                  others.map((type) => (
-                    <label key={type.id} className="choice">
-                      <input
-                        type="checkbox"
-                        name={`${at}.booking_type_ids`}
-                        value={type.id}
-                        defaultChecked={ids.includes(type.id)}
-                        disabled={off}
-                      />{' '}
-                      {type.name}
-                    </label>
-                  ))}
-              </div>
-              {props.self === null && <p className="field-hint">{t('app.rules.overlapNew')}</p>}
-              <GoneNote count={gone} />
-            </FieldGroup>
+            <TypeChoices
+              at={`${at}.booking_type_ids`}
+              legend={t('app.rules.overlapWith')}
+              ids={rule?.booking_type_ids ?? []}
+              stored={rule !== undefined}
+              self={props.self}
+              others={others}
+              known={known}
+              disabled={off}
+            />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+          </>
+        );
+      }
+      case 'concurrent': {
+        const rule = stored?.kind === 'concurrent' ? stored : undefined;
+        const scope = rule?.scope ?? 'group';
+        const saved =
+          typeof scope === 'object' && !scopeFields.some((field) => field.key === scope.field) ? scope.field : null;
+        // A field scope's value is the same before and after the resource types are read, so the browser keeps it
+        // when the options change around it (the final review's I1); only its label says "As saved" until then.
+        const value = typeof scope === 'object' ? `field:${scope.field}` : scope;
+        return (
+          <>
+            <Field
+              name={`${at}.max`}
+              label={t('app.rules.concurrentMax')}
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              defaultValue={rule?.max ?? 1}
+              disabled={off}
+            />
+            <SelectField
+              name={`${at}.scope`}
+              label={t('app.rules.concurrentScope')}
+              options={[
+                { value: 'group', label: t('app.rules.concurrentScope.group') },
+                { value: 'workspace', label: t('app.rules.concurrentScope.workspace') },
+                ...scopeFields.map((field) => ({
+                  value: `field:${field.key}`,
+                  label: t('app.rules.concurrentScope.field', { label: field.label }),
+                })),
+                ...(saved !== null
+                  ? [{ value: `field:${saved}`, label: t('app.rules.asSaved', { value: saved }) }]
+                  : []),
+              ]}
+              defaultValue={value}
+              disabled={off}
+            />
+            <TypeChoices
+              at={`${at}.booking_type_ids`}
+              legend={t('app.rules.countedTypes')}
+              ids={rule?.booking_type_ids ?? []}
+              stored={rule !== undefined}
+              self={props.self}
+              others={others}
+              known={known}
+              disabled={off}
+            />
+            <OnViolation at={at} value={rule?.on_violation} disabled={off} />
+          </>
+        );
+      }
+      case 'allowed_users': {
+        const rule = stored?.kind === 'allowed_users' ? stored : undefined;
+        const options = principalsFields.map((field) => ({ value: field.key, label: field.label }));
+        if (rule && !principalsFields.some((field) => field.key === rule.field)) {
+          options.push({ value: rule.field, label: t('app.rules.asSaved', { value: rule.field }) });
+        }
+        return (
+          <>
+            {options.length === 0 ? (
+              <p className="notice">{t('app.rules.noPrincipalsField')}</p>
+            ) : (
+              <SelectField
+                name={`${at}.field`}
+                label={t('app.rules.allowedField')}
+                options={options}
+                defaultValue={rule?.field ?? options[0]?.value}
+                disabled={off}
+              />
+            )}
+            <SelectField
+              name={`${at}.if_empty`}
+              label={t('app.rules.ifEmpty')}
+              options={(['anyone', 'no_one'] as const).map((choice) => ({
+                value: choice,
+                label: t(`app.rules.ifEmpty.${choice}`),
+              }))}
+              defaultValue={rule?.if_empty ?? 'anyone'}
+              disabled={off}
+            />
             <OnViolation at={at} value={rule?.on_violation} disabled={off} />
           </>
         );
@@ -333,7 +475,7 @@ export function rulesOf(
     const onViolation = (text(`${at}.on_violation`) || 'reject') as 'reject' | 'warn';
     try {
       if (read && !edited) {
-        if (read.kind === 'overlap' && read.booking_type_ids?.length) {
+        if ((read.kind === 'overlap' || read.kind === 'concurrent') && read.booking_type_ids?.length) {
           rules.push({ ...read, booking_type_ids: keptIds(read.booking_type_ids, known, at) });
         } else {
           rules.push(read);
@@ -364,15 +506,33 @@ export function rulesOf(
         const scope = text(`${at}.scope`) === 'endpoints' ? 'endpoints' : 'entire';
         rules.push({ kind, scope, on_violation: onViolation });
       } else if (kind === 'overlap') {
-        const checked = data.getAll(`${at}.booking_type_ids`).map(String);
-        const others = checked.filter((id) => id !== SELF && known.has(id));
-        const mine = checked.includes(SELF);
-        if (!mine && others.length === 0) {
+        const ids = typeIds(data, at, self, known);
+        if (ids === null) {
           problems.push({ path: at.split('.'), code: 'app.rules.overlapNone' });
           continue;
         }
-        const ids = others.length === 0 ? [] : [...(mine && self ? [self] : []), ...others];
         rules.push({ kind, booking_type_ids: ids, on_violation: onViolation });
+      } else if (kind === 'concurrent') {
+        const max = text(`${at}.max`);
+        const ids = typeIds(data, at, self, known);
+        if (!/^\d+$/.test(max)) problems.push({ path: [...at.split('.'), 'max'], code: 'app.rules.wholeNumbers' });
+        if (ids === null) problems.push({ path: at.split('.'), code: 'app.rules.overlapNone' });
+        if (!/^\d+$/.test(max) || ids === null) continue;
+        const chosen = text(`${at}.scope`);
+        const scope: Schemas['ConcurrentRuleIn']['scope'] = chosen.startsWith('field:')
+          ? { field: chosen.slice('field:'.length) }
+          : chosen === 'workspace'
+            ? 'workspace'
+            : 'group';
+        rules.push({ kind, max: Number(max), scope, booking_type_ids: ids, on_violation: onViolation });
+      } else if (kind === 'allowed_users') {
+        const field = text(`${at}.field`);
+        if (field === '') {
+          problems.push({ path: at.split('.'), code: 'app.rules.noPrincipalsField' });
+          continue;
+        }
+        const ifEmpty = text(`${at}.if_empty`) === 'no_one' ? 'no_one' : 'anyone';
+        rules.push({ kind, field, if_empty: ifEmpty, on_violation: onViolation });
       } else if (kind === 'plugin') {
         const settings = text(`${at}.params`);
         let params: unknown = {};
@@ -405,6 +565,24 @@ export function rulesOf(
   return rules;
 }
 
+/**
+ * A row's chosen types: "This type" alone is the library's `[]`, with others it's the type's own id among them; null
+ * when none is chosen. Types that no longer exist are left out.
+ */
+function typeIds(data: FormData, at: string, self: string | null, known: ReadonlySet<string>): string[] | null {
+  const checked = data.getAll(`${at}.booking_type_ids`).map(String);
+  const others = checked.filter((id) => id !== SELF && known.has(id));
+  const mine = checked.includes(SELF);
+  if (!mine && others.length === 0) return null;
+  return others.length === 0 ? [] : [...(mine && self ? [self] : []), ...others];
+}
+
+/** Each key once, the first label kept: two resource types may define the same field. */
+function unique(fields: readonly ResourceFieldChoice[]): ResourceFieldChoice[] {
+  const seen = new Set<string>();
+  return fields.filter((field) => !seen.has(field.key) && seen.add(field.key) !== undefined);
+}
+
 /** `value` as JSON with every object's keys in order, at every depth. */
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -426,6 +604,11 @@ function normal(rule: RuleIn): string {
   }
   if (rule.kind === 'working_time') full.scope = rule.scope ?? 'entire';
   if (rule.kind === 'overlap') full.booking_type_ids = rule.booking_type_ids ?? [];
+  if (rule.kind === 'concurrent') {
+    full.scope = rule.scope ?? 'group';
+    full.booking_type_ids = rule.booking_type_ids ?? [];
+  }
+  if (rule.kind === 'allowed_users') full.if_empty = rule.if_empty ?? 'anyone';
   if (rule.kind === 'plugin') full.params = rule.params ?? {};
   return stable(full);
 }

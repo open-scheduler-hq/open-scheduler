@@ -331,6 +331,131 @@ working at 17:00. Each issue's `params` hold the details, such as the times outs
 the issue under `warnings`. A blocked period (`POST /v1/blocked-periods`) closes a workspace, or
 some branches of its tree, to some or all booking types for a while, such as a year-end closing for vacations.
 
+### People and groups in fields
+
+A resource type's field of type `principals` holds people and groups: a list of `{"kind": "user" | "group", "id": …}`,
+your hooks' ids, at most 100. A booking type's fields refuse it (`field.type_not_allowed`). Reads keep the stored
+shape and name the people and groups beside it: the timeline's `users` and `groups`, and `GET /v1/resources?include=users`
+answers a page with `items`, `next_cursor`, `users` and `groups`. A private field the reader can't see adds no names.
+The CSV export writes the names joined by `; `, and `purge_user` takes the user out of every such value. A value it
+would leave empty keeps `{"kind": "user", "id": "open-scheduler:purged"}` instead, which matches no one, so a
+resource only that person could book stays closed until an admin edits the field (`open-scheduler:` ids are the
+library's own: no user of yours can have one).
+
+To find people, implement the optional hook `PrincipalSearch`: `search_principals(tenant_id, query, kinds, limit)`
+answers `FoundPrincipal(kind, id, name)`s, and `get_groups(tenant_id, ids)` the groups' names. Answer names, never
+emails: the app finds its members by part of their name or by their exact email, never by part of an email. `GET
+/v1/principals?query=…&kind=user` searches (at least 2 characters, at most 20 found) and
+`?principal=user:<id>&principal=group:<id>` names up to 50, for admins of a workspace or of the tenant; without the
+hook it answers 501 `principals.unsupported`, and the field editor then shows the ids it holds and can't add any.
+`@open-scheduler/elements`' editor for the field is a search box with chips; give `buildField` its source with
+`principalSource(client)` from `@open-scheduler/core`.
+
+### Several values
+
+A `select` field with `multiple: true` holds a list of its options' values, without duplicates; a required one needs
+at least one. Its editor is a row of checkboxes, or chips past ten options. `<os-timeline>`'s filter lists such fields
+and `principals` fields among the resources' fields and matches a resource holding any picked value; it can't group by
+them. Once values are stored under a key, changing their shape is refused with `field.shape_change` at the
+definition's `multiple` or `type`: turning `multiple` on or off, or changing the type to or from `principals`. Other
+type changes stay allowed, so the readers tolerate a value of the wrong shape: the timeline and the CSV show it as it
+is, and the rules and the filter treat it as no value.
+
+### Rules that look across resources
+
+Two rules look beyond the booking itself. `concurrent` allows at most `max` resources busy at once with bookings of the
+counted types (`booking_type_ids`; none means this type), among the resources of a `scope`: `"group"` (the default:
+the resource's group in the workspace's tree), `"workspace"`, or `{"field": key}`, the resources sharing a value of a
+`select` or `text` field. Its finding, `booking.concurrent_limit`, gives the limit, the first moment it's exceeded and
+the scope's name, never who else is busy. `allowed_users` lets only the people a resource's `principals` field names
+book it, as users or through one of their groups; `if_empty` says whether an empty field lets `anyone` (the default) or
+`no_one` book. Its finding is `booking.not_allowed_user`. Both are rule findings, so `override_rules` lifts them.
+Continuing the example, in a tenant of its own:
+
+```python
+from open_scheduler.engine.fields import FieldDef, FieldOption
+from open_scheduler.schemas import AllowedUsersRuleIn, ConcurrentRuleIn, FieldScope
+
+bob = User(id="bob", display_name="Bob")
+cem = User(id="cem", display_name="Cem", groups=("imaging-staff",))
+QUALIFIED = [{"kind": "user", "id": "alice"}, {"kind": "group", "id": "imaging-staff"}]
+
+
+def session_at(who: User, instrument: str, hour: int) -> None:
+    with scheduler.session(tenant_id="imaging", user=who) as s:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=sessions.id,
+                start=datetime(2027, 3, 1, hour, tzinfo=UTC),
+                end=datetime(2027, 3, 1, hour + 2, tzinfo=UTC),
+                resources=[AllocationIn(resource_id=instruments[instrument].id)],
+            )
+        )
+
+
+with scheduler.session(tenant_id="imaging", user=alice) as s:
+    north_south = [FieldOption(value="north", label="North wing"), FieldOption(value="south", label="South wing")]
+    instrument_type = s.resource_types.create(
+        ResourceTypeIn(
+            name="Instrument",
+            field_defs=[
+                FieldDef(key="wing", label="Wing", type="select", options=north_south),
+                FieldDef(key="qualified", label="Qualified", type="principals"),
+            ],
+        )
+    )
+    imaging = s.workspaces.create(WorkspaceIn(name="Imaging"))
+    instruments = {}
+    for name, wing in [("Confocal", "north"), ("Two-photon", "north"), ("Light sheet", "south")]:
+        fields = {"wing": wing, "qualified": QUALIFIED}
+        instruments[name] = s.resources.create(ResourceIn(resource_type_id=instrument_type.id, name=name, fields=fields))
+        s.nodes.create(imaging.id, NodeIn(resource_id=instruments[name].id))
+    sessions = s.booking_types.create(
+        BookingTypeIn(
+            workspace_id=imaging.id,
+            name="Session",
+            rules=[
+                ConcurrentRuleIn(kind="concurrent", max=1, scope=FieldScope(field="wing")),  # one at a time per wing
+                AllowedUsersRuleIn(kind="allowed_users", field="qualified"),
+            ],
+        )
+    )
+
+session_at(alice, "Confocal", 9)
+session_at(cem, "Light sheet", 10)  # Cem is in imaging-staff; the south wing is free
+try:
+    session_at(cem, "Two-photon", 10)  # the north wing has its one session at 10:00
+except ValidationFailed as error:
+    print([(issue.code, issue.params["scope"]) for issue in error.issues])  # [('booking.concurrent_limit', 'North wing')]
+try:
+    session_at(bob, "Light sheet", 14)
+except ValidationFailed as error:
+    print([(issue.code, issue.params["resource_name"]) for issue in error.issues])  # [('booking.not_allowed_user', 'Light sheet')]
+with scheduler.session(tenant_id="imaging", user=alice) as s:
+    refused = s.principal_directory.allowed_resources(imaging.id, sessions.id, user_id="bob").refused
+print(sorted(r.reject for r in refused))  # [True, True, True]
+```
+
+`GET /v1/workspaces/{id}/allowed-resources?booking_type_id=…&user=…` answers the same as `allowed_resources`: the
+tree's resources the type's `allowed_users` rules would refuse the user (the caller without `user`; another user needs
+the action `workspace.book_others`), each with whether the rule rejects. The rule and the read call one function, so they can't
+disagree. `<os-booking-form>` reads it when the type or the person changes and marks those resources "not allowed for
+this person" (or "will warn"), never turning them off, so someone who may override the rules can still pick one.
+
+**The lock.** A write of a booking whose old or new type has a rejecting `concurrent` rule first locks the workspace,
+before its series, bookings, quotas and resources, so two such writes in one workspace can't both pass. An update
+that finds the type changed under it in the meantime answers 412 `booking.stale`; read it again and retry. A warning
+takes no lock.
+
+**Your own rule kinds** read the workspace the same way: `RuleCheck.read` is a `WorkspaceRead` (from
+`open_scheduler.plugins`), inside the write's transaction and under its locks. It offers `nodes()` (the tree, parents
+first), `resources(ids)` (those in the tree), `resource_types()` (their field definitions), `bookings(start, end, *,
+resource_ids=None, booking_type_ids=None)` (the workspace's active bookings) and `user_groups(user_id)`. A write makes
+one view, shared by a series' occurrences, which keeps what it has read. Past `Scheduler.rule_read_limit` (10,000) it
+raises `ReadLimitExceeded`; a kind that doesn't catch it gets the finding `rule.read_limit`, which rejects when the rule
+does. In a very big workspace, keep such rules on very long bookings to warnings. A `RuleCheck` made without a view
+(your own unit test) has `read` None, and the two built-in kinds above answer `rule.unavailable`.
+
 ## 6. Approvals and quotas
 
 A booking type with `approval: "required"` takes new bookings as `requested`. A request counts against capacity and
@@ -922,7 +1047,8 @@ with model.session(tenant_id="default", user=alice) as s:  # the log is for `ten
 `event_retention` (30 days unless you pass another, at least an hour) in every tenant; `open-scheduler events prune
 --retention 30d` runs it once on the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL`, and the worker (section 12)
 runs it daily. A reader whose position was pruned gets 410 `events.expired` and starts again from now; one that had caught up goes
-on. A scheduler whose clock runs a month ahead stands in for the month here:
+on. A scheduler whose clock runs a month ahead stands in for the month here; it prunes two tenants, `default` and
+section 5's `imaging`:
 
 ```python
 month_later = Scheduler(
@@ -931,7 +1057,7 @@ month_later = Scheduler(
     clock=lambda: datetime.now(UTC) + timedelta(days=31),
     event_retention=timedelta(days=30),
 )
-print(month_later.prune_events().tenants)  # 1
+print(month_later.prune_events().tenants)  # 2
 
 with month_later.session(tenant_id="default", user=alice) as s:
     print(s.events.list(after=cursor).items, s.events.list().last_seq == cursor)  # [] True
