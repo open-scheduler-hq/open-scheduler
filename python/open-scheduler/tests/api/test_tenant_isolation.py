@@ -43,6 +43,7 @@ class Seed:
     webhook: str
     feed: str
     notice: str
+    substitute: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -135,6 +136,9 @@ def seed(client: TestClient) -> Seed:
         {"url": "https://hooks.example.com/acme", "workspace_ids": [workspace], "external_id": "wh-1"},
     )["id"]
     feed = create(client, "/plugins/ics/feeds", {"name": "Acme feed", "workspace_ids": [workspace]})["id"]
+    # Alice's row names Bob, as globex's Bob is called too: his rows there must still be none.
+    away = {"substitute_id": "bob", "workspace_id": workspace, "start": "2026-12-01", "end": "2026-12-31"}
+    substitute = create(client, "/approval-substitutes", away)["id"]
     return Seed(
         workspace,
         resource_type,
@@ -154,6 +158,7 @@ def seed(client: TestClient) -> Seed:
         webhook,
         feed,
         seed_notice(client, booking),
+        substitute,
     )
 
 
@@ -225,6 +230,7 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
         "feed": get(f"/plugins/ics/feeds/{a.feed}"),
         "notices": get("/notices"),
         "unread": get("/notices/count"),
+        "substitutes": get("/approval-substitutes"),
     }
 
 
@@ -960,6 +966,24 @@ def _(b: TestClient, a: Seed) -> None:
 @check("DELETE", "/role-assignments/{role_assignment_id}")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.delete(f"/v1/role-assignments/{a.assignment}"))
+
+
+@check("GET", "/approval-substitutes")
+def _(b: TestClient, a: Seed) -> None:
+    assert ids(b.get("/v1/approval-substitutes")) == set()  # Bob's of acme aren't globex's Bob's
+    assert ids(b.get("/v1/approval-substitutes", params={"user": "alice"})) == set()
+    assert ids(b.get("/v1/approval-substitutes", params={"workspace_id": a.workspace})) == set()
+
+
+@check("POST", "/approval-substitutes")
+def _(b: TestClient, a: Seed) -> None:
+    away = {"substitute_id": "carol", "workspace_id": a.workspace, "start": "2026-12-01", "end": "2026-12-02"}
+    reference_not_found(b.post("/v1/approval-substitutes", json=away), "workspace_id")
+
+
+@check("DELETE", "/approval-substitutes/{approval_substitute_id}")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.delete(f"/v1/approval-substitutes/{a.substitute}"))  # though Bob is its substitute in acme
 
 
 @check("GET", "/events")

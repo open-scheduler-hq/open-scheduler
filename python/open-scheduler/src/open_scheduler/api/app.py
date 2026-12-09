@@ -46,6 +46,7 @@ from .routes.principals import principals
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
+from .routes.substitutes import approval_substitutes
 from .routes.templates import templates
 from .routes.users import users
 from .routes.webhooks import webhooks
@@ -147,6 +148,7 @@ def create_app(
         quota_allowances,
         roles,
         role_assignments,
+        approval_substitutes,
         events,
         webhooks,
         notices,

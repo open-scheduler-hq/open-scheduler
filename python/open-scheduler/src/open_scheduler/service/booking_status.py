@@ -5,13 +5,14 @@ import uuid
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 
-from sqlalchemy import Select, delete
+from sqlalchemy import Select, delete, select
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
-from ..engine.statuses import StatusAction
+from ..engine.approval import ApprovalStage, next_stage, stage_at, stages_of
+from ..engine.statuses import StatusAction, transition
 from ..errors import InvalidState
 from ..schemas import to_json_value
-from ..storage.models import Booking, BookingSeries, BookingStatusChange
+from ..storage.models import Booking, BookingSeries, BookingStatusChange, BookingType
 from ..storage.tenant import OSSession
 from . import events
 from .convert import series_out
@@ -22,11 +23,16 @@ __all__ = [
     "PERMISSIONS",
     "TARGETS",
     "add_excluded",
+    "current_stage",
     "drop_history",
     "ensure_active",
     "exclude_occurrence",
     "invalid_transition",
     "record_status",
+    "series_stages",
+    "stage_step",
+    "stale_stage",
+    "type_stages",
 ]
 
 PERMISSIONS = {
@@ -45,10 +51,78 @@ TARGETS = {
 
 
 def record_status(
-    s: OSSession, booking_id: uuid.UUID, status: BookingStatus, user_id: str | None, comment: str | None = None
+    s: OSSession,
+    booking_id: uuid.UUID,
+    status: BookingStatus,
+    user_id: str | None,
+    comment: str | None = None,
+    *,
+    stage: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> None:
-    """Add a history entry, in the transaction that sets the status (M2 spec §5.3)."""
-    s.add(BookingStatusChange(booking_id=booking_id, status=status.value, comment=comment, user_id=user_id))
+    """Add a history entry, in the transaction that sets the status (M2 spec §5.3): `stage`, the approval stage the
+    action was at, and `on_behalf_of`, whom a substitute acted for (M8 spec §3.1, §3.3)."""
+    s.add(
+        BookingStatusChange(
+            booking_id=booking_id,
+            status=status.value,
+            comment=comment,
+            user_id=user_id,
+            stage=stage,
+            on_behalf_of=on_behalf_of,
+        )
+    )
+
+
+def type_stages(booking_type: BookingType) -> tuple[ApprovalStage, ...]:
+    """The type's approval stages as they count now (M8 spec §3.1): the implicit one without stages or approval."""
+    return stages_of(booking_type.approval_stages, booking_type.approval)
+
+
+def current_stage(booking: Booking) -> ApprovalStage | None:
+    """The stage a request waits at: its stored key, or the first stage when the key is gone; None unless it's
+    requested."""
+    if booking.status != BookingStatus.REQUESTED.value:
+        return None
+    return stage_at(type_stages(booking.booking_type), booking.approval_stage)[1]
+
+
+def stage_step(booking: Booking, action: StatusAction) -> tuple[BookingStatus, str | None, str | None]:
+    """What `action` does to the booking (M8 spec §3.1): its new status, its new stage, and the stage it was at (for
+    the history). Approving a stage before the last moves the request on, still `requested`; the last confirms it.
+    `invalid_transition` when the action doesn't start from its status."""
+    target = transition(action, BookingStatus(booking.status))
+    if target is None:
+        raise invalid_transition(booking, action)
+    at = current_stage(booking)
+    if action is StatusAction.APPROVE and at is not None:
+        following = next_stage(type_stages(booking.booking_type), at.key)
+        if following is not None:
+            return BookingStatus.REQUESTED, following.key, at.key
+    return target, None, None if at is None else at.key
+
+
+def series_stages(s: OSSession, series_ids: Sequence[uuid.UUID], now: datetime) -> dict[uuid.UUID, str | None]:
+    """Each series' approval stage (M8 part B plan, decision 5): that of its earliest requested occurrence that hasn't
+    started, the set approving the series acts on; None when it has none. One query for all of them."""
+    found: dict[uuid.UUID, str | None] = dict.fromkeys(series_ids)
+    if not series_ids:
+        return found
+    rows = s.scalars(
+        select(Booking)
+        .where(
+            Booking.series_id.in_(list(series_ids)),
+            Booking.status == BookingStatus.REQUESTED.value,
+            Booking.start_at > now,
+        )
+        .order_by(Booking.start_at, Booking.id)
+    )
+    for booking in rows:
+        assert booking.series_id is not None
+        if found[booking.series_id] is None:
+            stage = current_stage(booking)
+            found[booking.series_id] = None if stage is None else stage.key
+    return found
 
 
 def ensure_active(booking: Booking) -> None:
@@ -68,6 +142,16 @@ def invalid_transition(booking: Booking, action: StatusAction) -> InvalidState:
         f"a {booking.status} booking can't become {target}",
         code="booking.invalid_transition",
         params={"from": booking.status, "to": target},
+    )
+
+
+def stale_stage(booking: Booking) -> InvalidState:
+    """409 `booking.stale_stage` (M8 part B plan, decision 18): the request moved on to a stage the user may not
+    approve while their action waited for its lock; nothing changed."""
+    return InvalidState(
+        "the request moved on to another approval stage",
+        code="booking.stale_stage",
+        params={"stage": booking.approval_stage},
     )
 
 

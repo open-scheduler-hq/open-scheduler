@@ -5,7 +5,8 @@ must not have changed.
 
 Each example works in a tenant of its own on the test's database. The viewers get what the ready-made model, `decide()`,
 answers from their roles: Vera views the team; Bob, whose row is on both trees, is a member of the team and views the
-lab; Otto owns the tenant.
+lab; Otto owns the tenant. Carol and Hank are members of the team: Bob's row names Carol as its manager, and Carol's the
+group `leads`, which Hank is in, so they approve the first stage of Leave requests (M8 part B plan, decision 21).
 """
 
 import itertools
@@ -22,10 +23,12 @@ from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import SchedulerError
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
+    ApprovalStageIn,
     BookingIn,
     BookingOut,
     BookingPatch,
     BookingTypeOut,
+    FieldApprovers,
     LiveBookingOp,
     LiveBookingRemovedOp,
     LiveOp,
@@ -35,6 +38,7 @@ from open_scheduler.schemas import (
     LivePrivateRemovedOp,
     OtherBookingTypeOut,
     OtherWorkspaceOut,
+    PermissionApprovers,
     Principal,
     PrivateBookingOut,
     ResourceOut,
@@ -50,10 +54,16 @@ from .rules import Decided
 
 AGENDA = FieldDef(key="agenda", label="Agenda", type=FieldType.TEXT, private=True)
 TOPIC = FieldDef(key="topic", label="Topic", type=FieldType.TEXT, private=True)
+MANAGER = FieldDef(key="manager", label="Manager", type=FieldType.PRINCIPALS)
+STAGES = [
+    ApprovalStageIn(key="lead", label="Lead", approvers=FieldApprovers(field="manager")),
+    ApprovalStageIn(key="hr", label="HR", approvers=PermissionApprovers(permission="booking.approve")),
+]
 PRIVATE_KEYS = {"Meeting": "agenda", "Training": "topic"}
 WINDOW = (at(0), at(0, day=1))
-VIEWERS = ("vera", "bob", "otto")
-TYPES = {"team": ("Meeting", "Sick"), "lab": ("Training", "Checkup", "Local", "Shared")}
+VIEWERS = ("vera", "bob", "otto", "carol", "hank")
+GROUPS = {"hank": ("leads",)}
+TYPES = {"team": ("Meeting", "Sick", "Leave"), "lab": ("Training", "Checkup", "Local", "Shared")}
 TREES = {"team": ("Bob", "Carol", "Room"), "lab": ("Bob", "Carol", "Van")}
 PEOPLE = ("bob", "carol", "vera")
 TENANTS = itertools.count()
@@ -70,10 +80,12 @@ class World:
 
 def build(s: SchedulerSession) -> World:
     team, lab = workspace(s, "Team"), workspace(s, "Lab")
-    person = resource_type(s, "Person")
+    person = resource_type(s, "Person", field_defs=[MANAGER])
     rows = {
-        "Bob": resource(s, "Bob", type_=person, user_id="bob"),
-        "Carol": resource(s, "Carol", type_=person, user_id="carol"),
+        "Bob": resource(s, "Bob", type_=person, user_id="bob", fields={"manager": [{"kind": "user", "id": "carol"}]}),
+        "Carol": resource(
+            s, "Carol", type_=person, user_id="carol", fields={"manager": [{"kind": "group", "id": "leads"}]}
+        ),
         "Room": resource(s, "Room", type_=person),
         "Van": resource(s, "Van", type_=person),
     }
@@ -96,12 +108,16 @@ def build(s: SchedulerSession) -> World:
         "Training": booking_type(
             s, lab, "Training", blocks=Blocks.EVERYWHERE, approval="required", field_defs=[TOPIC], on_conflict=warn
         ),
+        "Leave": booking_type(
+            s, team, "Leave", blocks=Blocks.EVERYWHERE, approval="required", approval_stages=STAGES, on_conflict=warn
+        ),
         "Checkup": booking_type(s, lab, "Checkup", blocks=Blocks.EVERYWHERE, privacy="private", on_conflict=warn),
         "Local": booking_type(s, lab, "Local", blocks=Blocks.WORKSPACE, on_conflict=warn),
         "Shared": booking_type(s, lab, "Shared", blocks=Blocks.SHARED, on_conflict=warn),
     }
     presets = {role.preset: role for role in s.roles.presets()}
-    for user, preset, ws in (("vera", "viewer", team), ("bob", "member", team), ("bob", "viewer", lab)):
+    given = (("vera", "viewer", team), ("bob", "member", team), ("bob", "viewer", lab))
+    for user, preset, ws in (*given, ("carol", "member", team), ("hank", "member", team)):
         principal = Principal(kind="user", id=user)
         s.role_assignments.create(RoleAssignmentIn(role_id=presets[preset].id, principal=principal, workspace_id=ws.id))
     owner = RoleAssignmentIn(role_id=presets["owner"].id, principal=Principal(kind="user", id="otto"))
@@ -288,7 +304,7 @@ def test_the_ops_after_a_timeline_give_the_timeline_read_afterwards(
         viewers = Scheduler(db, hooks, load_entry_points=False)
         watching = {}
         for user in VIEWERS:
-            with viewers.session(tenant, User(id=user)) as viewer:
+            with viewers.session(tenant, User(id=user, groups=GROUPS.get(user, ()))) as viewer:
                 timeline = viewer.timeline(team, start=WINDOW[0], end=WINDOW[1])
                 watching[user] = (timeline, viewer.live.open(team))
         for step in steps:
@@ -296,7 +312,7 @@ def test_the_ops_after_a_timeline_give_the_timeline_read_afterwards(
         for user in VIEWERS:
             before, state = watching[user]
             client = Client.of(before)
-            with viewers.session(tenant, User(id=user)) as viewer:
+            with viewers.session(tenant, User(id=user, groups=GROUPS.get(user, ()))) as viewer:
                 seq = before.last_seq
                 while True:
                     batch = viewer.live.changes(state, seq)

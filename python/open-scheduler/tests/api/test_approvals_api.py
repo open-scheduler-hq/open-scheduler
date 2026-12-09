@@ -83,6 +83,19 @@ def test_the_history_lists_every_status_with_its_comment(client: TestClient) -> 
     assert len(first["items"]) == 1 and first["next_cursor"]
 
 
+def test_the_history_names_its_people_with_include_users(client: TestClient) -> None:
+    """The app's booking page says who acted, and for whom a substitute did (M8 part B plan, decision 28)."""
+    place = approval_lab(client)
+    booking = create(client, "/bookings", booking_body(place, at(9), at(10)))
+    call(client, "POST", f"/bookings/{booking['id']}/approve", {}, status=200, headers={"X-User": "bob"})
+    path = f"/bookings/{booking['id']}/history"
+    assert (
+        "users" not in call(client, "GET", path, status=200) or call(client, "GET", path, status=200)["users"] is None
+    )
+    named = call(client, "GET", path, status=200, params={"include": "users"})
+    assert named["users"] == [{"id": "alice", "display_name": "Alice"}, {"id": "bob", "display_name": "Bob"}]
+
+
 def test_status_filters_the_list(client: TestClient) -> None:
     place = approval_lab(client)
     waiting = create(client, "/bookings", booking_body(place, at(9), at(10)))

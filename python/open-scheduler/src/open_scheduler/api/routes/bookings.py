@@ -13,9 +13,8 @@ from ...schemas import (
     BookingPatch,
     BookingStatusName,
     BookingWrite,
-    Page,
+    HistoryPage,
     StatusChangeIn,
-    StatusChangeOut,
 )
 from ..routing import (
     Approvable,
@@ -154,8 +153,10 @@ def approve_booking(
     body: StatusChangeIn | None = None,
     if_match: IfMatch = None,
 ) -> BookingOut:
-    """`requested` → `confirmed`, with an optional comment; takes `booking.approve`. Any other status is 409
-    `booking.invalid_transition`."""
+    """Approve the request's approval stage, with an optional comment; takes `booking.approve` at that stage. The
+    last stage confirms it (`requested` → `confirmed`); an earlier one moves it on to the next, still `requested`,
+    with a `booking.stage_approved` event (M8 spec §3.1). Any other status is 409 `booking.invalid_transition`; 409
+    `booking.stale_stage` when another approve moved it on to a stage the user may not approve."""
     done = s.bookings.approve(booking_id, body.comment if body else None, expected_version=expected_version(if_match))
     set_etag(response, done.version)
     return done
@@ -192,8 +193,10 @@ def cancel_booking(
 
 @bookings.get("/bookings/{booking_id}/history", responses=problems())
 def booking_history(
-    s: Session, booking_id: uuid.UUID, limit: Limit = 100, cursor: Cursor = None
-) -> Page[StatusChangeOut]:
-    """Every status the booking has had, oldest first. A comment shows only to the booking's creator and to users
-    who may approve it."""
-    return s.bookings.history(booking_id, limit=limit, cursor=cursor)
+    s: Session, booking_id: uuid.UUID, limit: Limit = 100, cursor: Cursor = None, include: Include = None
+) -> HistoryPage:
+    """Every status the booking has had, oldest first, each with the approval stage it was at and whom a substitute
+    acted for (M8 spec §3.1, §3.3). A comment shows only to the booking's creator and to users who may approve it.
+    `include=users` adds `users`: the names of the people who acted and of those a substitute acted for, from the
+    host's `get_user`."""
+    return s.bookings.history(booking_id, limit=limit, cursor=cursor, include=included(include, ("users",)))

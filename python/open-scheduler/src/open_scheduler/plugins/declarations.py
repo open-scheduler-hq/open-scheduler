@@ -93,6 +93,7 @@ RESERVED: Final = frozenset(
         "role_assignment",
         "series",
         "service_unavailable",
+        "substitute",
         "time",
         "ui",
         "unauthenticated",
@@ -103,6 +104,7 @@ RESERVED: Final = frozenset(
         "value",
         "webhook",
         # the event log's kinds, and the prefixes of the permissions, actions and job kinds not named above
+        "approval_substitute",
         "blocked_period",
         "quota_allowance",
         "quota_grant",

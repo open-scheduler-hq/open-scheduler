@@ -13,7 +13,7 @@ claims them, and a run that finds no `get_user` anyway raises `Retry`."""
 import logging
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -29,8 +29,9 @@ from . import jobs
 from .context import Context
 from .event_facts import asked
 from .event_reads import event_out
-from .holders import may_as
+from .holders import Principals, expand, may_as
 from .notice_views import read_notice, seen, user_context
+from .stages import substitutes_of
 from .users import lookup_user
 
 if TYPE_CHECKING:
@@ -45,6 +46,7 @@ __all__ = [
     "kinds_for",
     "notices_on",
     "queue_notices",
+    "stage_approvers",
 ]
 
 _log = logging.getLogger(__name__)
@@ -196,6 +198,9 @@ def _plan_one(
             name, len(drafts), event.seq, running.job.tenant_id,
         )  # fmt: skip
     draft = drafts[0]
+    acted_for = facts[event.id].get("on_behalf_of")
+    if isinstance(acted_for, str) and "on_behalf_of" in kind.values and "on_behalf_of" not in draft.values:
+        draft = replace(draft, values={**draft.values, "on_behalf_of": acted_for})  # whom a substitute acted for
     recipients = _recipients(running, name, event, draft, write, facts)
     return _Planned(name, event, draft, tuple(recipients)) if recipients else None
 
@@ -231,6 +236,42 @@ def _people(target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> set[str
     return found
 
 
+def _stage(event: EventOut) -> str | None:
+    """The approval stage the event's subject was at for its approvers (decision 14): where it waits now, else where
+    it waited before the event (a request cancelled, declined or approved at that stage)."""
+    for found in (event.data.get("approval_stage"), (event.changes or {}).get("approval_stage")):
+        if isinstance(found, str) and found:
+            return found
+    return None
+
+
+def stage_approvers(
+    scheduler: "Scheduler", tenant: str, target: BookingOut | SeriesOut, known: Mapping[str, Any]
+) -> set[str]:
+    """Who may approve the target at its `approval_stage`, as candidates (M8 part B plan, decision 14), from its facts
+    then (`known["stages"]`): a permission stage's holders; a field stage's users (less the people) and its groups'
+    members through `UserDirectory`, or `booking.approve`'s holders when it names no one else; then the current
+    substitutes of the users found. Asks the host: call it with no library transaction open."""
+    stages: Sequence[Mapping[str, Any]] = known.get("stages") or []
+    stage = next((found for found in stages if found.get("key") == target.approval_stage), None)
+    if stage is None and stages and target.approval_stage is not None:
+        stage = stages[0]  # a key gone from the type counts as its first stage, as `stage_at` reads it
+    workspace = target.workspace_id
+    if stage is None or "users" not in stage:
+        permission = stage.get("permission") if stage is not None else None
+        found = scheduler.holders(tenant, workspace, permission or _APPROVE)
+    else:
+        users = frozenset(stage["users"]) - _people(target, known)
+        groups = frozenset(stage["groups"])
+        if users or groups:
+            found = expand(scheduler.hooks, tenant, workspace, (), Principals(users, groups, everyone=False))
+        else:  # nobody left to approve it: the holders of booking.approve (spec §3.2)
+            found = scheduler.holders(tenant, workspace, _APPROVE)
+    with scheduler.db.session(tenant) as s:
+        found |= substitutes_of(s, found, workspace, scheduler.clock())
+    return found
+
+
 def _recipients(
     running: jobs.Running,
     kind: str,
@@ -252,15 +293,15 @@ def _recipients(
         return []
     about, target, known = found
     people = _people(target, known)
+    staged = target.model_copy(update={"approval_stage": _stage(about)})  # asked about at the stage it was at
     asked_for: dict[str, set[str]] = {}
     for audience in draft.audiences:
         if audience == "people":
             for user in people:
                 asked_for.setdefault(user, set()).add(_VIEW)
         elif audience == "approvers":
-            workspace = target.workspace_id
-            approvers = scheduler.holders(tenant, workspace, _APPROVE)
-            approvers |= people & scheduler.holders(tenant, workspace, _SELF_APPROVE)
+            approvers = stage_approvers(scheduler, tenant, staged, known)
+            approvers |= people & scheduler.holders(tenant, staged.workspace_id, _SELF_APPROVE)
             for user in approvers:
                 asked_for.setdefault(user, set()).add(_APPROVE)
         elif audience not in AUDIENCES:
@@ -278,16 +319,47 @@ def _recipients(
         candidates = candidates[:MAX_RECIPIENTS]
     gone = about.type.endswith(".deleted")
     recipients: list[_Recipient] = []
-    for user_id in candidates:
+
+    def passes(user_id: str, actions: set[str]) -> str | None:
+        """The first of `actions` the user may take, approving first, as the API would check them; or None."""
         user = lookup_user(scheduler.hooks, tenant, user_id)
         if user is None:
-            continue
+            return None
         ctx = Context(scheduler.db, tenant, user, scheduler.hooks, scheduler.plugins, scheduler.clock)
-        then = asked(user.id, target, known) if gone else None
-        if not any(may_as(ctx, action, target, facts=then) for action in sorted(asked_for[user_id], reverse=True)):
-            continue
+        then = asked(user.id, staged, known, user.groups) if gone else None
+        if _APPROVE in actions:
+            ctx.prepare_stages()  # whom they stand in for, before the check (decision 20)
+        return next(
+            (
+                action
+                for action in sorted(actions, key=lambda action: action != _APPROVE)
+                if may_as(ctx, action, staged if action == _APPROVE else target, facts=then)
+            ),
+            None,
+        )
+
+    def add(user_id: str) -> None:
         inbox, channels = _channels(scheduler, tenant, user_id, kind)
         recipients.append(_Recipient(user_id, inbox, channels))
+
+    told_approver = False
+    for user_id in candidates:
+        passed = passes(user_id, asked_for[user_id])
+        if passed is not None:
+            told_approver |= passed == _APPROVE
+            add(user_id)
+    if "approvers" in draft.audiences and not told_approver:
+        # Nobody the stage names may act on it (a private type's field, review I4): whoever may approve it hears of
+        # it instead, the holders of booking.approve and workspace.admin, each still checked.
+        ws = staged.workspace_id
+        wider = scheduler.holders(tenant, ws, "booking.approve") | scheduler.holders(tenant, ws, "workspace.admin")
+        checked = {recipient.user_id for recipient in recipients} | set(candidates)
+        extra = sorted(user for user in wider - checked if user != event.actor and not reserved_user_id(user))[
+            :MAX_RECIPIENTS
+        ]
+        for user_id in extra:
+            if passes(user_id, {_APPROVE}) is not None:
+                add(user_id)
     return recipients
 
 

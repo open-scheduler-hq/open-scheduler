@@ -10,6 +10,9 @@ Each kind is decided from its event and the other events of the same write:
   `series.changed`, about the new series, and nothing about the old one or the occurrences either touches.
 - **A series that becomes a request again,** when a change to it (not one occurrence alone) makes its occurrences
   requests, is one `series.requested` to the approvers, as a single booking's is.
+- **Approval in stages** (M8 spec §3.4): a request goes to its current stage's approvers (the core resolves the
+  audience `approvers` per stage), and again when it moves to another stage while requested; a stage approval is a
+  `<subject>.stage_approved` to the next stage's approvers and to the people.
 - The core leaves out the actor, so "by someone else" needs no rule here.
 """
 
@@ -90,6 +93,8 @@ def series_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, tu
         return {"series.deleted": PEOPLE}
     if event.type in ("series.approved", "series.declined"):
         return {event.type: PEOPLE}
+    if event.type == "series.stage_approved":
+        return {event.type: (*PEOPLE, *APPROVERS)}
     if event.type == "series.cancelled":
         cancelled = _occurrences(write, event.subject_id, "booking.cancelled")
         requested = any(_was(e, "status") == "requested" for e in cancelled)
@@ -117,15 +122,22 @@ def booking_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, t
         if _status(event) == "requested":
             made["booking.requested"] = APPROVERS
     elif event.type == "booking.updated":
-        if "status" in (event.changes or {}) and _status(event) == "requested":
+        restaged = {"status", "approval_stage"} & set(event.changes or {})  # a request again, or at another stage
+        if restaged and _status(event) == "requested":
             made["booking.requested"] = APPROVERS
         if _changed(event, BOOKING_CHANGES):
             made["booking.changed"] = PEOPLE
     elif event.type in ("booking.approved", "booking.declined", "booking.deleted"):
         made[event.type] = PEOPLE
+    elif event.type == "booking.stage_approved":
+        made[event.type] = (*PEOPLE, *APPROVERS)
     elif event.type == "booking.cancelled":
         made[event.type] = (*PEOPLE, *APPROVERS) if _was(event, "status") == "requested" else PEOPLE
     return made
+
+
+ACTED_FOR: Final[tuple[str, ...]] = ("on_behalf_of",)
+"""The value of the kinds a substitute's action makes: whom they acted for, as the core adds it (decision 30)."""
 
 
 def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
@@ -141,7 +153,8 @@ def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
         event = context.event
         return [NoticeDraft(subject, event.subject_id, audiences, comment=event.comment)]  # pyright: ignore[reportArgumentType]
 
-    return NoticeKind(name, events, make, email_default=email)
+    acted = name.rsplit(".", 1)[1] in ("approved", "declined", "stage_approved")
+    return NoticeKind(name, events, make, email_default=email, values=ACTED_FOR if acted else ())
 
 
 def _kinds() -> list[NoticeKind]:
@@ -151,6 +164,7 @@ def _kinds() -> list[NoticeKind]:
         for subject in ("booking", "series")
         for what, email in (
             ("requested", True),
+            ("stage_approved", True),
             ("approved", True),
             ("declined", True),
             ("cancelled", True),
@@ -162,8 +176,9 @@ def _kinds() -> list[NoticeKind]:
 
 
 class NoticesPlugin:
-    """The built-in notice kinds: requests to the approvers, and approvals, declines, cancellations, bookings made for
-    someone, changes and deletions to the booking's people (M7 spec §2.2)."""
+    """The built-in notice kinds: requests to the approvers, stage approvals to the next stage's approvers and the
+    people, and approvals, declines, cancellations, bookings made for someone, changes and deletions to the booking's
+    people (M7 spec §2.2, M8 spec §3.4)."""
 
     OPEN_SCHEDULER_NAME = "notices"
     OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # it ships with the core: a new minor version updates both

@@ -45,6 +45,11 @@ __all__ = [
     "AllowedResourcesOut",
     "AllowedUsersRuleIn",
     "Approval",
+    "ApprovalStageIn",
+    "ApprovalSubstituteIn",
+    "ApprovalSubstituteOut",
+    "ApprovalSubstitutePage",
+    "ApprovalSubstituteShared",
     "BalanceOut",
     "BlockedPeriodIn",
     "BlockedPeriodOut",
@@ -72,6 +77,7 @@ __all__ = [
     "EventPage",
     "EventTypeOut",
     "ExpiringOut",
+    "FieldApprovers",
     "FieldDef",
     "FieldOption",
     "FieldScope",
@@ -112,6 +118,7 @@ __all__ = [
     "OtherWorkspaceOut",
     "OverlapRuleIn",
     "Page",
+    "PermissionApprovers",
     "PermissionOut",
     "PluginOut",
     "PluginRuleIn",
@@ -932,6 +939,37 @@ Rules = Annotated[list[RuleIn], Field(max_length=20)]
 MinuteStep = Annotated[int, Field(ge=1, le=1440)]
 
 
+class PermissionApprovers(_In):
+    """A stage approved by the holders of `permission` in the workspace (M8 spec §3.2): core's `booking.approve`, or
+    any permission of the role model, an active plugin's included."""
+
+    permission: str = Field(min_length=1, max_length=100)
+
+
+class FieldApprovers(_In):
+    """A stage approved by the users and groups the `principals` field `field` names on any of the booking's
+    resources (M8 spec §3.2). When none of them is left but people involved in the booking, it falls back to the
+    holders of `booking.approve`."""
+
+    field: str = Field(min_length=1, max_length=100)
+
+
+class ApprovalStageIn(_In):
+    """One approval stage (M8 spec §3.1): `key` names it in bookings' `approval_stage` and the history; `label` is what
+    UIs show ("Waiting for: <label>"); `approvers`, who approves it."""
+
+    key: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    label: str = Field(min_length=1, max_length=100)
+    approvers: PermissionApprovers | FieldApprovers
+
+
+ApprovalStages = Annotated[list[ApprovalStageIn], Field(max_length=5)]
+_STAGES_DOC = (
+    "The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one "
+    "implicit stage, `approval`, approved by the holders of `booking.approve`."
+)
+
+
 class BookingTypeIn(_In):
     workspace_id: uuid.UUID
     name: Name
@@ -944,6 +982,7 @@ class BookingTypeIn(_In):
     minute_step: MinuteStep = 1  # with `minute`: on a multiple of this many minutes after midnight; divides 1440
     rules: Rules = Field(default_factory=list[RuleIn])
     approval: Approval = "none"  # `required`: new bookings wait for approval (M2 spec §5.1)
+    approval_stages: ApprovalStages = Field(default_factory=list[ApprovalStageIn], description=_STAGES_DOC)
     privacy: Privacy = "public"  # `private`: users who may not see its bookings see a block instead (M3 spec §4.1)
     private_label: PrivateLabel = ""  # what that block says; empty: the UI's word for "Private"
     description: Description | None = None
@@ -962,6 +1001,7 @@ class BookingTypePatch(_Patch):
     minute_step: MinuteStep | None = None
     rules: Rules | None = None
     approval: Approval | None = None
+    approval_stages: ApprovalStages | None = Field(default=None, description=_STAGES_DOC)
     privacy: Privacy | None = None
     private_label: PrivateLabel | None = None
     description: Description | None = None
@@ -978,6 +1018,7 @@ class BookingTypePatch(_Patch):
         "minute_step",
         "rules",
         "approval",
+        "approval_stages",
         "privacy",
         "private_label",
         "metadata",
@@ -997,6 +1038,7 @@ class BookingTypeOut(_Out):
     minute_step: int
     rules: list[RuleIn]
     approval: Approval
+    approval_stages: list[ApprovalStageIn] = Field(default_factory=list[ApprovalStageIn], description=_STAGES_DOC)
     privacy: Privacy
     private_label: str
     description: str | None
@@ -1295,6 +1337,10 @@ class BookingDraft(_Out):
     created_by: str | None
     booked_for: str | None
     status: BookingStatusName
+    approval_stage: str | None = Field(
+        default=None,
+        description="The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.",
+    )
 
 
 class QuotaSubject(_Out):
@@ -1330,6 +1376,10 @@ class BookingOut(_Out):
     updated_at: datetime
     series_id: uuid.UUID | None  # an occurrence's series (M2 spec §7.1)
     recurrence_id: datetime | None  # an occurrence's start as the rule produced it
+    approval_stage: str | None = Field(
+        default=None,
+        description="The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.",
+    )
 
 
 class BookingPage(Page[BookingOut]):
@@ -1377,7 +1427,9 @@ class StatusChangeIn(_In):
 
 class StatusChangeOut(_Out):
     """One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve
-    it (M2 spec §5.3)."""
+    it (M2 spec §5.3). `stage`: the approval stage the action was at (M8 spec §3.1); an entry with status
+    `requested` and a `stage` is that stage's approval, which moved the request on to the next stage.
+    `on_behalf_of`: the user a substitute acted for (§3.3)."""
 
     id: uuid.UUID
     booking_id: uuid.UUID
@@ -1385,6 +1437,8 @@ class StatusChangeOut(_Out):
     comment: str | None
     user_id: str | None
     created_at: datetime
+    stage: str | None = None
+    on_behalf_of: str | None = None
 
 
 # --- series (M2 spec §7) ------------------------------------------------------------------------------------------
@@ -1393,6 +1447,13 @@ SeriesConflictMode = Literal["fail", "skip"]
 # An RFC 5545 RRULE value without the `RRULE:` prefix, such as `FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10` (M2 spec §7.2). The
 # service reads it: a rule it can't read is `series.invalid_rule`.
 RuleText = Annotated[str, Field(min_length=1, max_length=500, examples=["FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10"])]
+
+
+class HistoryPage(Page[StatusChangeOut]):
+    """A page of a booking's history; with `include=users`, the names of the people who acted and of those a substitute
+    acted for (M8 part B plan, decision 28)."""
+
+    users: list[UserOut] | None = None
 
 
 class SeriesIn(_In):
@@ -1468,6 +1529,13 @@ class SeriesOut(_Out):
     created_at: datetime
     updated_at: datetime
     allowed: list[SeriesRight] | None = None
+    approval_stage: str | None = Field(
+        default=None,
+        description=(
+            "The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what "
+            "approving the series approves; null when there's none."
+        ),
+    )
 
 
 class OccurrenceIssue(_Out):
@@ -1605,6 +1673,45 @@ class RoleAssignmentOut(_Out):
     updated_at: datetime
 
 
+# --- approval substitutes (M8 spec §3.3) -----------------------------------------------------------------------------
+
+
+class ApprovalSubstituteIn(_In):
+    """Someone who approves for `user_id` (default: the caller) while they're away, from `start` to `end`, both
+    included, in each workspace's zone; in `workspace_id`, or without it in every workspace of the tenant (M8 spec
+    §3.3). At most a year; never oneself; rows have no update (delete and create)."""
+
+    user_id: UserId | None = None
+    substitute_id: UserId
+    workspace_id: uuid.UUID | None = None
+    start: QuotaDate
+    end: QuotaDate
+    note: Annotated[str, Field(max_length=500)] | None = None
+
+
+class ApprovalSubstituteShared(_Out):
+    """A substitute row as events carry it: without its note, which may hold a health reason."""
+
+    id: uuid.UUID
+    user_id: str
+    substitute_id: str
+    workspace_id: uuid.UUID | None  # None: every workspace of the tenant
+    start: date
+    end: date
+    created_by: str | None
+    created_at: datetime
+
+
+class ApprovalSubstituteOut(ApprovalSubstituteShared):
+    note: str | None
+
+
+class ApprovalSubstitutePage(Page[ApprovalSubstituteOut]):
+    """A page of substitute rows, with `users` naming both sides of each, as the host's `get_user` does."""
+
+    users: dict[str, str] = Field(default_factory=dict[str, str])
+
+
 class PurgeReport(_Out):
     """What purging a user removed (M7 spec §3.6): their role assignments, their rows among notices' recipients, and
     each active plugin's count (its `purge_user`)."""
@@ -1613,6 +1720,7 @@ class PurgeReport(_Out):
     role_assignments: int
     notices: int
     resources: int = 0  # resources whose `principals` fields named them (M8 spec §2.1)
+    approval_substitutes: int = 0  # substitute rows naming them, on either side (M8 spec §3.3)
     plugins: dict[str, int]
 
 
@@ -1862,8 +1970,9 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
         _CHANGED,
     ),
     "role_assignment": ("created", "deleted"),  # assignments are made and removed, never changed
-    "booking": _CHANGED + _DECIDED,
-    "series": _CHANGED + _DECIDED,
+    "approval_substitute": ("created", "deleted"),  # rows too (M8 spec §3.3)
+    "booking": (*_CHANGED, *_DECIDED, "stage_approved"),  # a stage approved, the request moved on (M8 spec §3.4)
+    "series": (*_CHANGED, *_DECIDED, "stage_approved"),
 }
 """The kinds of the event log, each with the actions its writes append (M3 spec §5.2): an event's type is
 `<kind>.<action>`, and the patterns of webhooks and of plugins' event handlers name them."""

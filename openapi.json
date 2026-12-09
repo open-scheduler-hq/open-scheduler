@@ -117,6 +117,221 @@
         "title": "AllowedUsersRuleIn",
         "description": "The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,\nin the `principals` field `field` of each of the booking's resources that has the field (M8 spec §2.5).\n`if_empty`: what an empty field means. Checked on a create and when the resources, the type or the user change."
       },
+      "ApprovalStageIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "approvers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PermissionApprovers"
+              },
+              {
+                "$ref": "#/components/schemas/FieldApprovers"
+              }
+            ],
+            "title": "Approvers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "approvers"
+        ],
+        "title": "ApprovalStageIn",
+        "description": "One approval stage (M8 spec §3.1): `key` names it in bookings' `approval_stage` and the history; `label` is what\nUIs show (\"Waiting for: <label>\"); `approvers`, who approves it."
+      },
+      "ApprovalSubstituteIn": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "substitute_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Substitute Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "substitute_id",
+          "start",
+          "end"
+        ],
+        "title": "ApprovalSubstituteIn",
+        "description": "Someone who approves for `user_id` (default: the caller) while they're away, from `start` to `end`, both\nincluded, in each workspace's zone; in `workspace_id`, or without it in every workspace of the tenant (M8 spec\n§3.3). At most a year; never oneself; rows have no update (delete and create)."
+      },
+      "ApprovalSubstituteOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "substitute_id": {
+            "type": "string",
+            "title": "Substitute Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "substitute_id",
+          "workspace_id",
+          "start",
+          "end",
+          "created_by",
+          "created_at",
+          "note"
+        ],
+        "title": "ApprovalSubstituteOut"
+      },
+      "ApprovalSubstitutePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalSubstituteOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "users": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Users"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ApprovalSubstitutePage",
+        "description": "A page of substitute rows, with `users` naming both sides of each, as the host's `get_user` does."
+      },
       "BalanceOut": {
         "properties": {
           "subject": {
@@ -814,6 +1029,18 @@
               }
             ],
             "title": "Recurrence Id"
+          },
+          "approval_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Stage",
+            "description": "The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested."
           }
         },
         "type": "object",
@@ -1163,6 +1390,15 @@
             "title": "Approval",
             "default": "none"
           },
+          "approval_stages": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStageIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Approval Stages",
+            "description": "The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`."
+          },
           "privacy": {
             "type": "string",
             "enum": [
@@ -1326,6 +1562,14 @@
               "required"
             ],
             "title": "Approval"
+          },
+          "approval_stages": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStageIn"
+            },
+            "type": "array",
+            "title": "Approval Stages",
+            "description": "The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`."
           },
           "privacy": {
             "type": "string",
@@ -1569,6 +1813,22 @@
             ],
             "title": "Approval"
           },
+          "approval_stages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApprovalStageIn"
+                },
+                "type": "array",
+                "maxItems": 5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Stages",
+            "description": "The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`."
+          },
           "privacy": {
             "anyOf": [
               {
@@ -1773,6 +2033,18 @@
               }
             ],
             "title": "Recurrence Id"
+          },
+          "approval_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Stage",
+            "description": "The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested."
           },
           "warnings": {
             "items": {
@@ -3012,6 +3284,23 @@
         "title": "FeedPatch",
         "description": "Only the properties that are set change; none can be cleared. Naming workspaces asks what making the feed does,\nand so does turning `include_private` on. `workspace_ids` may keep the ids of workspaces deleted since."
       },
+      "FieldApprovers": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "title": "FieldApprovers",
+        "description": "A stage approved by the users and groups the `principals` field `field` names on any of the booking's\nresources (M8 spec §3.2). When none of them is left but people involved in the booking, it falls back to the\nholders of `booking.approve`."
+      },
       "FieldDef": {
         "properties": {
           "key": {
@@ -3155,6 +3444,48 @@
         ],
         "title": "GroupOut",
         "description": "A group as UIs name it (M8 spec §2.1): the host's id and the name its `get_groups` gives."
+      },
+      "HistoryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StatusChangeOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UserOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "HistoryPage",
+        "description": "A page of a booking's history; with `include=users`, the names of the people who acted and of those a substitute\nacted for (M8 part B plan, decision 28)."
       },
       "HolidayCountryDetail": {
         "properties": {
@@ -4585,33 +4916,6 @@
         ],
         "title": "Page[SeriesOut]"
       },
-      "Page_StatusChangeOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/StatusChangeOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "Page[StatusChangeOut]"
-      },
       "Page_WebhookAttemptOut_": {
         "properties": {
           "items": {
@@ -4665,6 +4969,23 @@
           "items"
         ],
         "title": "Page[WebhookOut]"
+      },
+      "PermissionApprovers": {
+        "properties": {
+          "permission": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Permission"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "permission"
+        ],
+        "title": "PermissionApprovers",
+        "description": "A stage approved by the holders of `permission` in the workspace (M8 spec §3.2): core's `booking.approve`, or\nany permission of the role model, an active plugin's included."
       },
       "PermissionOut": {
         "properties": {
@@ -7251,6 +7572,18 @@
               }
             ],
             "title": "Allowed"
+          },
+          "approval_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Stage",
+            "description": "The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none."
           }
         },
         "type": "object",
@@ -7570,6 +7903,18 @@
             ],
             "title": "Allowed"
           },
+          "approval_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Stage",
+            "description": "The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none."
+          },
           "bookings": {
             "items": {
               "$ref": "#/components/schemas/BookingWrite"
@@ -7679,6 +8024,28 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Behalf Of"
           }
         },
         "type": "object",
@@ -7691,7 +8058,7 @@
           "created_at"
         ],
         "title": "StatusChangeOut",
-        "description": "One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve\nit (M2 spec §5.3)."
+        "description": "One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve\nit (M2 spec §5.3). `stage`: the approval stage the action was at (M8 spec §3.1); an entry with status\n`requested` and a `stage` is that stage's approval, which moved the request on to the next stage.\n`on_behalf_of`: the user a substitute acted for (§3.3)."
       },
       "Step": {
         "type": "string",
@@ -13878,7 +14245,7 @@
           "bookings"
         ],
         "summary": "Approve Booking",
-        "description": "`requested` → `confirmed`, with an optional comment; takes `booking.approve`. Any other status is 409\n`booking.invalid_transition`.",
+        "description": "Approve the request's approval stage, with an optional comment; takes `booking.approve` at that stage. The\nlast stage confirms it (`requested` → `confirmed`); an earlier one moves it on to the next, still `requested`,\nwith a `booking.stage_approved` event (M8 spec §3.1). Any other status is 409 `booking.invalid_transition`; 409\n`booking.stale_stage` when another approve moved it on to a stage the user may not approve.",
         "operationId": "approve_booking",
         "parameters": [
           {
@@ -14295,7 +14662,7 @@
           "bookings"
         ],
         "summary": "Booking History",
-        "description": "Every status the booking has had, oldest first. A comment shows only to the booking's creator and to users\nwho may approve it.",
+        "description": "Every status the booking has had, oldest first, each with the approval stage it was at and whom a substitute\nacted for (M8 spec §3.1, §3.3). A comment shows only to the booking's creator and to users who may approve it.\n`include=users` adds `users`: the names of the people who acted and of those a substitute acted for, from the\nhost's `get_user`.",
         "operationId": "booking_history",
         "parameters": [
           {
@@ -14339,6 +14706,25 @@
               "title": "Cursor"
             },
             "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4).",
+              "title": "Include"
+            },
+            "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4)."
           }
         ],
         "responses": {
@@ -14347,7 +14733,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_StatusChangeOut_"
+                  "$ref": "#/components/schemas/HistoryPage"
                 }
               }
             }
@@ -15000,7 +15386,7 @@
           "series"
         ],
         "summary": "Approve Series",
-        "description": "Approves every requested occurrence that hasn't started, with an optional comment; takes `booking.approve` on\neach, and one refusal is 403 with nothing changed. `bookings` lists the ones that changed.",
+        "description": "Approves the series' approval stage (its `approval_stage`) on every requested occurrence that hasn't started\nand waits at it, with an optional comment; takes `booking.approve` on each, and one refusal is 403 with nothing\nchanged. An occurrence approved further alone waits for the series to catch up (M8 spec §3.1). `bookings` lists\nthe ones that changed.",
         "operationId": "approve_series",
         "parameters": [
           {
@@ -15129,7 +15515,7 @@
           "series"
         ],
         "summary": "Decline Series",
-        "description": "Declines every requested occurrence that hasn't started (`booking.approve` on each).",
+        "description": "Declines every requested occurrence that hasn't started and waits at the series' approval stage, with an\noptional comment; takes `booking.approve` on each. Dates approved further alone wait for their own stage's\napprovers (M8 spec §3.1). `series.approved` comes once no date is left waiting, else `series.stage_approved`.",
         "operationId": "decline_series",
         "parameters": [
           {
@@ -18235,6 +18621,284 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approval-substitutes": {
+      "get": {
+        "tags": [
+          "approval substitutes"
+        ],
+        "summary": "List Approval Substitutes",
+        "description": "The rows naming the caller, on either side; with `user`, that user's rows the caller may manage (403 when\nthey may manage none). `users` names both sides of each row.",
+        "operationId": "list_approval_substitutes",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Page size (1–1000).",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "Page size (1–1000)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSubstitutePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "approval substitutes"
+        ],
+        "summary": "Create Approval Substitute",
+        "description": "A row for `user_id` (default: the caller): one's own, or, for another user, with `workspace.admin` and\n`booking.approve` in its workspace, or `tenant.admin` for a row without one. 422 `substitute.self`,\n`substitute.too_long` (over 365 days) and `substitute.no_view` (the substitute can't view the workspace).",
+        "operationId": "create_approval_substitute",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalSubstituteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSubstituteOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/approval-substitutes/{approval_substitute_id}": {
+      "delete": {
+        "tags": [
+          "approval substitutes"
+        ],
+        "summary": "Delete Approval Substitute",
+        "description": "By the row's user, its substitute (declining the duty), or someone who may manage it.",
+        "operationId": "delete_approval_substitute",
+        "parameters": [
+          {
+            "name": "approval_substitute_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Approval Substitute Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -61,6 +61,7 @@ from ..storage.models import (
 )
 from ..storage.tenant import OSSession
 from . import events
+from .booking_status import series_stages
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import EARLIEST_CALENDAR_TIME, LATEST_CALENDAR_TIME, Context, check_window, field_defs, get_or_404
 from .convert import (
@@ -277,6 +278,8 @@ def build_timeline(
             )
             .order_by(BlockedPeriod.start_at, BlockedPeriod.id)
         )
+        listed_series = _listed_series(s, listed)
+        stages = series_stages(s, [series.id for series in listed_series], ctx.now())
 
         answer = TimelineOut(
             workspace=workspace_view,
@@ -299,8 +302,8 @@ def build_timeline(
             actions=workspace_actions(ctx, workspace_view),
             allowed={b.id: booking_actions(ctx, b, view_private=sees_private(b)) for b in listed},
             series_allowed={
-                series.id: series_actions(ctx, template_draft(series, ctx.plugins.field_types))
-                for series in _listed_series(s, listed)
+                series.id: series_actions(ctx, template_draft(series, ctx.plugins.field_types, stages[series.id]))
+                for series in listed_series
             },
             users=[],  # named below
             last_seq=last_seq,

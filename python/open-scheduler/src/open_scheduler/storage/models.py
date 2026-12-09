@@ -28,6 +28,7 @@ from .base import Base, MainEntity, Record, TenantScoped, utcnow
 from .types import DecimalType, JSONType, UTCDateTime
 
 __all__ = [
+    "ApprovalSubstitute",
     "BlockedPeriod",
     "Booking",
     "BookingResource",
@@ -178,6 +179,8 @@ class BookingType(MainEntity, Base):
     minute_step: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, server_default="[]")
     approval: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    # The approval stages, in order (M8 spec §3.1): kept whatever `approval` is, used while it's `required`.
+    approval_stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, server_default="[]")
     privacy: Mapped[str] = mapped_column(String(16), default="public", server_default="public")
     private_label: Mapped[str] = mapped_column(String(200), default="", server_default="")
 
@@ -301,6 +304,8 @@ class Booking(MainEntity, Base):
     booked_for: Mapped[str | None] = mapped_column(String(255), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16), default="confirmed", server_default="confirmed")
+    # The key of the stage a request waits at (M8 spec §3.1); None unless `status` is `requested`.
+    approval_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
     series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     recurrence_id: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
@@ -352,6 +357,32 @@ class BookingStatusChange(Record, Base):
     status: Mapped[str] = mapped_column(String(16))
     comment: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The approval stage the action was at, and whom a substitute acted for (M8 spec §3.1, §3.3). A stage approval
+    # that doesn't confirm the booking is an entry with status `requested` and the stage done.
+    stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    on_behalf_of: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class ApprovalSubstitute(Record, Base):
+    """Someone who approves for a user while they're away (M8 spec §3.3): from `start_date` to `end_date`, both
+    included, in each workspace's zone; in `workspace_id`, or in every workspace of the tenant when it's None."""
+
+    __tablename__ = "os_approval_substitute"
+    __table_args__ = (
+        *_keys(main=False),
+        _tenant_fk("workspace_id", "os_workspace"),
+        CheckConstraint("end_date >= start_date", name="date_range"),
+        Index("ix_os_approval_substitute_substitute", "tenant_id", "substitute_id", "end_date"),
+        Index("ix_os_approval_substitute_user", "tenant_id", "user_id", "end_date"),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(255))
+    substitute_id: Mapped[str] = mapped_column(String(255))
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    start_date: Mapped[dt.date] = mapped_column(Date)
+    end_date: Mapped[dt.date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class Quota(MainEntity, Base):

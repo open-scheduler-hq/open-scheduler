@@ -77,6 +77,7 @@ class Events:
 class _Reader:
     def __init__(self, ctx: Context, visibility: Visibility) -> None:
         self._user_id = ctx.user.id
+        self._groups = ctx.user.groups
         self._visibility = visibility
 
     def shown(self, row: Event) -> EventOut | None:
@@ -105,7 +106,7 @@ class _Reader:
         known = after_facts if after_facts is not None else before_facts
         assert known is not None, f"event {row.seq} has no facts"
         target = model.model_validate(row.data)
-        facts = asked(self._user_id, target, known)
+        facts = asked(self._user_id, target, known, self._groups)
         visibility = self._visibility
         if not visibility.booking(target, facts=facts):
             return None
@@ -115,7 +116,7 @@ class _Reader:
         changes = row.changes
         if changes and before_facts is not None and after_facts is not None:
             before = model.model_validate({**row.data, **changes})
-            then = asked(self._user_id, before, before_facts)
+            then = asked(self._user_id, before, before_facts, self._groups)
             if not visibility.booking(before, facts=then):
                 changes = None  # the reader may not see the subject as it was
             else:

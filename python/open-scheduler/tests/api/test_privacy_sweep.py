@@ -308,6 +308,11 @@ def ask(
     return response.json() if "json" in response.headers["content-type"] else response.text
 
 
+def viewer(frank: TestClient) -> TestClient:
+    """Gina, who views the clinic and approves nothing."""
+    return TestClient(frank.app, headers={"X-User": "gina"})
+
+
 def auditor(frank: TestClient) -> TestClient:
     """Tess, who administers the tenant without `booking.view_private`."""
     return TestClient(frank.app, headers={"X-User": "tess"})
@@ -653,11 +658,13 @@ def _(frank: TestClient, s: Seed) -> None:
     # Across workspaces (M7 spec §3.5): each booking as Frank, or Ann, may see it.
     mine = ask(frank, "GET", "/bookings", status=200, params={"mine": "true", **WINDOW, "include": "allowed,users"})
     assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(mine))
-    assert ask(frank, "GET", "/bookings", status=200, params={"approvable": "true"})["items"] == []
-    ann = approver(frank)
-    approvable = ask(ann, "GET", "/bookings", status=200, params={"approvable": "true", "include": "allowed,users"})
-    assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(approvable))
-    assert set(s.requests) <= set(ids(approvable))  # listed, with their private agenda left out (`ask`'s marker check)
+    # Frank's `workspace.admin` approves any stage (M8 part B plan, decision 3), but never what he can't see.
+    for reader in (frank, approver(frank)):
+        approvable = ask(
+            reader, "GET", "/bookings", status=200, params={"approvable": "true", "include": "allowed,users"}
+        )
+        assert {s.bobs_sick, s.zeds_sick}.isdisjoint(ids(approvable))
+        assert set(s.requests) <= set(ids(approvable))  # their private agenda left out (`ask`'s marker check)
 
 
 @probe("POST", "/bookings")
@@ -710,8 +717,9 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("POST", "/bookings/{booking_id}/approve")
 def _(frank: TestClient, s: Seed) -> None:
-    for booking_id in (s.bobs_sick, s.meeting_booking):
-        ask(frank, "POST", f"/bookings/{booking_id}/approve", status=403)
+    ask(frank, "POST", f"/bookings/{s.bobs_sick}/approve", status=403)
+    # Frank's `workspace.admin` approves any stage (M8 part B plan, decision 3): Alice's meeting is confirmed already.
+    ask(frank, "POST", f"/bookings/{s.meeting_booking}/approve", status=409)
     ann = approver(frank)
     ask(ann, "POST", f"/bookings/{s.bobs_sick}/approve", status=403)
     approved = ask(ann, "POST", f"/bookings/{s.requests[0]}/approve", {"comment": "Fine"}, status=200)
@@ -720,8 +728,8 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("POST", "/bookings/{booking_id}/decline")
 def _(frank: TestClient, s: Seed) -> None:
-    for booking_id in (s.bobs_sick, s.meeting_booking):
-        ask(frank, "POST", f"/bookings/{booking_id}/decline", status=403)
+    ask(frank, "POST", f"/bookings/{s.bobs_sick}/decline", status=403)
+    ask(frank, "POST", f"/bookings/{s.meeting_booking}/decline", status=409)  # decision 3, as above
     ann = approver(frank)
     ask(ann, "POST", f"/bookings/{s.bobs_sick}/decline", status=403)
     declined = ask(ann, "POST", f"/bookings/{s.requests[0]}/decline", {"comment": "No room"}, status=200)
@@ -737,7 +745,8 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("GET", "/bookings/{booking_id}/history")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", f"/bookings/{s.bobs_sick}/history", status=403)
-    history = ask(frank, "GET", f"/bookings/{s.meeting_booking}/history", status=200)
+    # Frank approves by `workspace.admin` (decision 3), and approvers see the comments (M3 spec §4.4): Gina doesn't.
+    history = ask(viewer(frank), "GET", f"/bookings/{s.meeting_booking}/history", status=200)
     assert [entry["comment"] for entry in history["items"]] == [None, None]  # requested, then approved
 
 
@@ -790,20 +799,20 @@ def _(frank: TestClient, s: Seed) -> None:
 
 @probe("POST", "/series/{series_id}/approve")
 def _(frank: TestClient, s: Seed) -> None:
-    for series_id in (s.private_series, s.public_series):
-        ask(frank, "POST", f"/series/{series_id}/approve", status=403)
+    ask(frank, "POST", f"/series/{s.private_series}/approve", status=403)
     ann = approver(frank)
     ask(ann, "POST", f"/series/{s.private_series}/approve", status=403)
-    assert ask(ann, "POST", f"/series/{s.public_series}/approve", status=200)["fields"] == {"room": "R1"}
+    for reader in (frank, ann):  # Frank by `workspace.admin` (decision 3); the second finds nothing left to approve
+        assert ask(reader, "POST", f"/series/{s.public_series}/approve", status=200)["fields"] == {"room": "R1"}
 
 
 @probe("POST", "/series/{series_id}/decline")
 def _(frank: TestClient, s: Seed) -> None:
-    for series_id in (s.private_series, s.public_series):
-        ask(frank, "POST", f"/series/{series_id}/decline", status=403)
+    ask(frank, "POST", f"/series/{s.private_series}/decline", status=403)
     ann = approver(frank)
     ask(ann, "POST", f"/series/{s.private_series}/decline", status=403)
-    assert ask(ann, "POST", f"/series/{s.public_series}/decline", status=200)["fields"] == {"room": "R1"}
+    for reader in (frank, ann):  # Frank by `workspace.admin` (decision 3); the second finds nothing left to decline
+        assert ask(reader, "POST", f"/series/{s.public_series}/decline", status=200)["fields"] == {"room": "R1"}
 
 
 @probe("POST", "/series/{series_id}/cancel")
@@ -963,6 +972,35 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("DELETE", "/role-assignments/{role_assignment_id}")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", f"/role-assignments/{s.assignment}", status=204)
+
+
+# --- approval substitutes (M8 spec §3.3) ------------------------------------------------------------------------
+
+
+def alices_row(frank: TestClient, s: Seed) -> str:
+    """Alice's row in the clinic, with a note only she, her substitute and those managing it may read."""
+    alice = TestClient(frank.app, headers={"X-User": "alice"})
+    away = {"substitute_id": "ann", "workspace_id": s.clinic, "start": "2026-12-01", "end": "2026-12-07"}
+    return create(alice, "/approval-substitutes", {**away, "note": MARKER})["id"]
+
+
+@probe("GET", "/approval-substitutes")
+def _(frank: TestClient, s: Seed) -> None:
+    mine = alices_row(frank, s)
+    assert mine not in ids(ask(frank, "GET", "/approval-substitutes", status=200))
+    ask(frank, "GET", "/approval-substitutes", status=403, params={"user": "alice"})  # no booking.approve
+
+
+@probe("POST", "/approval-substitutes")
+def _(frank: TestClient, s: Seed) -> None:
+    away = {"substitute_id": "gina", "workspace_id": s.clinic, "start": "2026-12-01", "end": "2026-12-07"}
+    assert ask(frank, "POST", "/approval-substitutes", away, status=201)["user_id"] == "frank"
+    ask(frank, "POST", "/approval-substitutes", {**away, "user_id": "alice"}, status=403)
+
+
+@probe("DELETE", "/approval-substitutes/{approval_substitute_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    ask(frank, "DELETE", f"/approval-substitutes/{alices_row(frank, s)}", status=403)
 
 
 # --- the event log -----------------------------------------------------------------------------------------------

@@ -551,8 +551,10 @@ export interface paths {
         put?: never;
         /**
          * Approve Booking
-         * @description `requested` → `confirmed`, with an optional comment; takes `booking.approve`. Any other status is 409
-         *     `booking.invalid_transition`.
+         * @description Approve the request's approval stage, with an optional comment; takes `booking.approve` at that stage. The
+         *     last stage confirms it (`requested` → `confirmed`); an earlier one moves it on to the next, still `requested`,
+         *     with a `booking.stage_approved` event (M8 spec §3.1). Any other status is 409 `booking.invalid_transition`; 409
+         *     `booking.stale_stage` when another approve moved it on to a stage the user may not approve.
          */
         post: operations["approve_booking"];
         delete?: never;
@@ -611,8 +613,10 @@ export interface paths {
         };
         /**
          * Booking History
-         * @description Every status the booking has had, oldest first. A comment shows only to the booking's creator and to users
-         *     who may approve it.
+         * @description Every status the booking has had, oldest first, each with the approval stage it was at and whom a substitute
+         *     acted for (M8 spec §3.1, §3.3). A comment shows only to the booking's creator and to users who may approve it.
+         *     `include=users` adds `users`: the names of the people who acted and of those a substitute acted for, from the
+         *     host's `get_user`.
          */
         get: operations["booking_history"];
         put?: never;
@@ -702,8 +706,10 @@ export interface paths {
         put?: never;
         /**
          * Approve Series
-         * @description Approves every requested occurrence that hasn't started, with an optional comment; takes `booking.approve` on
-         *     each, and one refusal is 403 with nothing changed. `bookings` lists the ones that changed.
+         * @description Approves the series' approval stage (its `approval_stage`) on every requested occurrence that hasn't started
+         *     and waits at it, with an optional comment; takes `booking.approve` on each, and one refusal is 403 with nothing
+         *     changed. An occurrence approved further alone waits for the series to catch up (M8 spec §3.1). `bookings` lists
+         *     the ones that changed.
          */
         post: operations["approve_series"];
         delete?: never;
@@ -723,7 +729,9 @@ export interface paths {
         put?: never;
         /**
          * Decline Series
-         * @description Declines every requested occurrence that hasn't started (`booking.approve` on each).
+         * @description Declines every requested occurrence that hasn't started and waits at the series' approval stage, with an
+         *     optional comment; takes `booking.approve` on each. Dates approved further alone wait for their own stage's
+         *     approvers (M8 spec §3.1). `series.approved` comes once no date is left waiting, else `series.stage_approved`.
          */
         post: operations["decline_series"];
         delete?: never;
@@ -1102,6 +1110,53 @@ export interface paths {
          *     `role_assignment.last_admin`).
          */
         delete: operations["delete_role_assignment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approval-substitutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Approval Substitutes
+         * @description The rows naming the caller, on either side; with `user`, that user's rows the caller may manage (403 when
+         *     they may manage none). `users` names both sides of each row.
+         */
+        get: operations["list_approval_substitutes"];
+        put?: never;
+        /**
+         * Create Approval Substitute
+         * @description A row for `user_id` (default: the caller): one's own, or, for another user, with `workspace.admin` and
+         *     `booking.approve` in its workspace, or `tenant.admin` for a row without one. 422 `substitute.self`,
+         *     `substitute.too_long` (over 365 days) and `substitute.no_view` (the substitute can't view the workspace).
+         */
+        post: operations["create_approval_substitute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approval-substitutes/{approval_substitute_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Approval Substitute
+         * @description By the row's user, its substitute (declining the duty), or someone who may manage it.
+         */
+        delete: operations["delete_approval_substitute"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1739,6 +1794,92 @@ export interface components {
             on_violation?: "reject" | "warn";
         };
         /**
+         * ApprovalStageIn
+         * @description One approval stage (M8 spec §3.1): `key` names it in bookings' `approval_stage` and the history; `label` is what
+         *     UIs show ("Waiting for: <label>"); `approvers`, who approves it.
+         */
+        ApprovalStageIn: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Approvers */
+            approvers: components["schemas"]["PermissionApprovers"] | components["schemas"]["FieldApprovers"];
+        };
+        /**
+         * ApprovalSubstituteIn
+         * @description Someone who approves for `user_id` (default: the caller) while they're away, from `start` to `end`, both
+         *     included, in each workspace's zone; in `workspace_id`, or without it in every workspace of the tenant (M8 spec
+         *     §3.3). At most a year; never oneself; rows have no update (delete and create).
+         */
+        ApprovalSubstituteIn: {
+            /** User Id */
+            user_id?: string | null;
+            /** Substitute Id */
+            substitute_id: string;
+            /** Workspace Id */
+            workspace_id?: string | null;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Note */
+            note?: string | null;
+        };
+        /** ApprovalSubstituteOut */
+        ApprovalSubstituteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /** Substitute Id */
+            substitute_id: string;
+            /** Workspace Id */
+            workspace_id: string | null;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * ApprovalSubstitutePage
+         * @description A page of substitute rows, with `users` naming both sides of each, as the host's `get_user` does.
+         */
+        ApprovalSubstitutePage: {
+            /** Items */
+            items: components["schemas"]["ApprovalSubstituteOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Users */
+            users?: {
+                [key: string]: string;
+            };
+        };
+        /**
          * BalanceOut
          * @description A subject's balance for the period that contains the requested date (M2 spec §6.5).
          */
@@ -1994,6 +2135,11 @@ export interface components {
             series_id: string | null;
             /** Recurrence Id */
             recurrence_id: string | null;
+            /**
+             * Approval Stage
+             * @description The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.
+             */
+            approval_stage?: string | null;
         };
         /**
          * BookingPage
@@ -2086,6 +2232,11 @@ export interface components {
              */
             approval?: "none" | "required";
             /**
+             * Approval Stages
+             * @description The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`.
+             */
+            approval_stages?: components["schemas"]["ApprovalStageIn"][];
+            /**
              * Privacy
              * @default public
              * @enum {string}
@@ -2142,6 +2293,11 @@ export interface components {
              */
             approval: "none" | "required";
             /**
+             * Approval Stages
+             * @description The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`.
+             */
+            approval_stages?: components["schemas"]["ApprovalStageIn"][];
+            /**
              * Privacy
              * @enum {string}
              */
@@ -2187,6 +2343,11 @@ export interface components {
             rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["ConcurrentRuleIn"] | components["schemas"]["AllowedUsersRuleIn"] | components["schemas"]["PluginRuleIn"])[] | null;
             /** Approval */
             approval?: ("none" | "required") | null;
+            /**
+             * Approval Stages
+             * @description The approval stages, in order, at most five (M8 spec §3.1); used while `approval` is `required`. None: one implicit stage, `approval`, approved by the holders of `booking.approve`.
+             */
+            approval_stages?: components["schemas"]["ApprovalStageIn"][] | null;
             /** Privacy */
             privacy?: ("public" | "private") | null;
             /** Private Label */
@@ -2270,6 +2431,11 @@ export interface components {
             series_id: string | null;
             /** Recurrence Id */
             recurrence_id: string | null;
+            /**
+             * Approval Stage
+             * @description The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.
+             */
+            approval_stage?: string | null;
             /** Warnings */
             warnings?: components["schemas"]["WarningOut"][];
             /** Usage */
@@ -2723,6 +2889,16 @@ export interface components {
             /** Locale */
             locale?: string | null;
         };
+        /**
+         * FieldApprovers
+         * @description A stage approved by the users and groups the `principals` field `field` names on any of the booking's
+         *     resources (M8 spec §3.2). When none of them is left but people involved in the booking, it falls back to the
+         *     holders of `booking.approve`.
+         */
+        FieldApprovers: {
+            /** Field */
+            field: string;
+        };
         /** FieldDef */
         FieldDef: {
             /** Key */
@@ -2787,6 +2963,19 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * HistoryPage
+         * @description A page of a booking's history; with `include=users`, the names of the people who acted and of those a substitute
+         *     acted for (M8 part B plan, decision 28).
+         */
+        HistoryPage: {
+            /** Items */
+            items: components["schemas"]["StatusChangeOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Users */
+            users?: components["schemas"]["UserOut"][] | null;
         };
         /**
          * HolidayCountryDetail
@@ -3384,13 +3573,6 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
-        /** Page[StatusChangeOut] */
-        Page_StatusChangeOut_: {
-            /** Items */
-            items: components["schemas"]["StatusChangeOut"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
         /** Page[WebhookAttemptOut] */
         Page_WebhookAttemptOut_: {
             /** Items */
@@ -3404,6 +3586,15 @@ export interface components {
             items: components["schemas"]["WebhookOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * PermissionApprovers
+         * @description A stage approved by the holders of `permission` in the workspace (M8 spec §3.2): core's `booking.approve`, or
+         *     any permission of the role model, an active plugin's included.
+         */
+        PermissionApprovers: {
+            /** Permission */
+            permission: string;
         };
         /**
          * PermissionOut
@@ -4369,6 +4560,11 @@ export interface components {
             updated_at: string;
             /** Allowed */
             allowed?: ("update" | "delete" | "cancel" | "approve" | "view_private")[] | null;
+            /**
+             * Approval Stage
+             * @description The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none.
+             */
+            approval_stage?: string | null;
         };
         /**
          * SeriesPatch
@@ -4483,6 +4679,11 @@ export interface components {
             updated_at: string;
             /** Allowed */
             allowed?: ("update" | "delete" | "cancel" | "approve" | "view_private")[] | null;
+            /**
+             * Approval Stage
+             * @description The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none.
+             */
+            approval_stage?: string | null;
             /** Bookings */
             bookings: components["schemas"]["BookingWrite"][];
             /** Skipped */
@@ -4499,7 +4700,9 @@ export interface components {
         /**
          * StatusChangeOut
          * @description One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve
-         *     it (M2 spec §5.3).
+         *     it (M2 spec §5.3). `stage`: the approval stage the action was at (M8 spec §3.1); an entry with status
+         *     `requested` and a `stage` is that stage's approval, which moved the request on to the next stage.
+         *     `on_behalf_of`: the user a substitute acted for (§3.3).
          */
         StatusChangeOut: {
             /**
@@ -4526,6 +4729,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Stage */
+            stage?: string | null;
+            /** On Behalf Of */
+            on_behalf_of?: string | null;
         };
         /**
          * Step
@@ -8613,6 +8820,8 @@ export interface operations {
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */
                 cursor?: string | null;
+                /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
+                include?: string | null;
             };
             header?: never;
             path: {
@@ -8628,7 +8837,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_StatusChangeOut_"];
+                    "application/json": components["schemas"]["HistoryPage"];
                 };
             };
             /** @description Unauthorized */
@@ -11277,6 +11486,194 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_approval_substitutes: {
+        parameters: {
+            query?: {
+                /** @description Page size (1–1000). */
+                limit?: number;
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string | null;
+                user?: string | null;
+                workspace_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalSubstitutePage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_approval_substitute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalSubstituteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalSubstituteOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_approval_substitute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_substitute_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

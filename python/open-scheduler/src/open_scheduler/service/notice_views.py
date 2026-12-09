@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 
 __all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "read_notice", "seen", "user_context"]
 
+_USER_VALUES = frozenset({"on_behalf_of"})
+"""The core's values that hold a user id (M8 part B plan, decision 14): read out by display name."""
+
 LIBRARY_NAME = "Open Scheduler"
 """The actor's name when the library did it (a job, a plugin)."""
 
@@ -127,6 +130,11 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
     if not sees_workspace:
         workspace_name = None
     values: dict[str, str] = dict(notice.values) if level == "full" else {}
+    for key in _USER_VALUES & values.keys():  # a user id the kind's texts show by name, as the actor's
+        found = names if names is not None else {}
+        if values[key] not in found:
+            found[values[key]] = _actor_name(ctx.hooks, ctx.tenant_id, values[key])
+        values[key] = found[values[key]]
     values.update(actor=actor_name or "", workspace=workspace_name or "", type=type_name or "", comment=comment or "")
     when = (subject.start, subject.end) if subject is not None else None
     plugin = ctx.plugins.notice_kind_plugins.get(notice.kind)

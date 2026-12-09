@@ -49,6 +49,7 @@ from .resources import Resources
 from .roles import OwnerBootstrap, RoleAssignments, Roles, bootstrap_owner
 from .series import Series
 from .stream import DEFAULT_MAX_AGE, Hub, LiveStream
+from .substitutes import ApprovalSubstitutes
 from .templates import Templates
 from .timeline import build_timeline
 from .users import lookup_user, users_known
@@ -86,6 +87,7 @@ class SchedulerSession:
         self.quota_allowances = QuotaAllowances(ctx)
         self.roles = Roles(ctx)
         self.role_assignments = RoleAssignments(ctx)
+        self.approval_substitutes = ApprovalSubstitutes(ctx)
         self.events = Events(ctx)
         self.live = Live(ctx)
         self.webhooks = Webhooks(ctx)
@@ -152,6 +154,7 @@ class SchedulerSession:
     ) -> TimelineOut:
         """Everything a timeline view of `[start, end)` needs, in one read (spec §5.3, M2 spec §10.1); holiday names
         in the language that matches `locale` (None: each country's own)."""
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (M8 part B plan, decision 20)
         return build_timeline(self._ctx, workspace_id, start, end, locale)
 
     def utilization(

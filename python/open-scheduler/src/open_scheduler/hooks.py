@@ -76,6 +76,7 @@ ACTIONS = (
     "workspace.view_private",
     "quota.view_private",
     "resource.view_private",
+    "substitute.manage",
 )
 
 
@@ -104,11 +105,25 @@ class User(BaseModel):
 class BookingFacts:
     """What the user is to a booking, as stored or as it would be saved (M3 spec §2.3). `own`: it's for them, and none
     of its resources is another user. `involved`: they created it, it's for them, or one of its resources is them.
-    `private`: whether its details are hidden from those who can't see them (M3 part B; False until then)."""
+    `private`: whether its details are hidden from those who can't see them (M3 part B; False until then).
+
+    On `booking.approve` and `workspace.approve` (M8 spec §3.2), the approval stage: `stage_approver`, the user is one
+    of the stage's approvers in their own right (named, or one of their groups named, in the field the stage names, on
+    one of the booking's resources), and isn't involved; when a check in their own right is refused, the library asks
+    once more with it true if they're a current substitute of someone who may act on the stage (§3.3), so the host
+    decides on substitutes too; on `workspace.approve`, they approve some stage of the workspace's types.
+    `stage_permission`: the permission whose holders approve the stage, None when the field names someone who isn't
+    involved. For a booking that isn't requested, `booking.approve`, and `stage_approver` says whether the user approves
+    any field stage of its type (who sees an approved booking's comments). `escalation`: whether `workspace.admin`
+    approves any stage; False when the library asks as the user a substitute stands in for (§3.3). The defaults are
+    M3's, for hosts and tests that build facts by hand."""
 
     own: bool
     involved: bool
     private: bool = False
+    stage_approver: bool = False
+    stage_permission: str | None = "booking.approve"
+    escalation: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +133,8 @@ class AuthCheck:
     `target` is the API output model of the record (WorkspaceOut, BookingOut, …), a `BookingDraft` for a booking as
     it would be saved, or None for tenant-wide actions. `workspace_id`: the workspace the check is about (a
     workspace's id, a booking's or a draft's workspace), None for tenant-wide ones. `booking`: the booking's facts,
-    on every `booking.*` action, and on a plugin's action about a booking, a draft or a series. `permissions`: the
+    on every `booking.*` action, on a plugin's action about a booking, a draft or a series, and on `workspace.approve`
+    (only `stage_approver` counts there, M8 spec §3.2). `permissions`: the
     user's permissions in that workspace from their role assignments (tenant-wide ones only when `workspace_id` is
     None), computed for each operation (M3 spec §3). `plugin_rule`: on a plugin's action, the plugin's rule, with which
     `permissions.decide()` answers it (M4 spec §5.3); None on the core's.

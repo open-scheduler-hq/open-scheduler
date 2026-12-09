@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 
 from ..schemas import WorkspaceIn, WorkspaceOut, WorkspacePage, WorkspacePatch
 from ..storage.models import (
+    ApprovalSubstitute,
     BlockedPeriod,
     Booking,
     BookingResource,
@@ -129,4 +130,6 @@ class Workspaces:
             s.execute(delete(BlockedPeriod).where(BlockedPeriod.workspace_id == id).execution_options(**no_sync))
             # Its role assignments go too (M3 spec §3.2); none is tenant-wide, so no tenant admin is lost.
             s.execute(delete(RoleAssignment).where(RoleAssignment.workspace_id == id).execution_options(**no_sync))
+            rows = delete(ApprovalSubstitute).where(ApprovalSubstitute.workspace_id == id)
+            s.execute(rows.execution_options(**no_sync))
             s.delete(workspace)

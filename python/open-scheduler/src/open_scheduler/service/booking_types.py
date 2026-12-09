@@ -9,6 +9,8 @@ from typing import Any, cast
 from pydantic import ValidationError
 from sqlalchemy import or_, select
 
+from ..engine import BookingStatus
+from ..engine.approval import stages_of
 from ..engine.durations import Duration, not_longer, parse_duration
 from ..engine.fields import FieldType, Issue, model_issues, validate_field_defs
 from ..engine.localtime import MINUTES_PER_DAY
@@ -27,14 +29,17 @@ from ..engine.rules import (
     WorkingTimeRule,
 )
 from ..errors import InUse
+from ..permissions import RoleModel
 from ..plugins.declarations import RuleKind
 from ..schemas import (
     AllowedUsersRuleIn,
+    ApprovalStageIn,
     BookingTypeIn,
     BookingTypeOut,
     BookingTypePatch,
     ConcurrentRuleIn,
     DurationRuleIn,
+    FieldApprovers,
     FieldScope,
     NoticeRuleIn,
     OverlapRuleIn,
@@ -57,7 +62,8 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import booking_type_out, workspace_out
+from .convert import booking_out, booking_type_out, workspace_out
+from .event_facts import of_booking, pair
 from .visibility import Visibility
 
 __all__ = ["BookingTypes", "type_rules"]
@@ -104,6 +110,7 @@ class BookingTypes:
                     *field_shape_issues((), data.field_defs, holds_values=lambda _: False, allow_principals=False),
                     *_step_issues(data.minute_step),
                     *_rule_issues(s, workspace.id, data.rules, self._ctx.plugins.rule_kinds),
+                    *_stage_issues(s, data.approval_stages, self._ctx.plugins.role_model),
                 ]
             )
             ensure_external_id_free(s, BookingType, data.external_id)
@@ -119,6 +126,7 @@ class BookingTypes:
                 minute_step=data.minute_step,
                 rules=_dump_rules(data.rules, self._ctx.plugins.rule_kinds),
                 approval=data.approval,
+                approval_stages=_dump_stages(data.approval_stages),
                 privacy=data.privacy,
                 private_label=data.private_label,
                 description=data.description,
@@ -153,6 +161,10 @@ class BookingTypes:
                 kinds = self._ctx.plugins.rule_kinds
                 issues.extend(_rule_issues(s, booking_type.workspace_id, patch.rules, kinds, booking_type.rules))
                 changes["rules"] = _dump_rules(patch.rules, kinds)
+            if patch.approval_stages is not None:
+                model = self._ctx.plugins.role_model
+                issues.extend(_stage_issues(s, patch.approval_stages, model, booking_type.approval_stages))
+                changes["approval_stages"] = _dump_stages(patch.approval_stages)
             raise_issues(issues)
             if "external_id" in changes:
                 ensure_external_id_free(s, BookingType, changes["external_id"], booking_type.id)
@@ -163,7 +175,32 @@ class BookingTypes:
             s.flush()
             out = booking_type_out(booking_type)
             events.updated(s, "booking_type", before, out, workspace_id=booking_type.workspace_id)
+            if changes.keys() & {"approval", "approval_stages"}:
+                self._restage(s, booking_type)
             return out
+
+    def _restage(self, s: OSSession, booking_type: BookingType) -> None:
+        """Move the type's requests whose stage is gone to its first stage (M8 part B plan, decision 7): each locked
+        by id and read again, with a new version and a `booking.updated` event; those whose stage stays don't move."""
+        keys = [stage.key for stage in stages_of(booking_type.approval_stages, booking_type.approval)]
+        requested = Booking.status == BookingStatus.REQUESTED.value
+        gone = or_(Booking.approval_stage.is_(None), Booking.approval_stage.not_in(keys))
+        ids = sorted(s.scalars(select(Booking.id).where(Booking.booking_type_id == booking_type.id, requested, gone)))
+        if not ids:
+            return
+        self._ctx.db.lock_bookings(s, ids)
+        fresh = select(Booking).where(Booking.id.in_(ids)).execution_options(populate_existing=True)
+        for booking in sorted(s.scalars(fresh), key=lambda b: b.id):
+            if booking.status != BookingStatus.REQUESTED.value or booking.approval_stage in keys:
+                continue  # it changed before the lock
+            before = booking_out(booking)
+            booking.approval_stage = keys[0]
+            booking.version += 1
+            s.flush()
+            known = of_booking(s, booking)
+            events.updated(
+                s, "booking", before, booking_out(booking), workspace_id=booking.workspace_id, facts=pair(known, known)
+            )
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
@@ -331,6 +368,34 @@ def _rule_issues(
                 issues.append(Issue("value.invalid", path, {"reason": "not_a_principals_field"}))
         elif isinstance(rule, PluginRuleIn) and rule.model_dump(mode="json") not in stored:
             issues.extend(_plugin_rule_issues(rule, index, kinds))
+    return issues
+
+
+def _dump_stages(stages: Sequence[ApprovalStageIn]) -> list[dict[str, Any]]:
+    return [stage.model_dump(mode="json") for stage in stages]
+
+
+def _stage_issues(
+    s: OSSession, stages: Sequence[ApprovalStageIn], model: RoleModel, stored: Sequence[Mapping[str, Any]] = ()
+) -> list[Issue]:
+    """Each key once; a permission stage names a permission of the role model (the core's or an active plugin's); a
+    field stage, a `principals` field of some resource type (M8 spec §3.2). A stage sent back as stored passes as it
+    is, so a type whose plugin or field is gone can still be edited (part B plan, decision 26)."""
+    issues: list[Issue] = []
+    seen: set[str] = set()
+    known = frozenset(model.permissions)
+    for index, stage in enumerate(stages):
+        if stage.key in seen:
+            issues.append(Issue("value.invalid", ("approval_stages", index, "key"), {"reason": "duplicate"}))
+        seen.add(stage.key)
+        if stage.model_dump(mode="json") in stored:
+            continue
+        path = ("approval_stages", index, "approvers")
+        if isinstance(stage.approvers, FieldApprovers):
+            if not _principals_field_exists(s, stage.approvers.field):
+                issues.append(Issue("value.invalid", (*path, "field"), {"reason": "stage_field_type"}))
+        elif stage.approvers.permission not in known:
+            issues.append(Issue("value.invalid", (*path, "permission"), {"reason": "unknown_permission"}))
     return issues
 
 

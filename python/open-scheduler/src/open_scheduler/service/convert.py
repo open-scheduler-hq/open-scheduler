@@ -160,6 +160,7 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         minute_step=t.minute_step,
         rules=t.rules,  # pyright: ignore[reportArgumentType]
         approval=t.approval,  # pyright: ignore[reportArgumentType]
+        approval_stages=t.approval_stages,  # pyright: ignore[reportArgumentType]
         privacy=t.privacy,  # pyright: ignore[reportArgumentType]
         private_label=t.private_label,
         description=t.description,
@@ -209,11 +210,13 @@ def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None) -> BookingOu
         updated_at=b.updated_at,
         series_id=b.series_id,
         recurrence_id=b.recurrence_id,
+        approval_stage=b.approval_stage,
     )
 
 
-def series_out(x: BookingSeries, defs: Sequence[FieldDef] | None = None) -> SeriesOut:
-    """`excluded` is stored as UTC ISO strings, in order."""
+def series_out(x: BookingSeries, defs: Sequence[FieldDef] | None = None, *, stage: str | None = None) -> SeriesOut:
+    """`excluded` is stored as UTC ISO strings, in order. `stage`: the series' approval stage, which isn't stored
+    (`booking_status.series_stages` finds it), for the reads and writes that show it."""
     defs = field_defs(x.booking_type.field_defs) if defs is None else defs
     return SeriesOut(
         id=x.id,
@@ -234,6 +237,7 @@ def series_out(x: BookingSeries, defs: Sequence[FieldDef] | None = None) -> Seri
         version=x.version,
         created_at=x.created_at,
         updated_at=x.updated_at,
+        approval_stage=stage,
     )
 
 
@@ -245,6 +249,8 @@ def status_change_out(c: BookingStatusChange, *, show_comment: bool) -> StatusCh
         comment=c.comment if show_comment else None,
         user_id=c.user_id,
         created_at=c.created_at,
+        stage=c.stage,
+        on_behalf_of=c.on_behalf_of,
     )
 
 

@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
-from ..engine.fields import CustomFieldType, Issue, kept_values, visible_values
+from ..engine.fields import CustomFieldType, FieldDef, Issue, kept_values, visible_values
 from ..engine.localtime import local_date, zone
 from ..engine.recurrence import (
     MAX_OCCURRENCES,
@@ -59,11 +59,21 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingSeries, BookingSeriesResource, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
-from . import access, events
+from . import access, events, stages
 from . import booking_steps as steps
 from .across import Searched, require_scope, searched
 from .across import mine as mine_clause
-from .booking_status import DONE, PERMISSIONS, TARGETS, add_excluded, drop_history, record_status
+from .booking_status import (
+    DONE,
+    PERMISSIONS,
+    TARGETS,
+    add_excluded,
+    current_stage,
+    drop_history,
+    record_status,
+    series_stages,
+    stage_step,
+)
 from .context import (
     Context,
     calendar_range_issues,
@@ -98,19 +108,21 @@ class Series:
         `booking.view_private` (M3 spec §4.4). With `include_allowed`, `allowed` lists what the user may do with the
         series, as the timeline's `series_allowed` does, and `view_private` when the user sees its private fields
         (M5 spec §7.1)."""
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.read() as s:
             series = get_or_404(s, BookingSeries, id)
             workspace = get_or_404(s, Workspace, series.workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
             defs = field_defs(series.booking_type.field_defs)
-            shown = series_out(series, defs)
+            stage = series_stages(s, [series.id], self._ctx.now())[series.id]
+            shown = series_out(series, defs, stage=stage)
             visibility = Visibility(self._ctx, s)
             visibility.require(shown)
             redacted = visibility.redacted(shown, defs)
             if not include_allowed:
                 return redacted
             rights: list[SeriesRight] = [
-                *series_actions(self._ctx, template_draft(series, self._ctx.plugins.field_types))
+                *series_actions(self._ctx, template_draft(series, self._ctx.plugins.field_types, stage))
             ]
             if any(d.private for d in defs) and visibility.booking_fields(shown, defs):
                 rights.append("view_private")
@@ -164,7 +176,7 @@ class Series:
                 draft = plan.draft()
                 self._ctx.authorize("booking.create", draft)
                 if approve_needed(default, plan.status):
-                    self._ctx.authorize("booking.approve", draft)
+                    steps.authorize_confirm(self._ctx, draft, plan.booking_type)
                 if plan.override_rules:
                     self._ctx.authorize("booking.override", draft)
                 visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
@@ -218,7 +230,7 @@ class Series:
             ids = [b.id for b in upcoming]
             lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
             self._ctx.db.lock_resources(s, [a.resource_id for b in upcoming for a in b.allocations])
-            before = series_out(series)
+            before = _shown(s, series, now)
             known = of_series(s, series)
             knowns = {b.id: of_booking(s, b) for b in occurrences}
             _delete_bookings(s, upcoming)
@@ -242,11 +254,14 @@ class Series:
     # --- statuses (M2 spec §7.4) --------------------------------------------------------------------------------
 
     def approve(self, id: uuid.UUID, comment: str | None = None, *, expected_version: int | None = None) -> SeriesWrite:
-        """Approve every requested occurrence that hasn't started (`booking.approve` on each)."""
+        """Approve the series' stage of every requested occurrence that hasn't started and waits at it
+        (`booking.approve` on each). The event is `series.approved` once no date is left waiting, else
+        `series.stage_approved`."""
         return self._act(id, StatusAction.APPROVE, comment, expected_version)
 
     def decline(self, id: uuid.UUID, comment: str | None = None, *, expected_version: int | None = None) -> SeriesWrite:
-        """Decline every requested occurrence that hasn't started (`booking.approve` on each)."""
+        """Decline every requested occurrence that hasn't started and waits at the series' stage (`booking.approve` on
+        each); dates approved ahead wait for their own stage's approvers."""
         return self._act(id, StatusAction.DECLINE, comment, expected_version)
 
     def cancel(self, id: uuid.UUID, comment: str | None = None, *, expected_version: int | None = None) -> SeriesWrite:
@@ -261,32 +276,40 @@ class Series:
         before anything changes, so one refusal is a 403 with nothing changed. With nothing to act on, nothing
         changes, the version neither."""
         permission = PERMISSIONS[action]
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.write() as s:
             series = self._lock(s, self._find(s, id, permission), expected_version)
+            now = self._ctx.now()
             statuses = [status for status in BookingStatus if transition(action, status) is not None]
-            targets = self._occurrences(s, series, self._ctx.now(), statuses)
+            targets = self._occurrences(s, series, now, statuses)
+            stage = series_stages(s, [series.id], now)[series.id]
+            if (
+                action is not StatusAction.CANCEL
+            ):  # the series' stage, not a date approved ahead (decision 5, review I3)
+                targets = [b for b in targets if (at := current_stage(b)) is not None and at.key == stage]
             visibility = Visibility(self._ctx, s)
-            series_before = series_out(series)
+            series_before = series_out(series, stage=stage)
             befores = [booking_out(b) for b in targets]
+            steps_of = [stage_step(b, action) for b in targets]
             visibility.prime(befores)
             for before in befores:
                 visibility.require(before)
                 self._ctx.authorize(permission, before)
-            for before in befores:  # each as it would be saved (M3 spec §4.2)
-                after = transition(action, BookingStatus(before.status))
-                assert after is not None  # `_occurrences` kept only the statuses it applies to
-                visibility.require(before.model_copy(update={"status": after.value, "version": before.version + 1}))
+            for before, (after, moved_to, _) in zip(befores, steps_of, strict=True):  # as saved (M3 spec §4.2)
+                update = {"status": after.value, "approval_stage": moved_to, "version": before.version + 1}
+                visibility.require(before.model_copy(update=update))
             # Approving keeps what the occurrences use; declining and cancelling drop it, under its quotas' locks.
             closing = TARGETS[action] not in ACTIVE_STATUSES
             if closing:
                 ids = [b.id for b in targets]
                 lock_booking_quotas(self._ctx.db, s, series.workspace_id, [series.booking_type_id], ids)
-            for booking in targets:
-                target = transition(action, BookingStatus(booking.status))
-                assert target is not None  # `_occurrences` kept only the statuses it applies to
+            acting = action is not StatusAction.CANCEL  # a substitute approves and declines (M8 spec §3.3)
+            on_behalf = [stages.on_behalf_of(self._ctx, s, before) if acting else None for before in befores]
+            for booking, (target, moved_to, at), for_user in zip(targets, steps_of, on_behalf, strict=True):
                 booking.status = target.value
+                booking.approval_stage = moved_to
                 booking.version += 1
-                record_status(s, booking.id, target, self._ctx.user.id, comment)
+                record_status(s, booking.id, target, self._ctx.user.id, comment, stage=at, on_behalf_of=for_user)
                 if closing:
                     drop_usage(s, booking.id)
             if action is StatusAction.CANCEL:
@@ -295,24 +318,30 @@ class Series:
                 series.version += 1
             s.flush()
             defs = field_defs(series.booking_type.field_defs)
+            stage_after = series_stages(s, [series.id], now)[series.id]
             if targets:  # with nothing to act on, nothing changed: no event (M3 spec §5.2)
                 known = of_series(s, series)
-                done, after = DONE[action], series_out(series, defs)
+                # Approved only when no date is left waiting, at any stage (review I3).
+                done = "stage_approved" if action is StatusAction.APPROVE and stage_after is not None else DONE[action]
+                after = series_out(series, defs, stage=stage_after)
                 workspace_id = series.workspace_id
+                for_user = next((user for user in on_behalf if user is not None), None)
                 events.acted(
-                    s, "series", done, series_before, after, workspace_id=workspace_id, facts=pair(known, known),
-                    comment=comment,
+                    s, "series", done, series_before, after, workspace_id=workspace_id,
+                    facts=pair(known, known, on_behalf_of=for_user), comment=comment,
                 )  # fmt: skip
             bookings: list[BookingWrite] = []
-            for booking, before in zip(targets, befores, strict=True):  # one changed alone may have a type of its own
-                own = field_defs(booking.booking_type.field_defs)
+            for booking, before, (target, _, _), for_user in zip(targets, befores, steps_of, on_behalf, strict=True):
+                own = field_defs(booking.booking_type.field_defs)  # one changed alone may have a type of its own
                 had = of_booking(s, booking)
+                done = "stage_approved" if target is BookingStatus.REQUESTED else DONE[action]
                 events.acted(
-                    s, "booking", DONE[action], before, booking_out(booking, own), workspace_id=series.workspace_id,
-                    facts=pair(had, had), comment=comment,
+                    s, "booking", done, before, booking_out(booking, own), workspace_id=series.workspace_id,
+                    facts=pair(had, had, on_behalf_of=for_user), comment=comment,
                 )  # fmt: skip
                 bookings.append(visibility.redacted(steps.answer(booking, own, [], None), own))
-            write = SeriesWrite(**series_out(series, defs).model_dump(), bookings=bookings, skipped=[])
+            shown = series_out(series, defs, stage=stage_after)
+            write = SeriesWrite(**shown.model_dump(), bookings=bookings, skipped=[])
             return visibility.redacted(write, defs)
 
     # --- steps --------------------------------------------------------------------------------------------------
@@ -322,7 +351,8 @@ class Series:
         its first occurrence."""
         series = get_or_404(s, BookingSeries, id)
         Visibility(self._ctx, s).require(series_out(series))
-        self._ctx.authorize(action, _template(series, self._ctx.plugins.field_types).draft())
+        stage = series_stages(s, [series.id], self._ctx.now())[series.id]
+        self._ctx.authorize(action, template_draft(series, self._ctx.plugins.field_types, stage))
         return series
 
     def _types(self, s: OSSession, series: BookingSeries) -> list[uuid.UUID]:
@@ -391,7 +421,7 @@ class Series:
         stored = _template(series, self._ctx.plugins.field_types)
         affected = self._occurrences(s, series, self._ctx.now(), ACTIVE_STATUSES)
         visibility = Visibility(self._ctx, s)
-        series_before, series_known = series_out(series, stored.defs), of_series(s, series)
+        series_before, series_known = _shown(s, series, self._ctx.now(), stored.defs), of_series(s, series)
         befores = [booking_out(b) for b in affected]
         visibility.prime(befores)
         for before in befores:
@@ -489,7 +519,7 @@ class Series:
         if _write_template(s, series, template, external_id) or changed:
             series.version += 1
         s.flush()
-        out = series_out(series, template.defs)
+        out = _shown(s, series, self._ctx.now(), template.defs)
         # The series' event, then each changed occurrence's; one that changed nothing appends nothing (M3 spec §5.2).
         known = facts(s, template.booking_type, [r for r, _ in template.allocations])
         workspace_id = series.workspace_id
@@ -517,7 +547,7 @@ class Series:
         day before the cut, and if the old series has no booking left, it goes.
         """
         now = self._ctx.now()
-        old, old_known = series_out(series), of_series(s, series)
+        old, old_known = _shown(s, series, now), of_series(s, series)
         upcoming = self._occurrences(s, series, now, ACTIVE_STATUSES)
         cut = _cut(s, series, now)
         affected = [] if cut is None else [b for b in upcoming if _recurrence_id(b) >= cut]
@@ -584,7 +614,7 @@ class Series:
             if changed:
                 series.version += 1
             s.flush()
-            after = series_out(series)
+            after = _shown(s, series, now)
             events.updated(s, "series", old, after, workspace_id=workspace_id, facts=pair(old_known, old_known))
         for before, had in zip(befores, knowns, strict=True):
             events.deleted(s, "booking", before, workspace_id=workspace_id, facts=pair(had, None))
@@ -635,7 +665,7 @@ class Series:
             raise SeriesRejected(f"{len(skipped)} of the series' {len(planned)} occurrences were rejected", skipped)
         add_excluded(series, [*excluded, *(o.recurrence_id for o in skipped)])
         s.flush()
-        out = series_out(series, template.defs)
+        out = _shown(s, series, self._ctx.now(), template.defs)
         # The series' event, then each saved occurrence's (M3 spec §5.2); they share the template's facts.
         known = pair(None, facts(s, template.booking_type, [r for r, _ in template.allocations]))
         events.created(s, "series", out, workspace_id=series.workspace_id, facts=known)
@@ -693,6 +723,7 @@ class Series:
         (`mine`) or approve in (`approvable`)."""
         check_filters(external_id=external_id)
         require_scope(workspace_id, mine=mine, approvable=approvable)
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.read() as s:
             action = "workspace.approve" if approvable else "workspace.view"
             if workspace_id is not None:
@@ -720,15 +751,22 @@ class Series:
                 types = types.where(clause)
             defs = {t.id: field_defs(t.field_defs) for t in s.scalars(types)}
             visibility = Visibility(self._ctx, s)
+            stages: dict[uuid.UUID, str | None] = {}
+            now = self._ctx.now()
+
+            def prime(rows: Sequence[BookingSeries]) -> None:  # each batch's stages in one query
+                stages.update(series_stages(s, [x.id for x in rows], now))
+                visibility.prime_rows(rows)
+
             page = paginate(
                 s,
                 base,
                 BookingSeries,
                 limit=limit,
                 cursor=cursor,
-                convert=lambda x: series_out(x, defs[x.booking_type_id]),
+                convert=lambda x: series_out(x, defs[x.booking_type_id], stage=stages.get(x.id)),
                 keep=(lambda x: visibility.may("booking.approve", x)) if approvable else visibility.booking,
-                prime=visibility.prime_rows,
+                prime=prime,
             )
             items = [visibility.redacted(x, defs[x.booking_type_id]) for x in page.items]
             return Page[SeriesOut](items=items, next_cursor=page.next_cursor)
@@ -745,9 +783,16 @@ def series_actions(ctx: Context, template: BookingDraft) -> list[SeriesAction]:
     return [name for name in _SERIES_ACTIONS if ctx.allowed(f"booking.{name}", template)]
 
 
-def template_draft(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> BookingDraft:
-    """The series' template as the booking the hook is asked about for the series' actions (`_find`)."""
-    return _template(series, types).draft()
+def _shown(s: OSSession, series: BookingSeries, now: datetime, defs: Sequence[FieldDef] | None = None) -> SeriesOut:
+    """The series as the API shows it, with its approval stage (M8 part B plan, decision 5)."""
+    return series_out(series, defs, stage=series_stages(s, [series.id], now)[series.id])
+
+
+def template_draft(series: BookingSeries, types: Mapping[str, CustomFieldType], stage: str | None) -> BookingDraft:
+    """The series' template as the booking the hook is asked about for the series' actions (`_find`), at the series'
+    approval `stage` when it has one (`series_stages`; M8 part B plan, decision 22)."""
+    draft = _template(series, types).draft()
+    return draft if stage is None else draft.model_copy(update={"approval_stage": stage})
 
 
 def _template(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> steps.Plan:

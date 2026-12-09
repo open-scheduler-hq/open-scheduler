@@ -25,9 +25,15 @@ _LINES: Final = {
     "de": ("Wann: {start} – {end}", "Was: {type}", "Von: {actor}", "Wo: {workspace}", "Kommentar: {comment}"),
 }
 
+_ACTED_FOR: Final = {"en": "Acting for: {on_behalf_of}", "de": "In Vertretung für: {on_behalf_of}"}
+"""The line after "By:" of the kinds a substitute's action makes (M8 spec §3.3): whom they acted for."""
+
+_ACTED: Final = frozenset({"approved", "declined", "stage_approved"})
+
 _TITLES: Final = {
     "en": {
         "booking.requested": "A booking awaits your approval",
+        "booking.stage_approved": "A booking was approved at one stage",
         "booking.approved": "Your booking was approved",
         "booking.declined": "Your booking was declined",
         "booking.cancelled": "A booking was cancelled",
@@ -35,6 +41,7 @@ _TITLES: Final = {
         "booking.changed": "A booking was changed",
         "booking.deleted": "A booking was deleted",
         "series.requested": "A repeating booking awaits your approval",
+        "series.stage_approved": "A repeating booking was approved at one stage",
         "series.approved": "Your repeating booking was approved",
         "series.declined": "Your repeating booking was declined",
         "series.cancelled": "A repeating booking was cancelled",
@@ -44,6 +51,7 @@ _TITLES: Final = {
     },
     "de": {
         "booking.requested": "Eine Buchung wartet auf Ihre Genehmigung",
+        "booking.stage_approved": "Eine Buchung wurde in einer Stufe genehmigt",
         "booking.approved": "Ihre Buchung wurde genehmigt",
         "booking.declined": "Ihre Buchung wurde abgelehnt",
         "booking.cancelled": "Eine Buchung wurde storniert",
@@ -51,6 +59,7 @@ _TITLES: Final = {
         "booking.changed": "Eine Buchung wurde geändert",
         "booking.deleted": "Eine Buchung wurde gelöscht",
         "series.requested": "Eine Serienbuchung wartet auf Ihre Genehmigung",
+        "series.stage_approved": "Eine Serienbuchung wurde in einer Stufe genehmigt",
         "series.approved": "Ihre Serienbuchung wurde genehmigt",
         "series.declined": "Ihre Serienbuchung wurde abgelehnt",
         "series.cancelled": "Eine Serienbuchung wurde storniert",
@@ -67,7 +76,10 @@ def _built_in() -> dict[str, dict[str, str]]:
         texts = messages.setdefault(locale, {})
         for kind, title in titles.items():
             texts[f"notices.{kind}.title"] = title
-            for n, line in enumerate(_LINES[locale], 1):
+            lines = list(_LINES[locale])
+            if kind.split(".", 1)[1] in _ACTED:
+                lines.insert(3, _ACTED_FOR[locale])  # after "By:"
+            for n, line in enumerate(lines, 1):
                 texts[f"notices.{kind}.line.{n}"] = line
     return messages
 

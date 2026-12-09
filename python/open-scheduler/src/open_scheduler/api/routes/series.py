@@ -124,8 +124,10 @@ def approve_series(
     body: StatusChangeIn | None = None,
     if_match: IfMatch = None,
 ) -> SeriesWrite:
-    """Approves every requested occurrence that hasn't started, with an optional comment; takes `booking.approve` on
-    each, and one refusal is 403 with nothing changed. `bookings` lists the ones that changed."""
+    """Approves the series' approval stage (its `approval_stage`) on every requested occurrence that hasn't started
+    and waits at it, with an optional comment; takes `booking.approve` on each, and one refusal is 403 with nothing
+    changed. An occurrence approved further alone waits for the series to catch up (M8 spec §3.1). `bookings` lists
+    the ones that changed."""
     done = s.series.approve(series_id, body.comment if body else None, expected_version=expected_version(if_match))
     set_etag(response, done.version)
     return done
@@ -139,7 +141,9 @@ def decline_series(
     body: StatusChangeIn | None = None,
     if_match: IfMatch = None,
 ) -> SeriesWrite:
-    """Declines every requested occurrence that hasn't started (`booking.approve` on each)."""
+    """Declines every requested occurrence that hasn't started and waits at the series' approval stage, with an
+    optional comment; takes `booking.approve` on each. Dates approved further alone wait for their own stage's
+    approvers (M8 spec §3.1). `series.approved` comes once no date is left waiting, else `series.stage_approved`."""
     done = s.series.decline(series_id, body.comment if body else None, expected_version=expected_version(if_match))
     set_etag(response, done.version)
     return done

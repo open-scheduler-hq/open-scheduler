@@ -174,6 +174,9 @@ class _Looking:
             return self._reload(kind, tree=row.type == "resource.deleted")  # its nodes went with it
         if kind == "resource" and "user_id" in (row.changes or {}):
             return self._reload(kind)  # whose resource it is changes who's in its bookings
+        if kind == "approval_substitute":  # who may approve what changed for its two people (decision 15)
+            people = {(row.data or {}).get("user_id"), (row.data or {}).get("substitute_id")}
+            return self._reload(kind) if self._ctx.user.id in people else None
         if kind in _ROLES:
             self._ctx.forget_assignments(self._s)
             if not self._ctx.allowed("workspace.view", viewer.workspace):
@@ -219,7 +222,7 @@ class _Looking:
         if was == "others" and now != "others":
             ops.append(LiveOtherRemovedOp(op="other_removed", id=row.subject_id))
         if after is not None and known_after is not None:
-            facts = asked(self._ctx.user.id, after, known_after)
+            facts = asked(self._ctx.user.id, after, known_after, self._ctx.user.groups)
             if now == "bookings":
                 keys: list[str] = known_after["private_keys"]
                 sees = self._visibility.private_fields(after, keys, facts=facts)
@@ -245,7 +248,7 @@ class _Looking:
         """Where the user saw (or sees) the booking, with the event's facts."""
         if booking is None or known is None:
             return None
-        facts = asked(self._ctx.user.id, booking, known)
+        facts = asked(self._ctx.user.id, booking, known, self._ctx.user.groups)
         viewable = partial(self._visibility.booking, booking, facts=facts)
         return place(self._viewer.workspace.id, self._viewer.tree, booking, known["blocks"], viewable)
 

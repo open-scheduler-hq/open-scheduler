@@ -83,6 +83,19 @@ def route(method: str, path: str, *types: str) -> Callable[[Entry], Entry]:
     return register
 
 
+VARIANTS: list[tuple[str, str, list[str], Entry]] = []
+
+
+def variant(method: str, path: str, *types: str) -> Callable[[Entry], Entry]:
+    """A route already in the table, in a case that appends other types (an approve at a stage before the last)."""
+
+    def register(entry: Entry) -> Entry:
+        VARIANTS.append((method, f"/v1{path}", list(types), entry))
+        return entry
+
+    return register
+
+
 def post(c: TestClient, path: str, body: Any = None, status: int = 201) -> Act:
     return lambda: call(c, "POST", path, body, status=status)
 
@@ -267,6 +280,20 @@ def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/bookings/{booking(c, a, a.leave, 14)}/approve", {"comment": "Enjoy"}, status=200)
 
 
+def two_stages(c: TestClient, a: Seed) -> str:
+    """A type approved in two stages, both by the holders of `booking.approve` (M8 spec §3.1)."""
+    stages = [
+        {"key": key, "label": key.title(), "approvers": {"permission": "booking.approve"}} for key in ("lead", "hr")
+    ]
+    body = {"workspace_id": a.workspace, "name": "Two-step", "approval": "required", "approval_stages": stages}
+    return create(c, "/booking-types", body)["id"]
+
+
+@variant("POST", "/bookings/{booking_id}/approve", "booking.stage_approved")
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/bookings/{booking(c, a, two_stages(c, a), 14)}/approve", None, status=200)
+
+
 @route("POST", "/bookings/{booking_id}/decline", "booking.declined")
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/bookings/{booking(c, a, a.leave, 14)}/decline", {"comment": "Not now"}, status=200)
@@ -295,6 +322,11 @@ def _(c: TestClient, a: Seed) -> Act:
 @route("POST", "/series/{series_id}/approve", "series.approved", "booking.approved", "booking.approved")
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, f"/series/{series(c, a, a.leave, 14)}/approve", {"comment": "Enjoy"}, status=200)
+
+
+@variant("POST", "/series/{series_id}/approve", "series.stage_approved", *["booking.stage_approved"] * 2)
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, f"/series/{series(c, a, two_stages(c, a), 14)}/approve", None, status=200)
 
 
 @route("POST", "/series/{series_id}/decline", "series.declined", "booking.declined", "booking.declined")
@@ -399,6 +431,19 @@ def _(c: TestClient, a: Seed) -> Act:
 def _(c: TestClient, a: Seed) -> Act:
     body = {"role_id": role(c), "principal": {"kind": "user", "id": "carol"}, "workspace_id": a.workspace}
     return remove(c, f"/role-assignments/{create(c, '/role-assignments', body)['id']}")
+
+
+AWAY = {"substitute_id": "ed", "start": "2026-12-01", "end": "2026-12-07"}
+
+
+@route("POST", "/approval-substitutes", "approval_substitute.created")
+def _(c: TestClient, a: Seed) -> Act:
+    return post(c, "/approval-substitutes", {**AWAY, "workspace_id": a.workspace})
+
+
+@route("DELETE", "/approval-substitutes/{approval_substitute_id}", "approval_substitute.deleted")
+def _(c: TestClient, a: Seed) -> Act:
+    return remove(c, f"/approval-substitutes/{create(c, '/approval-substitutes', AWAY)['id']}")
 
 
 @route("POST", "/webhooks", "webhook.created")
@@ -562,10 +607,22 @@ def test_a_write_route_appends_its_events(db: Database, client: TestClient, seed
     assert types_since(db, seq) == expected
 
 
+@pytest.mark.parametrize("index", range(len(VARIANTS)), ids=[" ".join(v[:2]) for v in VARIANTS])
+def test_a_variant_appends_its_events(db: Database, client: TestClient, seed: Seed, index: int) -> None:
+    method, path, expected, entry = VARIANTS[index]
+    assert (method, path) in TABLE
+    act = entry(client, seed)
+    seq = last(db)
+    act()
+    assert types_since(db, seq) == expected
+
+
 def test_webhooks_can_name_every_type_the_routes_append_and_no_other() -> None:
     """A webhook's patterns name the kinds and actions of §5.2 (`EVENT_ACTIONS`), which must be the types appended."""
     named = {f"{kind}.{action}" for kind, actions in EVENT_ACTIONS.items() for action in actions}
-    assert {type_ for types, _ in TABLE.values() for type_ in types} == named
+    appended = {type_ for types, _ in TABLE.values() for type_ in types}
+    appended |= {type_ for _, _, types, _ in VARIANTS for type_ in types}
+    assert appended == named
 
 
 def test_presets_append_an_update_for_each_role_they_catch_up(db: Database, hooks: HeaderHooks) -> None:

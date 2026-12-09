@@ -12,7 +12,15 @@ from hypothesis import strategies as st
 
 from open_scheduler.hooks import ACTIONS, AuthCheck, BookingFacts, User
 from open_scheduler.permissions import PERMISSIONS, PRESETS, decide
-from open_scheduler.schemas import PrincipalOut, QuotaOut, QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
+from open_scheduler.schemas import (
+    ApprovalSubstituteShared,
+    PrincipalOut,
+    QuotaOut,
+    QuotaSubject,
+    ResourceOut,
+    RoleAssignmentOut,
+    RoleOut,
+)
 
 ALICE = User(id="alice")
 WS = uuid.UUID(int=1)
@@ -147,6 +155,38 @@ def test_approving_needs_not_being_involved_or_self_approve() -> None:
     assert not decide(check("booking.approve", *without("workspace.view")))
 
 
+def stage(*permissions: str, involved: bool = False, **facts: object) -> AuthCheck:
+    """`booking.approve` with stage facts (M8 spec §3.2)."""
+    known = replace(BookingFacts(own=False, involved=involved), **facts)  # pyright: ignore[reportArgumentType]
+    return replace(check("booking.approve", *permissions), booking=known)
+
+
+def test_a_stage_is_approved_by_its_approvers_its_permission_or_an_admin() -> None:
+    viewing = ("workspace.view",)
+    assert decide(stage(*viewing, stage_approver=True, stage_permission=None))
+    assert not decide(stage(*viewing, "booking.approve", stage_permission=None))  # the field names someone else
+    assert decide(stage(*viewing, "hr.approve", stage_permission="hr.approve"))  # a plugin's permission
+    assert not decide(stage(*viewing, "booking.approve", stage_permission="hr.approve"))
+    assert decide(stage(*viewing, "workspace.admin", stage_permission=None))  # escalation
+    assert not decide(stage(*viewing, "workspace.admin", stage_permission=None, escalation=False))
+    assert not decide(stage(stage_approver=True, stage_permission=None))  # still needs workspace.view
+
+
+def test_the_involved_approve_with_self_approve_at_any_stage() -> None:
+    viewing = ("workspace.view",)
+    assert not decide(stage(*viewing, involved=True, stage_approver=True, stage_permission=None))
+    assert not decide(stage(*viewing, "workspace.admin", involved=True, stage_permission=None))
+    assert decide(stage(*viewing, "booking.self_approve", involved=True, stage_permission=None))
+
+
+def test_a_stage_approver_is_offered_approve_in_the_workspace() -> None:
+    hinted = replace(
+        check("workspace.approve", "workspace.view"), booking=BookingFacts(False, False, stage_approver=True)
+    )
+    assert decide(hinted)
+    assert not decide(replace(hinted, permissions=frozenset()))  # without workspace.view
+
+
 def test_overriding_rules_needs_override_rules() -> None:
     assert decide(check("booking.override", "workspace.view", "booking.override_rules"))
     assert not decide(check("booking.override", *without("booking.override_rules"), own=True))
@@ -179,7 +219,10 @@ def test_the_workspace_hints_need_viewing_and_their_permission() -> None:
         assert action in ACTIONS  # so a plugin's rule never answers it
         assert not decide(check(action, *without("workspace.view")))
     assert not decide(check("workspace.book_others", *without("booking.book_any")))
-    assert not decide(check("workspace.approve", *without("booking.approve", "booking.self_approve")))
+    assert decide(check("workspace.approve", "workspace.view", "workspace.admin"))  # escalation (M8 spec §3.1)
+    assert not decide(
+        check("workspace.approve", *without("booking.approve", "booking.self_approve", "workspace.admin"))
+    )
     assert not decide(check("workspace.override", *without("booking.override_rules")))
 
 
@@ -259,6 +302,30 @@ def test_anything_else_is_refused(action: str) -> None:
     assert not decide(check(action, *PERMISSIONS, workspace_id=None, own=True))
 
 
+def substitute_row(user_id: str, workspace_id: uuid.UUID | None = WS) -> ApprovalSubstituteShared:
+    return ApprovalSubstituteShared(
+        id=uuid.uuid4(), user_id=user_id, substitute_id="ed", workspace_id=workspace_id, start=T.date(), end=T.date(),
+        created_by=user_id, created_at=T,
+    )  # fmt: skip
+
+
+def test_substitute_manage_gives_only_what_one_holds() -> None:
+    """M8 spec §3.3, part B plan decision 24: one's own row; another's with what approving there takes, or tenant-wide
+    with `tenant.admin`."""
+    approver = ("workspace.view", "workspace.admin", "booking.approve")
+    assert decide(check("substitute.manage", target=substitute_row("alice")))  # one's own, holding nothing
+    assert decide(check("substitute.manage", target=substitute_row("alice", None), workspace_id=None))
+    assert decide(check("substitute.manage", *approver, target=substitute_row("bob")))
+    for missing in approver:
+        held = [p for p in approver if p != missing]
+        assert not decide(check("substitute.manage", *held, target=substitute_row("bob"))), missing
+    tenant_wide = substitute_row("bob", None)
+    assert decide(check("substitute.manage", "tenant.admin", target=tenant_wide, workspace_id=None))
+    assert not decide(check("substitute.manage", *without("tenant.admin"), target=tenant_wide, workspace_id=None))
+    assert not decide(check("substitute.manage", *PERMISSIONS, target=substitute_row("bob", None)))  # not its scope
+    assert not decide(check("substitute.manage", *PERMISSIONS))  # no row
+
+
 # --- properties -------------------------------------------------------------------------------------------------------
 
 permission_sets = st.frozensets(st.sampled_from(PERMISSIONS))
@@ -279,6 +346,8 @@ def checks(draw: st.DrawFn) -> AuthCheck:
         target = quota_subject(draw(users))
     elif action == "resource.view_private":
         target = person(draw(users))
+    elif action == "substitute.manage":
+        target = substitute_row(draw(st.sampled_from(["alice", "bob"])), draw(st.sampled_from([scope, None, WS])))
     facts = None
     if action.startswith("booking."):
         own = draw(st.booleans())

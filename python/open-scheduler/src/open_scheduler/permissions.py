@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .hooks import ACTIONS, AuthCheck
-from .schemas import QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
+from .schemas import ApprovalSubstituteShared, QuotaSubject, ResourceOut, RoleAssignmentOut, RoleOut
 
 if TYPE_CHECKING:
     from .plugins.declarations import Permission
@@ -102,11 +102,13 @@ def decide(check: AuthCheck) -> bool:
       tenant-wide (`workspace_id` None).
     - `workspace.book`: `workspace.view`, and `booking.book_own` or `booking.book_any`.
     - `workspace.book_others`, `.approve`, `.override`, what a UI may offer in the workspace (M5 spec §3.2):
-      `workspace.view`, and `booking.book_any`; `booking.approve` or `booking.self_approve`; `booking.override_rules`.
+      `workspace.view`, and `booking.book_any`; `booking.approve`, `booking.self_approve`, `workspace.admin`, or the
+      facts' `stage_approver` (M8 spec §3.2); `booking.override_rules`.
     - `booking.create`, `.update`, `.delete`, `.cancel`: `workspace.view`, and `booking.book_any`, or
       `booking.book_own` and the booking is their own.
-    - `booking.approve`: `workspace.view`, and `booking.approve` for a booking they aren't involved in, or
-      `booking.self_approve` for one they are.
+    - `booking.approve`: `workspace.view`, and `booking.self_approve` for a booking they're involved in; for one
+      they aren't, the facts' `stage_approver`, or the stage's permission (`stage_permission`) held, or
+      `workspace.admin` held while the facts allow escalation (M8 spec §3.1, §3.2).
     - `booking.override`: `workspace.view` and `booking.override_rules`.
     - `role.write`: `tenant.admin`, and every permission of the role (asked with the role as stored and as it
       would be saved, so nobody adds or removes a permission they don't hold).
@@ -118,6 +120,9 @@ def decide(check: AuthCheck) -> bool:
     - `workspace.view_private`: `workspace.view` and `booking.view_private`.
     - `quota.view_private`: the subject is the user, or `workspace.view` and `booking.view_private`.
     - `resource.view_private`: `tenant.admin` (tenant-wide), or the resource is the user.
+    - `substitute.manage`, on an approval substitute row (M8 spec §3.3): the user's own row; another's with
+      `workspace.view`, `workspace.admin` and `booking.approve` in its workspace, or `tenant.admin` for a tenant-wide
+      one, so one gives only what one holds.
 
     A booking check without facts counts as someone else's private booking that the user is involved in: approving
     it needs `booking.self_approve`, and viewing it `booking.view_private`.
@@ -147,6 +152,15 @@ def decide(check: AuthCheck) -> bool:
             return False
         admin = "tenant.admin" if target.workspace_id is None else "workspace.admin"
         return admin in held and _holds(check, target.role.permissions)
+    if action == "substitute.manage":
+        target = check.target
+        if not isinstance(target, ApprovalSubstituteShared) or target.workspace_id != check.workspace_id:
+            return False
+        if target.user_id == check.user.id:
+            return True
+        if target.workspace_id is None:
+            return "tenant.admin" in held
+        return {"workspace.view", "workspace.admin", "booking.approve"} <= held
     if action == "resource.view_private":
         target = check.target
         if isinstance(target, ResourceOut) and target.user_id is not None and target.user_id == check.user.id:
@@ -171,13 +185,19 @@ def decide(check: AuthCheck) -> bool:
     if action == "workspace.book_others":
         return "booking.book_any" in held
     if action == "workspace.approve":
-        return "booking.approve" in held or "booking.self_approve" in held
+        if facts is not None and facts.stage_approver:
+            return True
+        return "booking.approve" in held or "booking.self_approve" in held or "workspace.admin" in held
     if action == "workspace.override":
         return "booking.override_rules" in held
     if action in _BOOKING_WRITES:
         return "booking.book_any" in held or ("booking.book_own" in held and own)
     if action == "booking.approve":
-        return "booking.self_approve" in held if involved else "booking.approve" in held
+        if involved:
+            return "booking.self_approve" in held
+        assert facts is not None  # `involved` is True without facts
+        stage_held = facts.stage_permission is not None and facts.stage_permission in held
+        return facts.stage_approver or stage_held or (facts.escalation and "workspace.admin" in held)
     if action == "booking.override":
         return "booking.override_rules" in held
     if action in ("booking.view", "booking.view_private"):

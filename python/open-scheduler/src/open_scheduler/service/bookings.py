@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, BookingStatus
 from ..engine.fields import Issue, kept_values, visible_values
-from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, transition, updated_status
+from ..engine.statuses import Approval, StatusAction, approve_needed, initial_status, updated_status
 from ..errors import NotFound, Stale, ValidationFailed
 from ..ids import uuid7
 from ..schemas import (
@@ -26,13 +26,12 @@ from ..schemas import (
     BookingPage,
     BookingPatch,
     BookingWrite,
-    Page,
-    StatusChangeOut,
+    HistoryPage,
     WarningOut,
 )
 from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
-from . import access, events
+from . import access, events, stages
 from . import booking_steps as steps
 from .across import Searched, require_scope, searched
 from .across import mine as mine_clause
@@ -43,8 +42,9 @@ from .booking_status import (
     drop_history,
     ensure_active,
     exclude_occurrence,
-    invalid_transition,
     record_status,
+    stage_step,
+    stale_stage,
 )
 from .context import (
     Context,
@@ -125,7 +125,7 @@ class Bookings:
             draft = plan.draft()
             self._ctx.authorize("booking.create", draft)
             if approve_needed(default, plan.status):
-                self._ctx.authorize("booking.approve", draft)
+                steps.authorize_confirm(self._ctx, draft, plan.booking_type)
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
             visibility = Visibility(self._ctx, s)
@@ -241,7 +241,7 @@ class Bookings:
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
             self._ctx.authorize("booking.update", draft)
             if approve_needed(default, plan.status):
-                self._ctx.authorize("booking.approve", draft)
+                steps.authorize_confirm(self._ctx, draft, plan.booking_type)
             if plan.override_rules:
                 self._ctx.authorize("booking.override", draft)
             visibility.require(draft)
@@ -327,6 +327,7 @@ class Bookings:
     def _act(
         self, id: uuid.UUID, action: StatusAction, comment: str | None, expected_version: int | None
     ) -> BookingOut:
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.write() as s:
             booking = get_or_404(s, Booking, id)
             visibility = Visibility(self._ctx, s)
@@ -339,16 +340,20 @@ class Bookings:
             booking, _ = self._lock_and_reread(s, booking, lock_quotas=closing, lock_resources=False)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
-            target = transition(action, BookingStatus(booking.status))
-            if target is None:
-                raise invalid_transition(booking, action)
+            target, stage, at = stage_step(booking, action)
             defs = field_defs(booking.booking_type.field_defs)
             before = booking_out(booking, defs)
-            result = {"status": target.value, "version": booking.version + 1}
+            moved = (before.approval_stage, before.version) != (stored.approval_stage, stored.version)
+            if moved and not visibility.may(PERMISSIONS[action], before):
+                raise stale_stage(booking)  # it changed while this one waited for the lock (decision 18)
+            result = {"status": target.value, "approval_stage": stage, "version": booking.version + 1}
             visibility.require(before.model_copy(update=result))  # before saving (M3 spec §4.2)
             booking.status = target.value
+            booking.approval_stage = stage
             booking.version += 1
-            record_status(s, booking.id, target, self._ctx.user.id, comment)
+            acting = action is not StatusAction.CANCEL  # a substitute approves and declines (M8 spec §3.3)
+            for_user = stages.on_behalf_of(self._ctx, s, before) if acting else None
+            record_status(s, booking.id, target, self._ctx.user.id, comment, stage=at, on_behalf_of=for_user)
             if target not in ACTIVE_STATUSES:
                 drop_usage(s, booking.id)
             s.flush()
@@ -357,11 +362,11 @@ class Bookings:
             events.acted(
                 s,
                 "booking",
-                DONE[action],
+                "stage_approved" if target is BookingStatus.REQUESTED else DONE[action],
                 before,
                 after,
                 workspace_id=booking.workspace_id,
-                facts=pair(known, known),
+                facts=pair(known, known, on_behalf_of=for_user),
                 comment=comment,
             )
             if target is BookingStatus.CANCELLED:
@@ -369,9 +374,13 @@ class Bookings:
                 s.flush()
             return visibility.redacted(after, defs)
 
-    def history(self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None) -> Page[StatusChangeOut]:
+    def history(
+        self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None, include: Collection[str] = ()
+    ) -> HistoryPage:
         """Every status the booking has had, oldest first (`workspace.view`, then `booking.view`). Comments show only
-        to users involved in the booking and to users allowed `booking.approve` on it (M3 spec §4.4)."""
+        to users involved in the booking and to users allowed `booking.approve` on it (M3 spec §4.4). With `users` in
+        `include`, the names of the people who acted and of those a substitute acted for (decision 28)."""
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.read() as s:
             booking = get_or_404(s, Booking, id)
             workspace = get_or_404(s, Workspace, booking.workspace_id)
@@ -381,7 +390,7 @@ class Bookings:
             visibility.require(shown)
             show = visibility.comments(shown)
             base = select(BookingStatusChange).where(BookingStatusChange.booking_id == id)
-            return paginate(
+            page = paginate(
                 s,
                 base,
                 BookingStatusChange,
@@ -389,6 +398,11 @@ class Bookings:
                 cursor=cursor,
                 convert=lambda change: status_change_out(change, show_comment=show),
             )
+        result = HistoryPage(items=page.items, next_cursor=page.next_cursor)
+        if "users" in include:  # after the read has given its connection back, as the list does
+            people = (id for change in result.items for id in (change.user_id, change.on_behalf_of))
+            result = result.model_copy(update={"users": name_users(self._ctx.hooks, self._ctx.tenant_id, people)})
+        return result
 
     # --- steps --------------------------------------------------------------------------------------------------
 
@@ -467,6 +481,7 @@ class Bookings:
         if not windowless and start is None and end is None:
             reason = "window_or_external_id" if workspace_id is not None else "window_or_status"
             raise ValidationFailed([Issue("value.invalid", ("from",), {"reason": reason})])
+        self._ctx.prepare_stages()  # whom a substitute stands in for, before the read (decision 20)
         with self._ctx.read() as s:
             action = "workspace.approve" if approvable else "workspace.view"
             if workspace_id is not None:

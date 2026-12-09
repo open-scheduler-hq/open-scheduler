@@ -80,6 +80,9 @@ def last(db: Database) -> int:
         return s.scalar(select(func.max(Event.seq))) or 0
 
 
+IMPLICIT = {"key": "approval", "permission": "booking.approve"}  # the one stage of a type without its own (M8 §3.1)
+
+
 def facts(team: Team, type_: BookingTypeOut, *rows: ResourceOut) -> dict[str, Any]:
     """The facts a booking or series of `type_` on `rows` carries (written out in full in the first test)."""
     return {
@@ -92,6 +95,7 @@ def facts(team: Team, type_: BookingTypeOut, *rows: ResourceOut) -> dict[str, An
         "type_name": type_.name,
         "type_color": type_.color,
         "workspace_name": team.ws.name,
+        "stages": [IMPLICIT] if str(type_.approval) == "required" else [],  # each stage and who approves it
     }
 
 
@@ -119,6 +123,7 @@ def test_a_booking_appends_created_updated_and_deleted(db: Database, s: Schedule
         "type_name": "Meeting",
         "type_color": "#22c55e",
         "workspace_name": "Team",
+        "stages": [],
     }
     assert both == facts(team, team.meeting, team.bob, team.room)
     assert created.facts == {"before": None, "after": both}
@@ -153,6 +158,7 @@ def test_a_new_type_changes_the_facts_and_may_ask_for_approval(db: Database, s: 
         "booking_type_id": str(team.meeting.id),
         "fields": {"note": "Flu"},
         "status": "confirmed",
+        "approval_stage": None,  # it waits at the type's first stage now (M8 spec §3.1)
     }
     assert retyped.data["status"] == "requested"  # now waits for approval (§5.2)
     assert retyped.facts == {
@@ -167,6 +173,7 @@ def test_a_new_type_changes_the_facts_and_may_ask_for_approval(db: Database, s: 
             "type_name": "Sick leave",
             "type_color": "#3b82f6",
             "workspace_name": "Team",
+            "stages": [IMPLICIT],
         },
     }
 
@@ -188,7 +195,7 @@ def test_status_actions_carry_their_comment_and_the_status_before(
     (approved,) = since(db, created.seq)
     assert (approved.type, approved.changes, approved.comment, approved.data["status"]) == (
         "booking.approved",
-        {"status": "requested"},
+        {"status": "requested", "approval_stage": "approval"},
         "Get well",
         "confirmed",
     )
@@ -198,7 +205,7 @@ def test_status_actions_carry_their_comment_and_the_status_before(
     (moved,) = since(db, approved.seq)
     assert (moved.type, moved.changes, moved.data["status"]) == (
         "booking.updated",
-        {"end": approved.data["end"], "status": "confirmed"},
+        {"end": approved.data["end"], "status": "confirmed", "approval_stage": None},
         "requested",
     )
 
@@ -206,7 +213,7 @@ def test_status_actions_carry_their_comment_and_the_status_before(
     (cancelled,) = since(db, moved.seq)
     assert (cancelled.type, cancelled.changes, cancelled.comment) == (
         "booking.cancelled",
-        {"status": "requested"},
+        {"status": "requested", "approval_stage": "approval"},
         None,
     )
 
@@ -216,7 +223,7 @@ def test_status_actions_carry_their_comment_and_the_status_before(
     (declined,) = since(db, seq)
     assert (declined.type, declined.changes, declined.comment, declined.data["status"]) == (
         "booking.declined",
-        {"status": "requested"},
+        {"status": "requested", "approval_stage": "approval"},
         "Not now",
         "declined",
     )
@@ -295,8 +302,8 @@ def test_a_series_event_comes_before_its_occurrences(
     s.series.approve(made.id, "Get well")
     approved = since(db, updated[-1].seq)
     assert [(e.type, e.changes, e.comment) for e in approved] == [
-        ("series.approved", {}, "Get well"),
-        *[("booking.approved", {"status": "requested"}, "Get well")] * 3,
+        ("series.approved", {"approval_stage": "approval"}, "Get well"),  # the series' stage (M8 spec §3.1)
+        *[("booking.approved", {"status": "requested", "approval_stage": "approval"}, "Get well")] * 3,
     ]
     s.series.approve(made.id)  # nothing left to approve: nothing changes
     assert since(db, approved[-1].seq) == []

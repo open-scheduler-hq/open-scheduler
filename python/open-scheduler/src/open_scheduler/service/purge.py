@@ -1,8 +1,8 @@
 """Purging a user (M7 spec §3.6): what the library and its plugins keep of one user of a tenant goes, in one write,
 all or nothing: their role assignments, their rows among notices' recipients (and their notices that no one else
-received), their entries in resources' `principals` fields (M8 spec §2.1), and what each plugin's `purge_user`
-removes. Bookings, the event log, quotas and resources stay: they are the tenant's records, and a resource's `user_id`
-keeps the person's row in the timeline."""
+received), their entries in resources' `principals` fields (M8 spec §2.1), the approval substitute rows naming them
+on either side (§3.3), and what each plugin's `purge_user` removes. Bookings, the event log, quotas and resources
+stay: they are the tenant's records, and a resource's `user_id` keeps the person's row in the timeline."""
 
 from typing import Any, cast
 
@@ -20,6 +20,7 @@ from .context import Context, field_defs
 from .convert import resource_out
 from .resources import resource_event_facts
 from .roles import remove_user_assignments
+from .substitutes import remove_user_substitutes
 
 __all__ = ["check_user_id", "purge_user", "refuse_user_id"]
 
@@ -103,8 +104,14 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
         assignments = remove_user_assignments(ctx, s, user_id)
         notices = _remove_from_notices(ctx.tenant_id, s, user_id)
         resources = _remove_from_principal_fields(s, user_id)
+        substitutes = remove_user_substitutes(s, user_id)
         plugins = ctx.plugins.purge_user(PurgeContext(ctx.tenant_id, s, ctx.now()), user_id)
         s.flush()
     return PurgeReport(
-        user_id=user_id, role_assignments=assignments, notices=notices, resources=resources, plugins=plugins
+        user_id=user_id,
+        role_assignments=assignments,
+        notices=notices,
+        resources=resources,
+        approval_substitutes=substitutes,
+        plugins=plugins,
     )

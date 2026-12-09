@@ -3,10 +3,10 @@
 import base64
 import binascii
 import uuid
-from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, TypeVar
 
@@ -15,13 +15,14 @@ from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
-from ..hooks import ACTIONS, AuthCheck, BookingFacts, Hooks, User
+from ..hooks import ACTIONS, AuthCheck, BookingFacts, Hooks, User, UserLookup
 from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 from ..storage.models import QuotaGrant
-from . import access, events, jobs
+from . import access, events, jobs, stages
+from .users import lookup_user
 
 __all__ = [
     "ANSWERS_KEY",
@@ -55,11 +56,26 @@ WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _PRIVATE_TYPES = "open_scheduler.private_types"
+_OTHERS_ASSIGNMENTS = "open_scheduler.others_assignments"  # the users a substitute stands in for
 EVENT_FACTS_KEY: Final = "open_scheduler.event_facts"  # event_facts' cache
 ANSWERS_KEY: Final = "open_scheduler.visibility"  # visibility's answers
 # What an operation keeps about records while it runs, in its session's `info`: dropped after a joined call that changed
 # something, or rolled back (`_forget`).
-_KEPT: Final = (_ASSIGNMENTS, _RESOURCE_USERS, _PRIVATE_TYPES, EVENT_FACTS_KEY, ANSWERS_KEY)
+_STAGE_KEYS: Final = (
+    stages.STAGE_TYPES_KEY,
+    stages.STAGE_FIELDS_KEY,
+    stages.WORKSPACE_APPROVERS_KEY,
+    stages.SUBSTITUTIONS_KEY,
+)
+_KEPT: Final = (
+    _ASSIGNMENTS,
+    _OTHERS_ASSIGNMENTS,
+    _RESOURCE_USERS,
+    _PRIVATE_TYPES,
+    EVENT_FACTS_KEY,
+    ANSWERS_KEY,
+    *_STAGE_KEYS,
+)
 _WRITE_IN_READ: Final = (
     "a write can't start inside a read in this thread: call it after your session.read(), or make that read a "
     "session.write(), which the services' calls join"
@@ -123,6 +139,9 @@ class Context:
     their sessions and their jobs alike."""
     rule_read_limit: int = RULE_READ_LIMIT
     """The most rows a rule's read of the workspace gives (M8 spec §2.3)."""
+    _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
+    """The users the caller stands in for, as `get_user` answered before an operation (`prepare_stages`): None for
+    one the host doesn't know. Never copied by `dataclasses.replace`, which makes a context of another user."""
 
     def now(self) -> datetime:
         """The current time in UTC, from the scheduler's clock (fixed in tests)."""
@@ -275,14 +294,22 @@ class Context:
         *,
         booking: BookingFacts | None = None,
         workspace_id: uuid.UUID | None = None,
+        substitute: bool = True,
     ) -> bool:
         """Ask the host's `authorize` hook (M3 spec §3.1). The check carries the workspace it's about (`workspace_id`,
         else the target's), the user's permissions there and, on `booking.*` actions, the booking's facts: `booking`,
         or else derived from the target, the booking, draft or series template. A plugin's action carries the plugin's
         rule, and the facts when its target is a booking, a draft or a series (M4 spec §5.3). Runs inside an operation
-        (`read()` or `write()`)."""
+        (`read()` or `write()`).
+
+        A refused `booking.approve` on a requested booking, series or series template, asked with facts read from the
+        rows, is asked again with `stage_approver` true when the caller acts as a current substitute
+        (`stages.acting_for`, M8 spec §3.3), so the host keeps the last word on a substitute too (review C1); not when
+        `substitute` is False (confirming at once: `booking_steps.authorize_confirm`). Facts given (an event's) never
+        substitute: those answers are about then."""
         if self.hooks is None:
             return True
+        given = booking is not None
         s = _operation.get()
         assert s is not None, "authorization runs inside an operation's session"
         rule = None
@@ -291,10 +318,15 @@ class Context:
         if booking is None and action.startswith("booking."):
             assert isinstance(target, BookingTarget), f"{action} needs a booking, a draft or a series"
             booking = self.facts(s, target)
+            if action == "booking.approve":
+                booking = stages.stage_facts(self, s, target, booking)
         elif booking is None and rule is not None and isinstance(target, BookingTarget):
             booking = self.facts(s, target)
         if workspace_id is None:
             workspace_id = _workspace_of(target)
+        if booking is None and action == "workspace.approve" and workspace_id is not None:
+            approver = workspace_id in stages.workspace_approvers(self, s)  # M8 part B plan, decision 4
+            booking = BookingFacts(own=False, involved=False, stage_approver=approver)
         check = AuthCheck(
             self.tenant_id,
             self.user,
@@ -305,7 +337,61 @@ class Context:
             permissions=access.permissions_from(self._assignments(s), workspace_id),
             plugin_rule=rule,
         )
+        if self.hooks.authorize(check):
+            return True
+        if (
+            substitute
+            and not given
+            and action == "booking.approve"
+            and booking is not None
+            and not booking.stage_approver
+            and isinstance(target, BookingTarget)
+            and stages.acting_for(self, s, target) is not None
+        ):
+            return self.hooks.authorize(replace(check, booking=replace(booking, stage_approver=True)))
+        return False
+
+    def allowed_as(
+        self, s: OSSession, user: User, action: str, target: object | None, *, booking: BookingFacts | None = None
+    ) -> bool:
+        """Ask the host's `authorize` hook as `user`, in this operation (M8 part B plan, decision 11): a substitute's
+        check of what the user they stand in for may do, and whether a substitute may view a workspace. `user`'s
+        role assignments are read once per operation; `booking`, their facts, is given whole (never derived, never
+        substituted)."""
+        if self.hooks is None:
+            return True
+        known: dict[tuple[str, tuple[str, ...]], access.Assignments] = s.info.setdefault(_OTHERS_ASSIGNMENTS, {})
+        key = (user.id, tuple(user.groups))
+        if key not in known:
+            known[key] = access.load_assignments(s, user)
+        workspace_id = _workspace_of(target)
+        check = AuthCheck(
+            self.tenant_id,
+            user,
+            action,
+            target,
+            workspace_id=workspace_id,
+            booking=booking,
+            permissions=access.permissions_from(known[key], workspace_id),
+        )
         return bool(self.hooks.authorize(check))
+
+    def prepare_stages(self) -> None:
+        """Look up, through `get_user`, the users the caller stands in for, before an operation opens (M8 part B
+        plan, decision 20): the methods that may ask `booking.approve` call it first, and the checks as those users
+        read what it found. A short read of the caller's rows; nothing outside an operation's start (a call joining
+        one), nor without `UserLookup`."""
+        if not isinstance(self.hooks, UserLookup) or _operation.get() is not None:
+            return
+        with self.read() as s:
+            ids = stages.standing_in_for(s, self.user.id, self.now())
+        for user_id in ids:
+            if user_id not in self._prepared:
+                self._prepared[user_id] = lookup_user(self.hooks, self.tenant_id, user_id)
+
+    def prepared_user(self, user_id: str) -> tuple[bool, User | None]:
+        """Whether `prepare_stages` looked `user_id` up, and the user `get_user` gave (None: unknown to the host)."""
+        return user_id in self._prepared, self._prepared.get(user_id)
 
     def authorize(
         self,
@@ -314,19 +400,20 @@ class Context:
         *,
         booking: BookingFacts | None = None,
         workspace_id: uuid.UUID | None = None,
+        substitute: bool = True,
     ) -> None:
-        if not self.allowed(action, target, booking=booking, workspace_id=workspace_id):
+        if not self.allowed(action, target, booking=booking, workspace_id=workspace_id, substitute=substitute):
             raise Forbidden(f"{action} is not allowed")
 
-    def facts(self, s: OSSession, target: BookingTarget) -> BookingFacts:
-        """What the user is to a booking, draft or series template (M3 spec §2.3), and whether its type is private
-        (§4.1). The users of resources and the privacy of types are read once per session."""
+    def facts(self, s: OSSession, target: BookingTarget, *, user_id: str | None = None) -> BookingFacts:
+        """What the user (or `user_id`) is to a booking, draft or series template (M3 spec §2.3), and whether its
+        type is private (§4.1). The users of resources and the privacy of types are read once per session."""
         ids = [a.resource_id for a in target.resources]
         known = self._resource_users(s, ids)
         users = {id: user for id in ids if (user := known[id]) is not None}
         private = self.private_types(s, [target.booking_type_id]).get(target.booking_type_id, False)
         return access.booking_facts(
-            self.user.id, target.booked_for, target.created_by, access.users_in(ids, users), private=private
+            user_id or self.user.id, target.booked_for, target.created_by, access.users_in(ids, users), private=private
         )
 
     def prime_facts(self, s: OSSession, targets: Iterable[BookingTarget]) -> None:
@@ -343,6 +430,15 @@ class Context:
         if self.hooks is not None:
             self._resource_users(s, resource_ids)
             self.private_types(s, type_ids)
+            stages.prime_stages(s, resource_ids, type_ids)
+
+    def resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> Mapping[uuid.UUID, str | None]:
+        """The user each resource is, or None, for at least `ids`, read once per operation."""
+        return self._resource_users(s, ids)
+
+    def permissions_in(self, s: OSSession, workspace_id: uuid.UUID | None) -> frozenset[str]:
+        """The user's permissions in a workspace from their role assignments (tenant-wide ones with None)."""
+        return access.permissions_from(self._assignments(s), workspace_id)
 
     def _resource_users(self, s: OSSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str | None]:
         """The user each resource is, or None, for at least `ids`: each resource is read once per session."""

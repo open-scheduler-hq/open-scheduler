@@ -239,7 +239,36 @@ def test_the_built_in_kinds_are_listed_with_their_email_defaults(db: Database) -
     assert {k.name for k in notices.notice_kinds} == {
         f"{subject}.{what}"
         for subject in ("booking", "series")
-        for what in ("requested", "approved", "declined", "cancelled", "booked_for_you", "changed", "deleted")
-    }
+        for what in (
+            "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "changed", "deleted"
+        )
+    }  # fmt: skip
     assert emailed == {k.name for k in notices.notice_kinds if not k.name.endswith((".changed", ".deleted"))}
     assert notices.builtin
+
+
+def test_the_kinds_a_substitute_acts_in_offer_whom_they_acted_for() -> None:
+    """`on_behalf_of` is a value of the approvals, declines and stage approvals only (decision 30), and their texts
+    show it after "By:" in English and German."""
+    from open_scheduler.notices.builtin import NoticesPlugin
+    from open_scheduler.notices.texts import MESSAGES
+
+    kinds = {kind.name: tuple(kind.values) for kind in NoticesPlugin().notice_kinds()}
+    acted = {name for name, values in kinds.items() if values == ("on_behalf_of",)}
+    assert acted == {f"{s}.{w}" for s in ("booking", "series") for w in ("approved", "declined", "stage_approved")}
+    assert all(values == () for name, values in kinds.items() if name not in acted)
+    assert MESSAGES["en"]["notices.booking.stage_approved.line.4"] == "Acting for: {on_behalf_of}"
+    assert MESSAGES["de"]["notices.series.declined.line.4"] == "In Vertretung für: {on_behalf_of}"
+    assert MESSAGES["en"]["notices.booking.requested.line.4"] == "Where: {workspace}"
+
+
+def test_a_stage_approval_tells_the_people_and_the_next_approvers(db: Database, office: Office) -> None:
+    """With one stage, the type's implicit `approval` stage: approving confirms, so no stage approval is made."""
+    host = scheduler(db)
+    with as_user(host, "bob") as bob:
+        made = book(bob, office.leave, office.bob, booked_for="bob")
+    told(db, host)
+    clear(db)
+    with as_user(host, "chris") as chris:
+        chris.bookings.approve(made.id)
+    assert [kind for kind, _ in told(db, host)] == ["booking.approved"]

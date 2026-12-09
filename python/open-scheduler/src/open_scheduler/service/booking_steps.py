@@ -13,6 +13,7 @@ from typing import Any, cast
 from sqlalchemy import select
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
+from ..engine.approval import stage_at
 from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, visible_values
 from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaSpec
@@ -32,7 +33,7 @@ from ..schemas import (
 from ..storage.models import Booking, BookingResource, BookingType, Quota, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 from .blocked_periods import covering_periods
-from .booking_status import record_status
+from .booking_status import record_status, type_stages
 from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, get_or_404, raise_issues
@@ -46,13 +47,16 @@ __all__ = [
     "Plan",
     "answer",
     "apply",
+    "authorize_confirm",
     "business_issues",
     "check",
+    "first_stage",
     "insert",
     "load_resources",
     "lookup_resources",
     "quota_specs",
     "resolve",
+    "written_stage",
 ]
 
 _CAPACITY_CODES = ("booking.conflict", "booking.over_capacity")
@@ -95,7 +99,33 @@ class Plan:
             created_by=self.created_by,
             booked_for=self.booked_for,
             status=self.status.value,
+            approval_stage=first_stage(self.booking_type) if self.status is BookingStatus.REQUESTED else None,
         )
+
+
+def first_stage(booking_type: BookingType) -> str:
+    """The key of the type's first approval stage, where every request starts (M8 spec §3.1)."""
+    return type_stages(booking_type)[0].key
+
+
+def authorize_confirm(ctx: Context, draft: BookingDraft, booking_type: BookingType) -> None:
+    """Confirming a booking of a type that needs approval at once asks `booking.approve` at every stage, each with
+    the draft at that stage (M8 spec §3.1): it skips them all. Never as a substitute: confirming at once acts for no
+    one, so a substitute's booking waits for approval like anyone's (M8 part B, Task 4)."""
+    for stage in type_stages(booking_type):
+        ctx.authorize("booking.approve", draft.model_copy(update={"approval_stage": stage.key}), substitute=False)
+
+
+def written_stage(booking: Booking | None, plan: Plan, *, restart: bool) -> str | None:
+    """The approval stage a write leaves the booking at (M8 part B plan, decision 6): none unless it's requested; the
+    first stage for a new request, one that was something else, and one whose times, resources, amounts, type or
+    user change (`restart`); otherwise the stage it waits at, or the first when that key is gone."""
+    if plan.status is not BookingStatus.REQUESTED:
+        return None
+    stages = type_stages(plan.booking_type)
+    if booking is None or restart or booking.status != BookingStatus.REQUESTED.value:
+        return stages[0].key
+    return stage_at(stages, booking.approval_stage)[1].key
 
 
 def resolve(items: Sequence[AllocationIn], booking_type: BookingType) -> Allocations:
@@ -503,6 +533,7 @@ def insert(
         created_by=plan.created_by,
         booked_for=plan.booked_for,
         status=plan.status.value,
+        approval_stage=written_stage(None, plan, restart=True),
         version=1,
         series_id=series_id,
         recurrence_id=recurrence_id,
@@ -517,8 +548,18 @@ def insert(
 
 
 def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
-    """Write the plan; bump `version` only if something changed (spec §5.5). A new status gets a history entry."""
+    """Write the plan; bump `version` only if something changed (spec §5.5). A new status gets a history entry. A
+    request whose times, resources, amounts, type or user change starts again at the first approval stage (M8 part B
+    plan, decision 6)."""
     fields = visible_values(plan.defs, plan.fields) if plan.check_fields else booking.fields
+    old_allocations = [(a.resource_id, a.amount) for a in booking.allocations]
+    allocations_changed = old_allocations != plan.allocations
+    moved = (plan.start, plan.end, plan.booking_type.id, plan.booked_for) != (
+        booking.start_at,
+        booking.end_at,
+        booking.booking_type_id,
+        booking.booked_for,
+    )
     new = {
         "booking_type_id": plan.booking_type.id,
         "start_at": plan.start,
@@ -529,10 +570,9 @@ def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
         "external_id": plan.external_id,
         "booked_for": plan.booked_for,
         "status": plan.status.value,
+        "approval_stage": written_stage(booking, plan, restart=moved or allocations_changed),
     }
     changed = [name for name, value in new.items() if getattr(booking, name) != value]
-    old_allocations = [(a.resource_id, a.amount) for a in booking.allocations]
-    allocations_changed = old_allocations != plan.allocations
     if not changed and not allocations_changed:
         return
     for name in changed:
