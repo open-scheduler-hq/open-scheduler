@@ -17,7 +17,8 @@ from open_scheduler.permissions import decide
 from open_scheduler.storage import Database
 
 from .accounts import email_key
-from .storage import GroupMemberRow, GroupRow, MembershipRow, UserRow, reading
+from .org_settings import organization_settings
+from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, UserRow, reading
 from .web import caller_of
 
 if TYPE_CHECKING:
@@ -58,8 +59,9 @@ def _folding(s: Session) -> tuple[Callable[[Any], Any], Callable[[str], str]]:
 
 
 class AppHooks:
-    """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, NotificationPreferences and
-    PrincipalSearch, for the app's accounts. `attach` gives it the app's state, which is made after it."""
+    """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, NotificationPreferences,
+    PrincipalSearch and TenantLocale, for the app's accounts. `attach` gives it the app's state, which is made after
+    it."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -91,6 +93,16 @@ class AppHooks:
         return caller.token_ends_at if caller.token_id is not None else caller.session_ends_at
 
     # --- lookups ------------------------------------------------------------------------------------------------------
+
+    def tenant_locale(self, tenant_id: str) -> str | None:
+        """The organization's language, for the texts the library writes into its data, such as a carry-over grant's
+        note (M8 part C plan, decision 14); None (the engine's) when it chose none."""
+        organization = _organization(tenant_id)
+        if organization is None:
+            return None
+        with reading(self._database) as s:
+            row = s.get(OrganizationRow, organization)
+            return organization_settings(row).language if row is not None else None
 
     def get_user(self, tenant_id: str, user_id: str) -> User | None:
         return self.get_users(tenant_id, [user_id]).get(user_id)

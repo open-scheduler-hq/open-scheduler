@@ -15,7 +15,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
-import { Field, SelectField } from '../ui/field';
+import { CheckboxField, Field, SelectField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { focusAfterRow, rowIn, useFocusLater } from './list';
@@ -113,6 +113,8 @@ interface EntryKind<T extends Entry> {
   remove(id: string): Promise<void>;
   /** A refusal said the app's way (an allowance's duplicate date). */
   adjust?(error: unknown): unknown;
+  /** Why an entry can't be edited or deleted here (a carried-over grant: the quota keeps it up to date), or null. */
+  locked?(entry: T): string | null;
 }
 
 function Entries<T extends Entry>(props: {
@@ -269,6 +271,7 @@ function Entries<T extends Entry>(props: {
                       </tr>
                     );
                   }
+                  const locked = kind.locked?.(entry) ?? null;
                   return (
                     <tr key={entry.id} data-row={entry.id}>
                       <th scope="row" title={subjects.found(entry.subject) ? undefined : entry.subject}>
@@ -284,7 +287,8 @@ function Entries<T extends Entry>(props: {
                           type="button"
                           className="button"
                           data-action="edit"
-                          disabled={disabled}
+                          disabled={disabled || locked !== null}
+                          title={locked ?? undefined}
                           onClick={() => setEditing(entry.id)}
                         >
                           {t('app.grants.editIt')}
@@ -292,9 +296,10 @@ function Entries<T extends Entry>(props: {
                         <ConfirmButton
                           label={t('app.delete')}
                           confirm={kind.deleteConfirm}
-                          disabled={disabled}
+                          disabled={disabled || locked !== null}
                           onConfirm={() => void remove(entry)}
                         />
+                        {locked && <p className="field-hint">{locked}</p>}
                         {refusal?.id === entry.id && (
                           <p className="field-error" role="alert">
                             {refusal.text}
@@ -328,6 +333,10 @@ function useKinds(quota: QuotaOut) {
   const { t, tag } = useI18n();
   const { library } = useClients();
   const quotaId = quota.id;
+  // Only a quota that pro-rates offers allowances that aren't (M8 plan decision 31).
+  const proRates = Boolean(quota.pro_rate);
+  // Carried grants are the quota's to keep right only while it carries over; then they're ordinary (spec §4.2).
+  const carries = Boolean(quota.carry_over);
   return useMemo(() => {
     const grants: EntryKind<Grant> = {
       caption: t('app.grants.title'),
@@ -357,8 +366,20 @@ function useKinds(quota: QuotaOut) {
           label: t('app.grants.until'),
           cell: (grant) => (grant.valid_until ? formatDay(grant.valid_until, tag) : t('app.grants.noEnd')),
         },
-        { key: 'note', label: t('app.grants.note'), cell: (grant) => grant.note ?? '' },
+        {
+          key: 'note',
+          label: t('app.grants.note'),
+          cell: (grant) =>
+            grant.carried_from ? (
+              <>
+                <span className="tag">{t('app.grants.carried')}</span> {grant.note ?? ''}
+              </>
+            ) : (
+              (grant.note ?? '')
+            ),
+        },
       ],
+      locked: (grant) => (carries && grant.carried_from ? t('app.grants.carriedLocked') : null),
       fields: (grant, disabled) => (
         <>
           <Field
@@ -449,7 +470,18 @@ function useKinds(quota: QuotaOut) {
       addTitle: t('app.allowances.add'),
       editTitle: (name) => t('app.allowances.edit', { name }),
       columns: [
-        { key: 'amount', label: t('app.grants.amount'), cell: (item) => formatAmount(item.amount, tag) },
+        {
+          key: 'amount',
+          label: t('app.grants.amount'),
+          cell: (item) =>
+            item.pro_rate === false ? (
+              <>
+                {formatAmount(item.amount, tag)} <span className="tag">{t('app.allowances.notProRated')}</span>
+              </>
+            ) : (
+              formatAmount(item.amount, tag)
+            ),
+        },
         { key: 'from', label: t('app.allowances.from'), cell: (item) => formatDay(item.valid_from, tag) },
       ],
       fields: (item, disabled) => (
@@ -473,6 +505,15 @@ function useKinds(quota: QuotaOut) {
             defaultValue={item?.valid_from ?? ''}
             disabled={disabled}
           />
+          {proRates && (
+            <CheckboxField
+              name="no_pro_rate"
+              label={t('app.allowances.noProRate')}
+              hint={t('app.allowances.noProRateHint')}
+              defaultChecked={item?.pro_rate === false}
+              disabled={disabled}
+            />
+          )}
         </>
       ),
       bodyOf: (data) => {
@@ -480,7 +521,11 @@ function useKinds(quota: QuotaOut) {
         const amount = amountOf(data, problems, false);
         const validFrom = dayOf(data, 'valid_from', problems);
         if (problems.length > 0) throw formProblem(problems);
-        return { amount, valid_from: validFrom };
+        return {
+          amount,
+          valid_from: validFrom,
+          ...(proRates && data.get('no_pro_rate') === 'on' ? { pro_rate: false } : {}),
+        };
       },
       patchOf: (data, item) => {
         const problems: Item[] = [];
@@ -490,6 +535,8 @@ function useKinds(quota: QuotaOut) {
         const changes: Record<string, unknown> = {};
         if (amount !== item.amount) changes.amount = amount;
         if (validFrom !== item.valid_from) changes.valid_from = validFrom;
+        const proRate = data.get('no_pro_rate') !== 'on';
+        if (proRates && proRate !== (item.pro_rate ?? true)) changes.pro_rate = proRate;
         return changes;
       },
       read: async (signal) =>
@@ -533,7 +580,7 @@ function useKinds(quota: QuotaOut) {
       },
     };
     return { grants, allowances };
-  }, [t, tag, library, quotaId]);
+  }, [t, tag, library, quotaId, proRates, carries]);
 }
 
 type SectionProps = {
@@ -604,6 +651,53 @@ export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled
           label={t('app.allowances.from')}
           hint={t('app.recompute.fromHint')}
           type="date"
+          disabled={props.disabled}
+        />
+      </Form>
+      <p className="list-note" role="status">
+        {done}
+      </p>
+    </>
+  );
+}
+
+/**
+ * "Carry over now" (M8 plan decision 31): carries the period that contains a day (empty: the one before the current
+ * one) over at once, people added since too with "Include people added later" (`force`), and says what it made.
+ */
+export function CarryOverNow(props: { quota: QuotaOut; disabled: boolean; onChanged?(): void }) {
+  const { t } = useI18n();
+  const { library } = useClients();
+  const [done, setDone] = useState<string | null>(null);
+
+  const run = async (data: FormData) => {
+    setDone(null);
+    const period = text(data, 'period');
+    const answer = await unwrap(
+      library.POST('/v1/quotas/{quota_id}/carry-over', {
+        params: { path: { quota_id: props.quota.id } },
+        body: { ...(period ? { period } : {}), force: data.get('force') === 'on' },
+      }),
+    );
+    setDone(t('app.carryOver.done', { created: answer.created, updated: answer.updated, unchanged: answer.unchanged }));
+    props.onChanged?.();
+  };
+
+  return (
+    <>
+      <Form label={t('app.carryOver.title')} onSubmit={run} submit={t('app.carryOver.run')} disabled={props.disabled}>
+        <p className="field-hint">{t('app.carryOver.hint')}</p>
+        <Field
+          name="period"
+          label={t('app.carryOver.period')}
+          hint={t('app.carryOver.periodHint')}
+          type="date"
+          disabled={props.disabled}
+        />
+        <CheckboxField
+          name="force"
+          label={t('app.carryOver.force')}
+          hint={t('app.carryOver.forceHint')}
           disabled={props.disabled}
         />
       </Form>

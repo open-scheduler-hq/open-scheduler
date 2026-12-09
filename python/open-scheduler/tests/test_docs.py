@@ -17,10 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 32, (
+    assert len(blocks) == 34, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, rules across resources, approvals, quotas, approval in stages, substitutes, "
-        "series, the two on permissions, "
+        "carry-over and pro-rating, bridge days, series, the two on permissions, "
         "privacy, the two on events, "
         "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
         "under another server, and the three on building an app (commands, the server in pieces, purging)"
@@ -435,6 +435,37 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_b() -> None:
         "`substitute.too_long`",
         "`substitute.no_view`",
         "Without it, they act on field stages only",
+    ):
+        assert words in guide, words
+
+
+def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_c() -> None:
+    """M8 spec §4 (part C): schedules and hosts' own cron, carry-over, pro-rating with BUrlG's rule, weight, balances'
+    privacy, bridge days, `<os-balances>` and the form's `os-draft-change` (part C plan, decisions 28–30)."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`schedules()`",
+        "`OPEN_SCHEDULER_SCHEDULES=off`",
+        "`POST /v1/schedules/{name}/run`",
+        "`quotas.carry_over`",
+        "`carried_from`",
+        "`grant.carried_over`",
+        "`POST /v1/quotas/{id}/carry-over`",
+        "`period_not_ended`",
+        "`force`",
+        "§ 5 BUrlG",
+        "§ 7 BUrlG",
+        "`allowance_full`",
+        '`"pro_rate": false`',
+        '`weight: "share"`',
+        '`balances: "own"`',
+        "`booking.view_private`",
+        "`GET /v1/workspaces/{id}/bridge-days?resource=&from=&to=&max_days=2`",
+        "`<os-balances>`",
+        "`bridge-days`",
+        "`os-draft-change`",
+        "`Balances`",
+        "`onDraftChange`",
     ):
         assert words in guide, words
 

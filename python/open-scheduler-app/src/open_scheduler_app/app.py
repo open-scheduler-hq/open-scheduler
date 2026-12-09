@@ -143,6 +143,8 @@ def create_app(
             run_jobs=False,  # the lifespan starts the worker, once the start finished
             webhooks_allow_private_networks=engine.webhooks_allow_private_networks,
             webhook_timeout=engine.webhook_timeout.delta,
+            schedules=engine.schedules,
+            locale=engine.locale,
         )
         state = AppState(
             settings=settings,

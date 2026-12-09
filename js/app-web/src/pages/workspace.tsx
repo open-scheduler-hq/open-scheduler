@@ -2,10 +2,12 @@
  * A workspace (`/o/:org/w/:id`, part F plan, Task 9): its name, a switch between the timeline, the calendar and the
  * list, "New booking", and the view. The view's scale and date live in the address (replaced, not pushed); the
  * filter is kept across the views. The elements' refused requests go through the app's connection, which ends the
- * session or moves the page where it should; what it leaves shows in a line under the view.
+ * session or moves the page where it should; what it leaves shows in a line under the view. When the workspace has
+ * quotas, the person's own balances show above the view, and the new-booking dialog shows the balances of the one
+ * resource the form books beside it (M8 plan decision 30).
  */
 import type { Filter, Problem } from '@open-scheduler/core';
-import { BookingForm, BookingList, Timeline } from '@open-scheduler/react';
+import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -18,6 +20,7 @@ import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { NotFound } from './not-found';
+import { useWorkspaceBalances } from './workspace-balances';
 import { readWorkspaceUrl, WORKSPACE_VIEWS, type WorkspaceView, writeWorkspaceUrl } from './workspace-url';
 
 export const API_BASE = '/api';
@@ -35,6 +38,9 @@ export function WorkspacePage() {
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  const balances = useWorkspaceBalances(id);
+  const booked = balances.quotas && picked.length === 1 ? (picked[0] ?? null) : null;
   const state = useApi(
     (signal) =>
       unwrap(library.GET('/v1/workspaces/{workspace_id}', { params: { path: { workspace_id: id } }, signal })),
@@ -54,6 +60,10 @@ export function WorkspacePage() {
     const { view, date } = event.detail;
     if (url.view === 'list' || (view === url.scale && date === url.date)) return;
     setSearch(writeWorkspaceUrl({ ...url, scale: view, date }), { replace: true });
+  };
+  const closeForm = () => {
+    setCreating(false);
+    setPicked([]);
   };
   const show = (view: WorkspaceView) => {
     setMessage(null);
@@ -98,6 +108,20 @@ export function WorkspacePage() {
             {t('app.workspace.newBooking')}
           </button>
         </div>
+        {balances.own && (
+          <Balances
+            workspace={id}
+            resource={balances.own}
+            apiBase={API_BASE}
+            locale={tag}
+            theme="auto"
+            getHeaders={getHeaders}
+            live
+            bridgeDays
+            className="workspace-balances"
+            onError={refused}
+          />
+        )}
         {url.view === 'timeline' && <Timeline {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
         {url.view === 'calendar' && <Calendar {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
         {url.view === 'list' && <BookingList {...common} />}
@@ -105,18 +129,37 @@ export function WorkspacePage() {
           {message}
         </p>
         {creating && (
-          <Dialog title={t('app.workspace.newBooking')} onClose={() => setCreating(false)} className="booking-dialog">
-            <BookingForm
-              workspace={id}
-              apiBase={API_BASE}
-              locale={tag}
-              timeZone={translator.timeZone}
-              theme="auto"
-              getHeaders={getHeaders}
-              onClose={() => setCreating(false)}
-              onBookingSaved={() => setCreating(false)}
-              onError={refused}
-            />
+          <Dialog
+            title={t('app.workspace.newBooking')}
+            onClose={closeForm}
+            className={booked ? 'booking-dialog with-balances' : 'booking-dialog'}
+          >
+            <div className="booking-dialog-body">
+              <BookingForm
+                workspace={id}
+                apiBase={API_BASE}
+                locale={tag}
+                timeZone={translator.timeZone}
+                theme="auto"
+                getHeaders={getHeaders}
+                onClose={closeForm}
+                onBookingSaved={closeForm}
+                onDraftChange={(event) => setPicked(event.detail.resources)}
+                onError={refused}
+              />
+              {booked && (
+                <Balances
+                  key={booked}
+                  workspace={id}
+                  resource={booked}
+                  apiBase={API_BASE}
+                  locale={tag}
+                  theme="auto"
+                  getHeaders={getHeaders}
+                  className="booking-balances"
+                />
+              )}
+            </div>
           </Dialog>
         )}
       </Loaded>

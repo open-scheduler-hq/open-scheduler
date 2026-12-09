@@ -10,7 +10,7 @@ import type { ApiClient } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
-import type { BookingTypeOut, QuotaIn, QuotaOut, QuotaPatch } from '../api/types';
+import type { BookingTypeOut, QuotaIn, QuotaOut, QuotaPatch, ResourceTypeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
@@ -20,13 +20,15 @@ import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { readBookingTypes } from './booking-types';
+import { readCatalog } from './catalog';
 import { GoneNote } from './gone-ids';
 import { useAdminAccess } from './layout';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
 import { formatAmount } from './numbers';
 import { Balances } from './quota-balances';
-import { Allowances, Grants, Recompute } from './quota-grants';
+import { Allowances, CarryOverNow, Grants, Recompute } from './quota-grants';
+import { QuotaSettings, settingsBody } from './quota-settings';
 import { readSubjects } from './quota-subjects';
 import { formProblem } from './refusal';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
@@ -87,6 +89,9 @@ export function quotaBody(
   if (typesChanged && ids.length === 0) problems.push({ path: ['booking_type_ids'], code: 'app.quotas.typesNone' });
   if (problems.length > 0) throw formProblem(problems);
 
+  const unit = stored?.unit ?? one(data, 'unit', UNITS, 'days');
+  const per = stored?.per ?? one(data, 'per', PERS, 'user');
+  const settings = settingsBody(data, stored, unit, per);
   const period = one(data, 'period', PERIODS, stored?.period ?? 'year');
   const yearStart = Number(text('year_start_month') || '1');
   const onExceed = one(data, 'on_exceed', EXCEEDS, 'reject');
@@ -96,12 +101,13 @@ export function quotaBody(
       workspace_id: workspaceId,
       name: text('name'),
       booking_type_ids: ids,
-      unit: one(data, 'unit', UNITS, 'days'),
-      per: one(data, 'per', PERS, 'user'),
+      unit,
+      per,
       period,
       ...(yearly(period) ? { year_start_month: yearStart } : {}),
       allowance,
       on_exceed: onExceed,
+      ...settings,
       description,
     };
   }
@@ -113,13 +119,20 @@ export function quotaBody(
   if (allowance !== stored.allowance) changes.allowance = allowance;
   if (onExceed !== stored.on_exceed) changes.on_exceed = onExceed;
   if (description !== stored.description) changes.description = description;
-  return changes;
+  return { ...changes, ...settings };
 }
 
-function QuotaFields(props: { quota: QuotaOut | null; types: readonly BookingTypeOut[]; disabled: boolean }) {
+function QuotaFields(props: {
+  quota: QuotaOut | null;
+  types: readonly BookingTypeOut[];
+  resourceTypes: readonly ResourceTypeOut[];
+  disabled: boolean;
+}) {
   const { t, tag } = useI18n();
   const { quota, disabled } = props;
   const [period, setPeriod] = useState<string>(quota?.period ?? 'year');
+  const [unit, setUnit] = useState<string>(quota?.unit ?? 'days');
+  const [per, setPer] = useState<string>(quota?.per ?? 'user');
   const known = new Set(props.types.map((type) => type.id));
   const gone = (quota?.booking_type_ids ?? []).filter((id) => !known.has(id)).length;
   const fixed = quota ? t('app.quotas.fixed') : undefined;
@@ -151,6 +164,7 @@ function QuotaFields(props: { quota: QuotaOut | null; types: readonly BookingTyp
         options={UNITS.map((value) => ({ value, label: t(`app.quotas.unit.${value}`) }))}
         defaultValue={quota?.unit ?? 'days'}
         disabled={disabled || quota !== null}
+        onChange={(event) => setUnit(event.currentTarget.value)}
       />
       <SelectField
         name="per"
@@ -159,6 +173,7 @@ function QuotaFields(props: { quota: QuotaOut | null; types: readonly BookingTyp
         options={PERS.map((value) => ({ value, label: t(`app.quotas.per.${value}`) }))}
         defaultValue={quota?.per ?? 'user'}
         disabled={disabled || quota !== null}
+        onChange={(event) => setPer(event.currentTarget.value)}
       />
       <SelectField
         name="period"
@@ -198,6 +213,7 @@ function QuotaFields(props: { quota: QuotaOut | null; types: readonly BookingTyp
         defaultValue={quota?.on_exceed ?? 'reject'}
         disabled={disabled}
       />
+      <QuotaSettings quota={quota} unit={unit} per={per} resourceTypes={props.resourceTypes} disabled={disabled} />
       <TextAreaField
         name="description"
         label={t('app.quotas.description')}
@@ -207,6 +223,16 @@ function QuotaFields(props: { quota: QuotaOut | null; types: readonly BookingTyp
       />
     </>
   );
+}
+
+/**
+ * The organization's resource types, for the pro-rating's date fields; none (only a field as saved shows) when they
+ * can't be read, e.g. for a workspace's admin the catalog refuses.
+ */
+function useResourceTypes(): readonly ResourceTypeOut[] {
+  const { library } = useClients();
+  const read = useApi((signal) => readCatalog(library, signal, { resourceTypes: true }).catch(() => null), [library]);
+  return read.data?.resourceTypes ?? [];
 }
 
 export function QuotasPage() {
@@ -332,6 +358,7 @@ export function NewQuotaPage() {
   const { workspace, admin, base } = useWorkspaceAdmin();
   const navigate = useNavigate();
   const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
+  const resourceTypes = useResourceTypes();
   const known = new Set((types.data?.items ?? []).map((type) => type.id));
 
   const create = async (data: FormData) => {
@@ -349,7 +376,7 @@ export function NewQuotaPage() {
       {!admin && <p className="notice">{t('app.adminWorkspaces.onlyAdmins')}</p>}
       <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
         <Form onSubmit={create} submit={t('app.quotas.create')} disabled={!admin} notes={{ forbidden: t(FORBIDDEN) }}>
-          <QuotaFields quota={null} types={types.data?.items ?? []} disabled={!admin} />
+          <QuotaFields quota={null} types={types.data?.items ?? []} resourceTypes={resourceTypes} disabled={!admin} />
         </Form>
       </Loaded>
     </WorkspaceSection>
@@ -368,6 +395,7 @@ export function QuotaPage() {
     [library, id],
   );
   const types = useApi((signal) => readBookingTypes(library, signal, workspace.id), [library, workspace.id]);
+  const resourceTypes = useResourceTypes();
   const known = new Set((types.data?.items ?? []).map((type) => type.id));
   const [saved, setSaved] = useState<QuotaOut | null>(null);
   const [gone, setGone] = useState(false);
@@ -450,7 +478,7 @@ export function QuotaPage() {
               disabled={!admin}
               notes={{ forbidden: t(FORBIDDEN) }}
             >
-              <QuotaFields quota={quota} types={types.data.items} disabled={!admin} />
+              <QuotaFields quota={quota} types={types.data.items} resourceTypes={resourceTypes} disabled={!admin} />
             </Form>
             <section className="admin-section" aria-labelledby="quota-balances">
               <h2 id="quota-balances">{t('app.quotas.balances')}</h2>
@@ -484,6 +512,12 @@ export function QuotaPage() {
                     onChanged={changed}
                   />
                 </section>
+                {quota.carry_over && (
+                  <section className="admin-section" aria-labelledby="quota-carry-over">
+                    <h2 id="quota-carry-over">{t('app.carryOver.title')}</h2>
+                    <CarryOverNow quota={quota} disabled={!admin} onChanged={changed} />
+                  </section>
+                )}
                 <section className="admin-section" aria-labelledby="quota-recompute">
                   <h2 id="quota-recompute">{t('app.recompute.title')}</h2>
                   <Recompute quota={quota} subjects={subjects.data} disabled={!admin} onChanged={changed} />

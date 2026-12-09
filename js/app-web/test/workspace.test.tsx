@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CALENDAR_VIEWS } from '../../elements/src/calendar-options';
 import { VIEWS } from '../../elements/src/options';
@@ -14,7 +14,11 @@ vi.mock('@open-scheduler/react', () => {
     seen.props[name] = props;
     return <div data-testid={name} />;
   };
-  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form') };
+  const balances = (props: Record<string, unknown>) => {
+    seen.props[`balances:${String(props.className)}`] = props;
+    return <div data-testid={`balances:${String(props.className)}`} />;
+  };
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: balances };
 });
 vi.mock('@open-scheduler/react/calendar', () => ({
   Calendar: (props: Record<string, unknown>) => {
@@ -159,5 +163,60 @@ describe('a workspace', () => {
     await screen.findByRole('dialog', { name: 'New booking' });
     fire('form', 'onBookingSaved', { booking: {}, warnings: [], created: true });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('balances (M8 plan decision 30)', () => {
+  const QUOTA = { id: 'q-1', workspace_id: 'w-1', name: 'Annual leave', booking_type_ids: ['bt'] };
+
+  function withQuotas(quotas: unknown[]) {
+    return apiFor(sessionOut(), undefined, {
+      'GET /api/v1/workspaces': () => json({ items: [workspace], next_cursor: null, actions: { 'w-1': ['book'] } }),
+      'GET /api/v1/workspaces/{workspace_id}': () => json(workspace),
+      'GET /api/v1/notices/count': () => json({ unread: 0 }),
+      'GET /api/v1/quotas': () => json({ items: quotas, next_cursor: null }),
+      'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: false }),
+      'GET /api/v1/resources': (request) =>
+        json({
+          items:
+            request.query.get('user_id') === 'u-alice' ? [{ id: 'r-alice', name: 'Alice', user_id: 'u-alice' }] : [],
+          next_cursor: null,
+        }),
+      'GET /api/v1/workspaces/{workspace_id}/nodes': () =>
+        json([
+          { id: 'n-0', workspace_id: 'w-1', parent_id: null, position: 0, label: 'Team', resource_id: null },
+          { id: 'n-1', workspace_id: 'w-1', parent_id: 'n-0', position: 0, label: null, resource_id: 'r-alice' },
+        ]),
+    });
+  }
+
+  it("shows the person's own balances on the workspace's page when it has quotas", async () => {
+    renderApp('/o/a/w/w-1', withQuotas([QUOTA]));
+    await screen.findByTestId('balances:workspace-balances');
+    expect(props('balances:workspace-balances')).toMatchObject({
+      workspace: 'w-1',
+      resource: 'r-alice',
+      apiBase: '/api',
+      locale: 'en',
+    });
+  });
+
+  it('shows none without quotas', async () => {
+    renderApp('/o/a/w/w-1', withQuotas([]));
+    await screen.findByTestId('timeline');
+    await waitFor(() => expect(screen.queryByTestId('balances:workspace-balances')).toBeNull());
+  });
+
+  it('shows the balances of the one person the form books, beside it, and none for two', async () => {
+    renderApp('/o/a/w/w-1', withQuotas([QUOTA]));
+    await screen.findByTestId('balances:workspace-balances');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    expect(screen.queryByTestId('balances:booking-balances')).toBeNull();
+    act(() => fire('form', 'onDraftChange', { bookingType: 'bt', resources: ['r-bob'] }));
+    await screen.findByTestId('balances:booking-balances');
+    expect(props('balances:booking-balances')).toMatchObject({ workspace: 'w-1', resource: 'r-bob' });
+    act(() => fire('form', 'onDraftChange', { bookingType: 'bt', resources: ['r-bob', 'r-van'] }));
+    await waitFor(() => expect(screen.queryByTestId('balances:booking-balances')).toBeNull());
   });
 });

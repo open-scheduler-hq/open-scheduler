@@ -193,6 +193,8 @@ probably meant.
 | `OPEN_SCHEDULER_FORWARDED_ALLOW_IPS` | `127.0.0.1` | the proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted (see [Throttling](#throttling)) |
 | `OPEN_SCHEDULER_MIGRATE` | `true` | `app serve` migrates the database first; `false`: it only checks the database is up to date |
 | `OPEN_SCHEDULER_RUN_JOBS` | `true` | the serving process runs the jobs (notices, webhooks); `false` leaves them to `open-scheduler app worker` |
+| `OPEN_SCHEDULER_SCHEDULES` | `true` | the jobs process queues the periodic jobs (such as the hourly carry-over of quotas); `false` when you start them yourself with `POST /v1/schedules/{name}/run` |
+| `OPEN_SCHEDULER_LOCALE` | `en` | the language of texts the library writes into data, such as a carry-over's note, for organizations that chose none |
 | `OPEN_SCHEDULER_CORS_ORIGINS` | none | other origins whose pages may call the API with tokens (never with the session cookie) |
 | `OPEN_SCHEDULER_MAX_BODY_BYTES` | `1048576` | the largest request body |
 | `OPEN_SCHEDULER_LOG_LEVEL` | `info` | the log's level: `debug`, `info`, `warning`, … |
@@ -291,6 +293,17 @@ Behind a load balancer, every process must share:
 The jobs can run in the web processes (`RUN_JOBS=true`, the default; they share the work) or in a process of their
 own: `OPEN_SCHEDULER_RUN_JOBS=false` for the web processes, and `open-scheduler app worker` with the same settings. A
 worker also runs the housekeeping (ended sessions and used codes deleted) and never makes a setup code.
+
+The jobs process also runs the periodic schedules, such as `quotas.carry_over`, which gives every quota that carries
+over its carried days within an hour of a new period. To run them from your own cron instead, set
+`OPEN_SCHEDULER_SCHEDULES=false` and call `POST /api/v1/schedules/{name}/run` for each organization, with an
+organization admin's API token (see [API tokens](#api-tokens)) and its `X-Open-Scheduler-Organization` header; it queues
+that organization's job, which the jobs process runs:
+
+```sh
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "X-Open-Scheduler-Organization: $ORG" \
+  https://scheduler.example/api/v1/schedules/quotas.carry_over/run
+```
 
 ## Sessions
 

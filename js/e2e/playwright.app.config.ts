@@ -64,7 +64,7 @@ export default defineConfig({
     {
       name: 'german',
       dependencies: ['setup'],
-      testMatch: [MAIN_FLOW, /admin-fields-rules\.spec\.ts/, /approval-stages\.spec\.ts/],
+      testMatch: [MAIN_FLOW, /admin-fields-rules\.spec\.ts/, /approval-stages\.spec\.ts/, /quotas-over-time\.spec\.ts/],
       use: { ...desktop, locale: 'de-DE' },
     },
     {

@@ -210,3 +210,17 @@ def test_without_run_jobs_no_worker_runs(
     with TestClient(app, base_url=LOCAL) as client:
         client.get("/api/app/v1/status")
     assert calls == []
+
+
+def test_the_schedules_switch_and_the_locale_reach_the_library(database: Database, tmp_path: Path) -> None:
+    """M8 plan decision 5 (review I7): the app's own library call passes OPEN_SCHEDULER_SCHEDULES and _LOCALE."""
+    default = read_app_settings(app_environ(database, tmp_path / "data"))[0]
+    scheduler = app_state(create_app(default)).scheduler
+    assert (scheduler.schedules_on, scheduler.locale) == (True, "en")
+    environ = app_environ(database, tmp_path / "data") | {
+        "OPEN_SCHEDULER_SCHEDULES": "off",
+        "OPEN_SCHEDULER_LOCALE": "de",
+    }
+    off = read_app_settings(environ)[0]
+    scheduler = app_state(create_app(off)).scheduler
+    assert (scheduler.schedules_on, scheduler.locale) == (False, "de")

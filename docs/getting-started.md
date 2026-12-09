@@ -700,6 +700,100 @@ People manage their own rows; someone allowed `booking.approve` and `workspace.a
 for someone through a permission stage needs your `get_user` hook (section 9): without it, substitutes act on field
 stages only.
 
+
+### Quotas over time
+
+A quota's numbers change with time: what's left at the end of a year carries over, someone who joins in July gets half
+a year's leave, and a holiday on a Thursday makes the Friday worth taking.
+
+**Carry-over.** A quota with a period other than `none` may say `carry_over`: `{"max": …, "expires_after": …}`, at most
+`max` (null: all of it), valid for `expires_after`, an ISO 8601 period such as `"P3M"` (null: without end). For each
+subject, what's left at a period's end of its allowance and of the grants that end with it becomes one grant in the
+next period, with a `carried_from` date (the first day of the period it comes from) and a note in the organization's
+language. The hourly `quotas.carry_over` schedule makes sure the current period has them, so a new year gets them
+within an hour of its midnight, and corrects each while it's still valid: a December booking declined in January
+changes it. Usage takes carried days first, since they run out first. A carried grant can't be edited or deleted
+through the grants routes (409 `grant.carried_over`); add another grant to adjust it. While carried grants exist, the
+quota's `period` and `year_start_month` stay as they are (422 `value.invalid`, reason `carried`): they belong to its
+periods. To change them, turn carry-over off, which makes them ordinary grants, and delete them.
+
+`POST /v1/quotas/{id}/carry-over` with `{"period": "<a day of the period to carry>"}` carries one period at once, for
+`workspace.admin`, and answers how many grants it `created`, `updated` and left `unchanged`; without `period`, it's the
+one before the current period. A period that hasn't ended is refused (422 `period_not_ended`). The schedule leaves out
+a period that ended before the quota was set up and resources added after it ended; `force` includes them.
+
+**Pro-rating.** A quota `per: "resource"` may say `pro_rate`: the allowance times the share of the period between the
+resource's `start_field` and `end_field`, two `date` fields of its type (either may be empty). `by` counts
+`"full_months"` (the default, § 5 BUrlG: the calendar months wholly employed), `"months_15"` (a month counts when one
+joins by the 15th or leaves from the 15th) or `"days"`. With `part_time_days` (say 5), it's also times the days a week
+the resource's calendar works over that, at most 1. `round` is `"none"`, `"up_half_day"`, `"half_up_half_day"`,
+`"half_or_more_up"` (the default, § 5 (2) BUrlG: half a day or more rounds up to a whole one) or `"up_day"`. Balances
+then show `allowance`, pro-rated, beside `allowance_full`. A subject's own allowance row with `"pro_rate": false` is
+taken as it is. Continuing the example, with Chris, who joined on 1 July last year:
+
+```python
+from open_scheduler.schemas import CarryOverIn, CarryOverRunIn, FieldDef, ProRateIn, QuotaPatch, ResourceTypePatch
+
+last_year = date.today().year - 1
+with team_scheduler.session(tenant_id="default", user=alice) as s:
+    s.resource_types.update(
+        person.id, ResourceTypePatch(field_defs=[FieldDef(key="joined", label="Joined", type="date")])
+    )
+    chris_row = s.resources.create(
+        ResourceIn(resource_type_id=person.id, name="Chris", fields={"joined": f"{last_year}-07-01"})
+    )
+    s.nodes.create(team.id, NodeIn(resource_id=chris_row.id))
+    s.quotas.update(
+        annual_leave.id,
+        QuotaPatch(
+            carry_over=CarryOverIn(max=Decimal(5), expires_after="P3M"),  # by the end of March, § 7 BUrlG
+            pro_rate=ProRateIn(start_field="joined"),  # whole months, half a day or more up: § 5 BUrlG
+        ),
+    )
+    # The quota is newer than last year, and so is Chris: `force` carries it over anyway.
+    ran = s.quotas.carry_over(annual_leave.id, CarryOverRunIn(period=date(last_year, 1, 1), force=True))
+    [then] = s.quotas.balances(annual_leave.id, day=date(last_year, 12, 31), subjects=[str(chris_row.id)]).items
+    [now] = s.quotas.balances(annual_leave.id, day=date(last_year + 1, 2, 1), subjects=[str(chris_row.id)]).items
+
+print(ran.created, ran.updated, ran.unchanged)  # 2 0 0
+print(then.model_dump(mode="json", include={"allowance", "allowance_full"}))  # {'allowance': 13, 'allowance_full': 25}
+print(now.model_dump(mode="json", include={"allowance", "granted"}))  # {'allowance': 25, 'granted': 5}
+print([(e.on.month, e.on.day) for e in now.expiring])  # [(3, 31)]
+```
+
+Chris's six months of last year give 12.5 days, rounded up to 13; Bob and Chris each carry 5 of what's left, which
+expire on 31 March.
+
+**Counting by share.** A quota in `hours` or `working_hours` made with `weight: "share"` counts each resource's time
+times the booking's amount over its capacity, so half of someone's capacity for a 40-hour week uses 20 hours, and with
+`per: "workspace"` two people at half time for that week use 40: a project's hour budget. `weight` is set when the
+quota is made and never changes, like its unit.
+
+**Whose balances.** A quota with `balances: "own"` shows each subject's balances only to its own user (the resource's
+user, or the user of a `per: "user"` quota), to `workspace.admin` and to holders of `booking.view_private`; the default,
+`"everyone"`, shows them to everyone who may view the workspace. A quota that counts a private type stays private either
+way (section 10). Others get 403 `forbidden` for the balances read, and `GET /v1/quotas` still lists the quota.
+
+**Bridge days.** `GET /v1/workspaces/{id}/bridge-days?resource=&from=&to=&max_days=2` suggests short runs of working
+days to take, at most `max_days` (1 to 3): ones that join days off around a holiday or a calendar exception, not only
+a weekend, and give at least twice as many days off in a row as they cost. The window is at most a year (the
+workspace's current year by default); the route needs `workspace.view` and a resource in the workspace's tree, and
+doesn't look at bookings. In Bavaria in May 2027:
+
+```python
+with team_scheduler.session(tenant_id="default", user=bob) as s:
+    may = s.bridges.suggest(team.id, resource_id=bob_row.id, start=date(2027, 5, 1), end=date(2027, 5, 31), max_days=1)
+
+print([(b.take[0].isoformat(), b.off.days, b.holidays) for b in may.items])  # [('2027-05-07', 4, ['Ascension Day']), ('2027-05-28', 4, ['Corpus Christi'])]
+```
+
+**Schedules.** Periodic work like the carry-over runs through schedules: a plugin's `schedules()` hook returns
+`Schedule(name, job_kind, every)`, every 5 minutes to a day, and the worker (section 12) queues each schedule's job for
+the current slot, once even with several workers, and one job per tenant. A slot missed while nothing ran isn't made
+up, so a schedule's job makes things as they should be now. `OPEN_SCHEDULER_SCHEDULES=off` (`schedules=False` in
+`create_app`) turns them all off for a host with its own cron, which calls `POST /v1/schedules/{name}/run` for each
+tenant as `tenant.admin` instead, e.g. `quotas.carry_over` once an hour.
+
 ## 7. Series
 
 A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.
@@ -798,7 +892,7 @@ An app with its own bundler imports the package instead, once it's on npm: `impo
 defines the element. Bryntum's Community packages (`@bryntum/core-community`, `@bryntum/grid-community` and
 `@bryntum/scheduler-community`, 8.0.2) are peer dependencies, so the app keeps a single copy of Bryntum.
 
-The bundle and the package hold four elements:
+The bundle and the package hold five elements:
 
 | Element | Shows | Section |
 |---|---|---|
@@ -806,6 +900,7 @@ The bundle and the package hold four elements:
 | `<os-booking-form>` | one booking, new or existing, or a series | 16 |
 | `<os-calendar>` | a workspace's bookings by day, week, month or year, or as an agenda, for the resources picked | 16 |
 | `<os-list>` | a workspace's bookings as a list, or its requests to approve | 16 |
+| `<os-balances>` | a person's or a resource's quota balances, and bridge days | 16 |
 
 `<os-calendar>` needs Bryntum Calendar Community too: `@bryntum/calendar-community` 8.0.2, an optional peer
 dependency. An app with a bundler imports `@open-scheduler/elements/calendar`, which defines the calendar and the
@@ -1302,7 +1397,9 @@ class Receiver(BaseHTTPRequestHandler):  # the other system's endpoint
 receiver = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
 threading.Thread(target=receiver.serve_forever, daemon=True).start()
 
-delivering = Scheduler("sqlite:///scheduler.db", ModelHooks(), webhooks_allow_private_networks=True)
+delivering = Scheduler(  # without schedules (section 6), so it runs only this example's jobs
+    "sqlite:///scheduler.db", ModelHooks(), webhooks_allow_private_networks=True, schedules=False
+)
 with delivering.session(tenant_id="default", user=alice) as s:  # webhooks are for `tenant.admin`
     url = f"http://127.0.0.1:{receiver.server_port}/scheduler-events"
     hook = s.webhooks.create(WebhookIn(url=url, events=["booking.*"]))
@@ -1349,7 +1446,8 @@ seconds). It has no hooks, so it leaves notices' jobs to a worker that has them 
 processes and machines can run side by side: each job runs on one of them at a time, and again after 5 minutes if
 that one died. Every day, the worker prunes the events older than `event_retention`, the notices older than
 `notice_retention` (section 20), done jobs after 7 days, failed ones and webhook attempts after 30.
-`Scheduler.run_due_jobs()` runs what's due in the calling thread, as above, for tests and scripts.
+`Scheduler.run_due_jobs()` runs what's due in the calling thread, as above, for tests and scripts. It, and the
+worker, first queue the schedules' jobs (section 6), unless the `Scheduler` says `schedules=False`.
 
 ## 13. Plugins
 
@@ -1479,7 +1577,7 @@ as webhooks take them), in the same transaction. The worker runs it: in your app
 plugin too:
 
 ```python
-chatting = Scheduler("sqlite:///scheduler.db", ModelHooks(), plugins=[chat])
+chatting = Scheduler("sqlite:///scheduler.db", ModelHooks(), plugins=[chat], schedules=False)
 with chatting.session(tenant_id="default", user=bob) as s:
     trip = s.bookings.create(
         BookingIn(
@@ -2180,7 +2278,7 @@ applying it uses the same rooms, and the copy's export is the same document. In 
 
 ## 16. The elements
 
-The four elements (section 8) come in the same bundle and package. Each calls the API with the
+The five elements (section 8) come in the same bundle and package. Each calls the API with the
 browser's cookies, or with the headers its `getHeaders` property returns, e.g. `() => ({ Authorization: 'Bearer …' })`;
 never put a token in an attribute. Each dispatches DOM events that bubble out of its shadow root.
 
@@ -2229,6 +2327,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 | `os-series-deleted` | `{ id }`: the series and its dates that hadn't started are gone |
 | `os-close` | `{}`: the user pressed Close; nothing was saved since the last `os-booking-saved`. In the timeline's dialog, Escape closes the form too |
 | `os-error` | `{ problem, message }`: the form couldn't load, e.g. the booking is gone |
+| `os-draft-change` | `{ bookingType, resources }`: the booking type or the picked resources changed, and once when the form has loaded; a page shows what goes with them, such as `<os-balances>` for the one resource picked |
 
 What the form shows follows the booking type and what the user may do:
 
@@ -2451,6 +2550,31 @@ locale's first day) in the year view. It's off by default, since only some works
   read while the strip is off. A read that fails is tried once more after 3 s, with the cells kept meanwhile; if that
   fails too, the strip goes, with an error message and `os-error`, until the next change or load.
 
+### Balances
+
+`<os-balances>` shows the quota balances of one subject in a workspace (section 6): a card per quota the reader may
+see, with what's left, the period, the allowance (and "13 days of 25 days" when pro-rated), what was added or taken
+away by grants, what's used and requested, and what expires when. Below them are the subject's bridge days for the
+next twelve months, leaving out those already booked.
+
+```html
+<os-balances api-base="/scheduler" workspace="…" resource="…" locale="de" theme="auto"></os-balances>
+```
+
+- **Whose:** `resource` names a resource for `per: "resource"` quotas; quotas `per: "user"` show the signed-in user's
+  own (`GET /v1/me`), and `per: "workspace"` ones the workspace's. A quota the reader may not see (`balances: "own"`,
+  a private type) is left out, and with nothing to show the element is `hidden`.
+- **`date`** (`YYYY-MM-DD`, default today) picks the period and starts the bridge days' year.
+- **`live`** (on unless `false` or `off`) reads again 500 ms after the last of a burst of quota or booking changes from
+  the server's stream (section 11), which it lets go while its tab is hidden and follows again, after one read, when it
+  shows; **`bridge-days`** (on unless `false` or `off`) shows the suggestions, read in the
+  workspace's zone.
+- It has the other elements' `locale`, `theme`, `credentials` and `getHeaders`, and their narrow layout: one column
+  under 600 px. A failed read shows a line and dispatches `os-error` with `{ problem, message }`; `reload()` reads again.
+
+The Open Scheduler app shows it on a workspace's page for the person's own resource, and beside the new-booking form
+for the one resource it books, from the form's `os-draft-change`.
+
 ### The calendar
 
 `<os-calendar>` shows one workspace's bookings on Bryntum Calendar Community. For a borrower, pick the one resource
@@ -2623,6 +2747,7 @@ On a touch screen:
 | `BookingList` | `<os-list>` | `@open-scheduler/react` |
 | `BookingForm` | `<os-booking-form>` | `@open-scheduler/react` |
 | `Calendar` | `<os-calendar>` | `@open-scheduler/react/calendar`, which needs `@bryntum/calendar-community` |
+| `Balances` | `<os-balances>` | `@open-scheduler/react` |
 
 ```tsx
 import { BookingForm, Timeline } from '@open-scheduler/react';
@@ -2653,8 +2778,8 @@ export function Plan({ workspace }: { workspace: string }) {
   render applies it again. `getHeaders` may be a new function each render; the element gets one that calls the
   latest. A prop that goes away resets the property once; while it's `undefined` or `null`, the element keeps its own.
 - **Events:** `on<Name>` hears `os-<name>`: `onBookingSaved`, `onBookingDeleted`, `onBookingRejected`,
-  `onSeriesSaved`, `onSeriesDeleted`, `onViewChange`, `onFilterChange` and `onError`; `onClose` on `BookingForm`;
-  `onResourcesChange` on `Calendar`. Each gets the `CustomEvent`, with its `detail` typed. A new callback on every
+  `onSeriesSaved`, `onSeriesDeleted`, `onViewChange`, `onFilterChange` and `onError`; `onClose` and `onDraftChange` on
+  `BookingForm`; `onResourcesChange` on `Calendar`. Each gets the `CustomEvent`, with its `detail` typed. A new callback on every
   render is fine: the element keeps one listener, which calls the latest.
 - **`ref`** gives the element, for its methods and properties. `id`, `className` and `style` go on the element.
 - **Server rendering:** a component renders the bare tag, `<os-timeline></os-timeline>`, on the server and in the

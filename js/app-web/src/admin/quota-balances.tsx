@@ -2,7 +2,9 @@
  * A quota's balances (part H2 plan, decision 7): one row per subject for the period that contains a date, today in the
  * workspace's zone unless the admin picks another, 200 a page with "Show more"; each row's allowance, granted,
  * deducted, used, requested and remaining in the UI's locale, and what expires when. Whose each row is comes from
- * `Subjects` (decision 8); one not found keeps its id in the row's title.
+ * `Subjects` (decision 8); one not found keeps its id in the row's title. A pro-rated allowance shows the full one beside
+ * it ("13 of 30"), and a quota per resource can show one resource alone, to preview its pro-rated allowance once the
+ * quota's settings are saved (M8 plan decision 31).
  */
 import { useId, useState } from 'react';
 import { unwrap } from '../api/problems';
@@ -29,6 +31,7 @@ export function Balances(props: {
   const { library } = useClients();
   const id = useId();
   const [date, setDate] = useState(() => todayIn(props.zone));
+  const [only, setOnly] = useState('');
   const quotaId = props.quota.id;
   const paged = usePaged<BalanceOut>(
     (cursor, signal) =>
@@ -36,14 +39,26 @@ export function Balances(props: {
         library.GET('/v1/quotas/{quota_id}/balances', {
           params: {
             path: { quota_id: quotaId },
-            query: { date, limit: BALANCES_PAGE, ...(cursor ? { cursor } : {}) },
+            query: {
+              date,
+              limit: BALANCES_PAGE,
+              ...(only ? { subject: [only] } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
           },
           signal,
         }),
       ),
-    [library, quotaId, date, props.version],
+    [library, quotaId, date, only, props.version],
   );
   const amount = (value: number | null) => (value === null ? t('app.quotas.noValue') : formatAmount(value, tag));
+  const allowance = (balance: BalanceOut) =>
+    balance.allowance !== null &&
+    balance.allowance_full !== null &&
+    balance.allowance_full !== undefined &&
+    balance.allowance_full !== balance.allowance
+      ? t('app.quotas.ofFull', { amount: amount(balance.allowance), full: amount(balance.allowance_full) })
+      : amount(balance.allowance);
   const period = (balance: BalanceOut) =>
     balance.period_start && balance.period_end
       ? `${formatDay(balance.period_start, tag)} – ${formatDay(balance.period_end, tag)}`
@@ -64,6 +79,19 @@ export function Balances(props: {
           }}
         />
       </p>
+      {subjects?.per === 'resource' && (
+        <p className="field">
+          <label htmlFor={`${id}-only`}>{t('app.quotas.only')}</label>
+          <select id={`${id}-only`} value={only} onChange={(event) => setOnly(event.currentTarget.value)}>
+            <option value="">{t('app.quotas.everyone')}</option>
+            {subjects.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </p>
+      )}
       <Loaded loading={(paged.loading && !paged.items) || !subjects} problem={paged.problem} reload={paged.reload}>
         {subjects && paged.items && paged.items.length === 0 && (
           <p className="admin-empty">{t('app.quotas.noBalances')}</p>
@@ -93,7 +121,7 @@ export function Balances(props: {
                     <td data-label={t('app.quotas.period')}>{period(balance)}</td>
                     {NUMBERS.map((key) => (
                       <td key={key} data-label={t(`app.quotas.balance.${key}`)} className="number">
-                        {amount(balance[key])}
+                        {key === 'allowance' ? allowance(balance) : amount(balance[key])}
                       </td>
                     ))}
                     <td data-label={t('app.quotas.balance.expiring')}>

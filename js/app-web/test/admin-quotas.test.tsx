@@ -184,8 +184,11 @@ describe('a quota’s page', () => {
     renderApp(`${BASE}/q-days`, fake);
     const name = await screen.findByLabelText('Name');
     expect(screen.getByRole('heading', { level: 1, name: 'Vacation days' })).toBeTruthy();
-    expect((screen.getByLabelText('Unit') as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByLabelText('Whose') as HTMLSelectElement).disabled).toBe(true);
+    // The recompute section below has a "Whose" of its own once the subjects are read: ask the quota's form.
+    await waitFor(() => expect(screen.getAllByLabelText('Whose')).toHaveLength(2));
+    const form = within(name.closest('form') as HTMLElement);
+    expect((form.getByLabelText('Unit') as HTMLSelectElement).disabled).toBe(true);
+    expect((form.getByLabelText('Whose') as HTMLSelectElement).disabled).toBe(true);
     expect(screen.getAllByText('Can’t change once the quota exists.')).toHaveLength(2);
     expect(
       screen.getByText('It names 1 entry that no longer exists; saving a change to this list drops it.'),

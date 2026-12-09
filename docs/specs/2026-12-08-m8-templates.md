@@ -462,6 +462,11 @@ use the same hook.
 - **Switching off.** `OPEN_SCHEDULER_SCHEDULES=off` (`schedules=False` in `create_app`) switches them all off, for hosts
   that run their own cron. Such hosts call `POST /v1/schedules/{name}/run`; for a tenant admin it runs only their
   tenant's part.
+- *Amended in part C:* there's no job with the tenant `""`. The worker fans out when it queues: one job per tenant,
+  each keyed `schedule:<name>:<slot>:<tenant>`, inserted together, so several workers queue each once. `every` must
+  divide a day, and slots line up with midnight UTC. The library's own schedule is declared beside its job kinds, as
+  plugins declare theirs through `schedules()`, and its tenants are those with a quota that carries over. The route is
+  for `tenant.admin` only, and always runs the caller's tenant (202, the job's id); `false` works as `off`.
 
 ### 4.2 Carry-over
 
@@ -491,6 +496,18 @@ within an hour of midnight.
 
 **Using it.** Carried-over days are used before the new allowance, because they expire first, which M2 §6.3's buckets
 already do. The balance's `expiring` shows them.
+
+*Amended in part C:*
+- The schedule leaves out a period that ended before the quota was set up, and resources created after the period
+  ended. The run-now route's `force` includes them; a grant that exists is always kept right. Without `period`, the
+  route carries the period before the current one. It answers `{"created", "updated", "unchanged"}`; it's 409
+  `quota.no_carry_over` for a quota without carry-over and 422 `period_not_ended` for a period that hasn't ended.
+- Carried grants are locked (409 `grant.carried_over`) only while the quota carries over; once it stops, they're
+  ordinary grants. While any exist, the quota's `period` and `year_start_month` can't change (422, reason `carried`),
+  since the grants belong to its periods.
+- The note's language is the `TenantLocale` hook's (the app gives the organization's), else
+  `OPEN_SCHEDULER_LOCALE`, else English. It names the year only for calendar years; other periods name their first
+  and last day.
 
 ### 4.3 Pro-rating
 
@@ -528,6 +545,14 @@ A subject's allowance for a period is the allowance (the quota's, or the subject
 as it is. Balances show `allowance` (pro-rated) and `allowance_full`. The admin quota screen previews a person's
 pro-rated allowance.
 
+*Amended in part C:*
+- `pro_rate` is refused with `period: "none"`, and the month rules need a period of whole months (a year, quarter or
+  month).
+- Allowance rows that existed before part C were migrated to `"pro_rate": false`, so turning pro-rating on changes no
+  one's agreed amount by surprise.
+- A field key the resource's type doesn't have, or an empty or invalid date, is no bound.
+- The admin screen's preview is its balances' "Only" picker, once the quota's settings are saved.
+
 ### 4.4 Weighted by share
 
 A quota in `hours` or `working_hours` gains `weight`, set when it's made and never changed afterwards, like its unit
@@ -551,6 +576,10 @@ A quota gains `balances`: `"everyone"` (the default, as M3 §4.5 has it today) o
 - A quota that counts a private type stays private as M3 §4.5 says, whatever this says.
 - Approvers see what a booking leaves through the booking's own check, as the form shows it (M5 §4.5), not through the
   balances read.
+- *Amended in part C:* the own rule also covers the quota's grants and allowances, their events, the live stream
+  and webhooks, which deliver an `own` quota's grant and allowance events only with `include_private`. Reading a
+  balance (`quota.view_balance`) needs `workspace.view` as well. A booking's own quota findings and usage stay visible
+  to whoever books it.
 
 ### 4.6 Bridge days
 
@@ -566,6 +595,10 @@ suggestions come from the resource's calendar, holidays and exceptions, in the w
 
 **Access.** The route needs `workspace.view` and that the resource is in the workspace. It doesn't look at bookings:
 it's a fact about the calendar. The balances element leaves out suggestions the person has already booked.
+
+*Amended in part C:* the window defaults to the workspace's current year; `locale=` names the holidays in a language
+the holiday library has. A resource outside the workspace's tree is 404, and a window that ends before it starts or
+spans more than 366 days is 422 `bridge.window`.
 
 ### 4.7 `<os-balances>`
 
@@ -589,6 +622,15 @@ Below the rows are the year's bridge days (§4.6).
 
 **In the app,** it appears on a workspace's page for the signed-in person's own resource when the workspace has quotas,
 and in the booking form's side panel.
+
+*Amended in part C:*
+- The live stream says `reload` with the reason `quota` when a quota, grant or allowance of the workspace changes;
+  the element reads again on any message, 500 ms after the last of a burst, and lets the stream go while its tab is
+  hidden, as the views do.
+- The bridge days are the twelve months from `date` (or today). Booked days are read around each suggestion, in the
+  workspace's zone; there's no `time-zone` attribute.
+- The "side panel" is the app's new-booking dialog: `<os-booking-form>` dispatches `os-draft-change` with its type and
+  picked resources, and the app shows `<os-balances>` beside it for the one resource it books.
 
 ## 5. Handover and views (part D, library)
 
