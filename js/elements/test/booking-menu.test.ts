@@ -37,6 +37,19 @@ describe('bookingMenuEntries', () => {
     expect(entries.every((entry) => entry.icon?.startsWith('b-icon '))).toBe(true);
   });
 
+  it('shows the stage a request waits at as a disabled first item (M8 part B, decision 29)', () => {
+    const entries = bookingMenuEntries(record({ waiting: 'Waiting for: Team lead (1 of 2)' }), words, handlers()) ?? [];
+    expect(entries[0]).toMatchObject({
+      id: 'waitingFor',
+      text: 'Waiting for: Team lead (1 of 2)',
+      disabled: true,
+      hidden: false,
+    });
+    expect(entries[0]?.weight).toBeLessThan(100);
+    expect(entries.find((entry) => entry.id === 'approveBooking')?.text).toBe('[ui.approve]');
+    expect(shown(bookingMenuEntries(record(), words, handlers()))).not.toContain('waitingFor');
+  });
+
   it('offers what the status allows and the user may do', () => {
     expect(shown(bookingMenuEntries(record({ status: 'confirmed' }), words, handlers()))).toEqual([
       'editBooking',

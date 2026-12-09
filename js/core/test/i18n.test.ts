@@ -81,6 +81,10 @@ const CODES = [
   'rule.read_limit',
   'booking.inactive',
   'booking.invalid_transition',
+  'booking.stale_stage', // another approver moved the request on first (M8 part B, decision 18)
+  'substitute.self', // approval substitutes (M8 spec §3.3)
+  'substitute.too_long',
+  'substitute.no_view',
   'quota.exceeded',
   'series.invalid_rule',
   'series.too_long',
@@ -139,6 +143,8 @@ const UI = [
   'ui.decline',
   'ui.cancel_booking',
   'ui.pending',
+  'ui.waiting_for', // the stage a request waits at (M8 spec §3.5)
+  'ui.history.on_behalf_of',
   'ui.occurrence',
   'ui.comment',
   'ui.back',
@@ -309,6 +315,8 @@ const SAMPLE_PARAMS = {
   country: 'XX',
   value: 'XX',
   max: 5,
+  stage: 'Team lead',
+  index: 1,
   at: '2026-12-14T09:00:00Z',
   used_by: 'resource',
   granularity: 'minute',

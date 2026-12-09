@@ -3,7 +3,7 @@
  * the texts of the dialog that asks for a comment. What the user may do comes with the timeline (M3 spec §3.8); the
  * server still has the last word, and a refusal comes back as a toast.
  */
-import type { BookingAction, StatusAction } from '@open-scheduler/core';
+import { type BookingAction, type StatusAction, type WaitingFor, waitingText } from '@open-scheduler/core';
 
 export const STATUS_ACTIONS: readonly StatusAction[] = ['approve', 'decline', 'cancel'];
 
@@ -22,6 +22,20 @@ export function statusItems(status: unknown, allowed: readonly BookingAction[]):
     decline: decides,
     cancel: (status === 'requested' || status === 'confirmed') && allowed.includes('cancel'),
   };
+}
+
+/**
+ * A status as the list and the approvals inbox say it (M8 spec §3.5): its word, then, for a request waiting at one of
+ * its type's stages, which.
+ */
+export function statusText(
+  status: string,
+  waiting: WaitingFor | null,
+  t: (code: string, params?: Record<string, unknown>) => string,
+): string {
+  if (status === '') return '';
+  const word = t(`ui.status.${status}`);
+  return waiting ? `${word} · ${waitingText(waiting, t)}` : word;
 }
 
 /** The `allowed` actions an event carries; anything else counts as nothing allowed. */

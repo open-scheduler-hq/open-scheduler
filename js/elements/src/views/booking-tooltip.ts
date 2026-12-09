@@ -3,7 +3,7 @@
  * workspace of another workspace's booking, its request and series marks, its times (a day-based type's as the days it
  * includes, M2 spec §10.4), its description and the plugins' lines. A private block says its label and times only.
  */
-import { dateFormat } from '@open-scheduler/core';
+import { dateFormat, type StagedType, waitingFor, waitingText } from '@open-scheduler/core';
 import { markerLines, workspaceLine } from '../bar';
 import { daysText } from '../days';
 
@@ -20,6 +20,8 @@ export interface TipRecord {
   startDate: unknown;
   endDate: unknown;
   description: unknown;
+  /** The stage a request waits at (M8 spec §3.5). */
+  approvalStage: unknown;
 }
 
 export interface TipDeps {
@@ -30,6 +32,8 @@ export interface TipDeps {
   dayBased: (typeId: unknown) => boolean;
   /** The plugins' lines, as HTML (none for a record that isn't one of the workspace's saved bookings). */
   pluginLines: () => string[];
+  /** The booking type of an id, for the stage a request waits at; without it a request just waits for approval. */
+  typeOf?: (typeId: unknown) => StagedType | undefined;
 }
 
 /** The tooltip's HTML. */
@@ -39,7 +43,10 @@ export function bookingTooltip(record: TipRecord, deps: TipDeps): string {
   const when = dateFormat(deps.locale, { dateStyle: 'medium', timeStyle: 'short' });
   const lines = [`<strong>${encode(record.name)}</strong>`];
   if (record.kind === 'other') lines.push(...workspaceLine(record.workspaceName, t, encode));
-  lines.push(...markerLines(record.status, record.seriesId, (code) => t(code), encode));
+  const stage = typeof record.approvalStage === 'string' ? record.approvalStage : null;
+  const status = typeof record.status === 'string' ? record.status : null;
+  const waiting = waitingFor({ status, approval_stage: stage }, deps.typeOf?.(record.bookingTypeId));
+  lines.push(...markerLines(record.status, record.seriesId, (code) => t(code), encode, waitingText(waiting, t)));
   if (record.startDate instanceof Date && record.endDate instanceof Date) {
     const text = deps.dayBased(record.bookingTypeId)
       ? daysText(record.startDate, record.endDate, deps.locale)
@@ -50,6 +57,24 @@ export function bookingTooltip(record: TipRecord, deps: TipDeps): string {
   if (typeof description === 'string' && description !== '') lines.push(encode(description));
   lines.push(...deps.pluginLines());
   return lines.join('<br>');
+}
+
+/**
+ * "Waiting for: Team lead (1 of 2)" for a record of a request at one of its type's stages (M8 spec §3.5), else '':
+ * what the menus show first.
+ */
+export function recordWaiting(
+  record: { get(field: string): unknown },
+  typeOf: (typeId: unknown) => StagedType | undefined,
+  t: (code: string, params?: Record<string, unknown>) => string,
+): string {
+  const status = record.get('status');
+  const stage = record.get('approvalStage');
+  const booking = {
+    status: typeof status === 'string' ? status : null,
+    approval_stage: typeof stage === 'string' ? stage : null,
+  };
+  return waitingText(waitingFor(booking, typeOf(record.get('bookingTypeId'))), t);
 }
 
 /** A Bryntum event record as the tooltip reads it. */
@@ -71,5 +96,6 @@ export function tipRecord(record: {
     startDate: record.startDate,
     endDate: record.endDate,
     description: record.get('description'),
+    approvalStage: record.get('approvalStage'),
   };
 }

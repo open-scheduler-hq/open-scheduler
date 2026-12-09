@@ -31,6 +31,7 @@ import {
   type Timeline,
   TimelineController,
   type Translator,
+  waitingText,
   weekStartDay,
 } from '@open-scheduler/core';
 import { ensureIconFont, sharedSheet, viewSheets } from '../assets';
@@ -489,6 +490,8 @@ class FormView {
   readonly #repeat: RepeatSection;
   /** An occurrence's note that it belongs to a series, with "Edit the series" (spec §7.3). */
   readonly #occurrence: HTMLDivElement;
+  /** The stage a request waits at (M8 spec §3.5). */
+  readonly #waiting: HTMLParagraphElement;
   readonly #feedback: HTMLDivElement;
   readonly #lines: HTMLDivElement;
   readonly #backToApproval: HTMLParagraphElement;
@@ -579,6 +582,7 @@ class FormView {
     descriptionField.append(this.#description);
 
     this.#repeat = new RepeatSection(model, { translator, locale: view.locale, document: this.#document });
+    this.#waiting = this.#el('p', 'osf-note osf-waiting');
     this.#occurrence = this.#el('div', 'osf-occurrence');
     const occurrenceText = this.#el('p', 'osf-note');
     occurrenceText.textContent = t('ui.form.occurrence_note');
@@ -637,6 +641,7 @@ class FormView {
 
     frame.replaceChildren(
       head,
+      this.#waiting,
       this.#occurrence,
       typeField,
       resources,
@@ -729,6 +734,8 @@ class FormView {
       model.isSeries ? 'ui.form.series_title' : model.stored ? 'ui.form.edit_title' : 'ui.form.new_title',
     );
     this.#occurrence.hidden = model.occurrenceOf === undefined || model.saving;
+    this.#waiting.textContent = waitingText(model.waiting, (code, params) => this.#t(code, params));
+    this.#waiting.hidden = model.waiting === null;
     this.#type.value = draft.bookingTypeId;
     this.#type.disabled = readOnly || model.isSeries; // a series keeps its type (spec §7.3)
     this.#search.disabled = readOnly;

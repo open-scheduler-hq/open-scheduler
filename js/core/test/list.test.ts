@@ -382,3 +382,23 @@ describe('a workspace without people', () => {
     expect(data.workspace.id).toBe(WS);
   });
 });
+
+describe('a request waiting at a stage (M8 spec §3.5)', () => {
+  it('gives its row the stage it waits at, from its type', () => {
+    const base = timeline();
+    const [instrument] = base.booking_types as [BookingType];
+    const staged: BookingType = {
+      ...instrument,
+      approval: 'required',
+      approval_stages: [
+        { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+        { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+      ],
+    };
+    const read = { ...base, booking_types: [staged] };
+    const waiting = bookingRow(read, booking({ status: 'requested', approval_stage: 'hr' }), OPTIONS).waiting;
+    expect(waiting).toEqual({ label: 'HR', index: 2, count: 2 });
+    expect(bookingRow(read, booking({ status: 'confirmed' }), OPTIONS).waiting).toBeNull();
+    expect(listRows({ ...read, bookings: [] }, OPTIONS)).toEqual([]);
+  });
+});

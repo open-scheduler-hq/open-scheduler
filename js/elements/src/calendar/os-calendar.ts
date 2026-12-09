@@ -86,7 +86,7 @@ import { parseTheme, showTheme } from '../theme';
 import { Toolbar } from '../toolbar';
 import { isTap } from '../touch'; // under it, without a `view`, the calendar starts as the agenda (§11.1)
 import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from '../views/booking-menu';
-import { bookingTooltip, tipRecord } from '../views/booking-tooltip';
+import { bookingTooltip, recordWaiting, tipRecord } from '../views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
 import { FormSheet, type SheetHost } from '../views/form-sheet';
 import { ViewMessages } from '../views/messages';
@@ -667,6 +667,7 @@ export class OsCalendar extends HTMLElement {
         allowed: eventRecord.get('allowed'),
         inert: isInertRecord(eventRecord),
         creating: Boolean(eventRecord.isCreating),
+        waiting: recordWaiting(eventRecord, (typeId) => this.#typeOf(typeId), this.#words),
       },
       (code) => this.#t(code),
       {
@@ -703,6 +704,7 @@ export class OsCalendar extends HTMLElement {
       t: this.#words,
       locale: this.#plugins.translator.locale,
       encode: StringHelper.encodeHtml,
+      typeOf: (typeId) => this.#typeOf(typeId),
       dayBased: (typeId) => {
         const granularity = this.#typeOf(typeId)?.granularity;
         return (granularity === 'day' || granularity === 'half_day') && this.#showsWorkspaceZone();

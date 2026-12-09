@@ -117,6 +117,39 @@ describe('loading', () => {
   });
 });
 
+describe('a request waiting at a stage (M8 spec §3.5)', () => {
+  const STAGES = [
+    { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+    { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+  ] as const;
+
+  it('names the stage the stored request waits at; its approve button stays Approve', async () => {
+    const base = formRead();
+    const types = base.booking_types.map((type) =>
+      type.id === LEAVE ? { ...type, approval_stages: [...STAGES] } : type,
+    );
+    const request = storedBooking({ booking_type_id: LEAVE, status: 'requested', approval_stage: 'hr' });
+    const read = { ...base, booking_types: types, bookings: [request], allowed: { [B1]: ['approve' as const] } };
+    const { controller } = serving(read, (r) => (r.url.endsWith(`/v1/bookings/${B1}`) ? json(request) : undefined));
+    const model = new FormModel({ controller, init: { bookingId: B1 }, now: NOW });
+    await model.load();
+    expect(model.waiting).toEqual({ label: 'HR', index: 2, count: 2 });
+    expect(model.statusActions).toEqual(['approve', 'decline']);
+  });
+
+  it('names nothing for a confirmed booking or a new one', async () => {
+    const { controller } = serving();
+    const model = new FormModel({ controller, init: { bookingId: B1 }, now: NOW });
+    expect(model.waiting).toBeNull();
+    const confirmed = serving(formRead(), (r) =>
+      r.url.endsWith(`/v1/bookings/${B1}`) ? json(storedBooking()) : undefined,
+    );
+    const edit = new FormModel({ controller: confirmed.controller, init: { bookingId: B1 }, now: NOW });
+    await edit.load();
+    expect(edit.waiting).toBeNull();
+  });
+});
+
 describe('editing the draft', () => {
   async function ready(init = {}) {
     const server = serving();

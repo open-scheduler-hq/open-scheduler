@@ -17,6 +17,8 @@ export interface MenuRecord {
   inert: boolean;
   /** Still being drawn: not on the server yet. */
   creating: boolean;
+  /** "Waiting for: Team lead (1 of 2)" for a request at one of its type's stages (M8 spec §3.5); else none. */
+  waiting?: string;
 }
 
 export interface MenuEntry {
@@ -27,6 +29,8 @@ export interface MenuEntry {
   weight: number;
   hidden: boolean;
   separator?: boolean;
+  /** Shown but not chosen: the stage a request waits at. */
+  disabled?: boolean;
   onItem: () => void;
 }
 
@@ -46,6 +50,9 @@ export interface MenuHandlers {
 
 /** The view's own Delete: where Bryntum's sits (weight 500). */
 export const DELETE_ITEM = { id: 'deleteBooking', text: 'ui.delete', icon: 'b-icon b-icon-trash', weight: 500 };
+
+/** The key of the item that names the stage a request waits at. */
+export const WAITING_ITEM = 'waitingFor';
 
 /** Plugins' items come after the core's. */
 const PLUGIN_MENU_WEIGHT = 600;
@@ -74,6 +81,11 @@ export function bookingMenuEntries(
       };
     }),
   ];
+  if (record.waiting) {
+    // The stage a request waits at, first and disabled (M8 part B plan, decision 29); a string text Bryntum encodes.
+    const waiting = { id: WAITING_ITEM, text: record.waiting, weight: 50, hidden: false, disabled: true };
+    entries.unshift({ ...waiting, onItem: () => {} });
+  }
   const remove = handlers.remove;
   if (remove) {
     const hidden = !allowed.includes('delete') || record.creating;

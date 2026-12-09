@@ -1,6 +1,15 @@
 import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
-import { allowedOf, dialogTexts, EDIT_ITEM, ITEM_RIGHTS, MENU_ITEMS, STATUS_ACTIONS, statusItems } from '../src/status';
+import {
+  allowedOf,
+  dialogTexts,
+  EDIT_ITEM,
+  ITEM_RIGHTS,
+  MENU_ITEMS,
+  STATUS_ACTIONS,
+  statusItems,
+  statusText,
+} from '../src/status';
 
 const EVERYTHING = ['update', 'delete', 'cancel', 'approve'] as const;
 
@@ -67,5 +76,19 @@ describe('MENU_ITEMS', () => {
       expect(icon).toMatch(/^b-icon b-icon-/);
       expect(createTranslator('de').t(text)).not.toBe(createTranslator('de').t('unknown'));
     }
+  });
+});
+
+describe('statusText (M8 spec §3.5)', () => {
+  it('says the stage a request waits at, else the status, in the list and the approvals inbox', () => {
+    const { t } = createTranslator('en');
+    expect(statusText('requested', { label: 'Team lead', index: 1, count: 2 }, t)).toBe(
+      'Requested · Waiting for: Team lead (1 of 2)',
+    );
+    expect(statusText('requested', null, t)).toBe('Requested');
+    expect(statusText('', null, t)).toBe('');
+    expect(statusText('requested', { label: 'HR', index: 2, count: 2 }, createTranslator('de').t)).toContain(
+      'Wartet auf: HR (2 von 2)',
+    );
   });
 });

@@ -2,7 +2,9 @@
  * `<os-list>`'s rows (M5 spec §12.1): one per booking of the read, with each cell as it shows, so the grid sorts and
  * filters by what the user reads. Plain data, without a browser.
  */
+
 import type { Booking, BookingAction, BookingType, FieldDef, PrivateBooking, Timeline } from '../api/types';
+import { type WaitingFor, waitingFor } from '../approval';
 import { dateFormat } from '../i18n/locale';
 import { wallClock } from '../time/zone';
 import type { CompiledFilter, FilterBooking } from '../timeline/filter';
@@ -48,6 +50,8 @@ export interface ListRow {
   seriesId: string | null;
   /** null for a private booking. */
   version: number | null;
+  /** The stage a request waits at, for a type with stages (M8 spec §3.5); null otherwise. */
+  waiting: WaitingFor | null;
 }
 
 export interface ListOptions {
@@ -101,6 +105,7 @@ export function bookingRow(read: Timeline, booking: Booking, options: ListOption
     allowed: [...(read.allowed[booking.id] ?? [])],
     seriesId: booking.series_id ?? null,
     version: booking.version,
+    waiting: waitingFor(booking, type),
   };
 }
 
@@ -125,6 +130,7 @@ export function privateRow(read: Timeline, block: PrivateBooking, options: ListO
     allowed: [],
     seriesId: null,
     version: null,
+    waiting: null,
   };
 }
 

@@ -1,3 +1,4 @@
+import { createTranslator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { bookingTooltip, type TipDeps, type TipRecord } from '../src/views/booking-tooltip';
 
@@ -18,6 +19,7 @@ function tip(overrides: Partial<TipRecord> = {}): TipRecord {
     startDate: new Date(2026, 11, 14, 9, 0),
     endDate: new Date(2026, 11, 14, 11, 0),
     description: '',
+    approvalStage: null,
     ...overrides,
   };
 }
@@ -43,6 +45,24 @@ describe('bookingTooltip', () => {
     const lines = bookingTooltip(tip({ status: 'requested', seriesId: 'series' }), deps()).split('<br>');
     expect(lines[1]).toBe('<em>[ui.pending]</em>');
     expect(lines[2]).toContain('[ui.occurrence]');
+  });
+
+  it('names the stage a request waits at, for a type with stages (M8 spec §3.5)', () => {
+    const staged = {
+      approval: 'required',
+      approval_stages: [
+        { key: 'lead', label: 'Team lead' },
+        { key: 'hr', label: 'HR' },
+      ],
+    };
+    const typeOf = (id: unknown) => (id === 'type' ? staged : undefined);
+    const lines = bookingTooltip(tip({ status: 'requested', approvalStage: 'lead' }), deps({ typeOf })).split('<br>');
+    expect(lines[1]).toBe('<em>[ui.waiting_for {"stage":"Team lead","index":1,"count":2}]</em>');
+    const english = (code: string, params?: Record<string, unknown>) => createTranslator('en').t(code, params);
+    const said = bookingTooltip(tip({ status: 'requested', approvalStage: 'lead' }), deps({ typeOf, t: english }));
+    expect(said.split('<br>')[1]).toBe('<em>Waiting for: Team lead (1 of 2)</em>');
+    const plain = bookingTooltip(tip({ status: 'requested', approvalStage: 'lead' }), deps()).split('<br>');
+    expect(plain[1]).toBe('<em>[ui.pending]</em>'); // a view that knows no types: as before
   });
 
   it("names another workspace's booking's workspace; a private block says its label and times only", () => {

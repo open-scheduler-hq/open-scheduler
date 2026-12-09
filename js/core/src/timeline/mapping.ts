@@ -60,6 +60,8 @@ export interface EventRow {
   status?: Booking['status'];
   /** The series of an occurrence; null for a single booking. */
   seriesId?: string | null;
+  /** The approval stage a request waits at (M8 spec §3.5); null for any other booking. */
+  approvalStage?: string | null;
   version?: number;
   description?: string | null;
   draggable?: boolean;
@@ -158,6 +160,7 @@ export function bookingRows(
       bookingTypeId: booking.booking_type_id,
       status: booking.status,
       seriesId: booking.series_id ?? null,
+      approvalStage: booking.approval_stage ?? null,
       version: booking.version,
       description: booking.description,
       bookedFor: booking.booked_for,

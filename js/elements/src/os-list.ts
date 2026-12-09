@@ -63,6 +63,7 @@ import {
   TimelineController,
   textFieldKeys,
   ViewSession,
+  type WaitingFor,
 } from '@open-scheduler/core';
 import { ensureIconFont, viewSheets } from './assets';
 import { applyBryntumLocale } from './bryntum-locale';
@@ -75,7 +76,7 @@ import { LIST_ATTRIBUTES, type ListOptions, readListOptions } from './list-optio
 import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
-import { dialogTexts } from './status';
+import { dialogTexts, statusText } from './status';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { isTap } from './touch';
@@ -128,6 +129,7 @@ const STORE_FIELDS = [
   'allowed',
   'seriesId',
   'version',
+  { name: 'waiting', type: 'object' },
 ];
 
 export class OsList extends HTMLElement {
@@ -637,9 +639,10 @@ export class OsList extends HTMLElement {
     return this.#grid?.store as Store | undefined;
   }
 
+  /** The status, and the stage a request waits at (M8 spec §3.5): what the cell and its filter read. */
   #statusText(record: Model): string {
-    const status = String(record.get('status') ?? '');
-    return status === '' ? '' : this.#t(`ui.status.${status}`);
+    const waiting = (record.get('waiting') as WaitingFor | null | undefined) ?? null;
+    return statusText(String(record.get('status') ?? ''), waiting, this.#words);
   }
 
   #statusHtml(record: Model): string {
@@ -1179,6 +1182,7 @@ function listRowOf(record: Model): ListRow {
     allowed: (record.get('allowed') as ListRow['allowed'] | undefined) ?? [],
     seriesId: (record.get('seriesId') as string | null | undefined) ?? null,
     version: (record.get('version') as number | null | undefined) ?? null,
+    waiting: (record.get('waiting') as WaitingFor | null | undefined) ?? null,
   };
 }
 

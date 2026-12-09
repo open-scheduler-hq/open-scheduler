@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isShown, toSchedulerData } from '../src/timeline/mapping';
+import { bookingRows, isShown, toSchedulerData } from '../src/timeline/mapping';
 import { B1, blockedPeriod, booking, DEVICE, GROUP, R1, R2, R3, R4, resourceType, TYPE, timeline } from './fixtures';
 
 const P1 = '0193a0a0-0000-5000-8000-0000000000f1'; // private blocks' ids are name-based
@@ -264,5 +264,13 @@ describe('display zones and ranges', () => {
       [R4]: [inventory, closing],
     });
     expect(toSchedulerData(data).ranges).not.toHaveProperty(GROUP);
+  });
+});
+
+describe('the stage a request waits at (M8 spec §3.5)', () => {
+  it('rides on its bar, for the tooltip and the menu', () => {
+    const rows = bookingRows(booking({ status: 'requested', approval_stage: 'lead' }), undefined, []);
+    expect(rows.event.approvalStage).toBe('lead');
+    expect(bookingRows(booking(), undefined, []).event.approvalStage).toBeNull();
   });
 });

@@ -57,8 +57,10 @@ import {
   type Timeline,
   type TimelineController,
   toPicker,
+  type WaitingFor,
   type WorkspaceAction,
   type WriteOptions,
+  waitingFor,
 } from '@open-scheduler/core';
 import { STATUS_ACTIONS, statusItems } from '../status';
 import { type DryRunScheduler, scheduleDryRun } from './dryrun';
@@ -403,6 +405,19 @@ export class FormModel {
   /** The workspace's booking types, in the read's order. */
   get types(): readonly BookingType[] {
     return this.#read?.booking_types ?? [];
+  }
+
+  /**
+   * The stage the stored request (or series) waits at, as its stored type names its stages (M8 spec §3.5); null for
+   * anything else, and for a new booking.
+   */
+  get waiting(): WaitingFor | null {
+    const stored = this.storedSeries ?? this.stored;
+    if (!stored) return null;
+    return waitingFor(
+      stored,
+      this.types.find((type) => type.id === stored.booking_type_id),
+    );
   }
 
   /** The draft's type. */

@@ -6,6 +6,13 @@ export { type ApiClient, type ApiClientOptions, apiBaseUrl, createApiClient, ref
 export { loadServerPlugins, NO_SERVER_PLUGINS, pluginMessages, type ServerPlugins } from './api/plugins';
 export { isProblem, localProblem, networkProblem, ProblemError, problemFromResponse } from './api/problem';
 export type * from './api/types';
+export {
+  type StagedBooking,
+  type StagedType,
+  type WaitingFor,
+  waitingFor,
+  waitingText,
+} from './approval';
 export * from './form';
 export {
   canonicalLocale,
