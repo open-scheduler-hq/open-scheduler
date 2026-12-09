@@ -109,7 +109,7 @@ test('Bob draws two days of vacation: the form offers half days, says what they 
   await expect((await bar(page, saved, 'Bob')).locator('.b-sch-event')).toHaveClass(/os-pending/);
 });
 
-test('Bob books both microscopes at once: the form shows the conflict before he saves, and saves once the time is free', async ({
+test('Bob books both microscopes at once: the form shows the conflict before he saves, saves once the time is free, and tells the page what it books', async ({
   page,
 }) => {
   await open(page, week('2027-03-08'), 'Bob');
@@ -127,6 +127,11 @@ test('Bob books both microscopes at once: the form shows the conflict before he 
   if (!box) throw new Error('no calibration bar');
   const nine = box.x;
   const y = (await center(await row(page, 'Microscope 2'))).y;
+  await page.evaluate(() => {
+    const seen: unknown[] = [];
+    (window as unknown as { drafts: unknown[] }).drafts = seen;
+    window.addEventListener('os-draft-change', (event) => seen.push((event as CustomEvent).detail));
+  });
   await drag(page, { x: nine + 1.25 * HOUR, y }, { x: nine + 2.25 * HOUR, y });
 
   const form = sheetForm(page);
@@ -145,6 +150,13 @@ test('Bob books both microscopes at once: the form shows the conflict before he 
   const saved = await saveForm(form, 'POST');
 
   const both = [await rowId(page, 'Microscope 1'), await rowId(page, 'Microscope 2')];
+  // os-draft-change (M8 plan decision 30): Microscope 2 alone first, then both; once each, not on every keystroke.
+  const drafts = (await page.evaluate(() => (window as unknown as { drafts: unknown[] }).drafts)) as {
+    bookingType: string | null;
+    resources: string[];
+  }[];
+  expect(drafts.map((draft) => draft.resources)).toEqual([[both[1]], [both[1], both[0]]]);
+  expect(drafts[0]?.bookingType).toBeTruthy();
   expect(saved.resources.map((share) => share.resource_id).sort()).toEqual(both.sort());
   await expect(await bar(page, saved, 'Microscope 1')).toBeVisible();
   await expect(await bar(page, saved, 'Microscope 2')).toBeVisible();

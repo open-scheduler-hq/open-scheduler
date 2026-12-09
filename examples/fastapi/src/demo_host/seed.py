@@ -20,9 +20,11 @@ booking rules (M2 spec §4):
   allocation; Chris's, which ends at noon. Vacations are half days, one person's never
   overlap, and the year-end closing warns about them. They need approval, which only Alice may give; the sample's own
   are confirmed. Bob asks for a week off three weeks on, a request that waits for her. "Annual leave" allows 25 days a
-  year per person: Chris, part-time, gets 15, and Alice carries 3 days over into the next year, to take by the end of
-  March (M2 spec §11). "Sick leave" is private (M3 spec §4), labelled "Absent", with a private note: Bob is off sick on
-  Thursday, which Chris sees only as an "Absent" block, and Projects as Bob's load.
+  year per person (M2 spec §11, M8 spec §4): Chris, part-time since joining on 1 January, gets 15; Bob joined on
+  1 July, so this year he gets 13; and the 3 days Alice didn't take last year carry over into this one, to take by
+  the end of March. "Sick leave" is
+  private (M3 spec §4), labelled "Absent", with a private note: Bob is off sick on Thursday, which Chris sees only as
+  an "Absent" block, and Projects as Bob's load.
 - On-call: shifts only on Saturdays and Sundays, the demo plugin's rule kind `demo.weekdays`: Bob's weekend, and
   Alice's, in the middle of her vacation (a warning).
 - Permissions (M3 spec §9): the preset roles. Alice is `owner`, tenant-wide. The group `staff` (Bob and Chris) is
@@ -54,6 +56,7 @@ from zoneinfo import ZoneInfo
 
 from open_scheduler.engine.fields import FieldDef, FieldOption, FieldType
 from open_scheduler.engine.types import Blocks, OnConflict
+from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     AllocationIn,
@@ -65,6 +68,8 @@ from open_scheduler.schemas import (
     BookingWrite,
     CalendarExceptionIn,
     CalendarIn,
+    CarryOverIn,
+    CarryOverRunIn,
     DayName,
     DurationRuleIn,
     Granularity,
@@ -76,8 +81,8 @@ from open_scheduler.schemas import (
     Principal,
     PrincipalKind,
     Privacy,
+    ProRateIn,
     QuotaAllowanceIn,
-    QuotaGrantIn,
     QuotaIn,
     QuotaOut,
     ResourceIn,
@@ -136,6 +141,11 @@ class SeedReport:
     requests: dict[str, BookingWrite] = field(default_factory=dict[str, BookingWrite])  # waiting for approval
     series: dict[str, SeriesWrite] = field(default_factory=dict[str, SeriesWrite])  # repeating bookings
     meeting_rooms: TemplateAppliedOut | None = None  # the demo plugin's template, applied
+
+
+def first_monday(day: date) -> date:
+    """The first Monday on or after `day`."""
+    return day + timedelta(days=(7 - day.weekday()) % 7)
 
 
 def berlin(day: date, hour: int = 0) -> datetime:
@@ -359,6 +369,8 @@ class _Seed:
                         ],
                     ),
                     FieldDef(key="role", label="Role", type=FieldType.TEXT),
+                    # The first day employed: "Annual leave" pro-rates the allowance of the year someone joins.
+                    FieldDef(key="start_date", label="Start date", type=FieldType.DATE),
                 ],
             )
         )
@@ -374,11 +386,12 @@ class _Seed:
         self.resource(
             person, "Alice", fields={"department": "engineering", "role": "Backend developer"}, user_id="alice"
         )
-        self.resource(person, "Bob", fields={"department": "engineering", "role": "Frontend developer"}, user_id="bob")
+        bob = {"department": "engineering", "role": "Frontend developer", "start_date": f"{self.monday.year}-07-01"}
+        self.resource(person, "Bob", fields=bob, user_id="bob")
         self.resource(
             person,
             "Chris",
-            fields={"department": "design", "role": "Product designer"},
+            fields={"department": "design", "role": "Product designer", "start_date": f"{self.monday.year}-01-01"},
             calendar_id=self.calendars["Part-time (Mon–Wed)"],
             user_id="chris",
         )
@@ -464,8 +477,10 @@ class _Seed:
         )
 
     def annual_leave(self) -> QuotaOut:
-        """25 days of vacation a year per person, counted in working days. Chris works part-time and gets 15; Alice
-        carries 3 days over into the next year, to take by the end of March, as German law has it (§ 7 BUrlG)."""
+        """25 days of vacation a year per person, counted in working days (M2 spec §11, M8 spec §4). Chris works
+        part-time and gets 15; Bob joined on 1 July, so his first year's allowance is pro-rated (13 of 25). Alice took
+        22 days last year: the 3 left carry over into this year, to take by the end of March, as German law has it
+        (§ 7 BUrlG); the carry-over runs for last year with `force`, as the quota and the people are newer than it."""
         year = self.monday.year
         quota = self.s.quotas.create(
             QuotaIn(
@@ -476,23 +491,37 @@ class _Seed:
                 per="resource",
                 period="year",
                 allowance=Decimal(25),
+                carry_over=CarryOverIn(max=Decimal(5), expires_after="P3M"),
+                pro_rate=ProRateIn(start_field="start_date"),
                 description="Working days of vacation a year; public holidays and days off don't count.",
             )
         )
-        chris, alice = str(self.resources["Chris"]), str(self.resources["Alice"])
+        chris = str(self.resources["Chris"])
         self.s.quota_allowances.create(
             quota.id, QuotaAllowanceIn(subject=chris, amount=Decimal(15), valid_from=date(year, 1, 1))
         )
-        self.s.quota_grants.create(
-            quota.id,
-            QuotaGrantIn(
-                subject=alice,
-                amount=Decimal(3),
-                valid_from=date(year + 1, 1, 1),
-                valid_until=date(year + 1, 3, 31),
-                note="Carried over",
-            ),
-        )
+        # Last year's vacations: four weeks from July's first Monday (20 working days, no holiday in Bavaria) and the
+        # Monday and Tuesday a week after October's first Monday (after German Unity Day).
+        last = year - 1
+        july = first_monday(date(last, 7, 1))
+        october = first_monday(date(last, 10, 1)) + timedelta(days=7)
+        for first, end in ((july, july + timedelta(days=26)), (october, october + timedelta(days=2))):
+            self.s.bookings.create(  # not in the report, whose bookings lie in this week and the next
+                BookingIn(
+                    booking_type_id=self.types["Vacation"].id,
+                    start=berlin(first),
+                    end=berlin(end),
+                    resources=[AllocationIn(resource_id=self.resources["Alice"])],
+                    description="Vacation",
+                    status="confirmed",
+                )
+            )
+        try:
+            self.s.quotas.carry_over(quota.id, CarryOverRunIn(period=date(last, 1, 1), force=True))
+        except ValidationFailed as error:
+            # A sample dated ahead of the clock: last year hasn't ended yet, and the hourly schedule carries it later.
+            if [issue.params.get("reason") for issue in error.issues] != ["period_not_ended"]:
+                raise
         return quota
 
     def at(self, day: int, hour: int = 0) -> datetime:

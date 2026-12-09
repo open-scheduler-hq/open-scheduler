@@ -1,0 +1,79 @@
+/* <os-balances>' own styles, after the shared sheet (M8 plan decisions 27–28). Hosts size and place the element. */
+:host {
+  display: block;
+  height: auto;
+  font: inherit;
+  color: var(--os-text);
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+.osb {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.osb h2,
+.osb h3 {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.osb-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.osb-narrow .osb-rows {
+  grid-template-columns: 1fr;
+}
+
+.osb-row {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--os-line);
+  border-radius: 6px;
+  background: var(--os-surface);
+}
+
+.osb-left {
+  font-size: 1.4em;
+  font-weight: 600;
+}
+
+.osb-period,
+.osb-detail {
+  color: var(--os-text-muted);
+  font-size: 0.9em;
+}
+
+.osb-detail {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.osb-expiring {
+  color: var(--os-warning-text);
+}
+
+.osb-bridges {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.osb-error {
+  color: var(--os-error-text);
+}

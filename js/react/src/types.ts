@@ -9,6 +9,7 @@ import type {
   GroupBy,
   HeaderSource,
   ListStatus,
+  OsBalancesEventMap,
   OsBookingFormEventMap,
   OsListEventMap,
   OsTimelineEventMap,
@@ -101,4 +102,21 @@ export type BookingFormProps = CommonProps &
     draft?: FormDraft | null;
     context?: FormContext | null;
     readOnly?: boolean;
+  };
+
+/** `<os-balances>` (M8 plan decision 29): a person's quota balances and bridge days in one workspace. */
+export type BalancesProps = CommonProps &
+  EventProps<OsBalancesEventMap> & {
+    apiBase?: string;
+    workspace?: string;
+    /** The person: the subject of the workspace's per-resource quotas and of the bridge days. */
+    resource?: string;
+    /** `YYYY-MM-DD`: the day whose period shows; default: today. */
+    date?: string;
+    locale?: string;
+    theme?: Theme;
+    credentials?: RequestCredentials;
+    live?: Flag;
+    bridgeDays?: Flag;
+    getHeaders?: HeaderSource;
   };

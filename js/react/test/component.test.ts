@@ -3,7 +3,7 @@ import { act, createElement, createRef, type ReactElement, StrictMode } from 're
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingForm, Timeline } from '../src/index';
+import { Balances, BookingForm, Timeline } from '../src/index';
 
 // The elements stay out: the tests look at the bare tags React makes and what the components set on them.
 vi.mock('@open-scheduler/elements', () => ({}));
@@ -45,6 +45,38 @@ describe('component() (M5 spec §17)', () => {
     expect(element.getAttribute('locale')).toBe('de');
     expect(element.getAttribute('live')).toBe('false');
     expect(element.getAttribute('utilization')).toBe('true');
+  });
+
+  it('passes Balances its props: attributes in kebab case, getHeaders as a property (M8 plan decision 29)', () => {
+    const headers = () => ({ Authorization: 'Bearer t' });
+    const element = render(
+      createElement(Balances, {
+        apiBase: '/s',
+        workspace: 'w',
+        resource: 'r',
+        date: '2028-02-01',
+        locale: 'de',
+        theme: 'dark',
+        credentials: 'include',
+        live: false,
+        bridgeDays: 'off',
+        getHeaders: headers,
+      }),
+    );
+    expect(element.tagName).toBe('OS-BALANCES');
+    const attributes = Object.fromEntries([...element.attributes].map((a) => [a.name, a.value]));
+    expect(attributes).toEqual({
+      'api-base': '/s',
+      workspace: 'w',
+      resource: 'r',
+      date: '2028-02-01',
+      locale: 'de',
+      theme: 'dark',
+      credentials: 'include',
+      live: 'false',
+      'bridge-days': 'off',
+    });
+    expect(typeof (element as unknown as { getHeaders: unknown }).getHeaders).toBe('function');
   });
 
   it('removes an attribute whose prop goes away, or becomes undefined or null', () => {

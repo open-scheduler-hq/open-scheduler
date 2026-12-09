@@ -119,6 +119,19 @@ def test_the_view_pages_show_their_element(client: TestClient, path: str, elemen
     assert "not secure" in page
 
 
+def test_the_balances_page_shows_os_balances_on_vacation(client: TestClient) -> None:
+    """M8 plan decision 33: the page takes `?date=`, so the end-to-end test needn't depend on today."""
+    response = client.get("/demo/balances")
+    assert (response.status_code, response.headers["cache-control"]) == (200, "no-store")
+    page = response.text
+    assert 'src="/elements/os-elements.js"' in page
+    assert "document.createElement('os-balances')" in page
+    assert "params.get('date')" in page
+    assert "Vacation" in page
+    assert "not secure" in page
+    assert 'href="/demo/balances"' in client.get("/").text  # the timeline's page links to it
+
+
 def test_the_approvals_page_is_the_vacation_inbox(client: TestClient) -> None:
     page = client.get("/demo/approvals").text
     assert "setAttribute('status', 'requested')" in page

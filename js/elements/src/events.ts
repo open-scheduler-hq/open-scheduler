@@ -51,6 +51,11 @@ export interface OsBookingFormEventMap {
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   /** The user asked to close the form (Close, or Escape); the host takes it away. */
   'os-close': Record<string, never>;
+  /**
+   * The form's booking type or picked resources changed, at first too (M8 plan decision 30): a host shows what goes with
+   * them, e.g. `<os-balances>` for the one person the form books.
+   */
+  'os-draft-change': { bookingType: string | null; resources: string[] };
   /** Loading failed, e.g. the workspace couldn't be read. */
   'os-error': OsTimelineEventMap['os-error'];
 }
@@ -99,10 +104,18 @@ export interface OsCalendarEventMap {
 
 export type OsCalendarEventName = keyof OsCalendarEventMap;
 
+export interface OsBalancesEventMap {
+  /** Reading the balances failed: the element shows a line saying so. */
+  'os-error': OsTimelineEventMap['os-error'];
+}
+
+export type OsBalancesEventName = keyof OsBalancesEventMap;
+
 /** Every element's events; an event two elements send has either's detail. */
-type EventMaps = OsTimelineEventMap | OsBookingFormEventMap | OsListEventMap | OsCalendarEventMap;
+type EventMaps = OsTimelineEventMap | OsBookingFormEventMap | OsListEventMap | OsCalendarEventMap | OsBalancesEventMap;
 type EventName =
   | keyof OsTimelineEventMap
+  | keyof OsBalancesEventMap
   | keyof OsBookingFormEventMap
   | keyof OsListEventMap
   | keyof OsCalendarEventMap;

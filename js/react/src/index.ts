@@ -4,7 +4,7 @@
  * is in `@open-scheduler/react/calendar`, since it needs Bryntum Calendar, an optional peer dependency.
  */
 import { component } from './component.js';
-import type { BookingFormProps, BookingListProps, TimelineProps } from './types.js';
+import type { BalancesProps, BookingFormProps, BookingListProps, TimelineProps } from './types.js';
 
 const elements = () => import('@open-scheduler/elements');
 const VIEW_PROPERTIES = ['registry', 'getHeaders', 'filter'] as const;
@@ -24,8 +24,12 @@ export const BookingForm = component<BookingFormProps>('os-booking-form', elemen
   'readOnly',
 ]);
 
+/** `<os-balances>`: a person's quota balances (allowance, used, left, what expires) and bridge days. */
+export const Balances = component<BalancesProps>('os-balances', elements, ['getHeaders']);
+
 export { component } from './component.js';
 export type {
+  BalancesProps,
   BookingFormProps,
   BookingListProps,
   CommonProps,

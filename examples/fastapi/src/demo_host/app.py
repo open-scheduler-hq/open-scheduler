@@ -144,6 +144,11 @@ def create_host(
         """<os-calendar>: Lab equipment with Microscope 1 picked at first (static/calendar.html)."""
         return FileResponse(STATIC_DIR / "calendar.html", headers={"Cache-Control": "no-store"})
 
+    @host.get("/demo/balances", include_in_schema=False)
+    def balances_page() -> FileResponse:
+        """<os-balances>: a person's quota balances and bridge days (static/balances.html, M8 plan decision 33)."""
+        return FileResponse(STATIC_DIR / "balances.html", headers={"Cache-Control": "no-store"})
+
     @host.get("/demo/settings", include_in_schema=False)
     def settings_page() -> FileResponse:
         """The plugins' settings panels, by scope (static/settings.html, M7 spec §3.2)."""

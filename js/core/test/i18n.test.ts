@@ -86,6 +86,11 @@ const CODES = [
   'substitute.too_long',
   'substitute.no_view',
   'quota.exceeded',
+  // M8 part C (quotas over time)
+  'schedule.not_found',
+  'quota.no_carry_over',
+  'grant.carried_over',
+  'bridge.window',
   'series.invalid_rule',
   'series.too_long',
   'series.empty',
@@ -289,6 +294,22 @@ const UI = [
   'ui.utilization.away',
   'ui.utilization.group',
   'ui.utilization.week',
+  'ui.balances.title',
+  'ui.balances.amount',
+  'ui.balances.left',
+  'ui.balances.period',
+  'ui.balances.allowance',
+  'ui.balances.allowance_of_full',
+  'ui.balances.granted',
+  'ui.balances.deducted',
+  'ui.balances.used',
+  'ui.balances.requested',
+  'ui.balances.expires',
+  'ui.balances.bridges',
+  'ui.balances.bridge',
+  'ui.balances.bridge_take',
+  'ui.balances.bridge_span',
+  'ui.balances.failed',
 ];
 
 const SAMPLE_PARAMS = {
@@ -347,6 +368,10 @@ const SAMPLE_PARAMS = {
   period: 'week 2',
   booked: '4.8',
   percent: '60%',
+  full: '25 days',
+  take: 1,
+  off: 4,
+  holidays: 'Ascension Day',
 };
 
 describe('labels', () => {

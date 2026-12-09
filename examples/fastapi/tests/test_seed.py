@@ -14,7 +14,9 @@ from open_scheduler.schemas import (
     BookingIn,
     BookingWrite,
     CalendarOut,
+    CarryOverIn,
     NodeOut,
+    ProRateIn,
     QuotaOut,
     TemplateApplyIn,
     UtilizationOut,
@@ -456,11 +458,24 @@ def test_annual_leave_is_25_days_a_year_per_person(scheduler: Scheduler, report:
         "reject",
     )
     assert quota.booking_type_ids == [vacation.id]
-    # Chris works part-time; Alice carries 3 days over into the next year, to use by the end of March.
+    # Chris works part-time; Alice carried the 3 days she didn't take in 2025 over, to use by the end of March.
     assert [(a.subject, a.amount, a.valid_from) for a in allowances] == [(ids["Chris"], Decimal(15), date(2026, 1, 1))]
-    assert [(g.subject, g.amount, g.valid_from, g.valid_until, g.note) for g in grants] == [
-        (ids["Alice"], Decimal(3), date(2027, 1, 1), date(2027, 3, 31), "Carried over")
+    assert [(g.subject, g.amount, g.valid_from, g.valid_until, g.note, g.carried_from) for g in grants] == [
+        (ids["Alice"], Decimal(3), date(2026, 1, 1), date(2026, 3, 31), "Carried over from 2025", date(2025, 1, 1))
     ]
+    assert (quota.carry_over, quota.pro_rate) == (
+        CarryOverIn(max=Decimal(5), expires_after="P3M"),
+        ProRateIn(start_field="start_date"),
+    )
+
+
+def test_bobs_first_year_is_pro_rated(scheduler: Scheduler, report: SeedReport) -> None:
+    """He joined on 1 July: half of 25 days, rounded up (M8 spec §4.3)."""
+    with open_session(scheduler) as s:
+        quota = vacation_quota(s, report)
+        bob = str(resource_ids(s)["Bob"])
+        [balance] = s.quotas.balances(quota.id, day=date(2026, 2, 1), subjects=[bob]).items
+    assert (balance.allowance, balance.allowance_full) == (Decimal(13), Decimal(25))
 
 
 def test_bob_asks_for_a_week_off_three_weeks_on(scheduler: Scheduler, report: SeedReport) -> None:
@@ -526,15 +541,11 @@ def test_alice_has_her_carried_over_days_until_march(scheduler: Scheduler, repor
     with open_session(scheduler) as s:
         quota = vacation_quota(s, report)
         alice = str(resource_ids(s)["Alice"])
-        [balance] = s.quotas.balances(quota.id, day=date(2027, 1, 15), subjects=[alice]).items
-    used = Decimal(0)  # her sample vacation lies in December
-    assert (balance.allowance, balance.granted, balance.used, balance.remaining) == (
-        Decimal(25),
-        Decimal(3),
-        used,
-        Decimal(28) - used,
-    )
-    assert [(e.amount, e.on) for e in balance.expiring] == [(Decimal(3), date(2027, 3, 31))]
+        [balance] = s.quotas.balances(quota.id, day=date(2026, 2, 1), subjects=[alice]).items
+    # 25 days, 3 carried over from 2025; her sample vacation (in December) is used by then too.
+    assert (balance.allowance, balance.granted) == (Decimal(25), Decimal(3))
+    assert balance.remaining == Decimal(28) - balance.used - balance.requested
+    assert [(e.amount, e.on) for e in balance.expiring] == [(Decimal(3), date(2026, 3, 31))]
 
 
 def test_seeding_twice_is_refused(scheduler: Scheduler, report: SeedReport) -> None:

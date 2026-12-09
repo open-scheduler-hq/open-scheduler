@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Scheduler demo: balances</title>
+  <style>
+    html, body { margin: 0; }
+    body { font: 14px/1.45 system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }
+    .banner { margin: 0; padding: 0.5rem 1rem; background: #fff8c5; border-bottom: 1px solid #d4a72c; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-bottom: 1px solid #d0d7de;
+    }
+    h1 { margin: 0 auto 0 0; font-size: 1.15rem; }
+    h2 { margin: 0 0 1rem; font-size: 1rem; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+    label { display: inline-flex; align-items: center; gap: 0.4rem; }
+    input, select, button { font: inherit; padding: 0.3rem 0.6rem; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    button { cursor: pointer; }
+    button:hover { background: #f3f4f6; }
+    main { padding: 1rem; }
+    #sign-in { margin: 2rem auto; padding: 1.5rem 2rem; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+    #users { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    #users button { min-width: 6rem; }
+    [hidden] { display: none !important; }
+  </style>
+  <script type="module" src="/elements/os-elements.js"></script>
+</head>
+<body>
+  <p class="banner"><strong data-text="bannerTitle">Demo login: not secure.</strong>
+    <span data-text="banner">Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.</span></p>
+  <header>
+    <h1 data-text="title">Balances</h1>
+    <nav>
+      <a href="/" data-text="timelinePage">Timeline</a>
+      <a href="/demo/list" data-text="listPage">Bookings list</a>
+      <a href="/demo/form" data-text="formPage">Booking form</a>
+    </nav>
+    <div class="controls" id="controls" hidden>
+      <label><span data-text="workspace">Workspace</span> <select id="workspace"></select></label>
+      <label><span data-text="person">Person</span> <select id="person"></select></label>
+      <label><span data-text="date">Date</span> <input type="date" id="date"></label>
+      <label><span data-text="language">Language</span>
+        <select id="locale"><option value="en">English</option><option value="de">Deutsch</option></select></label>
+      <span id="who"></span>
+      <button type="button" id="sign-out" data-text="signOut">Sign out</button>
+    </div>
+  </header>
+  <main id="main">
+    <section id="sign-in" hidden>
+      <h2 data-text="signInAs">Sign in as</h2>
+      <div id="users"></div>
+    </section>
+    <p id="message" hidden></p>
+  </main>
+  <script type="module">
+    // <os-balances> (M8 plan decisions 27, 33): a person's quota balances and bridge days in one workspace. The sample's
+    // "Annual leave" is in Vacation; ?date=YYYY-MM-DD picks the day whose year shows (default: today).
+    // Every text from the server goes into the page through textContent, never as HTML.
+    const TEXTS = {
+      en: {
+        title: 'Balances',
+        timelinePage: 'Timeline',
+        listPage: 'Bookings list',
+        formPage: 'Booking form',
+        bannerTitle: 'Demo login: not secure.',
+        banner: 'Anyone who can open this page can sign in as any user, so the server listens on 127.0.0.1 only.',
+        signInAs: 'Sign in as',
+        signedInAs: 'Signed in as {name}',
+        signOut: 'Sign out',
+        workspace: 'Workspace',
+        person: 'Person',
+        date: 'Date',
+        language: 'Language',
+        noWorkspaces: 'No workspaces yet. Load the sample data with: just demo',
+        unreachable: 'The demo server can’t be reached.',
+      },
+      de: {
+        title: 'Kontingente',
+        timelinePage: 'Zeitleiste',
+        listPage: 'Buchungsliste',
+        formPage: 'Buchungsformular',
+        bannerTitle: 'Demo-Anmeldung: nicht sicher.',
+        banner: 'Wer diese Seite öffnen kann, kann sich als beliebiger Benutzer anmelden. Deshalb ist der Server nur unter 127.0.0.1 erreichbar.',
+        signInAs: 'Anmelden als',
+        signedInAs: 'Angemeldet als {name}',
+        signOut: 'Abmelden',
+        workspace: 'Arbeitsbereich',
+        person: 'Person',
+        date: 'Datum',
+        language: 'Sprache',
+        noWorkspaces: 'Noch keine Arbeitsbereiche. Beispieldaten laden mit: just demo',
+        unreachable: 'Der Demo-Server ist nicht erreichbar.',
+      },
+    };
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const state = {
+      locale: (params.get('locale') ?? navigator.language).toLowerCase().startsWith('de') ? 'de' : 'en',
+      workspace: params.get('workspace'),
+      person: params.get('person'),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : '',
+      theme: ['light', 'dark', 'auto'].includes(params.get('theme')) ? params.get('theme') : '',
+    };
+    let user = null;
+    let balances = null;
+
+    const t = (key, values = {}) =>
+      (TEXTS[state.locale][key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+
+    function applyTexts() {
+      document.documentElement.lang = state.locale;
+      for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text);
+      $('locale').value = state.locale;
+      if (user) $('who').textContent = t('signedInAs', { name: user.display_name });
+    }
+
+    function remember() {
+      const query = new URLSearchParams();
+      if (state.workspace) query.set('workspace', state.workspace);
+      if (state.person) query.set('person', state.person);
+      if (state.date) query.set('date', state.date);
+      query.set('locale', state.locale);
+      if (state.theme) query.set('theme', state.theme);
+      history.replaceState(null, '', `${location.pathname}?${query}`);
+      $('date').value = state.date;
+    }
+
+    function say(key) {
+      $('message').textContent = t(key);
+      $('message').hidden = false;
+    }
+
+    async function read(path) {
+      const response = await fetch(`/scheduler/v1/${path}`);
+      return response.ok ? response.json() : null;
+    }
+
+    async function start() {
+      applyTexts();
+      let session;
+      let workspaces;
+      let people;
+      try {
+        session = await (await fetch('/demo/session')).json();
+        if (session.user) {
+          workspaces = (await read('workspaces?limit=100'))?.items;
+          people = ((await read('resources?limit=100'))?.items ?? []).filter((resource) => resource.user_id);
+        }
+      } catch {
+        return say('unreachable');
+      }
+      if (!session.user || !workspaces) return showSignIn(session.users);
+      user = session.user;
+      showApp(workspaces, people);
+    }
+
+    function showSignIn(users) {
+      user = null;
+      balances?.remove();
+      balances = null;
+      $('controls').hidden = true;
+      $('message').hidden = true;
+      $('sign-in').hidden = false;
+      $('users').replaceChildren(
+        ...users.map((candidate) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = candidate.display_name;
+          button.addEventListener('click', () => signIn(candidate.id));
+          return button;
+        }),
+      );
+    }
+
+    async function signIn(id) {
+      const response = await fetch('/demo/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: id }),
+      });
+      if (response.ok) await start();
+    }
+
+    function showApp(workspaces, people) {
+      $('sign-in').hidden = true;
+      $('controls').hidden = false;
+      $('who').textContent = t('signedInAs', { name: user.display_name });
+      const vacation = workspaces.find((workspace) => workspace.name === 'Vacation');
+      if (!workspaces.some((workspace) => workspace.id === state.workspace)) {
+        state.workspace = (vacation ?? workspaces[0])?.id ?? null;
+      }
+      $('workspace').replaceChildren(...workspaces.map((w) => new Option(w.name, w.id)));
+      if (state.workspace) $('workspace').value = state.workspace;
+      // The signed-in person's own resource at first.
+      if (!people.some((person) => person.id === state.person)) {
+        state.person = (people.find((person) => person.user_id === user.id) ?? people[0])?.id ?? null;
+      }
+      $('person').replaceChildren(...people.map((person) => new Option(person.name, person.id)));
+      if (state.person) $('person').value = state.person;
+      remember();
+      if (!state.workspace) {
+        balances?.remove();
+        balances = null;
+        return say('noWorkspaces');
+      }
+      $('message').hidden = true;
+      showBalances();
+    }
+
+    function showBalances() {
+      if (!balances) {
+        balances = document.createElement('os-balances');
+        if (state.theme) balances.setAttribute('theme', state.theme);
+        balances.setAttribute('api-base', '/scheduler');
+        balances.addEventListener('os-error', (event) => {
+          if (event.detail?.problem?.status === 401) start(); // signed out, e.g. by a server restart
+        });
+        $('main').append(balances);
+      }
+      balances.setAttribute('workspace', state.workspace);
+      balances.setAttribute('locale', state.locale);
+      if (state.person) balances.setAttribute('resource', state.person);
+      else balances.removeAttribute('resource');
+      if (state.date) balances.setAttribute('date', state.date);
+      else balances.removeAttribute('date');
+    }
+
+    $('workspace').addEventListener('change', () => {
+      state.workspace = $('workspace').value;
+      remember();
+      showBalances();
+    });
+    $('person').addEventListener('change', () => {
+      state.person = $('person').value;
+      remember();
+      showBalances();
+    });
+    $('date').addEventListener('change', () => {
+      state.date = $('date').value;
+      remember();
+      showBalances();
+    });
+    $('locale').addEventListener('change', () => {
+      state.locale = $('locale').value;
+      remember();
+      applyTexts();
+      showBalances();
+    });
+    $('sign-out').addEventListener('click', async () => {
+      await fetch('/demo/logout', { method: 'POST' });
+      await start();
+    });
+    start();
+  </script>
+</body>
+</html>

@@ -322,6 +322,7 @@ export class OsBookingForm extends HTMLElement {
       removed: (result) => {
         if (result.ok) emit(this, 'os-booking-deleted', { id: result.id });
       },
+      drafted: (detail) => emit(this, 'os-draft-change', detail),
       seriesActed: (result) => {
         if (result.ok) emit(this, 'os-series-saved', { series: result.series, created: false });
       },
@@ -384,6 +385,8 @@ interface ViewOptions {
   /** A status change's answer. */
   readonly acted: (result: StatusResult) => void;
   readonly removed: (result: RemoveResult) => void;
+  /** The draft's type or picked resources changed (`os-draft-change`). */
+  readonly drafted: (detail: { bookingType: string | null; resources: string[] }) => void;
   /** A series status change's answer. */
   readonly seriesActed: (result: SeriesResult) => void;
   readonly seriesRemoved: (result: RemoveResult) => void;
@@ -460,6 +463,8 @@ class FormView {
   readonly #options = new Map<string, HTMLInputElement>();
   /** Each resource's mark that an `allowed_users` rule refuses the booking's user (M8 spec §2.5). */
   readonly #refusals = new Map<string, HTMLSpanElement>();
+  /** The type and resources `drafted` last told, as JSON. */
+  #reported = '';
   readonly #amounts: HTMLDivElement;
   #amountKey = '';
   readonly #times: HTMLFieldSetElement;
@@ -708,6 +713,16 @@ class FormView {
     return label;
   }
 
+  /** `os-draft-change` when the type or the picked resources differ from what the host last heard. */
+  #reportDraft(): void {
+    const draft = this.#model.draft;
+    const detail = { bookingType: draft.bookingTypeId || null, resources: draft.resources.map((r) => r.resourceId) };
+    const key = JSON.stringify(detail);
+    if (key === this.#reported) return;
+    this.#reported = key;
+    this.#view.drafted(detail);
+  }
+
   /** The picked resources: those picked before keep their place, new ones go last. */
   #pickResources(): void {
     const picked = new Set([...this.#options].filter(([, box]) => box.checked).map(([id]) => id));
@@ -762,6 +777,7 @@ class FormView {
     this.#description.readOnly = readOnly;
     this.#repeat.sync();
     this.#syncFeedback();
+    this.#reportDraft();
     this.#save.hidden = readOnly;
     this.#save.textContent = this.#t(model.saveLabel);
     this.#save.disabled = model.saving || !model.complete || !model.changed;
