@@ -59,6 +59,64 @@
         ],
         "title": "AllocationOut"
       },
+      "AllowedResourcesOut": {
+        "properties": {
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedResource"
+            },
+            "type": "array",
+            "title": "Refused"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refused"
+        ],
+        "title": "AllowedResourcesOut",
+        "description": "The tree's resources the type's `allowed_users` rules would refuse the user, from the same check bookings get\n(M8 part A plan, decision 1); a form marks them and never hides them."
+      },
+      "AllowedUsersRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "allowed_users",
+            "title": "Kind"
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field"
+          },
+          "if_empty": {
+            "type": "string",
+            "enum": [
+              "anyone",
+              "no_one"
+            ],
+            "title": "If Empty",
+            "default": "anyone"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "field"
+        ],
+        "title": "AllowedUsersRuleIn",
+        "description": "The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,\nin the `principals` field `field` of each of the booking's resources that has the field (M8 spec §2.5).\n`if_empty`: what an empty field means. Checked on a create and when the resources, the type or the user change."
+      },
       "BalanceOut": {
         "properties": {
           "subject": {
@@ -1070,12 +1128,20 @@
                   "$ref": "#/components/schemas/OverlapRuleIn"
                 },
                 {
+                  "$ref": "#/components/schemas/ConcurrentRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/AllowedUsersRuleIn"
+                },
+                {
                   "$ref": "#/components/schemas/PluginRuleIn"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
+                  "allowed_users": "#/components/schemas/AllowedUsersRuleIn",
+                  "concurrent": "#/components/schemas/ConcurrentRuleIn",
                   "duration": "#/components/schemas/DurationRuleIn",
                   "notice": "#/components/schemas/NoticeRuleIn",
                   "overlap": "#/components/schemas/OverlapRuleIn",
@@ -1228,12 +1294,20 @@
                   "$ref": "#/components/schemas/OverlapRuleIn"
                 },
                 {
+                  "$ref": "#/components/schemas/ConcurrentRuleIn"
+                },
+                {
+                  "$ref": "#/components/schemas/AllowedUsersRuleIn"
+                },
+                {
                   "$ref": "#/components/schemas/PluginRuleIn"
                 }
               ],
               "discriminator": {
                 "propertyName": "kind",
                 "mapping": {
+                  "allowed_users": "#/components/schemas/AllowedUsersRuleIn",
+                  "concurrent": "#/components/schemas/ConcurrentRuleIn",
                   "duration": "#/components/schemas/DurationRuleIn",
                   "notice": "#/components/schemas/NoticeRuleIn",
                   "overlap": "#/components/schemas/OverlapRuleIn",
@@ -1449,12 +1523,20 @@
                       "$ref": "#/components/schemas/OverlapRuleIn"
                     },
                     {
+                      "$ref": "#/components/schemas/ConcurrentRuleIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AllowedUsersRuleIn"
+                    },
+                    {
                       "$ref": "#/components/schemas/PluginRuleIn"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "kind",
                     "mapping": {
+                      "allowed_users": "#/components/schemas/AllowedUsersRuleIn",
+                      "concurrent": "#/components/schemas/ConcurrentRuleIn",
                       "duration": "#/components/schemas/DurationRuleIn",
                       "notice": "#/components/schemas/NoticeRuleIn",
                       "overlap": "#/components/schemas/OverlapRuleIn",
@@ -2158,6 +2240,63 @@
         "additionalProperties": false,
         "type": "object",
         "title": "CalendarPatch"
+      },
+      "ConcurrentRuleIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "concurrent",
+            "title": "Kind"
+          },
+          "max": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Max"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "workspace",
+                  "group"
+                ]
+              },
+              {
+                "$ref": "#/components/schemas/FieldScope"
+              }
+            ],
+            "title": "Scope",
+            "default": "group"
+          },
+          "booking_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Booking Type Ids"
+          },
+          "on_violation": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Violation",
+            "default": "reject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "max"
+        ],
+        "title": "ConcurrentRuleIn",
+        "description": "At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,\n`group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a\nfield (`{\"field\": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's\nbookings, for the time a change adds. A rejecting one serializes the workspace's booking writes."
       },
       "CurrentUserOut": {
         "properties": {
@@ -2903,7 +3042,7 @@
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
             "title": "Type",
-            "description": "A core type (`text`, `number`, `boolean`, `date`, `select`) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`)."
+            "description": "A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only, M8 spec §2.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`)."
           },
           "required": {
             "type": "boolean",
@@ -2923,6 +3062,12 @@
               }
             ],
             "title": "Options"
+          },
+          "multiple": {
+            "type": "boolean",
+            "title": "Multiple",
+            "description": "A `select` whose value is a list of its options' values, without duplicates (M8 spec §2.2).",
+            "default": false
           },
           "private": {
             "type": "boolean",
@@ -2974,6 +3119,42 @@
           "label"
         ],
         "title": "FieldOption"
+      },
+      "FieldScope": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "title": "FieldScope",
+        "description": "A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of\nthis `select` (single or multiple) or `text` field."
+      },
+      "GroupOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "GroupOut",
+        "description": "A group as UIs name it (M8 spec §2.1): the host's id and the name its `get_groups` gives."
       },
       "HolidayCountryDetail": {
         "properties": {
@@ -3372,6 +3553,39 @@
         ],
         "title": "MeOut",
         "description": "`GET /v1/me`: who the user is, and whether the host's hook allows them `tenant.admin`."
+      },
+      "NamedPrincipalOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "group"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "known": {
+            "type": "boolean",
+            "title": "Known"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "known"
+        ],
+        "title": "NamedPrincipalOut",
+        "description": "A user or a group with its name, as `GET /v1/principals` answers (M8 spec §2.1). `known`: the host named it;\none it can't is listed with its id as name."
       },
       "NodeIn": {
         "properties": {
@@ -4262,33 +4476,6 @@
           "items"
         ],
         "title": "Page[QuotaOut]"
-      },
-      "Page_ResourceOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ResourceOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "Page[ResourceOut]"
       },
       "Page_ResourceTypeOut_": {
         "properties": {
@@ -5714,6 +5901,36 @@
         ],
         "title": "QuotaRecomputeOut"
       },
+      "RefusedResource": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "rule_index": {
+            "type": "integer",
+            "title": "Rule Index"
+          },
+          "reject": {
+            "type": "boolean",
+            "title": "Reject"
+          },
+          "overridable": {
+            "type": "boolean",
+            "title": "Overridable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_id",
+          "rule_index",
+          "reject",
+          "overridable"
+        ],
+        "title": "RefusedResource",
+        "description": "A resource of the tree that an `allowed_users` rule of the type would refuse the user (M8 spec §2.5): the rule's\nindex in the type's list, whether it rejects or warns, and whether `override_rules` can book it anyway."
+      },
       "RejectedOccurrence": {
         "properties": {
           "recurrence_id": {
@@ -5948,6 +6165,62 @@
           "updated_at"
         ],
         "title": "ResourceOut"
+      },
+      "ResourcePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "users": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UserOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Users"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GroupOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ResourcePage",
+        "description": "A page of resources; with `include=users`, the names of the users and groups their `principals` fields name\n(M8 spec §2.1), as far as the reader sees those fields."
       },
       "ResourcePatch": {
         "properties": {
@@ -7803,6 +8076,13 @@
             "type": "array",
             "title": "Users"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
           "last_seq": {
             "type": "integer",
             "title": "Last Seq"
@@ -9218,6 +9498,163 @@
         }
       }
     },
+    "/v1/principals": {
+      "get": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "Find Principals",
+        "description": "Users and groups for a `principals` field (M8 spec §2.1), as the host's `search_principals` finds them by\n`query`, or names them by `principal` (exactly one of the two). Only names go out, never emails. One the host\ncan't name comes back with its id as name and `known: false`. `tenant.admin`, or `workspace.admin` in some\nworkspace; 501 `principals.unsupported` when the host's hooks can't find users and groups.",
+        "operationId": "find_principals",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Find users and groups whose name has this text.",
+              "title": "Query"
+            },
+            "description": "Find users and groups whose name has this text."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "user",
+                      "group"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to find; both by default. Repeatable.",
+              "title": "Kind"
+            },
+            "description": "What to find; both by default. Repeatable."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "principal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name these instead, as `user:<id>` or `group:<id>`. Repeatable.",
+              "title": "Principal"
+            },
+            "description": "Name these instead, as `user:<id>` or `group:<id>`. Repeatable."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NamedPrincipalOut"
+                  },
+                  "title": "Response Find Principals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces": {
       "get": {
         "tags": [
@@ -10136,7 +10573,7 @@
           "resources"
         ],
         "summary": "List Resources",
-        "description": "`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.",
+        "description": "`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.\n`include=users` adds `users` and `groups`: the names of those the page's `principals` fields name, as far as the\ncaller sees those fields (M8 spec §2.1).",
         "operationId": "list_resources",
         "parameters": [
           {
@@ -10239,6 +10676,25 @@
               ],
               "title": "User Id"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4).",
+              "title": "Include"
+            },
+            "description": "What to add to the page, comma-separated (M5 spec §3.2, §12.4)."
           }
         ],
         "responses": {
@@ -10247,7 +10703,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_ResourceOut_"
+                  "$ref": "#/components/schemas/ResourcePage"
                 }
               }
             }
@@ -11872,6 +12328,108 @@
           },
           "415": {
             "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace_id}/allowed-resources": {
+      "get": {
+        "tags": [
+          "booking types"
+        ],
+        "summary": "Get Allowed Resources",
+        "description": "The tree's resources that the type's `allowed_users` rules would refuse `user` (default: the caller), each with\nthe rule's index, whether it rejects or warns, and whether `override_rules` can book it anyway: the same check\nbookings get (M8 spec §2.5). Needs `workspace.view`, and `workspace.book_others` for another user.",
+        "operationId": "get_allowed_resources",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "booking_type_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Type Id"
+            }
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowedResourcesOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {

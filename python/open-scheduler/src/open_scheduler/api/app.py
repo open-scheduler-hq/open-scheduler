@@ -42,6 +42,7 @@ from .routes.me import me
 from .routes.notices import notices
 from .routes.plugin_ui import plugin_ui
 from .routes.plugins import plugins as plugins_router
+from .routes.principals import principals
 from .routes.quotas import quota_allowances, quota_grants, quotas
 from .routes.roles import role_assignments, roles
 from .routes.series import series
@@ -128,6 +129,7 @@ def create_app(
     routers = (
         me,
         users,
+        principals,
         workspaces,
         resource_types,
         resources,

@@ -30,7 +30,7 @@ from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
 from .calendars import Calendars
-from .context import BookingTarget, Context, check_filters, system_clock
+from .context import RULE_READ_LIMIT, BookingTarget, Context, check_filters, system_clock
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
@@ -38,8 +38,10 @@ from .holders import Principals
 from .inbox import Inbox
 from .jobs import JobsRun
 from .live import Live
+from .names import Names
 from .nodes import Nodes
 from .notices import DEFAULT_NOTICE_RETENTION
+from .principals import PrincipalDirectory
 from .purge import check_user_id, purge_user, refuse_user_id
 from .quotas import QuotaAllowances, QuotaGrants, Quotas
 from .resource_types import ResourceTypes
@@ -89,6 +91,8 @@ class SchedulerSession:
         self.webhooks = Webhooks(ctx)
         self.notices = Inbox(ctx)
         self.templates = Templates(ctx, self)
+        self.principal_directory = PrincipalDirectory(ctx)
+        self.names = Names(ctx)
 
     @property
     def tenant_id(self) -> str:
@@ -123,7 +127,7 @@ class SchedulerSession:
         by the purge, before anything goes, since the purge may take the caller's own admin role. `NotFound`
         (`user.not_found`) when nothing was purged and the host doesn't know them, or keeps no users."""
         report = self.purge_user(user_id)
-        purged = report.role_assignments or report.notices or any(report.plugins.values())
+        purged = report.role_assignments or report.notices or report.resources or any(report.plugins.values())
         if not self._host_forgets(user_id) and not purged:
             raise NotFound(f"no user {user_id!r} is known", code="user.not_found", params={"id": user_id})
         return report
@@ -304,6 +308,8 @@ class Scheduler:
         self.notice_retention = notice_retention
         self.webhooks_allow_private_networks = webhooks_allow_private_networks
         self.webhook_timeout = webhook_timeout
+        self.rule_read_limit = RULE_READ_LIMIT
+        """The most rows a rule's read of the workspace gives (M8 spec §2.3); tests lower it."""
         self.hub = Hub(self.db, max_age=stream_max_age)  # the streams; its timings are knobs for tests
         self.notices = notices.notices_on(hooks)
         """Whether this scheduler makes and delivers notices: its hooks have `get_user` (M7 spec §2.6)."""
@@ -335,7 +341,16 @@ class Scheduler:
         self.db.session(tenant_id).close()  # validates the tenant id
         if reserved_user_id(user.id):
             raise ValueError(f"the user id {user.id!r} is reserved for the library")
-        ctx = Context(self.db, tenant_id, user, self.hooks, self.plugins, self.clock, notices=self.notices)
+        ctx = Context(
+            self.db,
+            tenant_id,
+            user,
+            self.hooks,
+            self.plugins,
+            self.clock,
+            notices=self.notices,
+            rule_read_limit=self.rule_read_limit,
+        )
         yield SchedulerSession(ctx, self.hub)
 
     def holders(self, tenant_id: str, workspace_id: uuid.UUID, permission: str) -> set[str]:

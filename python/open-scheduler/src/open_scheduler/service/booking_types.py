@@ -3,15 +3,18 @@
 import contextlib
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import Any
+from functools import partial
+from typing import Any, cast
 
 from pydantic import ValidationError
 from sqlalchemy import or_, select
 
 from ..engine.durations import Duration, not_longer, parse_duration
-from ..engine.fields import Issue, model_issues, validate_field_defs
+from ..engine.fields import FieldType, Issue, model_issues, validate_field_defs
 from ..engine.localtime import MINUTES_PER_DAY
 from ..engine.rules import (
+    AllowedUsersRule,
+    ConcurrentRule,
     DurationRule,
     Granularity,
     NoticeRule,
@@ -26,17 +29,20 @@ from ..engine.rules import (
 from ..errors import InUse
 from ..plugins.declarations import RuleKind
 from ..schemas import (
+    AllowedUsersRuleIn,
     BookingTypeIn,
     BookingTypeOut,
     BookingTypePatch,
+    ConcurrentRuleIn,
     DurationRuleIn,
+    FieldScope,
     NoticeRuleIn,
     OverlapRuleIn,
     Page,
     PluginRuleIn,
     RuleIn,
 )
-from ..storage.models import Booking, BookingSeries, BookingType, Quota, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Quota, ResourceType, Workspace
 from ..storage.tenant import OSSession
 from . import events
 from .context import (
@@ -45,6 +51,7 @@ from .context import (
     dump_field_defs,
     ensure_external_id_free,
     field_defs,
+    field_shape_issues,
     get_or_404,
     lookup,
     paginate,
@@ -94,6 +101,7 @@ class BookingTypes:
             raise_issues(
                 [
                     *validate_field_defs(data.field_defs, self._ctx.plugins.field_types),
+                    *field_shape_issues((), data.field_defs, holds_values=lambda _: False, allow_principals=False),
                     *_step_issues(data.minute_step),
                     *_rule_issues(s, workspace.id, data.rules, self._ctx.plugins.rule_kinds),
                 ]
@@ -136,6 +144,8 @@ class BookingTypes:
             if "field_defs" in changes and patch.field_defs is not None:
                 stored = field_defs(booking_type.field_defs)
                 issues.extend(validate_field_defs(patch.field_defs, self._ctx.plugins.field_types, stored))
+                held = partial(_holds_values, s, booking_type.id)
+                issues.extend(field_shape_issues(stored, patch.field_defs, holds_values=held, allow_principals=False))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
             if patch.minute_step is not None:
                 issues.extend(_step_issues(patch.minute_step))
@@ -226,6 +236,15 @@ def _rule(item: Mapping[str, Any]) -> Rule | None:
             return WorkingTimeRule(Scope(item.get("scope", "entire")), on_violation)
         case "overlap":
             return OverlapRule(frozenset(str(id) for id in item.get("booking_type_ids") or ()), on_violation)
+        case "concurrent":
+            scope: object = item.get("scope", "group")
+            by_field = cast(Mapping[str, object], scope) if isinstance(scope, dict) else None
+            field = None if by_field is None else str(by_field.get("field"))
+            counted = frozenset(str(id) for id in item.get("booking_type_ids") or ())
+            where = "field" if by_field is not None else str(cast(str, scope))
+            return ConcurrentRule(int(item.get("max", 0)), where, field, counted, on_violation)
+        case "allowed_users":
+            return AllowedUsersRule(str(item.get("field", "")), str(item.get("if_empty", "anyone")), on_violation)
         case "plugin":
             return PluginRule(str(item.get("name", "")), item.get("params") or {}, on_violation)
         case _:
@@ -280,7 +299,7 @@ def _rule_issues(
     plugin rules are of an active kind, with params its model takes (M4 spec §8). A plugin rule sent back as stored
     passes as it is, so a type whose plugin is gone can still be edited."""
     issues: list[Issue] = []
-    named = {id for rule in rules if isinstance(rule, OverlapRuleIn) for id in rule.booking_type_ids}
+    named = {id for rule in rules if isinstance(rule, OverlapRuleIn | ConcurrentRuleIn) for id in rule.booking_type_ids}
     found: set[uuid.UUID] = set()
     if named:
         found.update(
@@ -296,15 +315,41 @@ def _rule_issues(
                 and not not_longer(parse_duration(rule.min), parse_duration(rule.max))
             ):
                 issues.append(Issue("value.invalid", ("rules", index, "max"), {"reason": "shorter_than_min"}))
-        elif isinstance(rule, OverlapRuleIn):
+        elif isinstance(rule, OverlapRuleIn | ConcurrentRuleIn):
+            scope = rule.scope if isinstance(rule, ConcurrentRuleIn) else None
+            if isinstance(scope, FieldScope) and not _scope_field_exists(s, scope.field):
+                path = ("rules", index, "scope", "field")
+                issues.append(Issue("value.invalid", path, {"reason": "scope_field_type"}))
             issues.extend(
                 Issue("reference.not_found", ("rules", index, "booking_type_ids", position), {"id": str(id)})
                 for position, id in enumerate(rule.booking_type_ids)
                 if id not in found
             )
+        elif isinstance(rule, AllowedUsersRuleIn):
+            if rule.model_dump(mode="json") not in stored and not _principals_field_exists(s, rule.field):
+                path = ("rules", index, "field")
+                issues.append(Issue("value.invalid", path, {"reason": "not_a_principals_field"}))
         elif isinstance(rule, PluginRuleIn) and rule.model_dump(mode="json") not in stored:
             issues.extend(_plugin_rule_issues(rule, index, kinds))
     return issues
+
+
+def _principals_field_exists(s: OSSession, key: str) -> bool:
+    """Whether some resource type of the tenant has a `principals` field `key`: what an `allowed_users` rule may name
+    (M8 part A plan, decision 17)."""
+    for kind in s.scalars(select(ResourceType)):
+        if any(d.key == key and d.type == FieldType.PRINCIPALS for d in field_defs(kind.field_defs)):
+            return True
+    return False
+
+
+def _scope_field_exists(s: OSSession, key: str) -> bool:
+    """Whether some resource type of the tenant has a `select` or `text` field `key`: what a `concurrent` rule's field
+    scope may name (M8 spec §2.4)."""
+    for kind in s.scalars(select(ResourceType)):
+        if any(d.key == key and d.type in (FieldType.SELECT, FieldType.TEXT) for d in field_defs(kind.field_defs)):
+            return True
+    return False
 
 
 def _plugin_rule_issues(rule: PluginRuleIn, index: int, kinds: Mapping[str, RuleKind]) -> list[Issue]:

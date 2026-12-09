@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 from zoneinfo import ZoneInfo
 
 from ..errors import Issue, NotFound, ValidationFailed
@@ -212,12 +212,51 @@ def field_columns(types: Sequence[BookingTypeOut | ResourceTypeOut]) -> list[tup
     return list(columns.items())
 
 
-def field_value(value: Any, definition: FieldDef | None, options: CsvOptions) -> Cell:
+def _principal(entry: object) -> str | None:
+    """A `principals` entry as `kind:id`, or None for one of a wrong shape."""
+    if not isinstance(entry, dict):
+        return None
+    item = cast(dict[object, object], entry)
+    kind, id = item.get("kind"), item.get("id")
+    if set(item) != {"kind", "id"} or kind not in ("user", "group") or not isinstance(id, str) or not id:
+        return None
+    return f"{kind}:{id}"
+
+
+def principal_keys(value: object) -> list[str]:
+    """The `kind:id` keys of a `principals` value; none for a value of a wrong shape."""
+    if not isinstance(value, list):
+        return []
+    keys = [_principal(entry) for entry in cast(list[object], value)]
+    return [key for key in keys if key is not None]
+
+
+def _list_value(value: list[Any], definition: FieldDef, options: CsvOptions, names: Mapping[str, str]) -> Cell:
+    """A multiple `select`'s option labels, or a `principals` value's names, joined by `; ` (their values or
+    `kind:id` keys for programs, M8 spec §2.2); None for a value of a wrong shape, which is written as JSON."""
+    if definition.type == "select" and definition.multiple and all(isinstance(v, str) for v in value):
+        labels = {o.value: o.label for o in definition.options or ()} if options.labels else {}
+        return "; ".join(labels.get(v) or v for v in value)
+    if definition.type == "principals":
+        keys = principal_keys(value)
+        if len(keys) == len(value):
+            return "; ".join(names.get(key, key.partition(":")[2]) if options.labels else key for key in keys)
+    return None
+
+
+def field_value(
+    value: Any, definition: FieldDef | None, options: CsvOptions, names: Mapping[str, str] | None = None
+) -> Cell:
     """A custom field's value as a cell: a select's option label with titles in the language (its value for programs),
-    numbers as numbers, dates as dates; a value of a plugin's type as its text, or JSON."""
+    a multiple select's labels and a `principals` value's names joined by `; ` (`names`: `kind:id` → name, from
+    `s.names`), numbers as numbers, dates as dates; a value of a plugin's type as its text, or JSON."""
     if value is None:
         return None
     kind = definition.type if definition is not None else None
+    if isinstance(value, list) and definition is not None:
+        listed = _list_value(cast(list[Any], value), definition, options, names or {})
+        if listed is not None:
+            return listed
     if isinstance(value, bool):
         return value
     if isinstance(value, int | float | Decimal):
@@ -313,11 +352,12 @@ def _field_cells(
     kind: BookingTypeOut | ResourceTypeOut | None,
     columns: Sequence[tuple[str, str]],
     options: ExportOptions,
+    names: Mapping[str, str] | None = None,
 ) -> list[Cell]:
     """The record's custom field cells; its own type's definitions decide, since two types may give one key different
     types."""
     definitions = {d.key: d for d in kind.field_defs} if kind is not None else {}
-    return [field_value(values.get(key), definitions.get(key), options.csv) for key, _ in columns]
+    return [field_value(values.get(key), definitions.get(key), options.csv, names) for key, _ in columns]
 
 
 # --- resources (§11.4) ---------------------------------------------------------------------------------------------
@@ -343,6 +383,16 @@ def resources_export(
         name = options.text("file.resources", workspace=workspace.name)
     kinds = {r.resource_type_id: records.resource_type(r.resource_type_id) for r, _ in entries}
     columns = field_columns(list(kinds.values()))
+    names: dict[str, str] = {}
+    if options.csv.labels:  # the names of the principals the shown fields hold, asked once (M8 spec §2.1)
+        keys = {
+            key
+            for resource, _ in entries
+            for d in kinds[resource.resource_type_id].field_defs
+            if d.type == "principals"
+            for key in principal_keys(resource.fields.get(d.key))
+        }
+        names = session.names.principals(keys) if keys else {}
     rows: list[list[Cell]] = []
     for resource, path in entries:
         kind = kinds[resource.resource_type_id]
@@ -359,7 +409,7 @@ def resources_export(
                 path or None,
                 resource.description,
                 resource.external_id,
-                *_field_cells(resource.fields, kind, columns, options),
+                *_field_cells(resource.fields, kind, columns, options, names),
             ]
         )
     return Export(name, options.header("resources", RESOURCE_KEYS, columns), rows)

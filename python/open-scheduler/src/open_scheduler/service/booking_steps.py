@@ -16,9 +16,10 @@ from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingSt
 from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, visible_values
 from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaSpec
-from ..engine.rules import Granularity
-from ..errors import Conflict, RuleRejected
+from ..engine.rules import ConcurrentRule, Granularity, OnViolation
+from ..errors import Conflict, RuleRejected, Stale
 from ..plugins import BookingCheck, Finding
+from ..plugins.read import WorkspaceRead
 from ..schemas import (
     AllocationIn,
     AllocationOut,
@@ -37,6 +38,7 @@ from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, get_or_404, raise_issues
 from .convert import booking_out, quota_out
 from .quota_usage import Usage, quota_checks, quota_spec, subject_balances, usage_of, usage_out, write_usage
+from .rule_read import SessionRead
 from .visibility import SplitIds, Visibility
 
 __all__ = [
@@ -205,6 +207,37 @@ def business_issues(
     return issues
 
 
+def needs_rule_lock(s: OSSession, type_ids: Iterable[uuid.UUID]) -> bool:
+    """Whether a booking of one of these types must hold its workspace's lock (M8 spec §2.4): one of them has a
+    rejecting `concurrent` rule, whose count two writes on different resources could otherwise both pass. The types
+    are read again, so a rule added since they were first read counts."""
+    ids = sorted(set(type_ids))
+    if not ids:
+        return False
+    statement = select(BookingType).where(BookingType.id.in_(ids)).execution_options(populate_existing=True)
+    return any(
+        isinstance(rule, ConcurrentRule) and rule.on_violation is OnViolation.REJECT
+        for booking_type in s.scalars(statement)
+        for rule in type_rules(booking_type).rules
+    )
+
+
+def lock_for_rules(ctx: Context, s: OSSession, workspace_id: uuid.UUID, type_ids: Iterable[uuid.UUID]) -> bool:
+    """Lock the workspace when a booking of these types needs it (`needs_rule_lock`), before any series, booking,
+    quota or resource lock (the lock order); say whether it did."""
+    if not needs_rule_lock(s, type_ids):
+        return False
+    ctx.db.lock_workspaces(s, [workspace_id])
+    return True
+
+
+def require_rule_lock(s: OSSession, taken: bool, type_ids: Iterable[uuid.UUID]) -> None:
+    """After the write's rows are locked and read again: `Stale` when its types need the workspace's lock now and it
+    wasn't taken, because a type got such a rule meanwhile. The client tries again (M8 spec §2.4)."""
+    if not taken and needs_rule_lock(s, type_ids):
+        raise Stale("a booking type got a rule that needs the workspace's lock meanwhile; try again")
+
+
 def check(
     ctx: Context,
     s: OSSession,
@@ -214,13 +247,15 @@ def check(
     resources: dict[uuid.UUID, Resource],
     quotas: Sequence[Quota],
     stored: Booking | None = None,
+    read: WorkspaceRead | None = None,
 ) -> tuple[list[WarningOut], Usage]:
     """Run every `validate_booking` plugin (M2 spec §8.1): rejecting rule findings raise `ValidationFailed` (422),
     else a rejecting conflict raises `Conflict` (409); otherwise return every finding as a warning, and the usage
     the booking would have of `quotas` (the locked quotas of its old and new type, M2 spec §6.4). With the plan's
     `override_rules`, overridable findings don't reject: their warnings are marked `overridden` (M3 spec §3.7).
 
-    `stored`: on an update, the booking as stored, still unchanged.
+    `stored`: on an update, the booking as stored, still unchanged. `read`: the write's view of the workspace for
+    rules (M8 spec §2.3), shared by a series' occurrences; one is made when not given.
     """
     candidate = _spec(
         booking_id,
@@ -300,6 +335,7 @@ def check(
         user=ctx.user,
         blocked_periods=covering_periods(s, workspace_id, plan.start, plan.end),
         quotas=quota_checks(s, specs, booking_id, usage) if specs else (),
+        read=read if read is not None else SessionRead(ctx, s, workspace_id),
     )
     visibility = Visibility(ctx, s)
     findings = _quota_shown(visibility, quotas, ctx.plugins.validate_booking(booking_check))

@@ -42,6 +42,8 @@ __all__ = [
     "MAX_METADATA_BYTES",
     "AllocationIn",
     "AllocationOut",
+    "AllowedResourcesOut",
+    "AllowedUsersRuleIn",
     "Approval",
     "BalanceOut",
     "BlockedPeriodIn",
@@ -63,6 +65,7 @@ __all__ = [
     "CalendarOut",
     "CalendarPatch",
     "ChosenStatus",
+    "ConcurrentRuleIn",
     "CurrentUserOut",
     "DurationRuleIn",
     "EventOut",
@@ -71,6 +74,8 @@ __all__ = [
     "ExpiringOut",
     "FieldDef",
     "FieldOption",
+    "FieldScope",
+    "GroupOut",
     "HolidayCountryDetail",
     "HolidayCountryOut",
     "HolidayRegionIn",
@@ -90,6 +95,7 @@ __all__ = [
     "LocalDate",
     "LocaleTag",
     "MeOut",
+    "NamedPrincipalOut",
     "NodeIn",
     "NodeOut",
     "NodePatch",
@@ -131,9 +137,11 @@ __all__ = [
     "QuotaRecomputeIn",
     "QuotaRecomputeOut",
     "QuotaUnitName",
+    "RefusedResource",
     "RejectedOccurrence",
     "ResourceIn",
     "ResourceOut",
+    "ResourcePage",
     "ResourcePatch",
     "ResourceTypeIn",
     "ResourceTypeOut",
@@ -456,6 +464,40 @@ class UserOut(_Out):
     display_name: str
 
 
+class GroupOut(_Out):
+    """A group as UIs name it (M8 spec §2.1): the host's id and the name its `get_groups` gives."""
+
+    id: str
+    name: str
+
+
+class NamedPrincipalOut(_Out):
+    """A user or a group with its name, as `GET /v1/principals` answers (M8 spec §2.1). `known`: the host named it;
+    one it can't is listed with its id as name."""
+
+    kind: Literal["user", "group"]
+    id: str
+    name: str
+    known: bool
+
+
+class RefusedResource(_Out):
+    """A resource of the tree that an `allowed_users` rule of the type would refuse the user (M8 spec §2.5): the rule's
+    index in the type's list, whether it rejects or warns, and whether `override_rules` can book it anyway."""
+
+    resource_id: uuid.UUID
+    rule_index: int
+    reject: bool
+    overridable: bool
+
+
+class AllowedResourcesOut(_Out):
+    """The tree's resources the type's `allowed_users` rules would refuse the user, from the same check bookings get
+    (M8 part A plan, decision 1); a form marks them and never hides them."""
+
+    refused: list[RefusedResource]
+
+
 class CurrentUserOut(_Out):
     """The calling user, as the host's `get_current_user` gives them."""
 
@@ -594,6 +636,14 @@ class ResourceOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class ResourcePage(Page[ResourceOut]):
+    """A page of resources; with `include=users`, the names of the users and groups their `principals` fields name
+    (M8 spec §2.1), as far as the reader sees those fields."""
+
+    users: list[UserOut] | None = None
+    groups: list[GroupOut] | None = None
 
 
 # --- calendars ----------------------------------------------------------------------------------------------------
@@ -823,6 +873,37 @@ class OverlapRuleIn(_In):
     on_violation: OnViolation = "reject"
 
 
+class FieldScope(_In):
+    """A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of
+    this `select` (single or multiple) or `text` field."""
+
+    field: str = Field(min_length=1, max_length=100)
+
+
+class ConcurrentRuleIn(_In):
+    """At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,
+    `group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a
+    field (`{"field": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's
+    bookings, for the time a change adds. A rejecting one serializes the workspace's booking writes."""
+
+    kind: Literal["concurrent"]
+    max: int = Field(ge=0, le=1000)
+    scope: Literal["workspace", "group"] | FieldScope = "group"
+    booking_type_ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=100)
+    on_violation: OnViolation = "reject"
+
+
+class AllowedUsersRuleIn(_In):
+    """The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,
+    in the `principals` field `field` of each of the booking's resources that has the field (M8 spec §2.5).
+    `if_empty`: what an empty field means. Checked on a create and when the resources, the type or the user change."""
+
+    kind: Literal["allowed_users"]
+    field: str = Field(min_length=1, max_length=100)
+    if_empty: Literal["anyone", "no_one"] = "anyone"
+    on_violation: OnViolation = "reject"
+
+
 class PluginRuleIn(_In):
     """A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`
     lists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as
@@ -838,7 +919,14 @@ class PluginRuleIn(_In):
 
 
 RuleIn = Annotated[
-    DurationRuleIn | NoticeRuleIn | WorkingTimeRuleIn | OverlapRuleIn | PluginRuleIn, Field(discriminator="kind")
+    DurationRuleIn
+    | NoticeRuleIn
+    | WorkingTimeRuleIn
+    | OverlapRuleIn
+    | ConcurrentRuleIn
+    | AllowedUsersRuleIn
+    | PluginRuleIn,
+    Field(discriminator="kind"),
 ]
 Rules = Annotated[list[RuleIn], Field(max_length=20)]
 MinuteStep = Annotated[int, Field(ge=1, le=1440)]
@@ -1524,6 +1612,7 @@ class PurgeReport(_Out):
     user_id: str
     role_assignments: int
     notices: int
+    resources: int = 0  # resources whose `principals` fields named them (M8 spec §2.1)
     plugins: dict[str, int]
 
 
@@ -1589,8 +1678,10 @@ class TimelineOut(_Out):
     actions: list[WorkspaceAction]  # what the host's hook allows in the workspace
     allowed: dict[uuid.UUID, list[BookingAction]]  # for each booking listed, what the hook allows on it
     series_allowed: dict[uuid.UUID, list[SeriesAction]]  # for each series with an occurrence listed (M5 spec §7.1)
-    # The names of the people of `bookings` (creators and booked for) the host's `get_user` knows (M5 spec §12.5)
+    # The names of the people of `bookings` (creators and booked for) the host's `get_user` knows (M5 spec §12.5), and
+    # of the users the resources' `principals` fields name, as far as the reader sees them (M8 spec §2.1)
     users: list[UserOut]
+    groups: list[GroupOut] = Field(default_factory=list[GroupOut])  # the groups those fields name (M8 spec §2.1)
     last_seq: int  # the log's last seq, read first: the timeline holds at least the events up to it (M3 spec §6.1)
 
 

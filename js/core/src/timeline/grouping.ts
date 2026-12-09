@@ -87,6 +87,11 @@ function treeResources(timeline: Timeline): ResourceRow[] {
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
+/** The fields a grouping may use: `filterFields` without lists (multiple selects, principals; M8 spec §2.2). */
+export function groupingFields(timeline: Timeline): FilterField[] {
+  return filterFields(timeline).filter((field) => field.multiple !== true);
+}
+
 /** The grouping to use: `tree` for one that names no field of `fields` (a private one included). */
 export function knownGrouping(groupBy: string, fields: readonly FilterField[]): GroupBy {
   if (groupBy === 'tree' || groupBy === 'none') return groupBy;
@@ -98,7 +103,7 @@ export function knownGrouping(groupBy: string, fields: readonly FilterField[]): 
  * option, then "No <label>" (`noValue`) for resources without one; empty groups don't show.
  */
 export function groupRows(timeline: Timeline, groupBy: GroupBy, noValue: (label: string) => string): ResourceRow[] {
-  const fields = filterFields(timeline);
+  const fields = groupingFields(timeline);
   const grouping = knownGrouping(groupBy, fields);
   if (grouping === 'tree') return treeRows(timeline);
   const resources = treeResources(timeline);

@@ -429,3 +429,47 @@ def test_balance_errors_and_the_row_limit(client: TestClient, db: Database, hook
         body = problem(balances(limited, t.annual), 422, "validation_failed")
         assert body["errors"] == [{"code": "csv.too_many_rows", "path": [], "params": {"max": 1}, "overridable": False}]
         assert call(limited, "GET", f"/quotas/{t.annual}", status=200)["name"] == "Annual leave"
+
+
+# --- principals and several values (M8 spec §2.1, §2.2) ------------------------------------------------------------
+
+
+class GroupHooks(HeaderHooks):
+    """The test hooks, naming group g1 too (`PrincipalSearch`)."""
+
+    def search_principals(self, tenant_id: str, query: str, kinds: Any, limit: int) -> list[Any]:
+        return []
+
+    def get_groups(self, tenant_id: str, ids: Any) -> dict[str, str]:
+        return {id: "Imaging" for id in ids if id == "g1"}
+
+
+def test_principals_and_multiple_selects_are_joined(db: Database) -> None:
+    hooks = GroupHooks()
+    hooks.gone = {"x"}  # a user the host doesn't know
+    app = create_app(db, hooks, plugins=[CsvPlugin()], load_entry_points=False, run_jobs=False)
+    with TestClient(app, headers={"X-User": "alice"}) as client:
+        field_defs = [
+            {"key": "qualified", "label": "Qualified", "type": "principals"},
+            {
+                "key": "skills",
+                "label": "Skills",
+                "type": "select",
+                "multiple": True,
+                "options": [{"value": "python", "label": "Python"}, {"value": "go", "label": "Go"}],
+            },
+        ]
+        kind = create(client, "/resource-types", {"name": "Microscope", "field_defs": field_defs})
+        fields = {
+            "qualified": [{"kind": "user", "id": "alice"}, {"kind": "group", "id": "g1"}, {"kind": "user", "id": "x"}],
+            "skills": ["python", "go"],
+        }
+        create(client, "/resources", {"name": "Scope", "resource_type_id": kind["id"], "fields": fields})
+        labelled = records(resources(client))[0]
+        assert labelled["Qualified"] == "Alice; Imaging; x"  # x isn't known: its id
+        assert labelled["Skills"] == "Python; Go"
+        keyed = records(resources(client, headers="keys"))[0]
+        assert keyed["field.qualified"] == "user:alice; group:g1; user:x"
+        assert keyed["field.skills"] == "python; go"
+        hooks.deny = {"tenant.admin", "workspace.admin"}  # names come with what the exporter may see, admin or not
+        assert records(resources(client))[0]["Qualified"] == "Alice; Imaging; x"

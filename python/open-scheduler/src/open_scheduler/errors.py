@@ -24,6 +24,7 @@ __all__ = [
     "ServiceUnavailable",
     "Stale",
     "Unauthenticated",
+    "Unsupported",
     "UnsupportedMediaType",
     "UserIdTaken",
     "ValidationFailed",
@@ -166,6 +167,14 @@ class RequestTooLarge(SchedulerError):
 
     def __init__(self, limit: int) -> None:
         super().__init__(f"the request body is larger than {limit} bytes", params={"limit": limit})
+
+
+class Unsupported(SchedulerError):
+    """The host's hooks lack an optional method the request needs, such as `search_principals` for
+    `GET /v1/principals` (M8 spec §2.1): 501, with the code saying which."""
+
+    status = 501
+    default_code = "unsupported"
 
 
 class UnsupportedMediaType(SchedulerError):

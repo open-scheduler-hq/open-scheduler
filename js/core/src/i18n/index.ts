@@ -152,6 +152,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     hasPath: parts.length > 0 ? 'yes' : 'no',
     hasResource: present(params.resource_name),
     hasPeriod: present(params.period_start),
+    // a `concurrent` limit's scope, null when unnamed or private (M8 spec §2.4)
+    hasScope: present(params.scope),
     // a quota finding about a subject the user may not see has no amounts (M3 spec §4.5)
     hasAmounts: params.used === undefined || params.used === null ? 'no' : 'yes',
     // what a booking leaves of a quota, null when the user may not see it (M5 spec §3.5)

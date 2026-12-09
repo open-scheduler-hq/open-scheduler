@@ -1,10 +1,10 @@
 """The contract a host implements: who is calling, for which tenant, and what they may do (spec §4.7, M3 spec §3)."""
 
 import uuid
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
@@ -21,9 +21,11 @@ __all__ = [
     "BookingFacts",
     "Challenge",
     "CredentialsExpiry",
+    "FoundPrincipal",
     "Hooks",
     "NotificationPreferences",
     "PermissionHolders",
+    "PrincipalSearch",
     "User",
     "UserBatchLookup",
     "UserDirectory",
@@ -81,10 +83,11 @@ SYSTEM_USER_ID = "open-scheduler"  # whom the library's own jobs act as (M3 spec
 
 
 def reserved_user_id(id: str) -> bool:
-    """Whether a user id is the library's own: `open-scheduler`, or `plugin:<name>`, whom a plugin's jobs and event
-    handlers act as (M4 spec §4). The host's users can't have them: the API answers such a user 401, and
+    """Whether a user id is the library's own: `open-scheduler`, `open-scheduler:<name>` (such as the entry
+    `purge_user` leaves in a `principals` value, which must match no one), or `plugin:<name>`, whom a plugin's jobs and
+    event handlers act as (M4 spec §4). The host's users can't have them: the API answers such a user 401, and
     `Scheduler.session()` refuses one, so nobody passes for a plugin in the event log or a role assignment."""
-    return id == SYSTEM_USER_ID or id.startswith("plugin:")
+    return id == SYSTEM_USER_ID or id.startswith((f"{SYSTEM_USER_ID}:", "plugin:"))
 
 
 class User(BaseModel):
@@ -217,6 +220,29 @@ class NotificationPreferences(Protocol):
     `kind` through, or None for every channel. Without it, every recipient gets every channel."""
 
     def notice_channels(self, tenant_id: str, user_id: str, kind: str) -> Collection[str] | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class FoundPrincipal:
+    """A user or a group the host found or names (M8 spec §2.1): `kind` is `user` or `group`, `id` the host's id."""
+
+    kind: Literal["user", "group"]
+    id: str
+    name: str
+
+
+@runtime_checkable
+class PrincipalSearch(Protocol):
+    """Optional host methods (M8 spec §2.1): find users and groups of the tenant whose name matches `query` (of the
+    `kinds` asked, at most `limit`), for a `principals` field's picker; and the names of groups by id. Users are named
+    through `get_user`/`get_users`. Without them, `GET /v1/principals` answers 501 `principals.unsupported`, and reads
+    name no groups."""
+
+    def search_principals(
+        self, tenant_id: str, query: str, kinds: Collection[str], limit: int
+    ) -> Sequence[FoundPrincipal]: ...
+
+    def get_groups(self, tenant_id: str, ids: Collection[str]) -> Mapping[str, str]: ...
 
 
 class AllowAll:

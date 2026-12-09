@@ -13,7 +13,7 @@ from typing import Any, Final, TypeVar
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 
-from ..engine.fields import FieldDef, Issue
+from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
 from ..hooks import ACTIONS, AuthCheck, BookingFacts, Hooks, User
 from ..plugins import Plugins
@@ -107,6 +107,9 @@ def _forget(s: OSSession) -> None:
         s.info.pop(key, None)
 
 
+RULE_READ_LIMIT: Final = 10_000  # rows a rule may read in one call (M8 spec §2.3)
+
+
 @dataclass(frozen=True)
 class Context:
     db: Database
@@ -118,6 +121,8 @@ class Context:
     notices: bool = False
     """Whether this context's writes queue notices (M7 spec §2.2): set by schedulers whose hooks have `get_user`, for
     their sessions and their jobs alike."""
+    rule_read_limit: int = RULE_READ_LIMIT
+    """The most rows a rule's read of the workspace gives (M8 spec §2.3)."""
 
     def now(self) -> datetime:
         """The current time in UTC, from the scheduler's clock (fixed in tests)."""
@@ -428,8 +433,50 @@ def field_defs(stored: Sequence[dict[str, Any]]) -> list[FieldDef]:
     return [FieldDef.model_validate(item) for item in stored]
 
 
+def _shape(definition: FieldDef) -> str:
+    """The shape of a field's values: a list of principals, a list of options, or one value (M8 spec §2.2)."""
+    if definition.type == FieldType.PRINCIPALS:
+        return "principals"
+    return "list" if definition.type == FieldType.SELECT and definition.multiple else "one"
+
+
+def field_shape_issues(
+    stored: Sequence[FieldDef],
+    new: Sequence[FieldDef],
+    *,
+    holds_values: Callable[[Sequence[str]], bool],
+    allow_principals: bool,
+) -> list[Issue]:
+    """What a change of field definitions may not do (M8 spec §2.1, §2.2): a `principals` field where it isn't allowed
+    (`field.type_not_allowed`), and a change of a key's value shape (one value, a list of options, principals) while
+    values are stored under it (`field.shape_change`). A key removed and added back, in the same write or later, is
+    compared with what it held: added back as a list while values are stored, it's refused. Other type changes stay
+    allowed, so readers tolerate values of the wrong shape."""
+    issues: list[Issue] = []
+    before = {d.key: d for d in stored}
+    for index, definition in enumerate(new):
+        if definition.type == FieldType.PRINCIPALS and not allow_principals:
+            issues.append(Issue("field.type_not_allowed", ("field_defs", index, "type"), {"key": definition.key}))
+            continue
+        old = before.get(definition.key)
+        shape = _shape(definition)
+        # a removed field's leftover values are taken as one value each: added back as a list, it's a change
+        changed = _shape(old) != shape if old is not None else shape != "one"
+        if not changed or not holds_values([definition.key]):
+            continue
+        same_type = old is not None and old.type == definition.type
+        part = "multiple" if same_type or (old is None and shape == "list") else "type"
+        issues.append(Issue("field.shape_change", ("field_defs", index, part), {"key": definition.key}))
+    return issues
+
+
 def dump_field_defs(defs: Sequence[FieldDef]) -> list[dict[str, Any]]:
-    return [d.model_dump(mode="json", exclude_none=True) for d in defs]
+    """Definitions as stored: `multiple` only when true (M8), so definitions made before it don't change."""
+    dumped = [d.model_dump(mode="json", exclude_none=True) for d in defs]
+    for definition in dumped:
+        if not definition.get("multiple"):
+            definition.pop("multiple", None)
+    return dumped
 
 
 # --- pagination -------------------------------------------------------------------------------------------------------

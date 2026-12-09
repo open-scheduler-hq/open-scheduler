@@ -52,6 +52,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/principals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find Principals
+         * @description Users and groups for a `principals` field (M8 spec §2.1), as the host's `search_principals` finds them by
+         *     `query`, or names them by `principal` (exactly one of the two). Only names go out, never emails. One the host
+         *     can't name comes back with its id as name and `known: false`. `tenant.admin`, or `workspace.admin` in some
+         *     workspace; 501 `principals.unsupported` when the host's hooks can't find users and groups.
+         */
+        get: operations["find_principals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces": {
         parameters: {
             query?: never;
@@ -147,6 +170,8 @@ export interface paths {
         /**
          * List Resources
          * @description `q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.
+         *     `include=users` adds `users` and `groups`: the names of those the page's `principals` fields name, as far as the
+         *     caller sees those fields (M8 spec §2.1).
          */
         get: operations["list_resources"];
         put?: never;
@@ -355,6 +380,28 @@ export interface paths {
          *     (at most 20) are checked on every booking, rejecting it or adding a warning.
          */
         post: operations["create_booking_type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/allowed-resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Allowed Resources
+         * @description The tree's resources that the type's `allowed_users` rules would refuse `user` (default: the caller), each with
+         *     the rule's index, whether it rejects or warns, and whether `override_rules` can book it anyway: the same check
+         *     bookings get (M8 spec §2.5). Needs `workspace.view`, and `workspace.book_others` for another user.
+         */
+        get: operations["get_allowed_resources"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1656,6 +1703,42 @@ export interface components {
             amount: number | null;
         };
         /**
+         * AllowedResourcesOut
+         * @description The tree's resources the type's `allowed_users` rules would refuse the user, from the same check bookings get
+         *     (M8 part A plan, decision 1); a form marks them and never hides them.
+         */
+        AllowedResourcesOut: {
+            /** Refused */
+            refused: components["schemas"]["RefusedResource"][];
+        };
+        /**
+         * AllowedUsersRuleIn
+         * @description The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,
+         *     in the `principals` field `field` of each of the booking's resources that has the field (M8 spec §2.5).
+         *     `if_empty`: what an empty field means. Checked on a create and when the resources, the type or the user change.
+         */
+        AllowedUsersRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "allowed_users";
+            /** Field */
+            field: string;
+            /**
+             * If Empty
+             * @default anyone
+             * @enum {string}
+             */
+            if_empty?: "anyone" | "no_one";
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
+        };
+        /**
          * BalanceOut
          * @description A subject's balance for the period that contains the requested date (M2 spec §6.5).
          */
@@ -1995,7 +2078,7 @@ export interface components {
              */
             minute_step?: number;
             /** Rules */
-            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["PluginRuleIn"])[];
+            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["ConcurrentRuleIn"] | components["schemas"]["AllowedUsersRuleIn"] | components["schemas"]["PluginRuleIn"])[];
             /**
              * Approval
              * @default none
@@ -2052,7 +2135,7 @@ export interface components {
             /** Minute Step */
             minute_step: number;
             /** Rules */
-            rules: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["PluginRuleIn"])[];
+            rules: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["ConcurrentRuleIn"] | components["schemas"]["AllowedUsersRuleIn"] | components["schemas"]["PluginRuleIn"])[];
             /**
              * Approval
              * @enum {string}
@@ -2101,7 +2184,7 @@ export interface components {
             /** Minute Step */
             minute_step?: number | null;
             /** Rules */
-            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["PluginRuleIn"])[] | null;
+            rules?: (components["schemas"]["DurationRuleIn"] | components["schemas"]["NoticeRuleIn"] | components["schemas"]["WorkingTimeRuleIn"] | components["schemas"]["OverlapRuleIn"] | components["schemas"]["ConcurrentRuleIn"] | components["schemas"]["AllowedUsersRuleIn"] | components["schemas"]["PluginRuleIn"])[] | null;
             /** Approval */
             approval?: ("none" | "required") | null;
             /** Privacy */
@@ -2330,6 +2413,35 @@ export interface components {
             } | null;
             /** External Id */
             external_id?: string | null;
+        };
+        /**
+         * ConcurrentRuleIn
+         * @description At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,
+         *     `group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a
+         *     field (`{"field": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's
+         *     bookings, for the time a change adds. A rejecting one serializes the workspace's booking writes.
+         */
+        ConcurrentRuleIn: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "concurrent";
+            /** Max */
+            max: number;
+            /**
+             * Scope
+             * @default group
+             */
+            scope?: ("workspace" | "group") | components["schemas"]["FieldScope"];
+            /** Booking Type Ids */
+            booking_type_ids?: string[];
+            /**
+             * On Violation
+             * @default reject
+             * @enum {string}
+             */
+            on_violation?: "reject" | "warn";
         };
         /**
          * CurrentUserOut
@@ -2621,7 +2733,7 @@ export interface components {
             description?: string | null;
             /**
              * Type
-             * @description A core type (`text`, `number`, `boolean`, `date`, `select`) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
+             * @description A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only, M8 spec §2.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).
              */
             type: string;
             /**
@@ -2631,6 +2743,12 @@ export interface components {
             required?: boolean;
             /** Options */
             options?: components["schemas"]["FieldOption"][] | null;
+            /**
+             * Multiple
+             * @description A `select` whose value is a list of its options' values, without duplicates (M8 spec §2.2).
+             * @default false
+             */
+            multiple?: boolean;
             /**
              * Private
              * @default false
@@ -2650,6 +2768,25 @@ export interface components {
             value: string;
             /** Label */
             label: string;
+        };
+        /**
+         * FieldScope
+         * @description A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of
+         *     this `select` (single or multiple) or `text` field.
+         */
+        FieldScope: {
+            /** Field */
+            field: string;
+        };
+        /**
+         * GroupOut
+         * @description A group as UIs name it (M8 spec §2.1): the host's id and the name its `get_groups` gives.
+         */
+        GroupOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * HolidayCountryDetail
@@ -2854,6 +2991,24 @@ export interface components {
             user: components["schemas"]["CurrentUserOut"];
             /** Tenant Admin */
             tenant_admin: boolean;
+        };
+        /**
+         * NamedPrincipalOut
+         * @description A user or a group with its name, as `GET /v1/principals` answers (M8 spec §2.1). `known`: the host named it;
+         *     one it can't is listed with its id as name.
+         */
+        NamedPrincipalOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "user" | "group";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Known */
+            known: boolean;
         };
         /**
          * NodeIn
@@ -3198,13 +3353,6 @@ export interface components {
         Page_QuotaOut_: {
             /** Items */
             items: components["schemas"]["QuotaOut"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
-        /** Page[ResourceOut] */
-        Page_ResourceOut_: {
-            /** Items */
-            items: components["schemas"]["ResourceOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
         };
@@ -3734,6 +3882,24 @@ export interface components {
             /** Bookings */
             bookings: number;
         };
+        /**
+         * RefusedResource
+         * @description A resource of the tree that an `allowed_users` rule of the type would refuse the user (M8 spec §2.5): the rule's
+         *     index in the type's list, whether it rejects or warns, and whether `override_rules` can book it anyway.
+         */
+        RefusedResource: {
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+            /** Rule Index */
+            rule_index: number;
+            /** Reject */
+            reject: boolean;
+            /** Overridable */
+            overridable: boolean;
+        };
         /** RejectedOccurrence */
         RejectedOccurrence: {
             /**
@@ -3823,6 +3989,21 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * ResourcePage
+         * @description A page of resources; with `include=users`, the names of the users and groups their `principals` fields name
+         *     (M8 spec §2.1), as far as the reader sees those fields.
+         */
+        ResourcePage: {
+            /** Items */
+            items: components["schemas"]["ResourceOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Users */
+            users?: components["schemas"]["UserOut"][] | null;
+            /** Groups */
+            groups?: components["schemas"]["GroupOut"][] | null;
         };
         /** ResourcePatch */
         ResourcePatch: {
@@ -4503,6 +4684,8 @@ export interface components {
             };
             /** Users */
             users: components["schemas"]["UserOut"][];
+            /** Groups */
+            groups?: components["schemas"]["GroupOut"][];
             /** Last Seq */
             last_seq: number;
         };
@@ -5117,6 +5300,79 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    find_principals: {
+        parameters: {
+            query?: {
+                /** @description Find users and groups whose name has this text. */
+                query?: string | null;
+                /** @description What to find; both by default. Repeatable. */
+                kind?: ("user" | "group")[] | null;
+                limit?: number;
+                /** @description Name these instead, as `user:<id>` or `group:<id>`. Repeatable. */
+                principal?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamedPrincipalOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5816,6 +6072,8 @@ export interface operations {
                 external_id?: string | null;
                 q?: string | null;
                 user_id?: string | null;
+                /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
+                include?: string | null;
             };
             header?: never;
             path?: never;
@@ -5829,7 +6087,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ResourceOut_"];
+                    "application/json": components["schemas"]["ResourcePage"];
                 };
             };
             /** @description Unauthorized */
@@ -7062,6 +7320,67 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_allowed_resources: {
+        parameters: {
+            query: {
+                booking_type_id: string;
+                user?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedResourcesOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

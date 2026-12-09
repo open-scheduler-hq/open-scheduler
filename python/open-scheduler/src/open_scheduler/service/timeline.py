@@ -72,6 +72,7 @@ from .convert import (
     resource_type_out,
     workspace_out,
 )
+from .names import name_groups, resources_principal_keys, split_keys
 from .series import series_actions, template_draft
 from .users import name_users
 from .visibility import Visibility, private_block
@@ -307,8 +308,12 @@ def build_timeline(
     # Only `bookings`' people: private blocks and other workspaces' bookings name nobody (M5 spec §12.5). Named after
     # the read has given its connection back, so a host whose lookup reads its own tables on the same engine doesn't
     # wait for this one's (review of the M6 part A plan, I11).
-    people = (id for b in answer.bookings for id in (b.created_by, b.booked_for))
-    return answer.model_copy(update={"users": name_users(ctx.hooks, ctx.tenant_id, people)})
+    # And the principals the shown resources' fields hold: private ones the reader can't see are already gone (M8 §2.1).
+    people = {id for b in answer.bookings for id in (b.created_by, b.booked_for) if id is not None}
+    keys = resources_principal_keys(answer.resources, answer.resource_types)
+    users, groups = split_keys(keys)
+    named = name_users(ctx.hooks, ctx.tenant_id, people | set(users))
+    return answer.model_copy(update={"users": named, "groups": name_groups(ctx.hooks, ctx.tenant_id, groups)})
 
 
 def _listed_series(s: OSSession, listed: Sequence[BookingOut]) -> Sequence[BookingSeries]:

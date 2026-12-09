@@ -1,20 +1,24 @@
 """Purging a user (M7 spec §3.6): what the library and its plugins keep of one user of a tenant goes, in one write,
 all or nothing: their role assignments, their rows among notices' recipients (and their notices that no one else
-received), and what each plugin's `purge_user` removes. Bookings, the event log, quotas and resources stay: they are
-the tenant's records, and a resource's `user_id` keeps the person's row in the timeline."""
+received), their entries in resources' `principals` fields (M8 spec §2.1), and what each plugin's `purge_user`
+removes. Bookings, the event log, quotas and resources stay: they are the tenant's records, and a resource's `user_id`
+keeps the person's row in the timeline."""
 
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, exists, select
+from sqlalchemy import CursorResult, delete, exists, or_, select
 
-from ..engine.fields import Issue
+from ..engine.fields import PURGED_PRINCIPAL, FieldType, Issue
 from ..errors import ValidationFailed
 from ..hooks import reserved_user_id
 from ..plugins import PurgeContext
 from ..schemas import PurgeReport
-from ..storage.models import Notice, NoticeRecipient
+from ..storage.models import Notice, NoticeRecipient, Resource, ResourceType
 from ..storage.tenant import OSSession
-from .context import Context
+from . import events
+from .context import Context, field_defs
+from .convert import resource_out
+from .resources import resource_event_facts
 from .roles import remove_user_assignments
 
 __all__ = ["check_user_id", "purge_user", "refuse_user_id"]
@@ -58,6 +62,38 @@ def _remove_from_notices(tenant_id: str, s: OSSession, user_id: str) -> int:
     return removed
 
 
+def _remove_from_principal_fields(s: OSSession, user_id: str) -> int:
+    """Take the user out of every resource's `principals` values (M8 spec §2.1): the resources whose types have such
+    fields and that hold a value under one are read (the database finds them), the lists are edited here, and each
+    changed resource is saved with a `resource.updated` event. A value of a wrong shape is left as it is; one the user's
+    removal would empty keeps `PURGED_PRINCIPAL`, which matches no one. How many resources changed."""
+    changed = 0
+    entry = {"kind": "user", "id": user_id}
+    for kind in s.scalars(select(ResourceType).order_by(ResourceType.id)):
+        defs = field_defs(kind.field_defs)
+        keys = [d.key for d in defs if d.type == FieldType.PRINCIPALS]
+        if not keys:
+            continue
+        held = or_(*(Resource.fields[key].as_string().is_not(None) for key in keys))
+        for resource in s.scalars(select(Resource).where(Resource.resource_type_id == kind.id, held)):
+            values = dict(resource.fields)
+            for key in keys:
+                value = values.get(key)
+                if isinstance(value, list) and entry in value:
+                    kept = [item for item in cast(list[object], value) if item != entry]
+                    values[key] = kept or [dict(PURGED_PRINCIPAL)]  # never emptied: an empty field may let anyone in
+            if values == resource.fields:
+                continue
+            before = resource_out(resource, defs)
+            resource.fields = values
+            s.flush()
+            events.updated(
+                s, "resource", before, resource_out(resource, defs), workspace_id=None, facts=resource_event_facts(defs)
+            )
+            changed += 1
+    return changed
+
+
 def purge_user(ctx: Context, user_id: str) -> PurgeReport:
     """Purge `user_id` from `ctx`'s tenant as `ctx`'s user: `tenant.admin`, then `role.assign` on each of their
     assignments (the library's own context, without hooks, allows everything). `LastAdmin` when they hold the last
@@ -66,6 +102,9 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
         ctx.authorize("tenant.admin", None)
         assignments = remove_user_assignments(ctx, s, user_id)
         notices = _remove_from_notices(ctx.tenant_id, s, user_id)
+        resources = _remove_from_principal_fields(s, user_id)
         plugins = ctx.plugins.purge_user(PurgeContext(ctx.tenant_id, s, ctx.now()), user_id)
         s.flush()
-    return PurgeReport(user_id=user_id, role_assignments=assignments, notices=notices, plugins=plugins)
+    return PurgeReport(
+        user_id=user_id, role_assignments=assignments, notices=notices, resources=resources, plugins=plugins
+    )

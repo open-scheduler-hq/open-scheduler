@@ -30,6 +30,7 @@ from .declarations import (
     RuleKind,
     Template,
 )
+from .read import WorkspaceRead
 
 __all__ = ["PROJECT", "BookingCheck", "Finding", "HookSpec", "RuleCheck", "RuleViolation", "hookimpl", "hookspec"]
 
@@ -71,6 +72,8 @@ class BookingCheck:
     - `quotas`: the workspace's quotas that count the candidate's type or the stored one, each with every subject the
       booking uses before or after the change: that subject's other usage, the booking's stored and new usage, and
       the allowance and grants it may use (spec §6.4).
+    - `read`: the workspace, read-only, for rules that look beyond the booking (M8 spec §2.3); None when the check
+      wasn't made by the service, such as in a plugin's own unit test.
     """
 
     candidate: BookingSpec
@@ -84,6 +87,7 @@ class BookingCheck:
     user: User | None = None
     blocked_periods: Sequence[BlockedPeriodSpec] = ()
     quotas: Sequence[QuotaCheck] = ()
+    read: WorkspaceRead | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +111,11 @@ class RuleCheck:
     params: Any
     rejects: bool
     index: int
+
+    @property
+    def read(self) -> WorkspaceRead | None:
+        """The booking's workspace, read-only (M8 spec §2.3): `booking.read`."""
+        return self.booking.read
 
 
 class HookSpec:

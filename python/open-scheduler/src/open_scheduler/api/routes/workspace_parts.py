@@ -8,6 +8,7 @@ from fastapi import Query, Response
 
 from ...engine.utilization import Step
 from ...schemas import (
+    AllowedResourcesOut,
     BlockedPeriodIn,
     BlockedPeriodOut,
     BlockedPeriodPatch,
@@ -92,6 +93,19 @@ def create_booking_type(s: Session, body: BookingTypeIn) -> BookingTypeOut:
     """`granularity` and `minute_step` set the grid that bookings start and end on, in the workspace's zone; `rules`
     (at most 20) are checked on every booking, rejecting it or adding a warning."""
     return s.booking_types.create(body)
+
+
+@booking_types.get("/workspaces/{workspace_id}/allowed-resources", responses=problems())
+def get_allowed_resources(
+    s: Session,
+    workspace_id: uuid.UUID,
+    booking_type_id: uuid.UUID,
+    user: Annotated[str | None, Query(min_length=1, max_length=255)] = None,
+) -> AllowedResourcesOut:
+    """The tree's resources that the type's `allowed_users` rules would refuse `user` (default: the caller), each with
+    the rule's index, whether it rejects or warns, and whether `override_rules` can book it anyway: the same check
+    bookings get (M8 spec §2.5). Needs `workspace.view`, and `workspace.book_others` for another user."""
+    return s.principal_directory.allowed_resources(workspace_id, booking_type_id, user)
 
 
 @booking_types.get("/booking-types/{booking_type_id}", responses=problems())

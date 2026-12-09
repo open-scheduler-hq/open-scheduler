@@ -33,6 +33,11 @@ export type Utilization = Schemas['UtilizationOut'];
 export type UtilizationValue = Schemas['UtilizationValueOut'];
 /** A person as the host's `get_user` names them (M5 spec §12.5). */
 export type User = Schemas['UserOut'];
+/** A group as the host's `get_groups` names it (M8 spec §2.1). */
+export type Group = Schemas['GroupOut'];
+/** The tree's resources a type's `allowed_users` rules would refuse a user (M8 spec §2.5). */
+export type AllowedResources = Schemas['AllowedResourcesOut'];
+export type RefusedResource = Schemas['RefusedResource'];
 export type PrivateBooking = Schemas['PrivateBookingOut'];
 export type OtherBookingType = Schemas['OtherBookingTypeOut'];
 export type OtherWorkspace = Schemas['OtherWorkspaceOut'];

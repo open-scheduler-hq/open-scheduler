@@ -8,6 +8,7 @@ from ...schemas import (
     Page,
     ResourceIn,
     ResourceOut,
+    ResourcePage,
     ResourcePatch,
     ResourceTypeIn,
     ResourceTypeOut,
@@ -123,10 +124,19 @@ def list_resources(
     external_id: ExternalIdFilter = None,
     q: str | None = None,
     user_id: UserIdFilter = None,
-) -> Page[ResourceOut]:
-    """`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user."""
+    include: Include = None,
+) -> ResourcePage:
+    """`q` finds resources whose name contains the text, ignoring case; `user_id`, the resource that is this user.
+    `include=users` adds `users` and `groups`: the names of those the page's `principals` fields name, as far as the
+    caller sees those fields (M8 spec §2.1)."""
     return s.resources.list(
-        limit=limit, cursor=cursor, resource_type_id=resource_type_id, external_id=external_id, q=q, user_id=user_id
+        limit=limit,
+        cursor=cursor,
+        resource_type_id=resource_type_id,
+        external_id=external_id,
+        q=q,
+        user_id=user_id,
+        include=included(include, ("users",)),
     )
 
 

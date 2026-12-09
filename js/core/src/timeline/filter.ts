@@ -3,6 +3,7 @@
  * rows and bookings, so the views apply it through their stores and the core tests it without a browser.
  */
 import type { Timeline } from '../api/types';
+import { principalKey } from '../principals';
 
 export interface Filter {
   /** Resource names and booking descriptions, ignoring case and accents. */
@@ -15,11 +16,16 @@ export interface Filter {
   readonly mine?: boolean;
 }
 
-/** A field a filter (or a grouping) offers: a non-private `select` field of the tree's resource types. */
+/**
+ * A field a filter offers: a non-private `select` (single or multiple) or `principals` field of the tree's resource
+ * types. `multiple`: its values are lists (a multiple select, or principals, whose options are `kind:id` keys), which
+ * a grouping can't use.
+ */
 export interface FilterField {
   readonly key: string;
   readonly label: string;
   readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly multiple?: true;
 }
 
 /** What the filter reads of a booking on the timeline. */
@@ -115,12 +121,12 @@ function empty(value: unknown): boolean {
 function valueMatches(value: unknown, chosen: readonly string[], text: boolean): boolean {
   if (empty(value)) return chosen.includes('');
   const wanted = chosen.filter((choice) => choice !== '');
-  const values = Array.isArray(value) ? value : [value];
+  const values = (Array.isArray(value) ? value : [value]).map((item) => principalKey(item) ?? item);
   if (text) {
     const folded = wanted.map(foldText);
     return values.some((item) => folded.some((choice) => foldText(String(item)).includes(choice)));
   }
-  return values.some((item) => wanted.includes(String(item)));
+  return values.some((item) => (typeof item === 'string' || typeof item === 'number') && wanted.includes(String(item)));
 }
 
 export function compileFilter(filter: Filter, context: FilterContext): CompiledFilter {
@@ -158,17 +164,48 @@ export function compileFilter(filter: Filter, context: FilterContext): CompiledF
   };
 }
 
-/** The non-private `select` fields of the resource types the tree uses; a key two types share is one field. */
+type Option = { value: string; label: string };
+type Field = { key: string; label: string; options: Option[]; multiple?: true };
+
+/** A principals field's options: the values the tree's resources hold, named from the read's users and groups. */
+function principalOptions(timeline: Timeline, key: string, inTree: ReadonlySet<string>): Option[] {
+  const users = new Map(timeline.users.map((user) => [`user:${user.id}`, user.display_name]));
+  const groups = new Map((timeline.groups ?? []).map((group) => [`group:${group.id}`, group.name]));
+  const keys = new Set<string>();
+  for (const resource of timeline.resources) {
+    const value = resource.fields[key];
+    if (!inTree.has(resource.id) || !Array.isArray(value)) continue;
+    for (const item of value) {
+      const found = principalKey(item);
+      if (found !== null) keys.add(found);
+    }
+  }
+  return [...keys]
+    .sort()
+    .map((value) => ({ value, label: users.get(value) ?? groups.get(value) ?? value.slice(value.indexOf(':') + 1) }));
+}
+
+/**
+ * The non-private `select` and `principals` fields of the resource types the tree uses; a key two types share is one
+ * field. A principals field's options are the people and groups the tree's resources name.
+ */
 export function filterFields(timeline: Timeline): FilterField[] {
   const inTree = new Set(timeline.nodes.map((node) => node.resource_id).filter((id) => id !== null));
   const used = new Set(timeline.resources.filter((r) => inTree.has(r.id)).map((r) => r.resource_type_id));
-  const byKey = new Map<string, { key: string; label: string; options: { value: string; label: string }[] }>();
+  const byKey = new Map<string, Field>();
   for (const type of timeline.resource_types) {
     if (!used.has(type.id)) continue;
     for (const def of type.field_defs) {
-      if (def.type !== 'select' || def.private) continue;
+      if ((def.type !== 'select' && def.type !== 'principals') || def.private) continue;
       const field = byKey.get(def.key) ?? { key: def.key, label: def.label, options: [] };
       byKey.set(def.key, field);
+      if (def.type === 'principals' || def.multiple === true) field.multiple = true;
+      if (def.type === 'principals') {
+        for (const option of principalOptions(timeline, def.key, inTree)) {
+          if (!field.options.some((known) => known.value === option.value)) field.options.push(option);
+        }
+        continue;
+      }
       for (const option of def.options ?? []) {
         if (!field.options.some((known) => known.value === option.value)) {
           field.options.push({ value: option.value, label: option.label });

@@ -393,6 +393,13 @@ def _(frank: TestClient, s: Seed) -> None:
     ask(auditor(frank), "DELETE", "/users?id=bob", status=404)  # the sweep's hooks forget nobody
 
 
+@probe("GET", "/principals")
+def _(frank: TestClient, s: Seed) -> None:
+    # the sweep's hooks find nobody (no `PrincipalSearch`): only names would go out, never private values
+    ask(frank, "GET", "/principals?query=ze", status=501)
+    ask(frank, "GET", "/principals?principal=user:zed", status=501)
+
+
 @probe("POST", "/workspaces")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "POST", "/workspaces", {"name": "Mine"}, status=403)
@@ -567,6 +574,13 @@ def _(frank: TestClient, s: Seed) -> None:
 @probe("GET", "/booking-types")
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "GET", "/booking-types", status=200, params={"workspace_id": s.clinic})
+
+
+@probe("GET", "/workspaces/{workspace_id}/allowed-resources")
+def _(frank: TestClient, s: Seed) -> None:
+    # resource ids only, and only the tree's; the sick type has no `allowed_users` rule (M8 spec §2.5)
+    params = {"booking_type_id": s.sick}
+    assert ask(frank, "GET", f"/workspaces/{s.clinic}/allowed-resources", status=200, params=params) == {"refused": []}
 
 
 @probe("POST", "/booking-types")

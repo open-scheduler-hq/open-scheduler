@@ -130,6 +130,7 @@ class Bookings:
                 self._ctx.authorize("booking.override", draft)
             visibility = Visibility(self._ctx, s)
             visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
+            steps.lock_for_rules(self._ctx, s, booking_type.workspace_id, [booking_type.id])
             quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues([*field_issues, *steps.business_issues(s, booking_type.workspace_id, plan, resources)])
@@ -175,12 +176,13 @@ class Bookings:
                 resources = steps.lookup_resources(s, patch.resources, issues)
             raise_issues(issues)
 
-            booking, quotas = self._lock_and_reread(
-                s, booking, extra_resources=list(resources), extra_types=[new_type.id] if new_type else []
-            )
+            new_types = [new_type.id] if new_type else []
+            taken = steps.lock_for_rules(self._ctx, s, booking.workspace_id, [booking.booking_type_id, *new_types])
+            booking, quotas = self._lock_and_reread(s, booking, extra_resources=list(resources), extra_types=new_types)
             if expected_version is not None and booking.version != expected_version:
                 raise Stale(f"booking {id} is at version {booking.version}, not {expected_version}")
             ensure_active(booking)
+            steps.require_rule_lock(s, taken, [booking.booking_type_id, *new_types])
 
             booking_type = new_type or booking.booking_type
             type_changed = booking_type.id != booking.booking_type_id

@@ -1,7 +1,7 @@
 """Resource operations (spec §2.2, §2.3). Resources belong to the tenant; workspaces place them in their trees."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import FieldDef, Issue, kept_values, validate_values, visible_values
 from ..errors import InUse, UserIdTaken
-from ..schemas import Page, ResourceIn, ResourceOut, ResourcePatch
+from ..schemas import ResourceIn, ResourceOut, ResourcePage, ResourcePatch
 from ..storage.models import (
     BookingResource,
     BookingSeriesResource,
@@ -34,7 +34,8 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import resource_out
+from .convert import resource_out, resource_type_out
+from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
 from .visibility import Visibility
 
@@ -104,8 +105,10 @@ class Resources:
         external_id: str | None = None,
         q: str | None = None,
         user_id: str | None = None,
-    ) -> Page[ResourceOut]:
-        """`user_id`: the resource that is this user, if any (M3 spec §2.1)."""
+        include: Collection[str] = (),
+    ) -> ResourcePage:
+        """`user_id`: the resource that is this user, if any (M3 spec §2.1). `include=["users"]` adds the names of the
+        users and groups the page's `principals` fields name, as the reader sees those fields (M8 spec §2.1)."""
         check_filters(external_id=external_id, q=q, user_id=user_id)
         with self._ctx.read() as s:
             base = select(Resource)
@@ -118,7 +121,17 @@ class Resources:
             if q:
                 base = base.where(Resource.name.ilike(f"%{_like_escape(q)}%", escape="\\"))
             visibility = Visibility(self._ctx, s)
-            return paginate(s, base, Resource, limit=limit, cursor=cursor, convert=lambda r: _shown(visibility, r))
+            page = paginate(s, base, Resource, limit=limit, cursor=cursor, convert=lambda r: _shown(visibility, r))
+            type_ids = {r.resource_type_id for r in page.items}
+            kinds = [resource_type_out(t) for t in s.scalars(select(ResourceType).where(ResourceType.id.in_(type_ids)))]
+        result = ResourcePage(items=page.items, next_cursor=page.next_cursor)
+        if "users" not in include:
+            return result
+        # named after the read has given its connection back, as the timeline names people
+        users, groups = name_principals(
+            self._ctx.hooks, self._ctx.tenant_id, resources_principal_keys(page.items, kinds)
+        )
+        return result.model_copy(update={"users": users, "groups": groups})
 
     def get(self, id: uuid.UUID) -> ResourceOut:
         """Private fields show only to users allowed `resource.view_private` (M3 spec §4.1)."""
@@ -154,7 +167,7 @@ class Resources:
             s.add(resource)
             _flush(s, data.user_id)
             out = resource_out(resource, defs)
-            events.created(s, "resource", out, workspace_id=None, facts=_facts(defs))
+            events.created(s, "resource", out, workspace_id=None, facts=resource_event_facts(defs))
             return Visibility(self._ctx, s).redacted_resource(out, defs)
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
@@ -196,7 +209,7 @@ class Resources:
             _flush(s, changes.get("user_id"))
             s.expire(resource, ["resource_type"])
             out = resource_out(resource, defs)
-            events.updated(s, "resource", before, out, workspace_id=None, facts=_facts(stored_defs, defs))
+            events.updated(s, "resource", before, out, workspace_id=None, facts=resource_event_facts(stored_defs, defs))
             return Visibility(self._ctx, s).redacted_resource(out, defs)
 
     def delete(self, id: uuid.UUID) -> None:
@@ -232,7 +245,7 @@ class Resources:
                 )
             s.delete(resource)
             # Its nodes, grants and allowances go with it; the children its nodes held move up (M3 spec §5.2).
-            events.deleted(s, "resource", before, workspace_id=None, facts=_facts(stored_defs))
+            events.deleted(s, "resource", before, workspace_id=None, facts=resource_event_facts(stored_defs))
             for workspace_id, tree in outs.items():
                 record_moves(s, workspace_id, tree, skip={n.id for n in held})
 
@@ -243,7 +256,7 @@ def _shown(visibility: Visibility, resource: Resource) -> ResourceOut:
     return visibility.redacted_resource(resource_out(resource, defs), defs)
 
 
-def _facts(*defs: Sequence[FieldDef]) -> dict[str, list[str]]:
+def resource_event_facts(*defs: Sequence[FieldDef]) -> dict[str, list[str]]:
     """What reading the log must hide of a resource event (M3 spec §5.1): the keys of its type's private fields, of
     the types before and after a change of type."""
     return {"private_keys": sorted({d.key for group in defs for d in group if d.private})}

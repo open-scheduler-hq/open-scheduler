@@ -43,6 +43,10 @@ const CODES = [
   'field.private',
   'field.unknown_type',
   'field.type_unavailable',
+  'field.type_not_allowed',
+  'field.shape_change',
+  'principals.unsupported',
+  'unsupported',
   'webhook.url_invalid',
   'booking.end_before_start',
   'booking.no_resources',
@@ -69,9 +73,12 @@ const CODES = [
   'booking.too_far_ahead',
   'booking.outside_working_time',
   'booking.overlap',
+  'booking.concurrent_limit',
+  'booking.not_allowed_user',
   'booking.blocked',
   'rule.unknown_kind',
   'rule.unavailable',
+  'rule.read_limit',
   'booking.inactive',
   'booking.invalid_transition',
   'quota.exceeded',
@@ -212,6 +219,10 @@ const UI = [
   'ui.form.required',
   'ui.form.editor_missing',
   'ui.form.field_unavailable',
+  'ui.form.principals_unavailable',
+  'ui.form.principals_search',
+  'ui.form.refused_reject',
+  'ui.form.refused_warn',
   'ui.form.save',
   'ui.form.request',
   'ui.form.save_anyway',
@@ -275,6 +286,7 @@ const UI = [
 ];
 
 const SAMPLE_PARAMS = {
+  key: 'skills',
   type: 'kinds.code',
   when: 'Dec 7, 2026, 10:00 AM',
   label: 'Department',
@@ -297,6 +309,7 @@ const SAMPLE_PARAMS = {
   country: 'XX',
   value: 'XX',
   max: 5,
+  at: '2026-12-14T09:00:00Z',
   used_by: 'resource',
   granularity: 'minute',
   minute_step: 30,
@@ -394,6 +407,17 @@ describe('messages', () => {
     expect(new Set(scopes).size).toBe(2);
     expect(grids[0]).toContain('15');
     for (const text of [...grids, ...scopes]) expect(text).not.toMatch(/[{}]/);
+  });
+
+  it('names a limit’s scope only when it has one (M8 spec §2.4)', () => {
+    const { t } = createTranslator('en', { timeZone: 'UTC' });
+    const at = '2026-12-14T00:00:00Z';
+    expect(t('booking.concurrent_limit', { max: 2, at, scope: 'Team A' })).toBe(
+      'At most 2 at once in Team A: that’s exceeded from Dec 14, 2026 12:00 AM.',
+    );
+    expect(t('booking.concurrent_limit', { max: 2, at, scope: null })).toBe(
+      'At most 2 at once: that’s exceeded from Dec 14, 2026 12:00 AM.',
+    );
   });
 });
 
@@ -829,6 +853,11 @@ describe('value.invalid by its reason (M7 part H1 plan, decision 11)', () => {
     'fixed',
     'subject',
     'nul_character',
+    // M8 part A
+    'multiple_only_for_select',
+    'too_many',
+    'scope_field_type',
+    'not_a_principals_field',
   ];
 
   it.each(['en', 'de'])('gives each reason its own sentence in %s, and the generic one otherwise', (tag) => {

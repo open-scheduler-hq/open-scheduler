@@ -32,7 +32,9 @@ def alice(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
 def test_a_plugin_fields_values_are_checked_with_its_settings(alice: TestClient) -> None:
     room = lab(alice, field_defs=[TICKET])
     stored = call(alice, "GET", f"/booking-types/{room.booking_type}", status=200)["field_defs"]
-    assert stored == [{**TICKET, "description": None, "required": False, "options": None, "private": False}]
+    assert stored == [
+        {**TICKET, "description": None, "required": False, "options": None, "multiple": False, "private": False}
+    ]
     assert book(alice, room, at(9), at(10), fields={"ticket": "OPS-12"})["fields"] == {"ticket": "OPS-12"}
     body = problem(
         alice.post("/v1/bookings", json=booking_body(room, at(11), at(12), fields={"ticket": "12"})),

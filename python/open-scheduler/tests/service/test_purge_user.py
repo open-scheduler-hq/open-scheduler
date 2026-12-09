@@ -10,9 +10,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, update
 
 from open_scheduler.data_out.ics_feeds import IcsFeed, IcsSecret
+from open_scheduler.engine.fields import PURGED_PRINCIPAL, FieldDef, FieldType
+from open_scheduler.engine.rules import AllowedUsersRule, allowed_users_refusal
 from open_scheduler.errors import Forbidden, LastAdmin, ValidationFailed
 from open_scheduler.hooks import SYSTEM_USER_ID, User
 from open_scheduler.ids import uuid7
@@ -20,10 +22,10 @@ from open_scheduler.plugins import PurgeContext, hookimpl
 from open_scheduler.schemas import Principal, PurgeReport, RoleAssignmentIn, RoleIn, RoleOut, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Event, Notice, NoticeRecipient, RoleAssignment
+from open_scheduler.storage.models import Event, Notice, NoticeRecipient, Resource, RoleAssignment
 
 from . import notice_build as nb
-from .build import workspace
+from .build import resource, resource_type, workspace
 
 NOW = datetime(2026, 12, 7, tzinfo=UTC)
 TENANT = nb.TENANT
@@ -339,3 +341,71 @@ def test_a_plugins_purge_may_take_only_the_user_id(db: Database, tenant: Tenant)
     report = scheduler(db, plugin).purge_user(TENANT, "bob")
     assert report.plugins == {"byid": 1, "ics": 0}
     assert plugin.seen == ["bob"]
+
+
+# --- principals fields (M8 spec §2.1) -------------------------------------------------------------------------------
+
+
+QUALIFIED = FieldDef(key="qualified", label="Qualified", type=FieldType.PRINCIPALS)
+BOB = {"kind": "user", "id": "bob"}
+CHRIS = {"kind": "user", "id": "chris"}
+STAFF = {"kind": "group", "id": "bob"}  # a group whose id happens to be "bob": not the user, so it stays
+
+
+def _resource_fields(db: Database, tenant: str = TENANT) -> dict[str, dict[str, object]]:
+    with db.session(tenant) as s:
+        return {r.name: dict(r.fields) for r in s.scalars(select(Resource))}
+
+
+def test_purging_removes_the_user_from_principals_fields(db: Database, tenant: Tenant, setup: SchedulerSession) -> None:
+    kind = resource_type(setup, "Microscope", field_defs=[QUALIFIED])
+    one = resource(setup, "One", type_=kind, fields={"qualified": [BOB, CHRIS, STAFF]})
+    resource(setup, "Two", type_=kind, fields={"qualified": [BOB]})
+    resource(setup, "Three", type_=kind, fields={"qualified": [CHRIS]})
+    odd = resource(setup, "Odd", type_=kind)
+    with db.session(TENANT) as s:  # a value of the wrong shape, as no allowed change leaves: skipped
+        s.execute(update(Resource).where(Resource.id == odd.id).values(fields={"qualified": "bob"}))
+        s.commit()
+    with Scheduler(db, load_entry_points=False).session("other", User(id="setup")) as elsewhere:
+        theirs = resource_type(elsewhere, "Microscope", field_defs=[QUALIFIED])
+        resource(elsewhere, "Theirs", type_=theirs, fields={"qualified": [BOB]})
+    report = scheduler(db).purge_user(TENANT, "bob")
+    assert report.resources == 2
+    assert _resource_fields(db) == {
+        "One": {"qualified": [CHRIS, STAFF]},
+        "Two": {"qualified": [PURGED_PRINCIPAL]},  # never left empty (the final review's I2)
+        "Three": {"qualified": [CHRIS]},
+        "Odd": {"qualified": "bob"},
+    }
+    assert _resource_fields(db, "other") == {"Theirs": {"qualified": [BOB]}}
+    with db.session(TENANT) as s:
+        changed = s.scalars(select(Event).where(Event.type == "resource.updated").order_by(Event.seq)).all()
+        assert sorted(str(e.subject_id) for e in changed) == sorted([str(one.id), str(_id(db, "Two"))])
+    assert setup.resources.get(one.id).updated_at > one.updated_at
+
+
+def test_a_resource_only_the_purged_user_could_book_stays_closed(db: Database, setup: SchedulerSession) -> None:
+    """An empty field lets anyone book under `if_empty: "anyone"`, so a purge that would empty a list leaves an entry
+    that matches no one instead (the final review's I2): the resource stays closed until an admin edits the field."""
+    kind = resource_type(setup, "Laser", field_defs=[QUALIFIED])
+    resource(setup, "Laser", type_=kind, fields={"qualified": [BOB]})
+    scheduler(db).purge_user(TENANT, "bob")
+    assert _resource_fields(db) == {"Laser": {"qualified": [PURGED_PRINCIPAL]}}
+    rule = AllowedUsersRule(field="qualified")
+    assert allowed_users_refusal(rule, [QUALIFIED], _resource_fields(db)["Laser"], "carol", ()) is True
+    assert allowed_users_refusal(rule, [QUALIFIED], _resource_fields(db)["Laser"], "open-scheduler", ()) is True
+
+
+def _id(db: Database, name: str) -> uuid.UUID:
+    with db.session(TENANT) as s:
+        found = s.scalar(select(Resource.id).where(Resource.name == name))
+        assert found is not None
+        return found
+
+
+def test_removing_a_user_named_only_in_fields_isnt_a_404(db: Database, setup: SchedulerSession) -> None:
+    kind = resource_type(setup, "Microscope", field_defs=[QUALIFIED])
+    resource(setup, "Scope", type_=kind, fields={"qualified": [{"kind": "user", "id": "zoe"}]})
+    with Scheduler(db, load_entry_points=False).session(TENANT, User(id="setup")) as s:
+        report = s.remove_user("zoe")
+    assert report.resources == 1 and report.role_assignments == 0

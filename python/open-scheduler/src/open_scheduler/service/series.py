@@ -78,6 +78,7 @@ from .context import (
 from .convert import booking_out, series_out, workspace_out
 from .event_facts import Facts, facts, of_booking, of_series, pair
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
+from .rule_read import SessionRead
 from .visibility import Visibility
 
 __all__ = ["Series", "template_draft"]
@@ -167,6 +168,7 @@ class Series:
                 if plan.override_rules:
                     self._ctx.authorize("booking.override", draft)
                 visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
+            steps.lock_for_rules(self._ctx, s, workspace.id, [booking_type.id])
             quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues([*field_issues, *steps.business_issues(s, workspace.id, template, resources)])
@@ -190,7 +192,9 @@ class Series:
             issues: list[Issue] = []
             resources = steps.lookup_resources(s, patch.resources, issues) if patch.resources is not None else {}
             raise_issues(issues)
+            taken = steps.lock_for_rules(self._ctx, s, series.workspace_id, self._types(s, series))
             series = self._lock(s, series, expected_version)
+            steps.require_rule_lock(s, taken, self._types(s, series))  # under the series' lock, they stay
             changes = _changed(series, changes)
             if _SCHEDULE & changes.keys():
                 return self._reschedule(s, series, patch, changes, resources)
@@ -321,6 +325,13 @@ class Series:
         self._ctx.authorize(action, _template(series, self._ctx.plugins.field_types).draft())
         return series
 
+    def _types(self, s: OSSession, series: BookingSeries) -> list[uuid.UUID]:
+        """The series' type and those of its active occurrences: what a change to it may book (M8 spec §2.4)."""
+        statement = select(Booking.booking_type_id).where(
+            Booking.series_id == series.id, Booking.status.in_(ACTIVE_STATUSES)
+        )
+        return sorted({series.booking_type_id, *s.scalars(statement.distinct())})
+
     def _lock(self, s: OSSession, series: BookingSeries, expected_version: int | None) -> BookingSeries:
         """Lock the series' row and read it again, then compare `If-Match` with its version. Every series write locks
         the row first, and so do the writes to one occurrence that change its series (M2 spec §8.3)."""
@@ -448,6 +459,7 @@ class Series:
         changed = False
         retyped = changes.keys() & {"fields", "resources"}
         recorded: list[tuple[BookingOut, BookingOut, Facts, Facts, list[str]]] = []
+        read = SessionRead(self._ctx, s, series.workspace_id)  # one view for every occurrence (M8 spec §2.3)
         for (booking, plan), before in zip(planned, befores, strict=True):
             warnings: list[Any] = []
             usage = None
@@ -458,7 +470,7 @@ class Series:
                     raise_issues(steps.business_issues(s, series.workspace_id, plan, resources, kept=kept))
                 if plan.allocations != held_now or plan.booked_for != booking.booked_for:
                     warnings, usage = steps.check(
-                        self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking
+                        self._ctx, s, booking.id, series.workspace_id, plan, resources, quotas, booking, read
                     )
             except (ValidationFailed, Conflict) as error:
                 rejected.append(_rejected(_as_occurrence(booking), error))
@@ -646,10 +658,13 @@ class Series:
         saved: list[BookingWrite] = []
         rejected: list[RejectedOccurrence] = []
         made: list[tuple[BookingOut, list[str]]] = []
+        read = SessionRead(self._ctx, s, series.workspace_id)  # one view for every occurrence (M8 spec §2.3)
         for occurrence, plan in planned:
             booking_id = uuid7()
             try:
-                warnings, usage = steps.check(self._ctx, s, booking_id, series.workspace_id, plan, resources, quotas)
+                warnings, usage = steps.check(
+                    self._ctx, s, booking_id, series.workspace_id, plan, resources, quotas, read=read
+                )
             except (ValidationFailed, Conflict) as error:
                 rejected.append(_rejected(occurrence, error))
                 continue

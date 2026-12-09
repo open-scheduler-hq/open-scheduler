@@ -21,17 +21,21 @@ from pydantic_core import ErrorDetails, PydanticCustomError
 
 __all__ = [
     "CORE_TYPES",
+    "MAX_PRINCIPALS",
     "MAX_SETTINGS_BYTES",
     "MAX_TEXT_LENGTH",
     "MAX_VALUE_BYTES",
+    "PURGED_PRINCIPAL",
     "CustomFieldType",
     "FieldDef",
     "FieldOption",
     "FieldType",
     "Issue",
+    "is_principal",
     "json_object_check",
     "kept_values",
     "model_issues",
+    "principal_key",
     "validate_field_defs",
     "validate_values",
     "visible_values",
@@ -40,6 +44,12 @@ __all__ = [
 MAX_TEXT_LENGTH = 10_000
 MAX_SETTINGS_BYTES: Final = 4 * 1024
 MAX_VALUE_BYTES: Final = 16 * 1024  # a plugin type's value, as JSON (metadata's cap)
+MAX_PRINCIPALS: Final = 100  # users and groups in one `principals` value (M8 spec §2.1)
+_PRINCIPAL_KINDS: Final = frozenset({"user", "group"})
+PURGED_PRINCIPAL: Final[Mapping[str, str]] = {"kind": "user", "id": "open-scheduler:purged"}
+"""What `purge_user` leaves in a `principals` value it would otherwise empty (the final review's I2): an entry that
+matches no one, so a resource only the purged user could book stays closed (an empty field lets anyone book under
+`if_empty: "anyone"`) until an admin edits the field."""
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -51,6 +61,7 @@ class FieldType(StrEnum):
     BOOLEAN = "boolean"
     DATE = "date"
     SELECT = "select"
+    PRINCIPALS = "principals"  # users and groups, by the host's ids (M8 spec §2.1)
 
 
 CORE_TYPES: Final = frozenset(t.value for t in FieldType)
@@ -121,11 +132,15 @@ class FieldDef(BaseModel):
     type: str = Field(
         pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$",
         max_length=100,
-        description="A core type (`text`, `number`, `boolean`, `date`, `select`) or an active plugin's "
-        "(`<plugin>.<type>`, listed by `GET /v1/plugins`).",
+        description="A core type (`text`, `number`, `boolean`, `date`, `select`; `principals` on resource types only, "
+        "M8 spec §2.1) or an active plugin's (`<plugin>.<type>`, listed by `GET /v1/plugins`).",
     )
     required: bool = False
     options: list[FieldOption] | None = None
+    multiple: bool = Field(
+        default=False,
+        description="A `select` whose value is a list of its options' values, without duplicates (M8 spec §2.2).",
+    )
     private: bool = False  # shown only to users allowed to see private data (M3 spec §4.1)
     settings: Annotated[dict[str, Any], AfterValidator(json_object_check("settings"))] | None = Field(
         default=None,
@@ -207,6 +222,9 @@ def validate_field_defs(
             issues.append(Issue("value.invalid", path, {"reason": "options_required"}))
         elif len({o.value for o in definition.options}) != len(definition.options):
             issues.append(Issue("value.invalid", path, {"reason": "duplicate_option"}))
+        if definition.multiple and definition.type != FieldType.SELECT:
+            multiple = ("field_defs", index, "multiple")
+            issues.append(Issue("value.invalid", multiple, {"reason": "multiple_only_for_select"}))
         if definition not in stored:
             issues.extend(_type_issues(definition, active, index))
     return issues
@@ -265,14 +283,66 @@ def _check_value(definition: FieldDef, value: object) -> Issue | None:
             if not _is_date(value):
                 return Issue("field.invalid_type", path, {"expected": "date"})
         case FieldType.SELECT:
+            options = [o.value for o in definition.options or ()]
+            if definition.multiple:
+                return _check_select_list(path, value, options)
             if not isinstance(value, str):
                 return Issue("field.invalid_type", path, {"expected": "select"})
-            options = [o.value for o in definition.options or ()]
             if value not in options:
                 return Issue("field.invalid_option", path, {"options": options})
+        case FieldType.PRINCIPALS:
+            return _check_principals(path, value)
         case _:  # a plugin's type: its check decides
             pass
     return None
+
+
+def _check_select_list(path: tuple[str | int, ...], value: object, options: list[str]) -> Issue | None:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in cast(list[object], value)):
+        return Issue("field.invalid_type", path, {"expected": "select_list"})
+    values = cast(list[str], value)
+    unknown = [item for item in values if item not in options]
+    if unknown:
+        return Issue("field.invalid_option", path, {"options": options, "values": unknown})
+    if len(set(values)) != len(values):
+        return Issue("value.invalid", path, {"reason": "duplicate"})
+    return None
+
+
+def is_principal(value: object) -> bool:
+    """Whether `value` is one entry of a `principals` value: exactly `kind` (`user` or `group`) and an `id` of 1–255
+    characters."""
+    if not isinstance(value, dict):
+        return False
+    entry = cast(dict[object, object], value)
+    if set(entry) != {"kind", "id"}:
+        return False
+    kind, id = entry["kind"], entry["id"]
+    return kind in _PRINCIPAL_KINDS and isinstance(id, str) and 1 <= len(id) <= 255
+
+
+def principal_key(value: Mapping[str, object]) -> str:
+    """An entry of a `principals` value as one string, `user:<id>` or `group:<id>`: how filters and names key them."""
+    return f"{value['kind']}:{value['id']}"
+
+
+def _check_principals(path: tuple[str | int, ...], value: object) -> Issue | None:
+    if not isinstance(value, list) or not all(is_principal(item) for item in cast(list[object], value)):
+        return Issue("field.invalid_type", path, {"expected": "principals"})
+    entries = cast(list[dict[str, object]], value)
+    if len({principal_key(entry) for entry in entries}) != len(entries):
+        return Issue("value.invalid", path, {"reason": "duplicate"})
+    if len(entries) > MAX_PRINCIPALS:
+        return Issue("value.invalid", path, {"reason": "too_many", "max": MAX_PRINCIPALS})
+    return None
+
+
+def _no_value(definition: FieldDef, value: object) -> bool:
+    """None, a missing key, and for a list-valued field (`principals`, a `select` with `multiple`) an empty list."""
+    if value is None:
+        return True
+    listed = definition.type == FieldType.PRINCIPALS or (definition.type == FieldType.SELECT and definition.multiple)
+    return listed and isinstance(value, list) and not value
 
 
 def validate_values(
@@ -289,7 +359,7 @@ def validate_values(
         if custom is _UNAVAILABLE:
             continue
         value = values.get(definition.key)
-        if value is None:
+        if _no_value(definition, value):
             if definition.required:
                 issues.append(Issue("field.required", ("fields", definition.key)))
             continue

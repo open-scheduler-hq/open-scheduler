@@ -5,14 +5,16 @@ create) and looks only at what the change moves or adds (spec §4.3): the endpoi
 it adds. A booking that already breaks a rule can still be edited, as long as the edit doesn't add to the problem.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import cast
 from zoneinfo import ZoneInfo
 
 from .calendars import Calendar, HolidayLookup, working_time
 from .durations import Duration, add_duration
+from .fields import FieldDef, FieldType, is_principal, principal_key
 from .holidays import holiday_names
 from .intervals import Interval, intersect, subtract
 from .localtime import MINUTES_PER_DAY, at, local_date, local_minute, to_utc, zone
@@ -20,7 +22,10 @@ from .types import BookingSpec
 
 __all__ = [
     "NO_RULES",
+    "AllowedUsersRule",
     "BlockedPeriodSpec",
+    "ConcurrentRule",
+    "ContextRule",
     "DurationRule",
     "Granularity",
     "NoticeRule",
@@ -33,6 +38,7 @@ __all__ = [
     "Violation",
     "WorkingTimeRule",
     "added_time",
+    "allowed_users_refusal",
     "check_blocked",
     "check_type_rules",
     "on_grid",
@@ -109,7 +115,51 @@ class PluginRule:
     on_violation: OnViolation = OnViolation.REJECT
 
 
-Rule = DurationRule | NoticeRule | WorkingTimeRule | OverlapRule | PluginRule
+@dataclass(frozen=True, slots=True)
+class ConcurrentRule:
+    """At most `max` resources of a scope busy at once with bookings of these types (empty: the booking's own type)
+    (M8 spec §2.4). `scope`: `workspace`, `group`, or `field` with `field` the key. Checked by the rules check through
+    the workspace's read view (`context_rule`)."""
+
+    max: int
+    scope: str = "group"
+    field: str | None = None
+    booking_type_ids: frozenset[str] = frozenset()
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+@dataclass(frozen=True, slots=True)
+class AllowedUsersRule:
+    """The booking's user must be named, as a user or through a group, in the `principals` field `field` of each of its
+    resources that has the field (M8 spec §2.5). `if_empty`: what an empty field means, `anyone` or `no_one`."""
+
+    field: str
+    if_empty: str = "anyone"
+    on_violation: OnViolation = OnViolation.REJECT
+
+
+ContextRule = ConcurrentRule | AllowedUsersRule  # the kinds checked through the workspace's read view (M8 spec §2.3)
+Rule = DurationRule | NoticeRule | WorkingTimeRule | OverlapRule | ConcurrentRule | AllowedUsersRule | PluginRule
+
+
+def allowed_users_refusal(
+    rule: AllowedUsersRule,
+    defs: Sequence[FieldDef],
+    fields: Mapping[str, object],
+    user_id: str,
+    groups: Collection[str],
+) -> bool | None:
+    """Whether the rule refuses `user_id` (in `groups`) a resource with these field definitions and values: None when
+    the resource's type has no `principals` field `rule.field`, so the rule doesn't apply. A value of the wrong shape
+    counts as empty. What both the rule and the allowed-resources read call (M8 part A plan, decision 1)."""
+    if not any(d.key == rule.field and d.type == FieldType.PRINCIPALS for d in defs):
+        return None
+    value = fields.get(rule.field)
+    entries = cast(list[object], value) if isinstance(value, list) else []
+    if not entries or not all(is_principal(entry) for entry in entries):
+        return rule.if_empty == "no_one"
+    named = {principal_key(cast(Mapping[str, object], entry)) for entry in entries}
+    return not ({f"user:{user_id}"} | {f"group:{group}" for group in groups}) & named
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,10 +249,11 @@ def check_type_rules(
     existing: Sequence[BookingSpec],
     holidays: HolidayLookup = holiday_names,
     plugin_rule: Callable[[int, PluginRule], Sequence[Violation]] | None = None,
+    context_rule: Callable[[int, ContextRule], Sequence[Violation]] | None = None,
 ) -> list[Violation]:
     """The type's granularity and rules, for what the change moves or adds (spec §4.1–4.3), in the type's list order.
-    `plugin_rule(index, rule)` gives a plugin rule's violations (M4 spec §8); without it, plugin rules are
-    unavailable."""
+    `plugin_rule(index, rule)` gives a plugin rule's violations (M4 spec §8), `context_rule(index, rule)` those of a
+    rule that reads the workspace (M8 spec §2.3); without them, such rules are unavailable."""
     fresh = stored is None or stored.booking_type_id != candidate.booking_type_id
     start_moved = fresh or stored is None or candidate.start != stored.start
     end_moved = fresh or stored is None or candidate.end != stored.end
@@ -238,6 +289,11 @@ def check_type_rules(
                         found.append(Violation("booking.outside_working_time", reject, params, ("resources", index)))
             case OverlapRule():
                 found.extend(_overlap(rule, candidate, added, existing, reject))
+            case ConcurrentRule() | AllowedUsersRule():
+                if context_rule is not None:
+                    found.extend(context_rule(index, rule))
+                else:
+                    found.extend(unavailable_rule(rule, candidate, stored))
             case PluginRule():
                 if plugin_rule is not None:
                     found.extend(plugin_rule(index, rule))
@@ -246,7 +302,9 @@ def check_type_rules(
     return found
 
 
-def unavailable_rule(rule: PluginRule, candidate: BookingSpec, stored: BookingSpec | None) -> list[Violation]:
+def unavailable_rule(
+    rule: PluginRule | ContextRule, candidate: BookingSpec, stored: BookingSpec | None
+) -> list[Violation]:
     """A plugin rule that can't be checked — no active plugin has its kind, or the kind refuses its params — is
     `rule.unavailable`: it rejects or warns as the rule says, and `override_rules` can override it (M4 spec §8).
     A change that leaves the booking as every rule sees it (a new description, other field values) passes: no rule
@@ -254,7 +312,14 @@ def unavailable_rule(rule: PluginRule, candidate: BookingSpec, stored: BookingSp
     if stored is not None and candidate == stored:
         return []
     reject = rule.on_violation is OnViolation.REJECT
-    return [Violation("rule.unavailable", reject, {"name": rule.name}, (), overridable=True)]
+    match rule:
+        case PluginRule():
+            name = rule.name
+        case ConcurrentRule():
+            name = "concurrent"
+        case AllowedUsersRule():
+            name = "allowed_users"
+    return [Violation("rule.unavailable", reject, {"name": name}, (), overridable=True)]
 
 
 def check_blocked(

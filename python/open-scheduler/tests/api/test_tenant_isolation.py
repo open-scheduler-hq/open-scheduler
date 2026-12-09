@@ -289,6 +289,12 @@ def _(b: TestClient, a: Seed) -> None:
     problem(b.delete("/v1/users", params={"id": "alice"}), 404, "user.not_found")
 
 
+@check("GET", "/principals")
+def _(b: TestClient, a: Seed) -> None:
+    # The test hooks can't find people: 501. A host's is asked with the caller's tenant (test_principals_api.py).
+    problem(b.get("/v1/principals", params={"query": "al"}), 501, "principals.unsupported")
+
+
 @check("POST", "/workspaces")
 def _(b: TestClient, a: Seed) -> None:
     created = create(b, "/workspaces", {"name": "Globex lab", "external_id": "ws-1"})  # unique per tenant only
@@ -408,6 +414,14 @@ def _(b: TestClient, a: Seed) -> None:
 @check("GET", "/booking-types")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/booking-types", params={"workspace_id": a.workspace}))
+
+
+@check("GET", "/workspaces/{workspace_id}/allowed-resources")
+def _(b: TestClient, a: Seed) -> None:
+    not_found(b.get(f"/v1/workspaces/{a.workspace}/allowed-resources", params={"booking_type_id": a.booking_type}))
+    own = lab(b, "Globex")  # another tenant's type is no type of its own workspace
+    params = {"booking_type_id": a.booking_type}
+    reference_not_found(b.get(f"/v1/workspaces/{own.workspace}/allowed-resources", params=params), "booking_type_id")
 
 
 @check("POST", "/booking-types")

@@ -154,7 +154,7 @@ def test_a_system_read_reads_system_tables_only(scheduler: Scheduler) -> None:
             s.scalars(select(Note)).all()
 
 
-@pytest.mark.parametrize("user_id", ["open-scheduler", "plugin:notes", "plugin:"])
+@pytest.mark.parametrize("user_id", ["open-scheduler", "plugin:notes", "plugin:", "open-scheduler:purged"])
 def test_the_librarys_user_ids_are_refused(scheduler: Scheduler, user_id: str) -> None:
     with pytest.raises(ValueError, match="reserved"), scheduler.session("acme", User(id=user_id)):
         pass

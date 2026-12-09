@@ -179,6 +179,82 @@ describe('filterFields', () => {
   });
 });
 
+describe('principals and multiple selects (M8 spec §2.1, §2.2)', () => {
+  const principals: FieldDef = {
+    key: 'who',
+    label: 'Who',
+    type: 'principals',
+    required: false,
+    private: false,
+  } as FieldDef;
+  const skills: FieldDef = {
+    key: 'skills',
+    label: 'Skills',
+    type: 'select',
+    multiple: true,
+    required: false,
+    private: false,
+    options: [
+      { value: 'py', label: 'Python' },
+      { value: 'go', label: 'Go' },
+    ],
+  } as FieldDef;
+
+  function read(): Timeline {
+    const base = timeline();
+    return {
+      ...base,
+      resource_types: [
+        { ...resourceType(DEVICE), field_defs: [principals, skills, { ...principals, key: 'secret', private: true }] },
+      ],
+      resources: base.resources.map((resource, index) =>
+        index === 0
+          ? {
+              ...resource,
+              fields: {
+                who: [
+                  { kind: 'user', id: 'u1' },
+                  { kind: 'group', id: 'g1' },
+                ],
+                skills: ['py'],
+              },
+            }
+          : { ...resource, fields: { who: [{ kind: 'user', id: 'u2' }], skills: 'oops' } },
+      ),
+      users: [{ id: 'u1', display_name: 'Ulla' }],
+      groups: [{ id: 'g1', name: 'Imaging' }],
+    };
+  }
+
+  it('offers a non-private principals field with its values, named, and a multiple select’s options', () => {
+    const fields = filterFields(read());
+    expect(fields.map((f) => f.key)).toEqual(['who', 'skills']);
+    expect(fields[0]?.options).toEqual([
+      { value: 'group:g1', label: 'Imaging' },
+      { value: 'user:u1', label: 'Ulla' },
+      { value: 'user:u2', label: 'u2' },
+    ]);
+    expect(fields[1]?.options.map((o) => o.value)).toEqual(['py', 'go']);
+  });
+
+  it('matches a principal key and any option of a list, and a wrong shape matches nothing', () => {
+    const compiled = (fields: Record<string, string[]>) =>
+      compileFilter({ fields }, { userId: ME, textFields: new Set() });
+    const row = (fields: Record<string, unknown>) => ({ name: 'R', fields, bookable: true });
+    const who = {
+      who: [
+        { kind: 'user', id: 'u1' },
+        { kind: 'group', id: 'g1' },
+      ],
+    };
+    expect(compiled({ who: ['group:g1'] }).rowShown(row(who), [])).toBe(true);
+    expect(compiled({ who: ['user:u2'] }).rowShown(row(who), [])).toBe(false);
+    expect(compiled({ skills: ['go'] }).rowShown(row({ skills: ['py', 'go'] }), [])).toBe(true);
+    expect(compiled({ who: ['user:u1'] }).rowShown(row({ who: 42 }), [])).toBe(false);
+    expect(compiled({ who: ['user:u1'] }).rowShown(row({ who: [null, { kind: 'user' }] }), [])).toBe(false);
+  });
+});
+
 describe('the rows and bookings carry what the filter reads', () => {
   it('maps fields, user, booked_for and created_by', () => {
     const base = timeline();

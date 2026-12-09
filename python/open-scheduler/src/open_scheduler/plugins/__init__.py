@@ -31,6 +31,7 @@ from .declarations import (
     Template,
 )
 from .manager import ENTRY_POINT_GROUP, ActivePlugin, IncompatiblePluginError, Plugins, UiModule
+from .read import ReadLimitExceeded, ReadNode, ReadResource, ReadResourceType, WorkspaceRead
 from .spec import BookingCheck, Finding, RuleCheck, RuleViolation, hookimpl
 
 if TYPE_CHECKING:
@@ -64,6 +65,10 @@ __all__ = [
     "Plugins",
     "Public",
     "PurgeContext",
+    "ReadLimitExceeded",
+    "ReadNode",
+    "ReadResource",
+    "ReadResourceType",
     "RenderedTexts",
     "Retry",
     "RuleCheck",
@@ -74,6 +79,7 @@ __all__ = [
     "SystemTable",
     "Template",
     "UiModule",
+    "WorkspaceRead",
     "hookimpl",
     "private_block_id",
     "public_router",

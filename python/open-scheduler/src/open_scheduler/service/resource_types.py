@@ -1,12 +1,15 @@
 """Resource type operations. Reading needs only a user; changes need `tenant.admin` (spec §4.7)."""
 
 import uuid
+from collections.abc import Sequence
+from functools import partial
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from ..engine.fields import Issue, validate_field_defs
 from ..errors import InUse
 from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch
+from ..storage import OSSession
 from ..storage.models import Calendar, Resource, ResourceType
 from . import events
 from .context import (
@@ -15,6 +18,7 @@ from .context import (
     dump_field_defs,
     ensure_external_id_free,
     field_defs,
+    field_shape_issues,
     get_or_404,
     lookup_shared,
     paginate,
@@ -77,6 +81,8 @@ class ResourceTypes:
             if "field_defs" in changes and patch.field_defs is not None:
                 stored = field_defs(resource_type.field_defs)
                 issues.extend(validate_field_defs(patch.field_defs, self._ctx.plugins.field_types, stored))
+                held = partial(_resources_hold, s, resource_type.id)
+                issues.extend(field_shape_issues(stored, patch.field_defs, holds_values=held, allow_principals=True))
                 changes["field_defs"] = dump_field_defs(patch.field_defs)
             if changes.get("calendar_id") is not None:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
@@ -98,3 +104,9 @@ class ResourceTypes:
                 raise InUse("resources still use this resource type", code="resource_type.in_use")
             events.deleted(s, "resource_type", resource_type_out(resource_type), workspace_id=None)
             s.delete(resource_type)
+
+
+def _resources_hold(s: OSSession, type_id: uuid.UUID, keys: Sequence[str]) -> bool:
+    """Whether a resource of the type holds a value under one of `keys` (M8 spec §2.2)."""
+    held = or_(*(Resource.fields[key].as_string().is_not(None) for key in keys))
+    return s.scalar(select(Resource.id).where(Resource.resource_type_id == type_id, held).limit(1)) is not None

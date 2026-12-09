@@ -32,6 +32,14 @@ export {
   subscribe,
 } from './live/subscribe';
 export {
+  NAMED_PER_REQUEST,
+  type NamedPrincipal,
+  type PrincipalKind,
+  type PrincipalSource,
+  principalKey,
+  principalSource,
+} from './principals';
+export {
   type ActionContribution,
   type BarTextContribution,
   type BookingContext,
@@ -100,7 +108,7 @@ export {
   isEmptyFilter,
   textFieldKeys,
 } from './timeline/filter';
-export { type GroupBy, groupRows, knownGrouping, treeRows } from './timeline/grouping';
+export { type GroupBy, groupingFields, groupRows, knownGrouping, treeRows } from './timeline/grouping';
 export {
   type AssignmentRow,
   assignmentId,

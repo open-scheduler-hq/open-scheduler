@@ -3,7 +3,7 @@ import { createApiClient } from '../src/api/client';
 import type { FieldDef, Timeline } from '../src/api/types';
 import { TimelineController } from '../src/timeline/controller';
 import { filterFields } from '../src/timeline/filter';
-import { groupRows, knownGrouping } from '../src/timeline/grouping';
+import { groupingFields, groupRows, knownGrouping } from '../src/timeline/grouping';
 import { type ResourceRow, toSchedulerData } from '../src/timeline/mapping';
 import {
   blockedPeriod,
@@ -113,6 +113,23 @@ describe('groupRows (M5 spec §9)', () => {
     expect(knownGrouping('tree', fields)).toBe('tree');
     expect(knownGrouping('salary', fields)).toBe('tree');
     expect(knownGrouping('nope', fields)).toBe('tree');
+  });
+
+  it('doesn’t group by a multiple select or a principals field (M8 spec §2.2)', () => {
+    const skills = { ...department, key: 'skills', label: 'Skills', multiple: true } as FieldDef;
+    const who = { key: 'who', label: 'Who', type: 'principals', required: false, private: false } as FieldDef;
+    const base = read();
+    const listed: Timeline = {
+      ...base,
+      resource_types: [{ ...resourceType(DEVICE), field_defs: [department, skills, who] }],
+      resources: base.resources.map((r) => ({
+        ...r,
+        fields: { ...r.fields, skills: ['lab'], who: [{ kind: 'user', id: 'u' }] },
+      })),
+    };
+    expect(groupingFields(listed).map((field) => field.key)).toEqual(['department']);
+    expect(outline(groupRows(listed, 'skills', noValue))).toEqual(outline(groupRows(listed, 'tree', noValue)));
+    expect(outline(groupRows(listed, 'who', noValue))).toEqual(outline(groupRows(listed, 'tree', noValue)));
   });
 });
 
