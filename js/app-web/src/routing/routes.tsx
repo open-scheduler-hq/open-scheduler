@@ -57,6 +57,7 @@ import { ProfilePage } from '../settings/profile';
 import { SecondFactorPage } from '../settings/second-factor';
 import { SessionsPage } from '../settings/sessions';
 import { SignInMethodsPage } from '../settings/sign-in';
+import { SubstitutesPage } from '../settings/substitutes';
 import { TokensPage } from '../settings/tokens';
 import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
 
@@ -125,6 +126,7 @@ export function AppRoutes() {
             <Route path="settings" element={<SettingsLayout />}>
               <Route index element={<Navigate to="notifications" replace />} />
               <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="substitutes" element={<SubstitutesPage />} />
               <Route path="panels/:panel" element={<PanelPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>

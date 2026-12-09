@@ -226,6 +226,19 @@ class EmailIn(_In):
     email: Email
 
 
+class MemberLookupIn(_In):
+    """A colleague's exact email (M8 part B plan, decision 16), in the body so it reaches no access log."""
+
+    email: Email
+
+
+class MemberLookupOut(_Out):
+    """The enabled member of the organization with that email."""
+
+    id: uuid.UUID
+    name: str
+
+
 class ResetIn(_In):
     """A reset code and the new password; for an account with a second factor, its code or a recovery code in the
     same request (part D plan, decision 7)."""

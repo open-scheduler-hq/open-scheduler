@@ -49,6 +49,7 @@ __all__ = [
     "group_member_ids",
     "join_organization",
     "member",
+    "member_by_email",
     "member_count",
     "member_groups",
     "members",
@@ -129,6 +130,21 @@ def group_ids(s: Session, organization_id: uuid.UUID, user_id: uuid.UUID) -> tup
         .order_by(GroupRow.id)
     )
     return tuple(str(group_id) for group_id in found)
+
+
+def member_by_email(s: Session, organization_id: uuid.UUID, key: str) -> Person | None:
+    """The organization's enabled member whose email has this key (`accounts.email_key`), or None (M8 part B plan,
+    decision 16)."""
+    row = s.execute(
+        select(UserRow.id, UserRow.display_name)
+        .join(MembershipRow, MembershipRow.user_id == UserRow.id)
+        .where(
+            MembershipRow.organization_id == organization_id,
+            UserRow.email_key == key,
+            UserRow.disabled_at.is_(None),
+        )
+    ).first()
+    return Person(id=row.id, display_name=row.display_name) if row is not None else None
 
 
 def _escaped(text: str) -> str:

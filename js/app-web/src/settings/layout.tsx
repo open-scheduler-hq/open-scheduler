@@ -28,6 +28,7 @@ export const ACCOUNT_SECTIONS: readonly SettingsSection[] = [
 /** The organization's sections, by their path under `/o/<id>/settings/`; its plugins' panels follow them. */
 export const ORGANIZATION_SECTIONS: readonly SettingsSection[] = [
   { path: 'notifications', label: 'app.settings.notifications' },
+  { path: 'substitutes', label: 'app.settings.substitutes' },
 ];
 
 /** `organization`: the one whose sections show; by default the page's, else the session's current one. */

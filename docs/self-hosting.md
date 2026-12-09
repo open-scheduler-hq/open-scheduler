@@ -216,6 +216,7 @@ probably meant.
 | `OPEN_SCHEDULER_THROTTLE_INVITATIONS` | `100/1h` | invitations an organization sends |
 | `OPEN_SCHEDULER_THROTTLE_SIGN_UPS` | `20/1h` | accounts made from one address without an invitation |
 | `OPEN_SCHEDULER_THROTTLE_OIDC` | `300/10m` | sign-ins through a provider started from one address |
+| `OPEN_SCHEDULER_THROTTLE_LOOKUPS` | `30/1h` | colleagues one user looks up by email, to name a substitute |
 | `OPEN_SCHEDULER_SMTP_HOST` | none | the SMTP server; with it, `OPEN_SCHEDULER_SMTP_FROM` (the sender, such as `Scheduler <scheduler@example.com>`), and optionally `OPEN_SCHEDULER_SMTP_PORT` (`587`, `465` with `tls`, `25` with `none`), `OPEN_SCHEDULER_SMTP_SECURITY` (`starttls`, `tls` or `none`), `OPEN_SCHEDULER_SMTP_USERNAME` and `OPEN_SCHEDULER_SMTP_PASSWORD` (or `_FILE`). Set here, they win over what an instance admin saves in the app |
 | `OPEN_SCHEDULER_OIDC_PROVIDERS` | none | OIDC providers to sign in with, as a JSON array (or `_FILE`), besides those an instance admin saves in the app |
 

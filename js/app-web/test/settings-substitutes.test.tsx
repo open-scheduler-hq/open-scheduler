@@ -1,0 +1,215 @@
+/**
+ * The substitutes (`/o/<id>/settings/substitutes`, M8 part B plan, decisions 15 and 16): the rows naming the person,
+ * with names; a member adds one by a colleague's exact email, in one workspace or all, from a day to a day, and
+ * deletes one; an admin also chooses whose rows they see and add, and picks people by name. Refusals say why.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { type FakeRequest, json, refused } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+const TEAM = { id: 'w-1', name: 'Team' };
+
+function row(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'as-1',
+    user_id: 'u-alice',
+    substitute_id: 'u-bob',
+    workspace_id: 'w-1',
+    start: '2026-12-21',
+    end: '2027-01-03',
+    note: 'Holidays',
+    created_at: '2026-12-01T09:00:00Z',
+    updated_at: '2026-12-01T09:00:00Z',
+    ...overrides,
+  };
+}
+
+function api(routes: Parameters<typeof apiFor>[2] = {}, admin = false) {
+  return apiFor(sessionOut(), undefined, {
+    'GET /api/v1/workspaces': () => json({ items: [TEAM], next_cursor: null, actions: { 'w-1': ['book'] } }),
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    'GET /api/v1/me': () => json({ id: 'u-alice', groups: [], tenant_admin: admin }),
+    'GET /api/v1/approval-substitutes': () =>
+      json({
+        items: [
+          row(),
+          row({ id: 'as-2', user_id: 'u-carol', substitute_id: 'u-alice', workspace_id: null, note: null }),
+        ],
+        next_cursor: null,
+        users: { 'u-alice': 'Alice', 'u-bob': 'Bob', 'u-carol': 'Carol' },
+      }),
+    ...routes,
+  });
+}
+
+const PAGE = '/o/a/settings/substitutes';
+
+describe('the substitutes', () => {
+  it('lists the rows naming the person, with names, workspaces and days', async () => {
+    renderApp(PAGE, api());
+    await screen.findByText('Holidays');
+    const rows = screen.getAllByRole('listitem');
+    const mine = rows.find((item) => item.textContent?.includes('Holidays'));
+    expect(mine?.textContent).toContain('Bob approves for Alice');
+    expect(mine?.textContent).toContain('Team');
+    const theirs = rows.find((item) => item.textContent?.includes('Carol'));
+    expect(theirs?.textContent).toContain('Alice approves for Carol');
+    expect(theirs?.textContent).toContain('All workspaces');
+  });
+
+  it('adds one by a colleague’s exact email, in a workspace, from a day to a day', async () => {
+    const seen: FakeRequest[] = [];
+    let looked: FakeRequest | null = null;
+    renderApp(
+      PAGE,
+      api({
+        'POST /api/app/v1/organization/member-lookup': (request) => {
+          looked = request;
+          return json({ id: 'u-dana', name: 'Dana' });
+        },
+        'POST /api/v1/approval-substitutes': (request) => {
+          seen.push(request);
+          return json(row({ id: 'as-3', substitute_id: 'u-dana' }), 201);
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
+    fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: 'w-1' } });
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2027-01-03' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect((looked as FakeRequest | null)?.body).toEqual({ email: 'dana@x.example' });
+    expect(seen[0]?.body).toEqual({
+      substitute_id: 'u-dana',
+      workspace_id: 'w-1',
+      start: '2026-12-21',
+      end: '2027-01-03',
+      note: null,
+    });
+    expect(seen[0]?.headers.get('X-Open-Scheduler-Organization')).toBe('a');
+  });
+
+  it('adds one for all workspaces, and says when the email is nobody it knows', async () => {
+    const seen: FakeRequest[] = [];
+    let found = false;
+    renderApp(
+      PAGE,
+      api({
+        'POST /api/app/v1/organization/member-lookup': () =>
+          found ? json({ id: 'u-dana', name: 'Dana' }) : refused(404, 'member.not_found'),
+        'POST /api/v1/approval-substitutes': (request) => {
+          seen.push(request);
+          return json(row({ id: 'as-3', workspace_id: null }), 201);
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'nobody@x.example' } });
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('No member of this organization has that email.')).toBeTruthy();
+    expect(seen).toHaveLength(0);
+    found = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({ substitute_id: 'u-dana', workspace_id: null });
+  });
+
+  it('shows the refusals’ messages', async () => {
+    renderApp(
+      PAGE,
+      api({
+        'POST /api/app/v1/organization/member-lookup': () => json({ id: 'u-alice', name: 'Alice' }),
+        'POST /api/v1/approval-substitutes': () =>
+          json(
+            {
+              status: 422,
+              title: 'Unprocessable',
+              code: 'validation_failed',
+              detail: 'x',
+              params: {},
+              errors: [{ code: 'substitute.self', path: ['substitute_id'], params: {} }],
+            },
+            422,
+          ),
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'alice@x.example' } });
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/can’t be your own substitute|yourself/i)).toBeTruthy();
+  });
+
+  it('deletes one', async () => {
+    let deleted: string | null = null;
+    renderApp(
+      PAGE,
+      api({
+        'DELETE /api/v1/approval-substitutes/{approval_substitute_id}': (request) => {
+          deleted = request.path;
+          return new Response(null, { status: 204 });
+        },
+      }),
+    );
+    await screen.findByText('Holidays');
+    const mine = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Holidays')) as HTMLElement;
+    fireEvent.click(within(mine).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted).toBe('/api/v1/approval-substitutes/as-1'));
+    await waitFor(() => expect(screen.queryByText('Holidays')).toBeNull());
+  });
+
+  it('lets an admin choose whose rows they see and add, picking people by name', async () => {
+    const lists: FakeRequest[] = [];
+    const seen: FakeRequest[] = [];
+    renderApp(
+      PAGE,
+      api(
+        {
+          'GET /api/app/v1/organization/people': () =>
+            json({
+              items: [
+                { id: 'u-carol', display_name: 'Carol' },
+                { id: 'u-dana', display_name: 'Dana' },
+              ],
+              next_cursor: null,
+            }),
+          'GET /api/v1/approval-substitutes': (request) => {
+            lists.push(request);
+            return json({ items: [], next_cursor: null, users: {} });
+          },
+          'POST /api/v1/approval-substitutes': (request) => {
+            seen.push(request);
+            return json(row({ user_id: 'u-carol', substitute_id: 'u-dana' }), 201);
+          },
+        },
+        true,
+      ),
+    );
+    const whose = await screen.findByRole('combobox', { name: 'Whose substitutes' });
+    fireEvent.change(whose, { target: { value: 'Car' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Carol' }));
+    await waitFor(() => expect(lists.at(-1)?.query.get('user')).toBe('u-carol'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a substitute' }));
+    expect(screen.queryByLabelText('Colleague’s email')).toBeNull();
+    const substitute = screen.getByRole('combobox', { name: 'Substitute' });
+    fireEvent.change(substitute, { target: { value: 'Da' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Dana' }));
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({ user_id: 'u-carol', substitute_id: 'u-dana' });
+  });
+
+  it('is a section of the organization’s settings', async () => {
+    renderApp('/o/a/settings/substitutes', api());
+    expect(await screen.findByRole('link', { name: 'Substitutes' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Substitutes' })).toBeTruthy();
+  });
+});

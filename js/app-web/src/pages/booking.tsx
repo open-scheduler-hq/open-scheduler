@@ -3,7 +3,7 @@
  * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (review I5;
  * the server still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it.
  */
-import type { ApiClient, Booking, BookingAction, User } from '@open-scheduler/core';
+import type { ApiClient, Booking, BookingAction, BookingType, User } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -69,18 +69,25 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
   const booking = await unwrap(
     library.GET('/v1/bookings/{booking_id}', { params: { path: { booking_id: id } }, signal }),
   );
+  // The history names who acted and for whom a substitute did (M8 part B plan, decision 28).
+  const actors: User[] = [];
   const [history, { users, allowed }] = await Promise.all([
-    readAll((cursor) =>
-      unwrap(
+    readAll(async (cursor) => {
+      const page = await unwrap(
         library.GET('/v1/bookings/{booking_id}/history', {
-          params: { path: { booking_id: id }, query: { limit: HISTORY_PAGE, ...(cursor ? { cursor } : {}) } },
+          params: {
+            path: { booking_id: id },
+            query: { limit: HISTORY_PAGE, include: 'users', ...(cursor ? { cursor } : {}) },
+          },
           signal,
         }),
-      ),
-    ),
+      );
+      actors.push(...(page.users ?? []));
+      return page;
+    }),
     around(library, booking, signal),
   ]);
-  const names = await readNames(library, { workspaces: [booking.workspace_id], users }, signal);
+  const names = await readNames(library, { workspaces: [booking.workspace_id], users: [...users, ...actors] }, signal);
   return { booking, history, names, allowed };
 }
 
@@ -137,7 +144,7 @@ export function BookingPage() {
                 state.reload();
               }}
             />
-            <History history={data.history} names={data.names} />
+            <History history={data.history} names={data.names} type={data.names.bookingType(booking.booking_type_id)} />
           </>
         )}
       </Loaded>
@@ -145,10 +152,23 @@ export function BookingPage() {
   );
 }
 
-function History(props: {
-  history: { id: string; status: string; comment?: string | null; user_id?: string | null; created_at: string }[];
-  names: Names;
-}) {
+interface HistoryEntry {
+  id: string;
+  status: string;
+  comment?: string | null;
+  user_id?: string | null;
+  created_at: string;
+  /** The approval stage the action was at (M8 spec §3.1). */
+  stage?: string | null;
+  /** Whom a substitute acted for (M8 spec §3.3). */
+  on_behalf_of?: string | null;
+}
+
+/**
+ * The booking's history, oldest first. An approval or decline at a stage of the type's says which ("Carol approved
+ * Team lead"), and a substitute's says for whom ("for Dana"; M8 part B plan, decision 28).
+ */
+function History(props: { history: HistoryEntry[]; names: Names; type: BookingType | null }) {
   const { t, tag, zone } = useI18n();
   const { session } = useSignedIn();
   if (props.history.length === 0) return null;
@@ -158,14 +178,26 @@ function History(props: {
     if (id === session.user.id) return session.user.display_name || session.user.email;
     return props.names.user(id) ?? t('app.history.someone');
   };
+  // Only the type's own stages are named: a type without them has the implicit stage `approval` (review I2).
+  const stageLabel = (key: string) => props.type?.approval_stages?.find((stage) => stage.key === key)?.label ?? null;
+  const said = (entry: HistoryEntry) => {
+    const name = who(entry.user_id);
+    const stage = entry.stage ? stageLabel(entry.stage) : null;
+    const what =
+      stage && (entry.status === 'requested' || entry.status === 'confirmed')
+        ? t('app.history.stage_approved', { who: name, stage })
+        : stage && entry.status === 'declined'
+          ? t('app.history.stage_declined', { who: name, stage })
+          : t('app.history.entry', { who: name, status: t(`app.status.${entry.status}`) });
+    return entry.on_behalf_of ? `${what} ${t('app.history.on_behalf_of', { name: who(entry.on_behalf_of) })}` : what;
+  };
   return (
     <section className="history">
       <h2>{t('app.history.title')}</h2>
       <ol>
         {props.history.map((entry) => (
           <li key={entry.id}>
-            <time dateTime={entry.created_at}>{when.format(new Date(entry.created_at))}</time>{' '}
-            {t('app.history.entry', { who: who(entry.user_id), status: t(`app.status.${entry.status}`) })}
+            <time dateTime={entry.created_at}>{when.format(new Date(entry.created_at))}</time> {said(entry)}
             {entry.comment && <blockquote>{entry.comment}</blockquote>}
           </li>
         ))}

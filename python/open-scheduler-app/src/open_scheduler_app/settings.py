@@ -40,6 +40,7 @@ _THROTTLES: Final = {
     "THROTTLE_INVITATIONS": "invitations",
     "THROTTLE_SIGN_UPS": "sign_ups",
     "THROTTLE_OIDC": "oidc_start",
+    "THROTTLE_LOOKUPS": "member_lookups",
 }
 _NAMES: Final = (
     "DATA_DIR",
@@ -89,6 +90,7 @@ class ThrottleLimits:
     invitations: Limit = Limit(100, timedelta(hours=1))
     sign_ups: Limit = Limit(20, timedelta(hours=1))  # accounts made without an invitation, per address (part D)
     oidc_start: Limit = Limit(300, timedelta(minutes=10))  # provider sign-ins started, per address (part E)
+    member_lookups: Limit = Limit(30, timedelta(hours=1))  # colleagues looked up by email, per user (M8 part B)
 
 
 @dataclass(frozen=True)

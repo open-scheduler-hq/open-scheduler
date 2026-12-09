@@ -56,7 +56,7 @@ __all__ = [
     "sign_up_keys",
 ]
 
-KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su", "oidc"]
+KeyKind = Literal["aa", "a", "ip", "mail", "inv", "code", "su", "oidc", "ml"]
 _log: Final = logging.getLogger("open_scheduler_app.throttle")
 _HOUR: Final = timedelta(hours=1)
 _REMEMBERED: Final = timedelta(days=30)  # how long a pair's success skips the account's key
@@ -157,6 +157,7 @@ RULES: Final[dict[str, Callable[[ThrottleLimits], Rule]]] = {
     "inv": lambda limits: Rule("inv", limits.invitations, None),
     "su": lambda limits: Rule("su", limits.sign_ups, None),
     "oidc": lambda limits: Rule("oidc", limits.oidc_start, None),
+    "ml": lambda limits: Rule("ml", limits.member_lookups, None),
 }
 
 
@@ -322,6 +323,11 @@ class Throttle:
         """Count a provider sign-in started from this address, refusing with 429 `throttle.wait` past the limit
         (`oidc_start`, 300 in 10 minutes by default: an office behind one address); never refunded."""
         _refuse(self._spend(Key("oidc", address_key(address))))
+
+    def member_lookup(self, user_id: uuid.UUID) -> None:
+        """Count a colleague looked up by email by this user, refusing with 429 `throttle.wait` past the limit
+        (`member_lookups`, 30 an hour by default; M8 part B plan, decision 16); never refunded, found or not."""
+        _refuse(self._spend(Key("ml", str(user_id))))
 
     def _allow(self, key: Key) -> bool:
         return self._spend(key) is None

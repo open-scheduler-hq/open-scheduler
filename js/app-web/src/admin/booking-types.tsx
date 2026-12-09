@@ -20,6 +20,7 @@ import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '..
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { ApprovalStagesEditor, sameStages, stagesOf } from './approval-stages';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
@@ -79,7 +80,8 @@ function valuesOf(data: FormData, stored: BookingTypeOut | null): Values {
  * The `BookingTypeIn` of a new type (`stored` null), or the `BookingTypePatch` of what changed against `stored`: the
  * color compared without its case, `minute_step` only with whole minutes, `private_label` only when private, the
  * field definitions as `fieldDefsOf` reads them, the rules as `rulesOf` reads them and only when one changed (`known`:
- * the workspace's booking types, so an overlap rule's gone types are dropped then); unchanged keys are left out.
+ * the workspace's booking types, so an overlap rule's gone types are dropped then), the approval stages as `stagesOf`
+ * reads them and only when they changed (a new type's only when it has some); unchanged keys are left out.
  */
 export function bookingTypeBody(
   data: FormData,
@@ -91,12 +93,14 @@ export function bookingTypeBody(
   if (!stored) {
     const { minute_step, private_label, ...rest } = values;
     const rules = rulesOf(data, 'rules', [], null, known);
+    const approval_stages = stagesOf(data, 'approval_stages', []);
     return {
       workspace_id: workspaceId,
       ...rest,
       ...(values.granularity === 'minute' ? { minute_step } : {}),
       ...(values.privacy === 'private' ? { private_label } : {}),
       ...(rules.length > 0 ? { rules } : {}),
+      ...(approval_stages.length > 0 ? { approval_stages } : {}),
     };
   }
   const changes: BookingTypePatch = {};
@@ -120,6 +124,8 @@ export function bookingTypeBody(
     const rules = rulesOf(data, 'rules', stored.rules, stored.id, known);
     if (!sameRules(rules, stored.rules)) changes.rules = rules;
   }
+  const stages = stagesOf(data, 'approval_stages', stored.approval_stages ?? []);
+  if (!sameStages(stages, stored.approval_stages ?? [])) changes.approval_stages = stages;
   return changes;
 }
 
@@ -287,6 +293,13 @@ function TypeFields(props: {
         types={props.types.filter((item) => item.id !== type?.id)}
         ruleKinds={ruleKinds}
         resourceFields={resourceFields}
+        disabled={disabled}
+      />
+      <ApprovalStagesEditor
+        name="approval_stages"
+        defaultValue={type?.approval_stages ?? []}
+        resourceFields={resourceFields}
+        privateType={privacy === 'private'}
         disabled={disabled}
       />
     </>

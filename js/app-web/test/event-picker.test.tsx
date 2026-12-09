@@ -8,6 +8,7 @@ import { Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventPicker, patternsOf } from '../src/admin/event-picker';
 import { WorkspacePicker, workspaceIdsOf } from '../src/admin/workspace-picker';
+import { appMessages } from '../src/i18n';
 import { Form } from '../src/ui/form';
 import { apiFor, renderTree, sessionOut } from './render';
 
@@ -115,6 +116,16 @@ describe('the events a webhook sends', () => {
     expect(checked(kind('lab').getByLabelText('All events'))).toBe(true);
     await save();
     expect(events).toEqual(['booking.archived', 'gadget.created', 'lab.*']);
+  });
+
+  it('names the approval events of M8 part B in both languages', () => {
+    for (const [code, english] of [
+      ['app.events.kind.approval_substitute', 'Approval substitutes'],
+      ['app.events.action.stage_approved', 'Approved at a stage'],
+    ] as const) {
+      expect(appMessages.en[code as keyof typeof appMessages.en]).toBe(english);
+      expect(appMessages.de[code as keyof typeof appMessages.de]).toBeTruthy();
+    }
   });
 
   it('refuses no events at all at the picker', async () => {

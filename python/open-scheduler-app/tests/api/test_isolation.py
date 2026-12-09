@@ -429,6 +429,14 @@ def _create_organization(two: Two) -> None:
     problem(two.call("POST", "/v1/organizations", {"name": "Globex"}), 403, "organization.creation_refused")
 
 
+@probe("POST", "/v1/organization/member-lookup")
+def _member_lookup(two: Two) -> None:
+    """Naming a substitute by email (M8 part B plan, decision 16): another organization's members are nobody here."""
+    not_member(two, "POST", "/v1/organization/member-lookup", {"email": two.bob.email})
+    for email in (two.bob.email, "carol@x.example", "dave@x.example"):
+        problem(two.call("POST", "/v1/organization/member-lookup", {"email": email}), 404, "member.not_found")
+
+
 @probe("GET", "/v1/organization/people")
 def _people(two: Two) -> None:
     not_member(two, "GET", "/v1/organization/people")

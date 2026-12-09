@@ -348,6 +348,9 @@ which is M2's behaviour exactly.
 
 **History.** Each step is a history row (M2 §5.3). The status-change table gains `stage` and `on_behalf_of` columns,
 which the history read shows.
+- *Amended in part B:* a stage approval that doesn't confirm is a row with status `requested` and the `stage` done; a
+  restart at the first stage adds no row (its event records it). The history read's `include=users` names the people
+  who acted and those a substitute acted for, so a UI can say "Carol approved Team lead" and "for Dana".
 
 **Series.** A series (M2 §7) has the stage of its earliest pending occurrence. Approving the series approves that stage
 of every pending occurrence at it, so occurrences acted on alone may be ahead and catch up.
@@ -357,6 +360,9 @@ of every pending occurrence at it, so occurrences acted on alone may be ahead an
 - **Confirming directly:** a creator who may approve every stage may save the booking as `confirmed`, as today.
 - Changing a type's stages leaves pending requests at the stage of the same key, or at the first stage when their key
   is gone.
+- *Amended in part B:* a type's stages are stored whatever `approval` is, and used only while it's `required`, so an
+  admin can turn approval off and on without losing them. A changed request that needs approval again restarts at the
+  first stage, whichever stage it was at.
 
 ### 3.2 Who approves a stage
 
@@ -375,6 +381,11 @@ substitute (§3.3). `authorize` gets the fact with the `booking.approve` action.
 - The ready-made `decide()` allows `booking.approve` when the stage's permission is held or the fact is true, and
   still requires `workspace.view` in the workspace.
 - A host with its own `authorize` sees the fact and decides.
+- *Amended in part B:* the facts are two, beside M3's: `stage_approver` as above, and `stage_permission`, the
+  permission whose holders approve the stage (None when the field names someone not involved); `escalation` says
+  whether `workspace.admin` approves any stage, False when the library asks as the user a substitute stands in for.
+  `workspace.approve` (M7 §3.5) is true for someone who approves some stage of the workspace's types through a field,
+  so the inbox finds field approvers.
 - **Involved users** (M3 §2.3: the creator, the user it's for, or a resource who is them) never approve through a field
   or as a substitute. Only `booking.self_approve` lets someone approve their own booking, as today.
 
@@ -402,6 +413,10 @@ A substitute approves for someone who's away. An `approval_substitutes` row has:
 - Acting for someone through a permission needs `get_user` for that user (M3's `UserLookup`). Without it, only field
   stages are substituted. The guide says so for service mode.
 - The history and the notice say "for <user>".
+
+*Amended in part B:* in the app, a member names a substitute by the colleague's **exact email**: the app's
+`POST /api/app/v1/organization/member-lookup` takes the address in its body and answers an enabled member's id and
+name, or 404, throttled per user (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`). Admins pick people with the people picker.
 
 **Managing the rows.** `GET`, `POST` and `DELETE /v1/approval-substitutes`:
 - A user manages their own rows.

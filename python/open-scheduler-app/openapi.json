@@ -888,6 +888,45 @@
         }
       }
     },
+    "/v1/organization/member-lookup": {
+      "post": {
+        "summary": "Member Lookup",
+        "description": "The enabled member of the organization the request acts in with this exact email (any case, no surrounding\nspaces): their id and name, for a member choosing a substitute (M8 part B plan, decision 16); 404 for anyone else\nalike. It tells only someone who already knows the address, as the people search does; lookups are counted per\nuser (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`).",
+        "operationId": "member_lookup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberLookupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLookupOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/organization/people": {
       "get": {
         "summary": "List People",
@@ -3941,6 +3980,43 @@
         "type": "object",
         "title": "MePatchIn",
         "description": "What a user changes of their account; a field left out stays, `locale` and `time_zone` null clear. A new email\nneeds re-authentication, and changes only with the code sent to it (part D plan, decision 9)."
+      },
+      "MemberLookupIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "MemberLookupIn",
+        "description": "A colleague's exact email (M8 part B plan, decision 16), in the body so it reaches no access log."
+      },
+      "MemberLookupOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MemberLookupOut",
+        "description": "The enabled member of the organization with that email."
       },
       "MemberOut": {
         "properties": {

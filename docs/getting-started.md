@@ -584,6 +584,122 @@ workspace's zone changes, recompute their usage from a date on: `s.quotas.recomp
 `POST /v1/quotas/{id}/recompute` with `{"subject", "from"}`. Recompute too after creating a quota, or adding a type to
 one, while people are booking: a booking saved at that very moment can miss it.
 
+### Approval in stages
+
+A type that needs approval may list `approval_stages`, in order, at most five. Each has a `key`, a `label` that UIs
+show ("Waiting for: Team lead (1 of 2)"), and its approvers: everyone allowed a permission in the workspace
+(`{"permission": "booking.approve"}`, or a plugin's permission), or the people and groups a `principals` field names on
+the booking's resources (`{"field": "manager"}`). A request stays `requested` through its stages, and every read says
+which one it waits at in `approval_stage` (null once it isn't requested). Approving approves the current stage: the last
+one confirms it. Declining declines it at any stage. A change that needs approval again starts again at the first
+stage, and a type's stages are kept while `approval` is off. Without stages, a type has one implicit stage,
+`approval`, approved by those allowed `booking.approve`.
+
+Your `authorize` hook keeps the last word. On `booking.approve`, `check.booking` carries the stage:
+`stage_approver` is true for someone the stage's field names who isn't involved in the booking, and for their
+substitute; `stage_permission` names the permission whose holders approve it, or is None when the field names someone
+else than the people involved. When it names only them, the stage falls back to `booking.approve`, so a request never
+waits on its own requester. `escalation` says whether a workspace admin may approve any stage. The ready-made model of
+section 9 does all this for you; a host with its own `authorize` reads the facts, as here:
+
+```python
+from datetime import date, timedelta
+
+from open_scheduler.schemas import ApprovalStageIn, ApprovalSubstituteIn, FieldApprovers, PermissionApprovers
+
+
+class StagedHooks(MyHooks):
+    def authorize(self, check: AuthCheck) -> bool:
+        if check.action == "booking.approve" and check.booking is not None:
+            # A field stage's approvers, and their substitutes; a permission stage's holders: here, Alice alone.
+            stage = check.booking
+            return stage.stage_approver or (stage.stage_permission is not None and check.user.id == "alice")
+        return super().authorize(check)
+
+
+staged_scheduler = Scheduler("sqlite:///scheduler.db", StagedHooks())
+carol, dana, erin = (User(id=name.lower(), display_name=name) for name in ("Carol", "Dana", "Erin"))
+
+with staged_scheduler.session(tenant_id="default", user=alice) as s:
+    lab = s.workspaces.create(WorkspaceIn(name="Lab", time_zone="Europe/Berlin"))
+    staff = s.resource_types.create(
+        ResourceTypeIn(name="Staff", field_defs=[FieldDef(key="manager", label="Manager", type="principals")])
+    )
+    erin_row = s.resources.create(
+        ResourceIn(resource_type_id=staff.id, name="Erin", fields={"manager": [{"kind": "user", "id": "carol"}]})
+    )
+    s.nodes.create(lab.id, NodeIn(resource_id=erin_row.id))
+    leave = s.booking_types.create(
+        BookingTypeIn(
+            workspace_id=lab.id,
+            name="Leave",
+            granularity="day",
+            approval="required",
+            approval_stages=[
+                ApprovalStageIn(key="lead", label="Team lead", approvers=FieldApprovers(field="manager")),
+                ApprovalStageIn(key="hr", label="HR", approvers=PermissionApprovers(permission="booking.approve")),
+            ],
+        )
+    )
+
+
+def ask_for(first_day: int) -> BookingOut:
+    with staged_scheduler.session(tenant_id="default", user=erin) as s:
+        return s.bookings.create(
+            BookingIn(
+                booking_type_id=leave.id,
+                start=datetime(2027, 3, first_day, tzinfo=BERLIN),
+                end=datetime(2027, 3, first_day + 2, tzinfo=BERLIN),
+                resources=[AllocationIn(resource_id=erin_row.id)],
+            )
+        )
+
+
+first = ask_for(1)
+with staged_scheduler.session(tenant_id="default", user=carol) as s:
+    at_hr = s.bookings.approve(first.id)  # Carol is Erin's manager
+with staged_scheduler.session(tenant_id="default", user=alice) as s:
+    done = s.bookings.approve(first.id)
+
+print(first.approval_stage, at_hr.approval_stage, done.status)  # lead hr confirmed
+```
+
+Over HTTP the stages are the booking type's `approval_stages`, and `POST /v1/bookings/{id}/approve` approves the
+current one. Each step is a row of the history, with its `stage` and, for a substitute's, `on_behalf_of`;
+`GET /v1/bookings/{id}/history?include=users` names their people. The `approvable=true` filter of
+`GET /v1/bookings` lists the requests whose current stage the user may act on, and the notices of `booking.requested`
+and of the new `booking.stage_approved` go to the stage's approvers. A series waits at the stage of its earliest
+pending date. A field stage on a **private** type waits for someone who may see its bookings: the people the field
+names can't, without `booking.view_private`, so give them a role with it, or use a permission stage.
+
+### Substitutes
+
+A substitute approves for someone while they're away: a row of `/v1/approval-substitutes` names the user, the
+substitute, a workspace or every one, and a first and a last day, both included, in each workspace's zone, at most a
+year. The substitute acts on the stages the user may act on, on bookings they aren't involved in themselves; never with
+the user's other rights, and never as anyone's substitute's substitute. The history and the notice say for whom:
+
+```python
+today = date.today()
+with staged_scheduler.session(tenant_id="default", user=carol) as s:
+    s.approval_substitutes.create(
+        ApprovalSubstituteIn(substitute_id="dana", start=today - timedelta(days=1), end=today + timedelta(days=13))
+    )
+
+second = ask_for(8)
+with staged_scheduler.session(tenant_id="default", user=dana) as s:
+    s.bookings.approve(second.id)
+    step = s.bookings.history(second.id).items[-1]
+
+print(step.status, step.stage, step.user_id, step.on_behalf_of)  # requested lead dana carol
+```
+
+People manage their own rows; someone allowed `booking.approve` and `workspace.admin` in a row's workspace, or
+`tenant.admin` for a row without one, manages others'. A row naming oneself (`substitute.self`), longer than a year
+(`substitute.too_long`), or a substitute who can't view the workspace (`substitute.no_view`) is refused. Standing in
+for someone through a permission stage needs your `get_user` hook (section 9): without it, substitutes act on field
+stages only.
+
 ## 7. Series
 
 A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.
@@ -2661,6 +2777,10 @@ their newest token, so reads name people and calendar feeds (section 14) read as
 hours after they were last seen, as long as a token of the day could still be in use, and the user for 90 days
 (`groups_max_age`, `max_age`). Without `users`, the hooks have no `get_user`: reads show ids and the `ics` plugin leaves
 itself out.
+
+**Substitutes** (section 6) stand in through a permission stage only with `get_user`, which asks whether the user they
+stand in for holds the permission. Without it, they act on field stages only, and a row's substitute isn't checked for
+`workspace.view` (`substitute.no_view`), since the engine can't ask as them.
 
 **When someone leaves**, `DELETE /v1/users?id=<user id>` (`tenant.admin`) removes them: first what the library keeps of
 them (section 21: their role assignments, their place among notices' recipients, and their calendar feeds, which are

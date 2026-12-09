@@ -35,9 +35,11 @@ APP = "/api/app/v1"
 KINDS = sorted(
     f"{subject}.{what}"
     for subject in ("booking", "series")
-    for what in ("requested", "approved", "declined", "cancelled", "booked_for_you", "changed", "deleted")
-)
-EMAILED = {"requested", "approved", "declined", "cancelled", "booked_for_you"}
+    for what in (
+        "requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you", "changed", "deleted"
+    )
+)  # fmt: skip
+EMAILED = {"requested", "stage_approved", "approved", "declined", "cancelled", "booked_for_you"}
 
 
 @dataclass

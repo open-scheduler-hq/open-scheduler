@@ -17,9 +17,10 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 30, (
+    assert len(blocks) == 32, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
-        "calendars, booking rules, rules across resources, approvals, quotas, series, the two on permissions, "
+        "calendars, booking rules, rules across resources, approvals, quotas, approval in stages, substitutes, "
+        "series, the two on permissions, "
         "privacy, the two on events, "
         "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
         "under another server, and the three on building an app (commands, the server in pieces, purging)"
@@ -415,6 +416,26 @@ def test_the_guide_tells_hosts_what_the_m7_spec_asks_of_part_h2() -> None:
     """M7 part H2 plan, decision 13: core's zone arithmetic for a screen of the host's own."""
     guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
     for words in ("`naiveMs(utc, zone)`", "`instantOf(naive, zone)`", "never a `Date`'s local fields"):
+        assert words in guide, words
+
+
+def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_b() -> None:
+    """M8 part B plan: the stage facts, the private-type warning (decision 25), the history's names (decision 28) and
+    substitutes in service mode (decision 31)."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`stage_approver`",
+        "`stage_permission`",
+        "`escalation`",
+        "A field stage on a **private** type waits for someone who may see its bookings",
+        "`approvable=true`",
+        "`booking.stage_approved`",
+        "`/v1/approval-substitutes`",
+        "`substitute.self`",
+        "`substitute.too_long`",
+        "`substitute.no_view`",
+        "Without it, they act on field stages only",
+    ):
         assert words in guide, words
 
 

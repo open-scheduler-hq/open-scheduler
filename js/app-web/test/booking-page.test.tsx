@@ -96,6 +96,85 @@ describe("a booking's page", () => {
   });
 });
 
+describe('approval in stages (M8 part B plan, decision 28)', () => {
+  const STAGED = {
+    ...VACATION,
+    approval_stages: [
+      { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+      { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+    ],
+  };
+  const entry = (id: string, extra: Record<string, unknown>) => ({
+    id,
+    booking_id: 'b-1',
+    comment: null,
+    created_at: '2026-12-01T09:00:00Z',
+    ...extra,
+  });
+
+  it('says who approved which stage, and for whom a substitute acted', async () => {
+    renderApp(
+      '/o/a/bookings/b-1',
+      api({
+        'GET /api/v1/booking-types': () => json(page([STAGED])),
+        // The history names the people who acted, whom the booking's own people don't include.
+        'GET /api/v1/bookings/{booking_id}/history': (request) =>
+          json(
+            page(
+              [
+                entry('h-1', { status: 'requested', user_id: 'u-bob' }),
+                entry('h-2', { status: 'requested', user_id: 'u-carol', stage: 'lead' }),
+                entry('h-3', { status: 'confirmed', user_id: 'u-ed', stage: 'hr', on_behalf_of: 'u-dana' }),
+              ],
+              null,
+              request.query.get('include') === 'users'
+                ? {
+                    users: [
+                      { id: 'u-carol', display_name: 'Carol' },
+                      { id: 'u-dana', display_name: 'Dana' },
+                      { id: 'u-ed', display_name: 'Ed' },
+                    ],
+                  }
+                : {},
+            ),
+          ),
+      }),
+    );
+    expect(await screen.findByText(/Carol approved Team lead/)).toBeTruthy();
+    expect(screen.getByText(/Ed approved HR/).textContent).toContain('for Dana');
+  });
+});
+
+describe('the history of a type without stages (review I2)', () => {
+  it('says the plain status, never the implicit stage “approval”', async () => {
+    renderApp(
+      '/o/a/bookings/b-1',
+      api({
+        'GET /api/v1/bookings/{booking_id}/history': () =>
+          json(
+            page(
+              [
+                {
+                  id: 'h-1',
+                  booking_id: 'b-1',
+                  status: 'confirmed',
+                  user_id: 'u-carol',
+                  stage: 'approval',
+                  comment: null,
+                  created_at: '2026-12-01T09:00:00Z',
+                },
+              ],
+              null,
+              { users: [{ id: 'u-carol', display_name: 'Carol' }] },
+            ),
+          ),
+      }),
+    );
+    expect(await screen.findByText('Carol: Confirmed')).toBeTruthy();
+    expect(screen.queryByText(/approved approval/)).toBeNull();
+  });
+});
+
 describe("a series' page", () => {
   it('shows its rule in words and cancels it', async () => {
     let seen: FakeRequest | null = null;

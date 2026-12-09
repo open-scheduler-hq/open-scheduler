@@ -551,6 +551,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organization/member-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Member Lookup
+         * @description The enabled member of the organization the request acts in with this exact email (any case, no surrounding
+         *     spaces): their id and name, for a member choosing a substitute (M8 part B plan, decision 16); 404 for anyone else
+         *     alike. It tells only someone who already knows the address, as the people search does; lookups are counted per
+         *     user (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`).
+         */
+        post: operations["member_lookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organization/people": {
         parameters: {
             query?: never;
@@ -1703,6 +1726,27 @@ export interface components {
             time_zone?: string | null;
             /** Email */
             email?: string | null;
+        };
+        /**
+         * MemberLookupIn
+         * @description A colleague's exact email (M8 part B plan, decision 16), in the body so it reaches no access log.
+         */
+        MemberLookupIn: {
+            /** Email */
+            email: string;
+        };
+        /**
+         * MemberLookupOut
+         * @description The enabled member of the organization with that email.
+         */
+        MemberLookupOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** MemberOut */
         MemberOut: {
@@ -3189,6 +3233,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    member_lookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberLookupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLookupOut"];
                 };
             };
             /** @description Validation Error */

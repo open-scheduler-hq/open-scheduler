@@ -3,7 +3,7 @@
  * across the organization's workspaces, series first, then bookings by start. A series' own requested dates show
  * under it, not as rows of their own. Each row approves or declines with an optional comment; a 412 rereads the list.
  */
-import type { ApiClient, Booking, Series, User } from '@open-scheduler/core';
+import { type ApiClient, type Booking, type Series, type User, waitingFor } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -163,13 +163,20 @@ function DecisionRow(props: {
 }) {
   const { t } = useI18n();
   const { item, names } = props;
-  const type = names.bookingType(item.booking_type_id)?.name ?? t('app.names.unknown');
+  const bookingType = names.bookingType(item.booking_type_id);
+  const type = bookingType?.name ?? t('app.names.unknown');
+  const waiting = waitingFor(item, bookingType ?? undefined); // the stage it waits at (decision 28)
   const person = names.user(item.booked_for ?? item.created_by);
   const what = person ? t('app.approvals.what', { type, person }) : type;
   const isSeries = 'rule' in item;
   return (
     <li className="decision">
       <h2 className="decision-title">{isSeries ? t('app.approvals.seriesTitle', { what }) : what}</h2>
+      {waiting && (
+        <p className="decision-waiting">
+          {t('app.approvals.waiting', { stage: waiting.label, index: waiting.index, count: waiting.count })}
+        </p>
+      )}
       <Described item={item} names={names} organization={props.organization} />
       {props.dates.length > 0 && (
         <details className="decision-dates">

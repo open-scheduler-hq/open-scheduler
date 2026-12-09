@@ -14,6 +14,7 @@ from ..accounts import (
     change_password,
     check_email,
     check_name,
+    email_key,
     password_changed,
     prepare_change,
     request_email_change,
@@ -23,7 +24,7 @@ from ..errors import AppError, field_error
 from ..instance import instance
 from ..oidc.linking import sign_in_ways
 from ..org_settings import organization_settings
-from ..organizations import create_organization, member, memberships, people
+from ..organizations import create_organization, member, member_by_email, memberships, people
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..second_factor import Proof, begin, check, claim, disable, finish, has_second_factor, regenerate
@@ -51,6 +52,8 @@ from .schemas import (
     ConfirmIn,
     CreateOrganizationIn,
     EnrollmentOut,
+    MemberLookupIn,
+    MemberLookupOut,
     MeOut,
     MePatchIn,
     OrganizationOut,
@@ -473,6 +476,22 @@ def create_my_organization(body: CreateOrganizationIn, state: State, caller: Sig
         organization = create_organization(s, organization_id=organization_id, name=name, owner=user, clock=state.clock)
         _session_row(s, caller).organization_id = organization.id
         return OrganizationOut(id=organization.id, name=organization.name)
+
+
+@signed_in_routes.post("/organization/member-lookup")
+def member_lookup(body: MemberLookupIn, state: State, caller: OrgMember) -> MemberLookupOut:
+    """The enabled member of the organization the request acts in with this exact email (any case, no surrounding
+    spaces): their id and name, for a member choosing a substitute (M8 part B plan, decision 16); 404 for anyone else
+    alike. It tells only someone who already knows the address, as the people search does; lookups are counted per
+    user (`OPEN_SCHEDULER_THROTTLE_LOOKUPS`)."""
+    if caller.organization_id is None:
+        raise AppError(403, "organization.none")
+    state.throttle.member_lookup(user_id(caller))  # its own short write, before the read
+    with reading(state.database) as s:
+        found = member_by_email(s, caller.organization_id, email_key(body.email))
+    if found is None:
+        raise AppError(404, "member.not_found")
+    return MemberLookupOut(id=found.id, name=found.display_name)
 
 
 @signed_in_routes.get("/organization/people")

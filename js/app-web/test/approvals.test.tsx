@@ -188,3 +188,47 @@ describe('my bookings', () => {
     expect(await within(first).findByText('Cancelled')).toBeTruthy();
   });
 });
+
+describe('approvals waiting at a stage (M8 part B plan, decision 28)', () => {
+  it('says which stage each request waits at', async () => {
+    const staged = {
+      ...VACATION,
+      approval_stages: [
+        { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+        { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+      ],
+    };
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/booking-types': () => json(page([staged])),
+        'GET /api/v1/series': () => json(page([])),
+        'GET /api/v1/bookings': () =>
+          json(page([booking({ approval_stage: 'hr' })], null, { users: USERS, allowed: { 'b-1': ['approve'] } })),
+      }),
+    );
+    expect(await screen.findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
+  });
+
+  it('says which stage a series waits at (review I5)', async () => {
+    const staged = {
+      ...VACATION,
+      approval_stages: [
+        { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+        { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+      ],
+    };
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/booking-types': () => json(page([staged])),
+        'GET /api/v1/series': () => json(page([{ ...series(), approval_stage: 'hr' }])),
+      }),
+    );
+    await screen.findAllByText('Waiting for: Team lead (1 of 2)'); // the bookings, at the first stage
+    const row = rows().find((item) =>
+      within(item).getByRole('heading', { level: 2 }).textContent?.startsWith('Series'),
+    );
+    expect(row && within(row).getByText('Waiting for: HR (2 of 2)')).toBeTruthy();
+  });
+});
