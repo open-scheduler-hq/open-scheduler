@@ -122,6 +122,33 @@ sign_in() {
 sign_in "$port" || fail "sign-in didn't answer 200: $(cat "$work/body")"
 pass "sign-in"
 
+# --- (b2) the three templates through the library's API, with their samples (M8 part G, done-when 9) ---
+field() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/body" "$1"; }
+[[ $(app "$port" "$work/jar" GET /api/app/v1/session) == 200 ]] || fail "no session to apply the templates with"
+csrf=$(field csrf_token)
+organization=$(field current_organization)
+library() {
+    local method=$1 path=$2
+    shift 2
+    app "$port" "$work/jar" "$method" "/api/v1$path" -H "X-CSRF-Token: $csrf" \
+        -H "X-Open-Scheduler-Organization: $organization" "$@"
+}
+window=$(python3 -c 'import datetime as d; t = d.date.today(); print(f"from={t - d.timedelta(100)}T00:00:00Z&to={t + d.timedelta(290)}T00:00:00Z")')
+for template in vacation equipment staffing; do
+    [[ $(library POST /templates/apply -H 'Content-Type: application/json' \
+        -d "{\"template\": \"templates.$template\", \"locale\": \"en\"}") == 201 ]] ||
+        fail "templates.$template didn't apply: $(cat "$work/body")"
+    workspace=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["workspace"]["id"])' "$work/body")
+    [[ $(library GET "/bookings?workspace_id=$workspace&$window&limit=5") == 200 ]] ||
+        fail "templates.$template: its bookings didn't read: $(cat "$work/body")"
+    python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["items"] else 1)' "$work/body" ||
+        fail "templates.$template: no sample bookings"
+done
+[[ $(library GET "/resources?external_id=templates.person.anna") == 200 ]] || fail "the people didn't read"
+python3 -c 'import json, sys; sys.exit(0 if len(json.load(open(sys.argv[1]))["items"]) == 1 else 1)' "$work/body" ||
+    fail "vacation and staffing didn't share their people: $(cat "$work/body")"
+pass "the three templates apply, with sample bookings and shared people"
+
 # --- (c) a new container on the same volume: the data and the key kept, no setup code ---
 docker rm -f "$container" >/dev/null
 port=$(free_port)

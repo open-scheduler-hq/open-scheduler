@@ -20,6 +20,7 @@ resolution-markers = [
 members = [
     "open-scheduler",
     "open-scheduler-app",
+    "open-scheduler-templates",
     "open-scheduler-workspace",
 ]
 
@@ -746,6 +747,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "jinja2" },
     { name = "open-scheduler", extra = ["jwt", "server"] },
+    { name = "open-scheduler-templates" },
     { name = "segno" },
 ]
 
@@ -761,9 +763,21 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "open-scheduler", extras = ["jwt", "server"], editable = "open-scheduler" },
     { name = "open-scheduler", extras = ["postgres"], marker = "extra == 'postgres'", editable = "open-scheduler" },
+    { name = "open-scheduler-templates", editable = "open-scheduler-templates" },
     { name = "segno", specifier = ">=1.6" },
 ]
 provides-extras = ["postgres"]
+
+[[package]]
+name = "open-scheduler-templates"
+version = "0.1.0.dev0"
+source = { editable = "open-scheduler-templates" }
+dependencies = [
+    { name = "open-scheduler" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "open-scheduler", editable = "open-scheduler" }]
 
 [[package]]
 name = "open-scheduler-workspace"
@@ -772,6 +786,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "open-scheduler", extra = ["jwt", "postgres", "server"] },
     { name = "open-scheduler-app" },
+    { name = "open-scheduler-templates" },
 ]
 
 [package.dev-dependencies]
@@ -794,6 +809,7 @@ dev = [
 requires-dist = [
     { name = "open-scheduler", extras = ["postgres", "jwt", "server"], editable = "open-scheduler" },
     { name = "open-scheduler-app", editable = "open-scheduler-app" },
+    { name = "open-scheduler-templates", editable = "open-scheduler-templates" },
 ]
 
 [package.metadata.requires-dev]

@@ -23,7 +23,15 @@ async function openInstance(page: Page, section: string): Promise<void> {
 
 /** The users page's row of `email`, found through the search box. */
 async function userRow(page: Page, name: string, email: string) {
+  // Wait for the search's own answer: the unfiltered list shows the row too, and the answer arriving later redraws the
+  // list, which folds a row's open menu mid-step (it raced: Delete, then its question, left the page).
+  const searched = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname.endsWith('/v1/instance/users') &&
+      new URL(response.url()).searchParams.get('q') === name,
+  );
   await page.getByRole('searchbox', { name: t('app.users.search') }).fill(name);
+  await searched;
   const row = page
     .getByRole('table', { name: t('app.instance.users') })
     .getByRole('row')

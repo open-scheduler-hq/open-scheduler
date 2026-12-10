@@ -5389,6 +5389,13 @@ export interface components {
             description: string | null;
             /** Parameters */
             parameters: components["schemas"]["FieldDef"][];
+            /**
+             * Defaults
+             * @description Each parameter's default, by key: what applying uses when the parameter isn't given (M8 spec §8.3). A given null leaves the parameter out instead.
+             */
+            defaults?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * TemplateSummaryOut
@@ -5403,6 +5410,13 @@ export interface components {
             description: string | null;
             /** Parameters */
             parameters: components["schemas"]["FieldDef"][];
+            /**
+             * Defaults
+             * @description Each parameter's default, by key: what applying uses when the parameter isn't given (M8 spec §8.3). A given null leaves the parameter out instead.
+             */
+            defaults?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * TemplateWarningOut

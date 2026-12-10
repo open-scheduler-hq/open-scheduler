@@ -34,7 +34,8 @@ export interface Person {
   readonly password: string;
 }
 
-const person = (name: string): Person => ({
+/** A person of the tests: their address at `x.example` and a long password, from their name. */
+export const person = (name: string): Person => ({
   name,
   email: `${name.toLowerCase()}@x.example`,
   password: `${name} has a long password 2026`,
@@ -199,9 +200,30 @@ export interface Seeded {
   readonly vacation: string;
 }
 
+/** The tests' own resource type for people (M8 part G decision 19): found by this, never by its name "Person". */
+export const E2E_PERSON = 'e2e.person';
+
+/** The tests' own Person type in `organization`, made the first time. */
+export async function e2ePersonType(alice: Api, organization: string): Promise<{ id: string }> {
+  const types = await every<{ id: string; external_id: string | null }>(
+    alice,
+    '/resource-types?limit=100',
+    organization,
+  );
+  return (
+    types.find((type) => type.external_id === E2E_PERSON) ??
+    (await alice.library<{ id: string }>(
+      'POST',
+      '/resource-types',
+      { name: 'Person', external_id: E2E_PERSON },
+      organization,
+    ))
+  );
+}
+
 /**
  * A workspace `Team <project>` in one of Alice's organizations: the people Alice and Bob (one resource each per
- * organization, so made once), their rows, a booking type "Vacation" that needs approval (`options.approval`), and Bob
+ * organization, so made once, of the tests' own Person type), their rows, a booking type "Vacation" that needs approval (`options.approval`), and Bob
  * as its approver. Without `bobId` (an organization Bob isn't in), only Alice's row, and no approver but Alice.
  */
 export async function seedWorkspace(
@@ -211,10 +233,7 @@ export async function seedWorkspace(
   bobId: string | null,
   options: { approval?: 'required' | 'none' } = {},
 ): Promise<Seeded> {
-  const types = await every<{ id: string; name: string }>(alice, '/resource-types?limit=100', organization);
-  const person =
-    types.find((type) => type.name === 'Person') ??
-    (await alice.library<{ id: string }>('POST', '/resource-types', { name: 'Person' }, organization));
+  const person = await e2ePersonType(alice, organization);
   const resources = await every<{ id: string; user_id: string | null }>(alice, '/resources?limit=1000', organization);
   const resourceOf = async (name: string, userId: string) =>
     resources.find((resource) => resource.user_id === userId)?.id ??

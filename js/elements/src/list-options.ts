@@ -28,6 +28,26 @@ export interface ListOptions {
   status: ListStatus | null;
   /** Only the bookings the user is involved in (spec §8.1): a boolean attribute, on unless `false` or `off`. */
   mine: boolean;
+  /** The columns the rows sort by, in order, each ascending (M8 part G decision 17); null: by start. */
+  sort: string[] | null;
+}
+
+/** A Grid sorter: a field and its direction. */
+export interface ListSorter {
+  field: string;
+  ascending: boolean;
+}
+
+/** The sorters for `sort`'s column ids: each known column's field, ascending; none known, or no `sort`, is by start. */
+export function listSorters(
+  sort: readonly string[] | null,
+  columns: readonly { id: string; field: string }[],
+): ListSorter[] {
+  const fields = (sort ?? []).flatMap((id) => {
+    const column = columns.find((known) => known.id === id);
+    return column ? [{ field: column.field, ascending: true }] : [];
+  });
+  return fields.length > 0 ? fields : [{ field: 'start', ascending: true }];
 }
 
 export const LIST_ATTRIBUTES = [
@@ -43,10 +63,20 @@ export const LIST_ATTRIBUTES = [
   'to',
   'status',
   'mine',
+  'sort',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
 const STATUSES: readonly ListStatus[] = ['requested', 'confirmed', 'overdue'];
+
+/** `sort`'s column ids, trimmed, empty ones left out; none is null. */
+export function parseSort(value: string): string[] | null {
+  const ids = value
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
+  return ids.length > 0 ? ids : null;
+}
 
 export type ListReadResult = { options: ListOptions } | { missing: string[] };
 
@@ -70,6 +100,7 @@ export function readListOptions(read: (name: string) => string | null): ListRead
       to: text('to') || null,
       status: STATUSES.find((known) => known === status) ?? null,
       mine: read('mine') !== null && !off('mine'),
+      sort: parseSort(text('sort')),
     },
   };
 }

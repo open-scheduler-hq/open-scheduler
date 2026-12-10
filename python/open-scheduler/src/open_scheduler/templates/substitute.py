@@ -6,6 +6,7 @@ Inside `metadata` nothing is made: it's copied as it is.
 The walk is iterative, as `check_document`'s: depth is bounded there, but nothing here recurses either.
 """
 
+import calendar
 import copy
 import uuid
 from collections.abc import Mapping, Sequence
@@ -18,18 +19,52 @@ from ..engine import localtime
 from ..engine.fields import Issue
 from ..errors import ValidationFailed
 from .document import TEXT_KEYS, Path, is_localized, is_substitution, localized
+from .week_start import first_weekday
 
-__all__ = ["Substitution", "kept_back", "relative_time"]
+__all__ = ["Substitution", "kept_back", "relative_local", "relative_time"]
 
 _VALUE_KEYS: Final = frozenset({"fields", "params", "settings"})
 _LEFT_OUT: Final = object()
 
 
-def relative_time(spec: Mapping[str, object], today: date, zone: ZoneInfo) -> datetime:
-    """`{"days": n, "time": "HH:MM"}` (a checked one): that local time, n days from `today`, in UTC. A time the clocks
-    skip is the moment they jump; a time they show twice, the first; `24:00` the next day's midnight."""
+def _shifted(day: date, years: int, months: int) -> date:
+    """`day` plus `years`, then plus `months`, each step clamped to its month's last day (29 February → 28)."""
+    year = day.year + years
+    day = day.replace(year=year, day=min(day.day, calendar.monthrange(year, day.month)[1]))
+    index = day.year * 12 + day.month - 1 + months
+    year, month = divmod(index, 12)
+    return date(year, month + 1, min(day.day, calendar.monthrange(year, month + 1)[1]))
+
+
+def _date_and_minutes(spec: Mapping[str, object], today: date, locale: str) -> tuple[date, int]:
+    anchor = spec.get("anchor", "day")
+    if anchor == "week":
+        start = today - timedelta(days=(today.weekday() - first_weekday(locale)) % 7)
+    elif anchor == "month":
+        start = today.replace(day=1)
+    elif anchor == "year":
+        start = today.replace(month=1, day=1)
+    else:
+        start = today
+    offset = cast(Mapping[str, int], spec)
+    day = _shifted(start, offset.get("years", 0), offset.get("months", 0)) + timedelta(days=offset.get("days", 0))
     hours, minutes = (int(part) for part in cast(str, spec.get("time", "00:00")).split(":"))
-    return localtime.at(today + timedelta(days=cast(int, spec["days"])), hours * 60 + minutes, zone)
+    return day, hours * 60 + minutes
+
+
+def relative_local(spec: Mapping[str, object], today: date, locale: str) -> datetime:
+    """A checked `$relative` spec as the template gives it, a naive local time: its anchor's first day (`today`; the
+    week's first day in `locale`; the month's; the year's), plus `years`, `months` and `days`, at `time` (`24:00`: the
+    next day's midnight). M8 spec §8.1."""
+    day, minutes = _date_and_minutes(spec, today, locale)
+    return datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes)
+
+
+def relative_time(spec: Mapping[str, object], today: date, zone: ZoneInfo, locale: str = "en") -> datetime:
+    """A checked `$relative` spec (`relative_local`) in `zone`. A time the clocks skip is the moment they jump; a time
+    they show twice, the first; `24:00` the next day's midnight."""
+    day, minutes = _date_and_minutes(spec, today, locale)
+    return localtime.at(day, minutes, zone)
 
 
 def kept_back(path: Path, kept: Mapping[Path, Sequence[int]]) -> Path:
@@ -116,7 +151,8 @@ class Substitution:
             given = self.parameters.get(cast(str, argument))
             return _LEFT_OUT if given is None else copy.deepcopy(given)
         if name == "$relative":
-            return relative_time(cast(Mapping[str, object], argument), self.today, self.zone).isoformat()
+            spec = cast(Mapping[str, object], argument)
+            return relative_time(spec, self.today, self.zone, self.locale).isoformat()
         made = self.refs.get(cast(str, argument))
         if made is None:
             reason = "ref_order" if argument in self.known else "unknown_ref"

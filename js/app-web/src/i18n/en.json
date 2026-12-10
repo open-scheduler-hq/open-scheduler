@@ -1413,5 +1413,16 @@
   "app.qr.paper.letter": "Letter",
   "app.qr.print": "Print",
   "app.qr.loopback": "These codes hold a localhost address, so they won't open on a phone. Set OPEN_SCHEDULER_PUBLIC_URL to the address people open.",
-  "app.qr.none": "This part of the tree has no resources."
+  "app.qr.none": "This part of the tree has no resources.",
+  "app.setup.samples.title": "Start with the sample workspaces",
+  "app.setup.samples.text": "Each template makes a workspace with sample people, things and bookings, which you can change or delete later.",
+  "app.setup.samples.templates": "Templates",
+  "app.setup.samples.samples": "Include sample bookings",
+  "app.setup.samples.start": "Start",
+  "app.setup.samples.skip": "Skip",
+  "app.setup.samples.continue": "Continue",
+  "app.setup.samples.done": "{name}: done",
+  "app.setup.samples.failed": "{name}: {message}",
+  "app.setup.samples.none": "No templates are installed, so your organization starts empty.",
+  "app.workspace.view.today": "Today"
 }

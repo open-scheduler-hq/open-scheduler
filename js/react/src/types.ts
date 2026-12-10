@@ -81,6 +81,8 @@ export type BookingListProps = CommonProps &
     to?: string;
     status?: ListStatus;
     mine?: Flag;
+    /** Column ids the rows sort by, each ascending (M8 part G decision 17): an array, or comma-separated. */
+    sort?: string | readonly string[];
   };
 
 export type BookingFormProps = CommonProps &

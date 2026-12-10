@@ -10,6 +10,9 @@
 !python/open-scheduler-app/README.md
 !python/open-scheduler-app/hatch_build.py
 !python/open-scheduler-app/src/
+!python/open-scheduler-templates/pyproject.toml
+!python/open-scheduler-templates/README.md
+!python/open-scheduler-templates/src/
 !js/package.json
 !js/pnpm-lock.yaml
 !js/pnpm-workspace.yaml

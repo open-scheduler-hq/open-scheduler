@@ -6,8 +6,8 @@
  * The app is on 127.0.0.1 and the identity provider on localhost: another site, so the cookies' SameSite rules take
  * part in every sign-in through it. The `setup` project sets the installation up through its screen and seeds the
  * people (Alice, the owner; Bob); `chromium` runs every spec, `german` the main flow, the fields and rules across
- * resources (M8 part A), approval in stages (part B), quotas over time (part C) and handover (part D), `phone` the main
- * flow only.
+ * resources (M8 part A), approval in stages (part B), quotas over time (part C), handover (part D) and the template
+ * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -73,13 +73,14 @@ export default defineConfig({
         /handover\.spec\.ts/,
         /pictures\.spec\.ts/,
         /staffing\.spec\.ts/,
+        /templates-.*\.spec\.ts/,
       ],
       use: { ...desktop, locale: 'de-DE' },
     },
     {
       name: 'phone',
       dependencies: ['setup'],
-      testMatch: MAIN_FLOW,
+      testMatch: [MAIN_FLOW, /templates-vacation\.spec\.ts/],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 740 },

@@ -4,9 +4,11 @@ applied, by the input models and services it goes through.
 
 A template is a JSON object whose sections take the API's input shapes, with four substitutions: `{"$ref": name}`
 for the id of an item of the template, `{"$param": key}` for a parameter's value, localized text (`{"en": …, "de": …}`)
-for a name, label, description or private label, and `{"$relative": {"days": n, "time": "HH:MM"}}` for a time in
-`blocked_periods` and `bookings`. Nothing inside `metadata` is looked at, and localized text isn't looked for inside
-`fields`, `params` and `settings`, which hold values, not text.
+for a name, label, description or private label, and `{"$relative": {"anchor": a, "years": y, "months": m, "days": n,
+"time": "HH:MM"}}` for a time in `blocked_periods` and `bookings` (M8 spec §8.1: `anchor` is `day`, `week`, `month` or
+`year`, the offsets default to 0). A parameter may carry a `default` (M8 part G plan, decision 1). Nothing inside
+`metadata` is looked at, and localized text isn't looked for inside `fields`, `params` and `settings`, which hold
+values, not text.
 
 Every walk here is iterative: a document nested deeper than `MAX_DEPTH` is refused before anything recurses.
 """
@@ -16,7 +18,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Final, cast
 
-from ..engine.fields import CustomFieldType, FieldDef, Issue, model_issues, validate_field_defs
+from ..engine.fields import CustomFieldType, FieldDef, Issue, model_issues, validate_field_defs, validate_values
 
 __all__ = [
     "FORMAT",
@@ -37,6 +39,7 @@ __all__ = [
     "is_localized",
     "is_substitution",
     "localized",
+    "parameter_defaults",
     "parameter_defs",
     "refs_of",
     "tree_nodes",
@@ -49,6 +52,9 @@ MAX_BOOKINGS: Final = 500
 MAX_PARAMETERS: Final = 50
 MAX_DEPTH: Final = 64  # levels below the document
 MAX_RELATIVE_DAYS: Final = 3_660
+MAX_RELATIVE_MONTHS: Final = 120
+MAX_RELATIVE_YEARS: Final = 10
+ANCHORS: Final = frozenset({"day", "week", "month", "year"})
 MAX_LOCALES: Final = 50
 
 SECTIONS: Final = (
@@ -207,9 +213,23 @@ def _localize_all(value: object, locale: str) -> object:
     return value
 
 
+def _definition(parameter: Mapping[str, object]) -> dict[str, object]:
+    """A parameter item without its `default`: the field definition it is."""
+    return {key: value for key, value in parameter.items() if key != "default"}
+
+
 def parameter_defs(document: Mapping[str, Any], locale: str) -> list[FieldDef]:
     """A checked document's parameters, as field definitions in `locale`."""
-    return [FieldDef.model_validate(_localize_all(p, locale)) for p in document.get("parameters", [])]
+    return [FieldDef.model_validate(_localize_all(_definition(p), locale)) for p in document.get("parameters", [])]
+
+
+def parameter_defaults(document: Mapping[str, Any]) -> dict[str, object]:
+    """A checked document's parameters' defaults, by key: what applying uses for a parameter that isn't given."""
+    return {
+        cast(str, p["key"]): p["default"]
+        for p in cast(list[dict[str, object]], document.get("parameters", []))
+        if p.get("default") is not None
+    }
 
 
 def _entries(value: object) -> Iterator[tuple[str | int, object]]:
@@ -246,15 +266,24 @@ def _too_big(document: dict[str, object]) -> Issue | None:
     return None
 
 
+_OFFSET_BOUNDS: Final = {"years": MAX_RELATIVE_YEARS, "months": MAX_RELATIVE_MONTHS, "days": MAX_RELATIVE_DAYS}
+
+
 def _relative_ok(value: object) -> bool:
+    """`anchor`, `years`, `months`, `days` (at least one of them; ints in bounds) and `time` (M8 spec §8.1)."""
     if not isinstance(value, dict):
         return False
     spec = cast(dict[str, object], value)
-    days, time = spec.get("days"), spec.get("time", "00:00")
+    time = spec.get("time", "00:00")
     return (
-        set(spec) <= {"days", "time"}
-        and type(days) is int
-        and abs(days) <= MAX_RELATIVE_DAYS
+        set(spec) <= {"anchor", *_OFFSET_BOUNDS, "time"}
+        and any(key in spec for key in ("anchor", *_OFFSET_BOUNDS))
+        and isinstance(anchor := spec.get("anchor", "day"), str)  # a list can't be looked up in a set (review)
+        and anchor in ANCHORS
+        and all(
+            type(spec.get(key, 0)) is int and abs(cast(int, spec.get(key, 0))) <= bound
+            for key, bound in _OFFSET_BOUNDS.items()
+        )
         and isinstance(time, str)
         and _TIME.match(time) is not None
     )
@@ -334,16 +363,31 @@ class _Checker:
             self._walk(definition, at, "parameters", None, substitutions=False)
             if len(self.issues) > before:
                 continue
-            plain = _localize_all(definition, "en")
+            plain = _localize_all(_definition(definition), "en")
             problems = model_issues(FieldDef, plain, at)
             if problems:
                 self.issues.extend(problems)
                 continue
             defs.append(FieldDef.model_validate(plain))
             places.append(index)
+        before = len(self.issues)
         for issue in validate_field_defs(defs, self.field_types):
             _, index, *rest = issue.path
             self.issues.append(Issue(issue.code, (*path, places[cast(int, index)], *rest), issue.params))
+        if len(self.issues) == before:
+            self._defaults(defs, places, cast(list[dict[str, object]], parameters), path)
+
+    def _defaults(
+        self, defs: Sequence[FieldDef], places: Sequence[int], parameters: Sequence[dict[str, object]], path: Path
+    ) -> None:
+        """Each default, checked as its parameter's value (M8 part G plan, decision 1)."""
+        for definition, index in zip(defs, places, strict=True):
+            default = parameters[index].get("default")
+            if default is None:
+                continue
+            found = validate_values([definition], {definition.key: default}, self.field_types)
+            if found:
+                self.issues.append(_issue((*path, index, "default"), "parameter_default", code=found[0].code))
 
     def _collect_refs(self, sections: Sequence[str]) -> None:
         for section in sections:

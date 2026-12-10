@@ -65,7 +65,7 @@ def test_plugins_lists_each_plugins_templates(alice: TestClient) -> None:
 
 def test_templates_are_summarized_in_english_by_id(alice: TestClient) -> None:
     assert call(alice, "GET", "/templates", status=200) == [
-        {"id": "rooms.desks", "name": "Desks", "description": None, "parameters": []},
+        {"id": "rooms.desks", "name": "Desks", "description": None, "parameters": [], "defaults": {}},
         {
             "id": "rooms.meeting",
             "name": "Meeting rooms",
@@ -94,6 +94,7 @@ def test_templates_are_summarized_in_english_by_id(alice: TestClient) -> None:
                     "settings": None,
                 },
             ],
+            "defaults": {},
         },
     ]
 

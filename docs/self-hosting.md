@@ -270,6 +270,27 @@ logged. One way to make one:
 python -c "import secrets; print(secrets.token_hex(10).upper())"
 ```
 
+## Sample workspaces
+
+The app installs the `open-scheduler-templates` package: three ready-made workspaces, vacation and absence, equipment
+booking and project staffing, each with sample people, things and bookings ([docs/templates.md](templates.md)). Right
+after setup, the screen "Start with the sample workspaces" lists them, all ticked, with "Include sample bookings".
+"Start" makes them one after another in the setup's language, in your browser's time zone, and with your language's
+country's public holidays, and says how each went; one that fails leaves the others. "Skip" and the organization
+starts empty. Either way, an organization's admin makes more later on "New workspace", from a template or empty.
+
+The engine image (service mode) has no templates. To offer them there, install the package in an image of your own; the
+engine finds its plugin by the package's entry point ([deploy/engine/README.md](../deploy/engine/README.md)):
+
+```dockerfile
+FROM ghcr.io/open-scheduler-hq/open-scheduler-engine:<version>
+USER root
+RUN pip install open-scheduler-templates==<version>
+USER 10001:10001
+```
+
+The package's version moves with the engine's: install the same one.
+
 ## The web app
 
 `app serve` serves the web app at every path but `/api/…`, `/healthz` and `/readyz`: the setup screen at `/setup`,

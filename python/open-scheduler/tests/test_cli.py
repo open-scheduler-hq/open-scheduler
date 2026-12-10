@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,9 @@ from .storage.migration_helpers import to_revision
 
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 NOTES_PLUGIN = "tests.plugins.notes:NOTES"
-BUILT_IN = "plugins csv, ics, notices"  # the built-in plugins, which every command runs (M4 spec §2.3)
+# The built-in plugins, which every command runs (M4 spec §2.3), and those installed here (the template packs).
+INSTALLED = {entry.name for entry in entry_points(group="open_scheduler.plugins")}
+BUILT_IN = "plugins " + ", ".join(sorted({"csv", "ics", "notices"} | INSTALLED))
 HISTORIES = "ics 0001"  # the histories of those with tables, after the core's
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
 NOT_UP_TO_DATE = (
@@ -607,9 +610,10 @@ def test_worker_runs_the_jobs_of_the_plugins_it_loads(
     assert main(["worker", "--url", url]) == 0  # without notes: its job waits for a worker that runs it
     assert main(["worker", "--url", url, "--plugin", NOTES_PLUGIN]) == 0
     assert ran == [JobsRun(done=0, retried=0, failed=0), JobsRun(done=1, retried=0, failed=0)]
+    with_notes = ", ".join(sorted({"csv", "ics", "notes", "notices"} | INSTALLED))
     assert capsys.readouterr().out == (
         f"worker started ({BUILT_IN}; events kept 30d; notices kept 90d; webhook timeout 15s)\nworker stopped\n"
-        "worker started (plugins csv, ics, notes, notices; events kept 30d; notices kept 90d; webhook timeout 15s)\n"
+        f"worker started (plugins {with_notes}; events kept 30d; notices kept 90d; webhook timeout 15s)\n"
         "worker stopped\n"
     )
     db = Database(url)

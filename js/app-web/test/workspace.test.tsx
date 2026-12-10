@@ -58,6 +58,7 @@ function fire(name: string, handler: string, detail: unknown) {
 
 beforeEach(() => {
   seen.props = {};
+  window.localStorage.clear(); // a remembered view (M8 part G decision 18) outranks the workspace's default
 });
 afterEach(() => {
   vi.restoreAllMocks();

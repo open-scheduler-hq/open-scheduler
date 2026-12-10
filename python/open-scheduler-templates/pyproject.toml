@@ -1,0 +1,28 @@
+[project]
+name = "open-scheduler-templates"
+version = "0.1.0.dev0"
+description = "Open Scheduler's template packs: vacation and absence, equipment booking, project staffing"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Open Scheduler contributors" }]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+dependencies = [
+    "open-scheduler==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
+]
+
+# A built-in plugin (M8 spec §8.2): the library loads it from this entry point.
+[project.entry-points."open_scheduler.plugins"]
+templates = "open_scheduler_templates:plugin"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/open_scheduler_templates"]

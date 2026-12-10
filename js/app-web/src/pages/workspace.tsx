@@ -6,25 +6,29 @@
  * quotas, the person's own balances show above the view, and the new-booking dialog shows the balances of the one
  * resource the form books beside it (M8 plan decision 30). `?book=<resource>` (a resource's page's "Book") opens the
  * new-booking dialog with that resource picked, and closing it drops `book` from the address (M8 part E plan,
- * decision 23). Without a view in the address the page starts at the
- * workspace's `views.default`; without a scale the elements start at its `views.range` themselves (part D decision 30).
+ * decision 23). Without a view in the address the page starts at the person's last view of this workspace, else at
+ * the workspace's `views.default`; without a scale the elements start at its `views.range` themselves (part D decision
+ * 30; M8 part G decision 18). With `views.host.today` the switch has "Today": the list of today's bookings in the
+ * workspace's zone, by type and then resource, where a phone starts (part G decision 16).
  */
 import type { Filter, Problem } from '@open-scheduler/core';
 import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { useClients } from '../session/session';
+import { useClients, useSession } from '../session/session';
 import { useNarrow } from '../shell/narrow';
 import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { NotFound } from './not-found';
+import { browserStorage, readRememberedView, rememberView } from './remembered-view';
 import { useWorkspaceBalances } from './workspace-balances';
-import { readWorkspaceUrl, WORKSPACE_VIEWS, type WorkspaceView, writeWorkspaceUrl } from './workspace-url';
+import { useWorkspaceToday } from './workspace-today';
+import { offeredViews, readWorkspaceUrl, type WorkspaceView, writeWorkspaceUrl } from './workspace-url';
 
 export const API_BASE = '/api';
 
@@ -35,6 +39,8 @@ export function WorkspacePage() {
   const { t, tag, translator } = useI18n();
   const { workspace: id = '' } = useParams();
   const { library, connection } = useClients();
+  const { session } = useSession();
+  const user = session?.user.id ?? '';
   const narrow = useNarrow();
   const [search, setSearch] = useSearchParams();
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -49,7 +55,17 @@ export function WorkspacePage() {
       unwrap(library.GET('/v1/workspaces/{workspace_id}', { params: { path: { workspace_id: id } }, signal })),
     [library, id],
   );
-  const url = readWorkspaceUrl(search, narrow, state.data?.views?.default ?? null);
+  const views = state.data?.views;
+  const offered = offeredViews(views?.host?.today === true);
+  const remembered = readRememberedView(browserStorage(), user, id, offered);
+  const url = readWorkspaceUrl(search, narrow, views?.default ?? null, offered, remembered);
+  const asked = search.get('view');
+  const today = useWorkspaceToday(state.data?.time_zone ?? null);
+
+  // A view the address names is the one shown last: remembered, as one the switch shows (decision 18).
+  useEffect(() => {
+    if (state.data && asked === url.view) rememberView(browserStorage(), user, id, url.view);
+  }, [state.data, asked, url.view, user, id]);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -101,7 +117,7 @@ export function WorkspacePage() {
         <div className="workspace-toolbar">
           <fieldset className="view-switch">
             <legend className="visually-hidden">{t('app.workspace.views')}</legend>
-            {WORKSPACE_VIEWS.map((view) => (
+            {offered.map((view) => (
               <button
                 key={view}
                 type="button"
@@ -134,6 +150,7 @@ export function WorkspacePage() {
         {url.view === 'timeline' && <Timeline {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
         {url.view === 'calendar' && <Calendar {...common} {...scaleAndDate(url)} onViewChange={viewChanged} />}
         {url.view === 'list' && <BookingList {...common} />}
+        {url.view === 'today' && today && <TodayList common={common} today={today} />}
         <p className="view-message" role="status">
           {message}
         </p>
@@ -176,6 +193,17 @@ export function WorkspacePage() {
     </Page>
   );
 }
+
+/**
+ * Today's bookings (decision 16): in the workspace's own zone, which a list without `timeZone` shows and reads its
+ * dates in, sorted by type and then resource. Private types show as their label, as the list does anywhere.
+ */
+function TodayList(props: { common: Record<string, unknown> & { timeZone?: string }; today: string }) {
+  const { timeZone: _shown, ...common } = props.common;
+  return <BookingList {...common} from={props.today} to={props.today} sort={TODAY_SORT} />;
+}
+
+const TODAY_SORT = ['typeName', 'resources'] as const;
 
 /** The scale and the date to open at, only those the address names (`as never`: each view checks its own). */
 function scaleAndDate(url: { scale: string | null; date: string | null }) {

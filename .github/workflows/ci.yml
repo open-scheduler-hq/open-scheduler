@@ -67,6 +67,9 @@ jobs:
       - name: App
         working-directory: python
         run: uv run pytest open-scheduler-app/tests
+      - name: Template packs
+        working-directory: python
+        run: uv run pytest open-scheduler-templates/tests
       - name: Demo host
         working-directory: examples/fastapi
         run: uv run pytest
@@ -114,6 +117,11 @@ jobs:
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres open-scheduler-app/tests
+      - name: Template packs on PostgreSQL ${{ matrix.postgres }}
+        working-directory: python
+        env:
+          OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
+        run: uv run pytest -m postgres open-scheduler-templates/tests
 
   examples:
     # No matrix: a matrix's Python would override each example's .python-version (3.14; Django 5.2 stops there).
@@ -242,6 +250,13 @@ jobs:
         run: |
           uv build --package open-scheduler-app --wheel --out-dir dist-app
           python3 -m zipfile -l dist-app/open_scheduler_app-*.whl | grep -q 'open_scheduler_app/web_dist/index.html'
+      - name: The packs' wheel carries the three templates
+        working-directory: python
+        run: |
+          uv build --package open-scheduler-templates --wheel --out-dir dist-templates
+          for name in vacation equipment staffing; do
+            python3 -m zipfile -l dist-templates/open_scheduler_templates-*.whl | grep -q "open_scheduler_templates/$name.json"
+          done
       - name: Playwright against the app (setup, the main flow, organizations, sign-in ways, emailed links)
         run: just e2e-app
       - name: Keep the report and the traces

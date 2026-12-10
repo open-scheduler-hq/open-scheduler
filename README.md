@@ -8,9 +8,8 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > use it from React, or run it as a service for a backend in any language (the Spring Boot example shows how).
 > The library v1 (M1–M6) is complete, and so is the app built on it: accounts, sign-in (passwords, any OIDC provider,
 > a second factor), email, its web app and admin screens, in one container, with Docker Compose or Helm (see
-> [Self-hosting](docs/self-hosting.md)). The templates are under way (see the roadmap: approval in stages, quotas over
-> time, loans with handover, pictures and QR codes, tentative bookings and project budgets are in), and AI comes after
-> them.
+> [Self-hosting](docs/self-hosting.md)). So are the three templates, vacation and absence, equipment booking and
+> project staffing, offered right after setup with sample data (see [Templates](docs/templates.md)). AI comes next.
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## Quick start
@@ -23,8 +22,9 @@ docker compose up -d --build
 docker compose logs app        # "… open http://localhost:8080/setup and enter the setup code …"
 ```
 
-Open `http://localhost:8080/setup`, enter the setup code from the log, and make the first admin and the organization.
-[Self-hosting](docs/self-hosting.md) covers PostgreSQL, email, a proxy with https, Kubernetes, backups and upgrades.
+Open `http://localhost:8080/setup`, enter the setup code from the log, and make the first admin and the organization;
+then start with the sample workspaces, or skip them. [Self-hosting](docs/self-hosting.md) covers PostgreSQL, email, a
+proxy with https, Kubernetes, backups and upgrades.
 
 ## What it will be
 

@@ -143,6 +143,13 @@ def test_names_of_the_form_load(name: str) -> None:
     assert load(plugin(name)).names == [name]
 
 
+def test_the_template_packs_may_be_named_templates() -> None:
+    """The template packs' plugin is named `templates` (M8 spec §8.2); the core's namespace is `template`."""
+    assert load(plugin("templates")).names == ["templates"]
+    with pytest.raises(PluginError, match="reserved"):
+        load(plugin("template"))
+
+
 @pytest.mark.parametrize("name", ["booking", "calendar", "plugin", "webhook", "tenant"])
 def test_the_cores_namespaces_are_reserved(name: str) -> None:
     with pytest.raises(PluginError, match="reserved"):

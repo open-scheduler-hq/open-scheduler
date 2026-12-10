@@ -419,3 +419,21 @@ def test_moving_to_an_existing_secret_keeps_the_key(page: Path) -> None:
     """A new key for an installation that runs makes the app refuse its database (the M7 part I review)."""
     text = page.read_text(encoding="utf-8")
     assert "jsonpath='{.data.secretKey}'" in text, page
+
+
+def test_the_page_explains_the_sample_workspaces() -> None:
+    """M8 spec §12 and part G plan, Task 7: the setup's sample workspaces, starting empty, and the engine image
+    with the packs added in a `FROM` of one's own."""
+    page = PAGE.read_text(encoding="utf-8")
+    section = page.split("\n## Sample workspaces\n", 1)[1].split("\n## ", 1)[0]
+    words = " ".join(section.split())
+    for phrase in (
+        "Start with the sample workspaces",
+        "Skip",
+        "starts empty",
+        "New workspace",
+        "FROM ghcr.io/open-scheduler-hq/open-scheduler-engine",
+        "pip install open-scheduler-templates",
+        "docs/templates.md",
+    ):
+        assert phrase in words, phrase

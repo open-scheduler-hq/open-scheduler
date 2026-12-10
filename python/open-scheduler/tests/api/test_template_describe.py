@@ -36,7 +36,7 @@ def test_a_document_is_described_in_the_asked_locale(alice: TestClient) -> None:
         {"template": {"format": 1, "name": "Desks", "workspace": {"name": "D"}}},
         status=200,
     )
-    assert bare == {"name": "Desks", "description": None, "parameters": []}
+    assert bare == {"name": "Desks", "description": None, "parameters": [], "defaults": {}}
 
 
 def test_a_broken_document_is_refused_with_paths_into_it(alice: TestClient) -> None:

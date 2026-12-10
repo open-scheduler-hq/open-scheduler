@@ -20,11 +20,12 @@ from .document import (
     is_localized,
     is_substitution,
     localized,
+    parameter_defaults,
     parameter_defs,
     refs_of,
     tree_nodes,
 )
-from .substitute import Substitution, kept_back, relative_time
+from .substitute import Substitution, kept_back, relative_local, relative_time
 
 __all__ = [
     "FORMAT",
@@ -47,8 +48,10 @@ __all__ = [
     "is_substitution",
     "kept_back",
     "localized",
+    "parameter_defaults",
     "parameter_defs",
     "refs_of",
+    "relative_local",
     "relative_time",
     "tree_nodes",
 ]

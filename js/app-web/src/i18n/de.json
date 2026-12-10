@@ -1413,5 +1413,16 @@
   "app.qr.paper.letter": "Letter",
   "app.qr.print": "Drucken",
   "app.qr.loopback": "Diese Codes enthalten eine localhost-Adresse und lassen sich daher auf keinem Telefon öffnen. Setzen Sie OPEN_SCHEDULER_PUBLIC_URL auf die Adresse, die die Leute öffnen.",
-  "app.qr.none": "Dieser Teil des Baums hat keine Ressourcen."
+  "app.qr.none": "Dieser Teil des Baums hat keine Ressourcen.",
+  "app.setup.samples.title": "Mit den Beispiel-Arbeitsbereichen beginnen",
+  "app.setup.samples.text": "Jede Vorlage legt einen Arbeitsbereich mit Beispielpersonen, -dingen und -buchungen an, die Sie später ändern oder löschen können.",
+  "app.setup.samples.templates": "Vorlagen",
+  "app.setup.samples.samples": "Mit Beispielbuchungen",
+  "app.setup.samples.start": "Starten",
+  "app.setup.samples.skip": "Überspringen",
+  "app.setup.samples.continue": "Weiter",
+  "app.setup.samples.done": "{name}: angelegt",
+  "app.setup.samples.failed": "{name}: {message}",
+  "app.setup.samples.none": "Es sind keine Vorlagen installiert, daher beginnt Ihre Organisation leer.",
+  "app.workspace.view.today": "Heute"
 }

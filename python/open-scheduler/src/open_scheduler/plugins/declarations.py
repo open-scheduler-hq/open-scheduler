@@ -136,8 +136,7 @@ RESERVED: Final = frozenset(
         "schedule",
         "schedules",
         "system",
-        "template",
-        "templates",
+        "template",  # not "templates": the template packs' plugin is named so (M8 spec §8.2)
         "timeline",
         "user",
         "users",

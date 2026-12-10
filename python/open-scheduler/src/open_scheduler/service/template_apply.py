@@ -19,7 +19,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..engine.fields import FieldType, Issue, is_file_id, validate_values
 from ..engine.localtime import zone
-from ..errors import AssignmentExists, Conflict, ExternalIdTaken, NotFound, RuleRejected, UserIdTaken, ValidationFailed
+from ..errors import (
+    AssignmentExists,
+    Conflict,
+    ExternalIdTaken,
+    Forbidden,
+    NotFound,
+    RuleRejected,
+    UserIdTaken,
+    ValidationFailed,
+)
 from ..schemas import (
     BlockedPeriodIn,
     BookingIn,
@@ -43,7 +52,16 @@ from ..schemas import (
     WorkspaceIn,
     WorkspaceOut,
 )
-from ..templates import Substitution, kept_back, parameter_defs, refs_of, relative_time, tree_nodes
+from ..templates import (
+    Substitution,
+    kept_back,
+    parameter_defaults,
+    parameter_defs,
+    refs_of,
+    relative_local,
+    relative_time,
+    tree_nodes,
+)
 from ..validation import body_issues
 from .context import Context
 from .roles import ensure_presets
@@ -175,12 +193,6 @@ def _relative_spec(value: object) -> Mapping[str, object] | None:
     return cast(Mapping[str, object], spec) if isinstance(spec, dict) else None
 
 
-def _nominal(spec: Mapping[str, object]) -> int:
-    """A relative time as the template gives it, in minutes from the day it's applied, before the clocks are read."""
-    hours, minutes = (int(part) for part in cast(str, spec.get("time", "00:00")).split(":"))
-    return cast(int, spec["days"]) * 1440 + hours * 60 + minutes
-
-
 class Loader:
     """One application of a template: `run()` once."""
 
@@ -194,9 +206,11 @@ class Loader:
         self._refs: dict[str, uuid.UUID] = {}
         self._warnings: list[TemplateWarningOut] = []
         self._workspace_id: uuid.UUID | None = None
+        # Each parameter not given takes its default; a given null leaves its `$param` out (M8 part G plan, decision 1).
+        self._parameters: dict[str, Any] = {**parameter_defaults(document), **data.parameters}
         self._sub = Substitution(
             locale=data.locale,
-            parameters=dict(data.parameters),
+            parameters=self._parameters,
             today=date.today(),  # the workspace's own, once its zone is known
             zone=_UTC,
             refs=self._refs,  # the same dict: what `_remember` adds, the substitutions see
@@ -226,7 +240,7 @@ class Loader:
     def _check_parameters(self) -> None:
         """The parameters' values, checked as custom fields are (spec §13.1), at `parameters.<key>`."""
         defs = parameter_defs(self._document, self._data.locale)
-        found = validate_values(defs, self._data.parameters, self._ctx.plugins.field_types)
+        found = validate_values(defs, self._parameters, self._ctx.plugins.field_types)
         if found:
             raise ValidationFailed([Issue(i.code, ("parameters", *i.path[1:]), i.params) for i in found])
 
@@ -434,6 +448,9 @@ class Loader:
                 except RuleRejected as error:  # a rule, a blocked period or a quota
                     self._left_out(path, error.issues)
                     continue
+                except Forbidden as error:  # a status the applier may not choose (M8 part G plan, decision 8)
+                    self._left_out(path, [Issue(error.code, (), error.params)])
+                    continue
             self._warnings += [
                 TemplateWarningOut(path=list(path), code=w.code, params=w.params, left_out=False)
                 for w in written.warnings
@@ -448,8 +465,10 @@ class Loader:
         specs = [_relative_spec(raw.get(end)) for end in ("start", "end")]
         if specs[0] is None or specs[1] is None:
             return False
-        start, end = (relative_time(spec, self._sub.today, self._sub.zone) for spec in (specs[0], specs[1]))
-        return _nominal(specs[1]) > _nominal(specs[0]) and end <= start
+        sub = self._sub
+        start, end = (relative_time(spec, sub.today, sub.zone, sub.locale) for spec in (specs[0], specs[1]))
+        nominal = [relative_local(spec, sub.today, sub.locale) for spec in (specs[0], specs[1])]
+        return nominal[1] > nominal[0] and end <= start
 
     def _left_out(self, path: Path_, issues: Sequence[Issue]) -> None:
         self._warnings += [

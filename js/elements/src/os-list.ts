@@ -75,7 +75,7 @@ import { Controls } from './controls';
 import { openDialog } from './dialog';
 import { emit, type OsListEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
-import { LIST_ATTRIBUTES, type ListOptions, readListOptions } from './list-options';
+import { LIST_ATTRIBUTES, type ListOptions, listSorters, parseSort, readListOptions } from './list-options';
 import { FIELD_PREFIX, type StoreRow, storeRow } from './list-rows';
 import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
@@ -328,6 +328,20 @@ export class OsList extends HTMLElement {
     this.#renderControls();
   }
 
+  /**
+   * The columns the rows sort by (M8 part G decision 17): the `sort` attribute as a list of column ids, each
+   * ascending. Setting an array or a comma list writes the attribute; null or an empty list removes it.
+   */
+  get sort(): string[] | null {
+    return parseSort(this.getAttribute('sort') ?? '');
+  }
+
+  set sort(value: string | readonly string[] | null | undefined) {
+    const text = (Array.isArray(value) ? value.join(',') : String(value ?? '')).trim();
+    if (text === '') this.removeAttribute('sort');
+    else this.setAttribute('sort', text);
+  }
+
   /** Opens a modal dialog in the element (M4 spec §10.3): answers the id of the action that closed it, or null. */
   dialog(options: DialogOptions): Promise<string | null> {
     return openDialog(this.#root, options);
@@ -454,6 +468,9 @@ export class OsList extends HTMLElement {
     if (!this.#grid) {
       this.#grid = this.#createGrid();
       this.#fitColumns();
+      this.#applySort(options.sort);
+    } else if (before?.sort?.join(',') !== options.sort?.join(',')) {
+      this.#applySort(options.sort);
     }
     this.#controls.parts = { navigation: !this.#isInbox(), views: [], grouping: false };
     this.#toolbar.showControls(options.controls);
@@ -665,6 +682,18 @@ export class OsList extends HTMLElement {
 
   #store(): Store | undefined {
     return this.#grid?.store as Store | undefined;
+  }
+
+  /** The rows sorted by `sort`'s columns, each ascending; without it, by start (M8 part G decision 17). */
+  #applySort(sort: readonly string[] | null): void {
+    const columns = this.#grid?.columns as ColumnStore | undefined;
+    const store = this.#store();
+    if (!columns || !store) return;
+    const known = (columns.records as Column[]).map((column) => ({
+      id: String(column.id),
+      field: String(column.field ?? ''),
+    }));
+    void store.sort(listSorters(sort, known));
   }
 
   /** The status, and the stage a request waits at (M8 spec §3.5): what the cell and its filter read. */

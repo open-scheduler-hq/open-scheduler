@@ -5,12 +5,13 @@
  * come too unless unticked. "Check" applies it as a dry run and shows what would be made and each warning; "Create"
  * applies it and opens the new workspace. A problem in the template itself reads with its place in the document.
  */
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type { TemplateAppliedOut, TemplateDescriptionOut, TemplateSummaryOut, TemplateWarningOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { browserZone, localeRegion, type Place, placeValues } from '../pages/place-defaults';
 import { useClients } from '../session/session';
 import { CheckboxField, Field, SelectField, TextAreaField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
@@ -108,10 +109,18 @@ function Warnings(props: { warnings: readonly TemplateWarningOut[] }) {
   );
 }
 
-const NO_VALUES: Readonly<Record<string, unknown>> = {};
+/**
+ * The values a template's parameters start with (M8 part G decisions 1 and 4): its defaults, then the browser's zone
+ * and the UI locale's country where it takes them.
+ */
+function prefilled(shown: TemplateSummaryOut | TemplateDescriptionOut | undefined | null, place: Place) {
+  if (!shown) return {};
+  const keys = shown.parameters.map((parameter) => parameter.key);
+  return { ...(shown.defaults ?? {}), ...placeValues(keys, place) };
+}
 
 function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: readonly TemplateSummaryOut[] }) {
-  const { t, translator, language } = useI18n();
+  const { t, translator, tag } = useI18n();
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
@@ -125,6 +134,16 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
   const picks = useRef(0);
   const result = useRef<HTMLParagraphElement>(null);
   const shown = props.from === 'installed' ? props.templates.find((item) => item.id === chosen) : described;
+  const countries = useApi((signal) => unwrap(library.GET('/v1/holidays/countries', { signal })), [library]);
+  const place = useMemo<Place>(
+    () => ({
+      zone: browserZone(),
+      region: localeRegion(tag),
+      countries: new Set((countries.data ?? []).map((country) => country.code)),
+    }),
+    [countries.data, tag],
+  );
+  const values = useMemo(() => prefilled(shown, place), [shown, place]);
 
   /** Each item's text, the template's with its place in the document. */
   const placed = (problem: ApiProblem['problem']): string =>
@@ -159,7 +178,7 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
     }
     const template = parsed as Record<string, unknown>;
     try {
-      const answer = await unwrap(library.POST('/v1/templates/describe', { body: { template, locale: language } }));
+      const answer = await unwrap(library.POST('/v1/templates/describe', { body: { template, locale: tag } }));
       if (round !== picks.current) return;
       setDocument(template);
       setDescribed(answer);
@@ -187,9 +206,13 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
         library.POST('/v1/templates/apply', {
           body: {
             template,
-            parameters: handle.current?.read() ?? {},
+            // A prefilled value cleared is null: the template's default doesn't come back (decision 1).
+            parameters: {
+              ...Object.fromEntries(Object.keys(values).map((key) => [key, null])),
+              ...(handle.current?.read() ?? {}),
+            },
             samples: data.get('samples') === 'on',
-            locale: language,
+            locale: tag,
             dry_run: dry,
           },
         }),
@@ -252,13 +275,13 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
         <>
           {props.from === 'file' && <h3>{shown.name}</h3>}
           {shown.description && <p className="field-hint">{shown.description}</p>}
-          {shown.parameters.length > 0 && (
+          {shown.parameters.length > 0 && !countries.loading && (
             <>
               <h3>{t('app.adminWorkspaces.parameters')}</h3>
               <CustomFields
                 key={props.from === 'installed' ? chosen : `file-${picks.current}`}
                 defs={shown.parameters}
-                values={NO_VALUES}
+                values={values}
                 name="parameters"
                 handle={handle}
               />
@@ -280,13 +303,13 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
 }
 
 export function NewWorkspacePage() {
-  const { t, translator, language } = useI18n();
+  const { t, translator, tag } = useI18n();
   const { library } = useClients();
   const { org = '' } = useParams();
   const [from, setFrom] = useState<StartFrom>('empty');
   const templates = useApi(
-    (signal) => unwrap(library.GET('/v1/templates', { params: { query: { locale: language } }, signal })),
-    [library, language],
+    (signal) => unwrap(library.GET('/v1/templates', { params: { query: { locale: tag } }, signal })),
+    [library, tag],
   );
   const installed = templates.data ?? [];
   const choices: StartFrom[] = ['empty', 'installed', 'file'];

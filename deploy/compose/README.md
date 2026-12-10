@@ -10,7 +10,8 @@ docker compose up -d --build
 docker compose logs app              # "… open http://localhost:8080/setup and enter the setup code …"
 ```
 
-Open `http://localhost:8080/setup`, enter the code, and make the first admin and the organization. `just app-compose
+Open `http://localhost:8080/setup`, enter the code, and make the first admin and the organization, then start with the
+sample workspaces or skip them ([templates](../../docs/templates.md)). `just app-compose
 …` runs `docker compose …` in this folder from anywhere in the checkout.
 
 | File | What it adds |

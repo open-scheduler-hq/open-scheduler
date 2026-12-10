@@ -2437,7 +2437,8 @@ templating = create_app(
 with_resources = {"resources": "true"}
 
 with TestClient(templating) as client:
-    [listed] = client.get("/v1/templates", params={"locale": "de"}, headers=as_alice).json()
+    templates = client.get("/v1/templates", params={"locale": "de"}, headers=as_alice).json()
+    listed = next(t for t in templates if t["id"] == "rooms.meeting_rooms")  # beside any installed pack's
     print(listed["id"], listed["name"], [p["label"] for p in listed["parameters"]])  # rooms.meeting_rooms Besprechungsräume ['Plätze pro Raum']
     body = {"template": "rooms.meeting_rooms", "parameters": {"seats": 6}}
     dry = client.post("/v1/templates/apply", json={**body, "dry_run": True}, headers=as_alice)
@@ -2458,6 +2459,61 @@ with TestClient(templating) as client:
 The first sample is left out: on Saturday the rooms' office hours have no time. The export carries the rooms' ids, so
 applying it uses the same rooms, and the copy's export is the same document. In Python, `s.templates` has the same four:
 `list(locale)`, `get(id)`, `apply(TemplateApplyIn(...))` and `export(workspace_id, resources=..., locale=...)`.
+
+
+### Anchored dates and parameter defaults
+
+A sample on "the current week's Wednesday" or a blocked period over "the coming turn of the year" can't be a fixed
+number of days from today. `$relative` takes an `anchor`, `day`, `week`, `month` or `year`: the start of the current
+one, in the workspace's zone, and then `years`, `months` and `days` from there (at most 10, 120 and 3,660 either way),
+and the `time`. `"anchor": "week"` starts at the first day of the week of the apply request's `locale` (`en`: Sunday;
+`de` and `en-GB`: Monday; `ar-EG`: Saturday), so `"days": 3` is a Wednesday in English and a Thursday in German, never
+a weekend day. A month that's too short for the day lands on its last day.
+
+A parameter may have a `"default"`, checked like any value: applying without the parameter uses it, and
+`GET /v1/templates` and `POST /v1/templates/describe` give the template's `defaults` (`GET /v1/templates/{id}` gives
+the document itself, with a `default` on each parameter), so a
+form can show them filled in. A parameter sent as `null` is left out, default and all. Continuing the example, on the
+same Friday:
+
+```python
+from typing import Any
+
+ANCHORED = {
+    "format": 1,
+    "name": "Room checks",
+    "parameters": [
+        {"key": "time_zone", "label": "Time zone", "type": "text", "required": True, "default": "Europe/Berlin"}
+    ],
+    "workspace": {"name": "Room checks", "time_zone": {"$param": "time_zone"}},
+    "booking_types": [{"ref": "check", "name": "Check"}],
+    "blocked_periods": [
+        {"name": "Weekly check", "booking_types": [{"$ref": "check"}],
+         "start": {"$relative": {"anchor": "week", "days": 3, "time": "09:00"}},
+         "end": {"$relative": {"anchor": "week", "days": 3, "time": "10:00"}}},
+        {"name": "Turn of the year", "booking_types": [{"$ref": "check"}],
+         "start": {"$relative": {"anchor": "year", "years": 1, "days": -8}},
+         "end": {"$relative": {"anchor": "year", "years": 1, "days": 1}}},
+    ],
+}  # fmt: skip
+
+
+def periods(answer: dict[str, Any]) -> list[tuple[str, str]]:
+    query = {"workspace_id": answer["workspace"]["id"]}
+    listed = client.get("/v1/blocked-periods", params=query, headers=as_alice).json()["items"]
+    return [(p["start"], p["end"]) for p in listed]
+
+
+with TestClient(templating) as client:
+    described = client.post("/v1/templates/describe", json={"template": ANCHORED}, headers=as_alice).json()
+    print(described["defaults"])  # {'time_zone': 'Europe/Berlin'}
+    english = client.post("/v1/templates/apply", json={"template": ANCHORED, "locale": "en"}, headers=as_alice)
+    print(periods(english.json()))  # [('2027-02-03T08:00:00Z', '2027-02-03T09:00:00Z'), ('2027-12-23T23:00:00Z', '2028-01-01T23:00:00Z')]
+    german = client.post("/v1/templates/apply", json={"template": ANCHORED, "locale": "de"}, headers=as_alice)
+    print(periods(german.json()))  # [('2027-02-04T08:00:00Z', '2027-02-04T09:00:00Z'), ('2027-12-23T23:00:00Z', '2028-01-01T23:00:00Z')]
+```
+
+The week's check falls on Wednesday in English and on Thursday in German; the turn of the year is the same in both.
 
 ## 16. The elements
 
@@ -2848,6 +2904,14 @@ approve:
 <os-list api-base="/scheduler" workspace="WORKSPACE-ID" status="requested"></os-list>
 ```
 
+Who's away today, the app's "Today" view: one day, sorted by type and then resource, and without `time-zone`, so the
+list shows the workspace's zone and reads its days there:
+
+```html
+<os-list api-base="/scheduler" workspace="WORKSPACE-ID" from="2027-03-10" to="2027-03-10"
+         sort="typeName,resources"></os-list>
+```
+
 | Attribute | Meaning | Default |
 |---|---|---|
 | `api-base`, `workspace`, `locale`, `credentials`, `time-zone`, `live` | as on `<os-calendar>` | |
@@ -2856,6 +2920,7 @@ approve:
 | `to` | the window's last day, included | 90 days in all; at most 400 |
 | `status` | `requested`: the approvals inbox; `confirmed`: only confirmed bookings | requested and confirmed |
 | `mine` | present: only the user's bookings (booked for them, made by them, or on their own resource) | absent |
+| `sort` | column ids the rows sort by, each ascending, comma-separated (the `sort` property takes an array); ids that aren't a column are skipped | `start` |
 
 - **The columns:** Status, Type, Resources (with the amount when it isn't the whole capacity), Start, End (a day
   type's is its last day) and For; Created by, Description and one column per custom field are hidden at first. The
@@ -2864,7 +2929,7 @@ approve:
   with `view: 'list'` and the window's `date`, `start` and `end`.
 - **Rows:** private bookings are rows with their label and times only. Busy blocks and other workspaces' bookings
   aren't listed: they aren't this workspace's bookings.
-- **Sorting and filtering:** a click on a header sorts by its column (by Start at first). The row of fields under the
+- **Sorting and filtering:** a click on a header sorts by its column (by Start at first, or by `sort`). The row of fields under the
   headers, Grid's FilterBar, filters each column. The Filter button and the `filter` property work as on the
   timeline: a row shows when its booking would show there. All of them apply together, also to rows that change
   live.

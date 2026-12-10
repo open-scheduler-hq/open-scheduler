@@ -4,7 +4,7 @@
  * and where each refusal shows.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, sent, workspaceOut } from './admin';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
@@ -66,6 +66,45 @@ function pick(content: string) {
   const file = new File([content], 'rooms.json', { type: 'application/json' });
   fireEvent.change(fileField(), { target: { files: [file] } });
 }
+
+const DEFAULTED = {
+  id: 'templates.equipment',
+  name: 'Equipment booking',
+  description: null,
+  parameters: [
+    { key: 'time_zone', label: 'Time zone', type: 'text', required: true },
+    { key: 'opening', label: 'Opens at', type: 'text', required: true },
+    { key: 'closing', label: 'Closes at', type: 'text', required: false },
+  ],
+  defaults: { time_zone: 'Europe/Berlin', opening: '08:00', closing: '18:00' },
+};
+
+describe('a template’s defaults (M8 part G decisions 1 and 4)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('prefill its parameters, the browser’s zone over the template’s; a cleared one is sent as null', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...new Intl.DateTimeFormat('en').resolvedOptions(),
+      timeZone: 'America/New_York',
+    });
+    const fake = api({
+      'GET /api/v1/templates': () => json([DEFAULTED]),
+      'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }]),
+    });
+    await installed(fake);
+    expect(((await screen.findByLabelText('Opens at')) as HTMLInputElement).value).toBe('08:00');
+    expect((screen.getByLabelText('Time zone') as HTMLInputElement).value).toBe('America/New_York');
+    fireEvent.change(screen.getByLabelText('Closes at'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Opens at'), { target: { value: '07:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(applies(fake)).toHaveLength(1));
+    expect((applies(fake)[0] as { parameters: unknown }).parameters).toEqual({
+      time_zone: 'America/New_York',
+      opening: '07:30',
+      closing: null,
+    });
+  });
+});
 
 describe('a workspace from an installed template', () => {
   it('lists the installed templates in the UI’s language, with their descriptions', async () => {
@@ -135,8 +174,9 @@ describe('a workspace from an installed template', () => {
     fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByRole('button', { name: 'Prüfen' }));
     await screen.findByText('Damit entsteht der Arbeitsbereich Ops leave.');
-    expect(sent(fake.requests, 'GET', '/api/v1/templates')[0]?.query.get('locale')).toBe('de');
-    expect((applies(fake)[0] as { locale: string }).locale).toBe('de');
+    // The whole tag (M8 part G decision 3): a template's week anchor starts the week where the timeline does.
+    expect(sent(fake.requests, 'GET', '/api/v1/templates')[0]?.query.get('locale')).toBe('de-DE');
+    expect((applies(fake)[0] as { locale: string }).locale).toBe('de-DE');
   });
 
   it('shows a parameter’s refusal at it, and the template’s in the summary with its place', async () => {

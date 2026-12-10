@@ -6,7 +6,7 @@
  */
 
 import { openFromMenu, openSection } from './admin';
-import { every, invite, linkIn, mails, PEOPLE, personFor, readSeed, seedWorkspace, signedIn } from './api';
+import { e2ePersonType, invite, linkIn, mails, PEOPLE, personFor, readSeed, seedWorkspace, signedIn } from './api';
 import { bookToday } from './booking';
 import { expect, test, watch } from './fixtures';
 import { signIn } from './session';
@@ -46,9 +46,7 @@ test('Alice invites Hank, gives his group a role, and Hank books', async ({ page
 
   // His row in the workspace, through the API (the workspace screens are part H's).
   const hankId = (await signedIn(hank)).userId;
-  const types = await every<{ id: string; name: string }>(alice, '/resource-types?limit=100', organization);
-  const person = types.find((type) => type.name === 'Person');
-  if (!person) throw new Error('no Person type');
+  const person = await e2ePersonType(alice, organization);
   const resource = await alice.library<{ id: string }>(
     'POST',
     '/resources',

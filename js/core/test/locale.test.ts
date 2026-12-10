@@ -101,3 +101,19 @@ describe('the first-day table', () => {
     }
   });
 });
+
+describe("the library's likely regions (M8 part G plan, decision 3)", () => {
+  it('match what Intl maximizes each language to', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(
+      new URL('../../../python/open-scheduler/src/open_scheduler/templates/week_start.py', import.meta.url),
+      'utf8',
+    );
+    const table = /LIKELY: Final\[dict\[str, str\]\] = \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
+    const pairs = [...table.matchAll(/"([a-z]{2,3})": "([A-Z]{2})"/g)].map((match) => [match[1], match[2]]);
+    expect(pairs.length).toBeGreaterThanOrEqual(60);
+    for (const [language, region] of pairs) {
+      expect([language, new Intl.Locale(language ?? '').maximize().region]).toEqual([language, region]);
+    }
+  });
+});

@@ -17,12 +17,13 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 38, (
+    assert len(blocks) == 39, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, rules across resources, approvals, quotas, approval in stages, substitutes, "
         "carry-over and pro-rating, bridge days, handover, files and pictures, staffing, series, the two on "
         "permissions, privacy, the two on events, "
-        "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
+        "webhooks, the three on plugins, the two on exporting, templates, anchored dates and parameter defaults, "
+        "the three on service mode, the engine "
         "under another server, the workspace's views, and the three on building an app (commands, the server in "
         "pieces, purging)"
     )
@@ -532,6 +533,61 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_f() -> None:
         "Budget",
     ):
         assert words in guide, words
+
+
+TEMPLATES = GUIDE.parent / "templates.md"
+
+
+def test_the_templates_page_tells_admins_what_the_m8_spec_asks_of_part_g() -> None:
+    """M8 spec §12 and part G plan, Task 7: the three templates, each parameter with its default, where a template
+    applied with no parameters is (Berlin, Germany) first thing, what to fill in after, removing the samples, the turn
+    of the year being a one-off, and writing a pack of one's own."""
+    page = TEMPLATES.read_text(encoding="utf-8")
+    first = " ".join(page.split("\n## ", 2)[1].split())
+    assert "Berlin" in first and "Germany" in first
+    words = " ".join(page.split())
+    for phrase in (
+        "`templates.vacation`",
+        "`templates.equipment`",
+        "`templates.staffing`",
+        "`time_zone` | `Europe/Berlin`",
+        "`country` | `DE`",
+        "`days` | `30`",
+        "`carry_over_max` | `5`",
+        "`carry_over_expires_after` | `P3M`",
+        "`max_away` | `2`",
+        "`opening` | `08:00`",
+        "`closing` | `18:00`",
+        "`hours_per_day` | `8`",
+        "`default_allocation` | `4`",
+        "## What to fill in after",
+        "## Removing the samples",
+        "only for the coming turn of the year",
+        "## Write your own pack",
+        "a file store",
+        # Removing the samples (review): the list needs a window, and only deleted bookings free a sample person.
+        "&from=",
+        "delete them",
+    ):
+        assert phrase in words, phrase
+    # Vacation's samples are month-anchored and may fall on a weekend (review).
+    assert "never land on a weekend" not in words
+
+
+def test_the_guide_tells_hosts_about_anchored_dates_and_the_today_list() -> None:
+    """M8 spec §8.1 and §8.4 (part G): anchors, parameter defaults, and the Today list's `from`, `to` and `sort`."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "### Anchored dates and parameter defaults",
+        '"anchor": "week"',
+        "first day of the week",
+        "`defaults`",
+        'from="2027-03-10" to="2027-03-10"',
+        'sort="typeName,resources"',
+    ):
+        assert words in guide, words
+    # `GET /v1/templates/{id}` answers the document itself, with no `defaults` map (review).
+    assert "`GET /v1/templates/{id}` and `POST /v1/templates/describe` give the template's `defaults`" not in guide
 
 
 EXCERPT_BLOCK = re.compile(r"^```py\n(.*?)^```", re.DOTALL | re.MULTILINE)

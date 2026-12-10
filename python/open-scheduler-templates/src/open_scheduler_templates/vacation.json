@@ -1,0 +1,1273 @@
+{
+  "format": 1,
+  "name": {
+    "en": "Vacation and absence",
+    "de": "Urlaub und Abwesenheit"
+  },
+  "description": {
+    "en": "Leave requests approved by the manager, then HR; an allowance a year with carry-over and pro-rating; sick leave that colleagues see only as away; a warning when too many of a team are away.",
+    "de": "Urlaubsanträge, genehmigt von der Führungskraft und dann der Personalabteilung; ein Jahresanspruch mit Übertrag und anteiliger Berechnung; Krankheit, die Kollegen nur als abwesend sehen; eine Warnung, wenn zu viele eines Teams abwesend sind."
+  },
+  "parameters": [
+    {
+      "key": "time_zone",
+      "label": {
+        "en": "Time zone",
+        "de": "Zeitzone"
+      },
+      "type": "text",
+      "required": true,
+      "description": {
+        "en": "An IANA time zone, such as Europe/Berlin.",
+        "de": "Eine IANA-Zeitzone, etwa Europe/Berlin."
+      },
+      "default": "Europe/Berlin"
+    },
+    {
+      "key": "country",
+      "label": {
+        "en": "Country of the public holidays",
+        "de": "Land der Feiertage"
+      },
+      "type": "text",
+      "description": {
+        "en": "A two-letter country code, such as DE or US.",
+        "de": "Ein Ländercode aus zwei Buchstaben, etwa DE oder AT."
+      },
+      "default": "DE"
+    },
+    {
+      "key": "region",
+      "label": {
+        "en": "Region of the public holidays",
+        "de": "Region der Feiertage"
+      },
+      "type": "text",
+      "description": {
+        "en": "A subdivision code, such as BY for Bavaria; empty: the country's nationwide holidays.",
+        "de": "Ein Regionscode, etwa BY für Bayern; leer: die landesweiten Feiertage."
+      }
+    },
+    {
+      "key": "days",
+      "label": {
+        "en": "Vacation days a year",
+        "de": "Urlaubstage pro Jahr"
+      },
+      "type": "number",
+      "required": true,
+      "default": 30
+    },
+    {
+      "key": "carry_over_max",
+      "label": {
+        "en": "Days carried over at most",
+        "de": "Höchstens übertragene Tage"
+      },
+      "type": "number",
+      "default": 5,
+      "description": {
+        "en": "Empty: no cap.",
+        "de": "Leer: ohne Obergrenze."
+      }
+    },
+    {
+      "key": "carry_over_expires_after",
+      "label": {
+        "en": "Carried-over days expire after",
+        "de": "Übertragene Tage verfallen nach"
+      },
+      "type": "text",
+      "default": "P3M",
+      "description": {
+        "en": "An ISO 8601 period: P3M is the end of March (§ 7 BUrlG). Empty: they don't expire.",
+        "de": "Ein Zeitraum nach ISO 8601: P3M ist Ende März (§ 7 BUrlG). Leer: kein Verfall."
+      }
+    },
+    {
+      "key": "max_away",
+      "label": {
+        "en": "Most of a team away at once",
+        "de": "Höchstens gleichzeitig abwesend pro Team"
+      },
+      "type": "number",
+      "required": true,
+      "default": 2,
+      "description": {
+        "en": "More warns; it doesn't refuse.",
+        "de": "Mehr ergibt eine Warnung, keine Ablehnung."
+      }
+    }
+  ],
+  "workspace": {
+    "name": {
+      "en": "Vacation and absence",
+      "de": "Urlaub und Abwesenheit"
+    },
+    "time_zone": {
+      "$param": "time_zone"
+    },
+    "views": {
+      "default": "timeline",
+      "range": "month",
+      "host": {
+        "today": true
+      }
+    }
+  },
+  "calendars": [
+    {
+      "ref": "working_week",
+      "external_id": "templates.working_week",
+      "name": {
+        "en": "Working week",
+        "de": "Arbeitswoche"
+      },
+      "description": {
+        "en": "Monday to Friday, 09:00 to 17:00, with public holidays.",
+        "de": "Montag bis Freitag, 09:00 bis 17:00 Uhr, mit Feiertagen."
+      },
+      "time_zone": {
+        "$param": "time_zone"
+      },
+      "weeks": [
+        {
+          "days": {
+            "mon": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "tue": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "wed": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "thu": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "fri": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ]
+          }
+        }
+      ],
+      "holidays": [
+        {
+          "country": {
+            "$param": "country"
+          },
+          "subdivision": {
+            "$param": "region"
+          }
+        }
+      ]
+    }
+  ],
+  "resource_types": [
+    {
+      "ref": "person",
+      "external_id": "templates.person",
+      "name": {
+        "en": "Person",
+        "de": "Person"
+      },
+      "capacity_unit": "h/day",
+      "default_capacity": 8,
+      "calendar": {
+        "$ref": "working_week"
+      },
+      "field_defs": [
+        {
+          "key": "manager",
+          "label": {
+            "en": "Manager",
+            "de": "Führungskraft"
+          },
+          "type": "principals",
+          "description": {
+            "en": "Approves this person's leave first.",
+            "de": "Genehmigt den Urlaub dieser Person als Erste."
+          }
+        },
+        {
+          "key": "joined",
+          "label": {
+            "en": "Joined",
+            "de": "Eintritt"
+          },
+          "type": "date"
+        },
+        {
+          "key": "left",
+          "label": {
+            "en": "Left",
+            "de": "Austritt"
+          },
+          "type": "date"
+        },
+        {
+          "key": "department",
+          "label": {
+            "en": "Department",
+            "de": "Abteilung"
+          },
+          "type": "select",
+          "options": [
+            {
+              "value": "engineering",
+              "label": {
+                "en": "Engineering",
+                "de": "Entwicklung"
+              }
+            },
+            {
+              "value": "design",
+              "label": {
+                "en": "Design",
+                "de": "Design"
+              }
+            },
+            {
+              "value": "sales",
+              "label": {
+                "en": "Sales",
+                "de": "Vertrieb"
+              }
+            }
+          ]
+        },
+        {
+          "key": "role",
+          "label": {
+            "en": "Role",
+            "de": "Rolle"
+          },
+          "type": "select",
+          "options": [
+            {
+              "value": "developer",
+              "label": {
+                "en": "Developer",
+                "de": "Entwicklung"
+              }
+            },
+            {
+              "value": "designer",
+              "label": {
+                "en": "Designer",
+                "de": "Design"
+              }
+            },
+            {
+              "value": "project_manager",
+              "label": {
+                "en": "Project manager",
+                "de": "Projektleitung"
+              }
+            },
+            {
+              "value": "sales",
+              "label": {
+                "en": "Sales",
+                "de": "Vertrieb"
+              }
+            }
+          ]
+        },
+        {
+          "key": "skills",
+          "label": {
+            "en": "Skills",
+            "de": "Kenntnisse"
+          },
+          "type": "select",
+          "multiple": true,
+          "options": [
+            {
+              "value": "python",
+              "label": {
+                "en": "Python",
+                "de": "Python"
+              }
+            },
+            {
+              "value": "typescript",
+              "label": {
+                "en": "TypeScript",
+                "de": "TypeScript"
+              }
+            },
+            {
+              "value": "ux",
+              "label": {
+                "en": "UX",
+                "de": "UX"
+              }
+            },
+            {
+              "value": "writing",
+              "label": {
+                "en": "Writing",
+                "de": "Texten"
+              }
+            },
+            {
+              "value": "negotiation",
+              "label": {
+                "en": "Negotiation",
+                "de": "Verhandlung"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "ref": "anna",
+      "external_id": "templates.person.anna",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Anna Schmidt",
+      "capacity": 8,
+      "fields": {
+        "department": "engineering",
+        "role": "developer",
+        "skills": [
+          "python",
+          "typescript"
+        ]
+      }
+    },
+    {
+      "ref": "ben",
+      "external_id": "templates.person.ben",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Ben Okafor",
+      "capacity": 8,
+      "fields": {
+        "department": "engineering",
+        "role": "developer",
+        "skills": [
+          "typescript"
+        ]
+      }
+    },
+    {
+      "ref": "chiara",
+      "external_id": "templates.person.chiara",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Chiara Rossi",
+      "capacity": 8,
+      "fields": {
+        "department": "design",
+        "role": "designer",
+        "skills": [
+          "ux",
+          "writing"
+        ]
+      }
+    },
+    {
+      "ref": "david",
+      "external_id": "templates.person.david",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "David Kim",
+      "capacity": 8,
+      "fields": {
+        "department": "engineering",
+        "role": "project_manager",
+        "skills": [
+          "python",
+          "writing"
+        ]
+      }
+    },
+    {
+      "ref": "elif",
+      "external_id": "templates.person.elif",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Elif Yılmaz",
+      "capacity": 8,
+      "fields": {
+        "department": "sales",
+        "role": "sales",
+        "skills": [
+          "negotiation"
+        ]
+      }
+    },
+    {
+      "ref": "felix",
+      "external_id": "templates.person.felix",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Felix Wagner",
+      "capacity": 8,
+      "fields": {
+        "department": "sales",
+        "role": "sales",
+        "skills": [
+          "negotiation",
+          "writing"
+        ]
+      }
+    },
+    {
+      "ref": "grace",
+      "external_id": "templates.person.grace",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Grace Lee",
+      "capacity": 8,
+      "fields": {
+        "department": "sales",
+        "role": "project_manager",
+        "skills": [
+          "writing"
+        ]
+      }
+    },
+    {
+      "ref": "hannah",
+      "external_id": "templates.person.hannah",
+      "type": {
+        "$ref": "person"
+      },
+      "name": "Hannah Müller",
+      "capacity": 8,
+      "fields": {
+        "department": "design",
+        "role": "designer",
+        "skills": [
+          "ux"
+        ]
+      }
+    }
+  ],
+  "tree": [
+    {
+      "label": {
+        "en": "Engineering",
+        "de": "Entwicklung"
+      },
+      "children": [
+        {
+          "resource": {
+            "$ref": "anna"
+          }
+        },
+        {
+          "resource": {
+            "$ref": "ben"
+          }
+        },
+        {
+          "resource": {
+            "$ref": "chiara"
+          }
+        },
+        {
+          "resource": {
+            "$ref": "david"
+          }
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Sales",
+        "de": "Vertrieb"
+      },
+      "children": [
+        {
+          "resource": {
+            "$ref": "elif"
+          }
+        },
+        {
+          "resource": {
+            "$ref": "felix"
+          }
+        },
+        {
+          "resource": {
+            "$ref": "grace"
+          }
+        },
+        {
+          "resource": {
+            "$ref": "hannah"
+          }
+        }
+      ]
+    }
+  ],
+  "booking_types": [
+    {
+      "ref": "vacation",
+      "name": {
+        "en": "Vacation",
+        "de": "Urlaub"
+      },
+      "color": "#16a34a",
+      "blocks": "everywhere",
+      "on_conflict": "warn",
+      "granularity": "half_day",
+      "approval": "required",
+      "approval_stages": [
+        {
+          "key": "manager",
+          "label": {
+            "en": "Manager",
+            "de": "Führungskraft"
+          },
+          "approvers": {
+            "field": "manager"
+          }
+        },
+        {
+          "key": "hr",
+          "label": {
+            "en": "HR",
+            "de": "Personalabteilung"
+          },
+          "approvers": {
+            "permission": "booking.approve"
+          }
+        }
+      ],
+      "rules": [
+        {
+          "kind": "overlap",
+          "booking_types": [
+            {
+              "$ref": "vacation"
+            },
+            {
+              "$ref": "sick"
+            },
+            {
+              "$ref": "unpaid"
+            },
+            {
+              "$ref": "training"
+            }
+          ]
+        },
+        {
+          "kind": "concurrent",
+          "max": {
+            "$param": "max_away"
+          },
+          "scope": "group",
+          "booking_types": [
+            {
+              "$ref": "vacation"
+            },
+            {
+              "$ref": "sick"
+            },
+            {
+              "$ref": "unpaid"
+            },
+            {
+              "$ref": "training"
+            }
+          ],
+          "on_violation": "warn"
+        }
+      ]
+    },
+    {
+      "ref": "sick",
+      "name": {
+        "en": "Sick leave",
+        "de": "Krankheit"
+      },
+      "color": "#dc2626",
+      "blocks": "everywhere",
+      "on_conflict": "warn",
+      "granularity": "half_day",
+      "privacy": "private",
+      "private_label": {
+        "en": "Away",
+        "de": "Abwesend"
+      },
+      "rules": [
+        {
+          "kind": "overlap",
+          "booking_types": [
+            {
+              "$ref": "sick"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "unpaid",
+      "name": {
+        "en": "Unpaid leave",
+        "de": "Unbezahlter Urlaub"
+      },
+      "color": "#a16207",
+      "blocks": "everywhere",
+      "on_conflict": "warn",
+      "granularity": "half_day",
+      "approval": "required",
+      "rules": [
+        {
+          "kind": "overlap",
+          "booking_types": [
+            {
+              "$ref": "vacation"
+            },
+            {
+              "$ref": "sick"
+            },
+            {
+              "$ref": "unpaid"
+            },
+            {
+              "$ref": "training"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "training",
+      "name": {
+        "en": "Training",
+        "de": "Weiterbildung"
+      },
+      "color": "#7c3aed",
+      "blocks": "everywhere",
+      "on_conflict": "warn",
+      "granularity": "half_day",
+      "approval": "required",
+      "rules": [
+        {
+          "kind": "overlap",
+          "booking_types": [
+            {
+              "$ref": "vacation"
+            },
+            {
+              "$ref": "sick"
+            },
+            {
+              "$ref": "unpaid"
+            },
+            {
+              "$ref": "training"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "quotas": [
+    {
+      "name": {
+        "en": "Vacation days",
+        "de": "Urlaubstage"
+      },
+      "booking_types": [
+        {
+          "$ref": "vacation"
+        }
+      ],
+      "unit": "days",
+      "per": "resource",
+      "period": "year",
+      "allowance": {
+        "$param": "days"
+      },
+      "on_exceed": "reject",
+      "balances": "own",
+      "carry_over": {
+        "max": {
+          "$param": "carry_over_max"
+        },
+        "expires_after": {
+          "$param": "carry_over_expires_after"
+        }
+      },
+      "pro_rate": {
+        "start_field": "joined",
+        "end_field": "left",
+        "by": "full_months",
+        "part_time_days": 5,
+        "round": "half_or_more_up"
+      }
+    }
+  ],
+  "blocked_periods": [
+    {
+      "name": {
+        "en": "Turn of the year",
+        "de": "Jahreswechsel"
+      },
+      "description": {
+        "en": "Vacation over the turn of the year warns. Add next year's when this one has passed.",
+        "de": "Urlaub über den Jahreswechsel ergibt eine Warnung. Den des nächsten Jahres bitte anlegen, wenn dieser vorbei ist."
+      },
+      "start": {
+        "$relative": {
+          "anchor": "year",
+          "years": 1,
+          "days": -8
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "year",
+          "years": 1,
+          "days": 1
+        }
+      },
+      "booking_types": [
+        {
+          "$ref": "vacation"
+        }
+      ],
+      "on_violation": "warn"
+    }
+  ],
+  "assignments": [
+    {
+      "preset": "member",
+      "principal": {
+        "kind": "everyone"
+      }
+    }
+  ],
+  "bookings": [
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "anna"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 1
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 5
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "training"
+      },
+      "resources": [
+        {
+          "$ref": "anna"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 20
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 22
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "anna"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 14
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 19
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "ben"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 8
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 12
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "training"
+      },
+      "resources": [
+        {
+          "$ref": "ben"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 2
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 4
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "ben"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 20
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 24
+        }
+      }
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "chiara"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 15
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 22
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "chiara"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 20
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 20,
+          "time": "12:00"
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "sick"
+      },
+      "resources": [
+        {
+          "$ref": "david"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 3
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 5
+        }
+      }
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "david"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 6
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 10
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "elif"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 10
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 17
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "unpaid"
+      },
+      "resources": [
+        {
+          "$ref": "elif"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 24
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 27
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "felix"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 20
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 26
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "training"
+      },
+      "resources": [
+        {
+          "$ref": "felix"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 8
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 9
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "felix"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 15
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 18
+        }
+      }
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "grace"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 4
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 6
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "grace"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 1
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 6
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "sick"
+      },
+      "resources": [
+        {
+          "$ref": "grace"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 20
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 22
+        }
+      }
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "hannah"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 24
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 0,
+          "days": 27
+        }
+      },
+      "status": "confirmed"
+    },
+    {
+      "type": {
+        "$ref": "vacation"
+      },
+      "resources": [
+        {
+          "$ref": "hannah"
+        }
+      ],
+      "start": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 12
+        }
+      },
+      "end": {
+        "$relative": {
+          "anchor": "month",
+          "months": 1,
+          "days": 16
+        }
+      },
+      "status": "confirmed"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ from ..schemas import (
     TemplateDescriptionOut,
     TemplateSummaryOut,
 )
-from ..templates import check_document, localized, parameter_defs
+from ..templates import check_document, localized, parameter_defaults, parameter_defs
 from .context import Context
 from .template_apply import Loader
 from .template_export import Exporter
@@ -42,6 +42,7 @@ class Templates:
                     name=str(localized(document["name"], locale)),
                     description=description if isinstance(description, str) else None,
                     parameters=parameter_defs(document, locale),
+                    defaults=parameter_defaults(document),
                 )
             )
         return listed
@@ -64,6 +65,7 @@ class Templates:
             name=str(localized(data.template["name"], data.locale)),
             description=description if isinstance(description, str) else None,
             parameters=parameter_defs(data.template, data.locale),
+            defaults=parameter_defaults(data.template),
         )
 
     def apply(self, data: TemplateApplyIn) -> TemplateAppliedOut:

@@ -34,6 +34,7 @@ fmt:
 test:
     cd python && uv run pytest
     cd python && uv run pytest open-scheduler-app/tests
+    cd python && uv run pytest open-scheduler-templates/tests
     cd examples/fastapi && uv run pytest
     cd examples/django && uv run pytest
     cd examples/flask && uv run pytest
@@ -58,6 +59,7 @@ test-pg *ARGS:
     if [ -z "{{ARGS}}" ]; then
         uv run pytest  # the library's
         uv run pytest open-scheduler-app/tests  # the app's: a second package named tests, so a run of its own
+        uv run pytest open-scheduler-templates/tests  # the packs' (M8 part G): a third
     else
         uv run pytest {{ARGS}}
     fi

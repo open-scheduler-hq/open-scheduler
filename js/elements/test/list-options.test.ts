@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIST_ATTRIBUTES, readListOptions } from '../src/list-options';
+import { LIST_ATTRIBUTES, listSorters, readListOptions } from '../src/list-options';
 
 function reader(attributes: Record<string, string>) {
   return (name: string) => attributes[name] ?? null;
@@ -23,6 +23,7 @@ describe('readListOptions', () => {
         to: null,
         status: null,
         mine: false,
+        sort: null,
       },
     });
   });
@@ -46,6 +47,7 @@ describe('readListOptions', () => {
       to: '2027-01-31',
       status: ' Requested ',
       mine: '',
+      sort: ' typeName, resources ',
     };
     expect(readListOptions(reader(attributes))).toEqual({
       options: {
@@ -61,8 +63,37 @@ describe('readListOptions', () => {
         to: '2027-01-31',
         status: 'requested',
         mine: true,
+        sort: ['typeName', 'resources'],
       },
     });
+  });
+
+  it('reads `sort` as a comma list of column ids; empty is none (M8 part G decision 17)', () => {
+    const sort = (value: string | undefined) => {
+      const result = readListOptions(reader(value === undefined ? REQUIRED : { ...REQUIRED, sort: value }));
+      return 'options' in result ? result.options.sort : undefined;
+    };
+    expect([sort(undefined), sort(''), sort(' , '), sort('start'), sort('typeName,,resources')]).toEqual([
+      null,
+      null,
+      null,
+      ['start'],
+      ['typeName', 'resources'],
+    ]);
+  });
+
+  it("makes the Grid's sorters from the column ids, each ascending, skipping unknown ones", () => {
+    const columns = [
+      { id: 'typeName', field: 'typeName' },
+      { id: 'resources', field: 'resourceNames' },
+      { id: 'start', field: 'start' },
+    ];
+    expect(listSorters(['typeName', 'nope', 'resources'], columns)).toEqual([
+      { field: 'typeName', ascending: true },
+      { field: 'resourceNames', ascending: true },
+    ]);
+    expect(listSorters(null, columns)).toEqual([{ field: 'start', ascending: true }]);
+    expect(listSorters(['nope'], columns)).toEqual([{ field: 'start', ascending: true }]);
   });
 
   it('takes `status` as requested, confirmed or overdue (M8 part D decision 29)', () => {
@@ -111,6 +142,7 @@ describe('readListOptions', () => {
         'locale',
         'theme',
         'mine',
+        'sort',
         'status',
         'time-zone',
         'to',

@@ -2412,6 +2412,11 @@ class TemplateSummaryOut(_Out):
     name: str
     description: str | None
     parameters: list[FieldDef]
+    defaults: dict[str, Any] = Field(
+        default_factory=dict[str, Any],
+        description="Each parameter's default, by key: what applying uses when the parameter isn't given (M8 spec "
+        "§8.3). A given null leaves the parameter out instead.",
+    )
 
 
 class TemplateApplyIn(_In):
@@ -2440,6 +2445,11 @@ class TemplateDescriptionOut(_Out):
     name: str
     description: str | None
     parameters: list[FieldDef]
+    defaults: dict[str, Any] = Field(
+        default_factory=dict[str, Any],
+        description="Each parameter's default, by key: what applying uses when the parameter isn't given (M8 spec "
+        "§8.3). A given null leaves the parameter out instead.",
+    )
 
 
 class TemplateWarningOut(_Out):

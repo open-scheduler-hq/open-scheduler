@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readWorkspaceUrl, writeWorkspaceUrl } from '../src/pages/workspace-url';
+import { readWorkspaceUrl, WORKSPACE_VIEWS, type WorkspaceView, writeWorkspaceUrl } from '../src/pages/workspace-url';
 
 const read = (query: string, narrow = false) => readWorkspaceUrl(new URLSearchParams(query), narrow);
 
@@ -46,5 +46,32 @@ describe('the workspace page’s address', () => {
       expect(writeWorkspaceUrl(read(query)).toString()).toBe(query);
     }
     expect(writeWorkspaceUrl({ view: 'list', scale: 'week', date: '2026-12-14' }).toString()).toBe('view=list');
+  });
+
+  it('knows Today only where the workspace offers it, and a narrow screen starts there (M8 part G decision 16)', () => {
+    const today: readonly WorkspaceView[] = [...WORKSPACE_VIEWS, 'today'];
+    const at = (query: string, narrow: boolean, offered: readonly WorkspaceView[]) =>
+      readWorkspaceUrl(new URLSearchParams(query), narrow, null, offered).view;
+    expect(at('view=today', false, WORKSPACE_VIEWS)).toBe('timeline');
+    expect(at('view=today', false, today)).toBe('today');
+    expect(at('', true, today)).toBe('today');
+    expect(at('', false, today)).toBe('timeline');
+    expect(at('', true, WORKSPACE_VIEWS)).toBe('calendar');
+    expect(readWorkspaceUrl(new URLSearchParams('view=today&scale=week&date=2026-12-14'), false, null, today)).toEqual({
+      view: 'today',
+      scale: null,
+      date: null,
+    });
+    expect(writeWorkspaceUrl({ view: 'today', scale: 'week', date: '2026-12-14' }).toString()).toBe('view=today');
+  });
+
+  it('opens the remembered view when the address names none, if the workspace offers it (decision 18)', () => {
+    const today: readonly WorkspaceView[] = [...WORKSPACE_VIEWS, 'today'];
+    const at = (query: string, narrow: boolean, offered: readonly WorkspaceView[], remembered: WorkspaceView) =>
+      readWorkspaceUrl(new URLSearchParams(query), narrow, 'calendar', offered, remembered).view;
+    expect(at('', false, WORKSPACE_VIEWS, 'list')).toBe('list');
+    expect(at('view=timeline', false, WORKSPACE_VIEWS, 'list')).toBe('timeline');
+    expect(at('', true, today, 'timeline')).toBe('timeline');
+    expect(at('', false, WORKSPACE_VIEWS, 'today')).toBe('calendar');
   });
 });
