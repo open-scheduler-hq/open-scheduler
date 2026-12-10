@@ -33,6 +33,8 @@ postgres = ["psycopg[binary]>=3.2"]
 jwt = ["PyJWT[crypto]>=2.10.1"]
 # The engine's server, for `open-scheduler serve` and open_scheduler.server.serve (M6 part B). uvicorn is BSD-3.
 server = ["uvicorn>=0.34"]
+# Sealed secrets (M9 spec §2.5): AES-GCM for keys hosts and plugins store. cryptography is Apache-2.0 or BSD.
+secrets = ["cryptography>=44"]
 
 [project.scripts]
 open-scheduler = "open_scheduler.cli:main"

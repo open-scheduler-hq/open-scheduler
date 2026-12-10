@@ -39,6 +39,7 @@ export const ORGANIZATION_SECTIONS: readonly AdminSection[] = [
   { path: 'resources', label: 'app.admin.resources', needs: 'tenant.admin', group: 'scheduling' },
   { path: 'calendars', label: 'app.admin.calendars', needs: 'tenant.admin', group: 'scheduling' },
   { path: 'webhooks', label: 'app.admin.webhooks', needs: 'tenant.admin', group: 'integrations' },
+  { path: 'ai', label: 'app.admin.ai', needs: 'tenant.admin', group: 'integrations' },
   { path: 'plugins', label: 'app.admin.plugins', needs: 'tenant.admin', group: 'integrations' },
   { path: 'data', label: 'app.admin.data', needs: 'tenant.admin', group: 'integrations' },
 ];
@@ -47,6 +48,7 @@ export const ORGANIZATION_SECTIONS: readonly AdminSection[] = [
 export const INSTANCE_SECTIONS: readonly { path: string; label: string }[] = [
   { path: 'settings', label: 'app.instance.settings' },
   { path: 'email', label: 'app.instance.email' },
+  { path: 'ai', label: 'app.instance.ai' },
   { path: 'sign-in', label: 'app.instance.signIn' },
   { path: 'organizations', label: 'app.instance.organizations' },
   { path: 'users', label: 'app.instance.users' },

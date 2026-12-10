@@ -121,6 +121,17 @@ def test_check_prints_the_settings_and_creates_nothing(
     assert not (tmp_path / "data").exists()
 
 
+def test_a_misspelt_ai_setting_stops_the_check_with_one_sentence(
+    tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The AI plugin checks its own names (M9 part A, Task 3): a typo would leave a feature on."""
+    environ(fresh(tmp_path, SECRET_KEY=SECRET_KEY, AI_FEATUERS="setup"))
+    assert run("app", "serve", "--check") == 1
+    err = capsys.readouterr().err
+    assert "OPEN_SCHEDULER_AI_FEATUERS isn't a setting of the AI plugin" in err
+    assert "Traceback" not in err
+
+
 def test_migrate_makes_the_database_and_the_key(
     tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

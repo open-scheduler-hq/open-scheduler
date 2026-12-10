@@ -1,0 +1,79 @@
+"""Limits (M9 spec §2.6): requests per person, feature and ten minutes, and tokens per organization and day.
+
+The throttle is counted before the call, in its own transaction, so a failed call still counts; the ceiling is read
+from the use counts (`usage.py`), so a running request finishes and the next one is refused."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Final, cast
+
+from sqlalchemy import Table, delete, func, select
+from sqlalchemy.dialects import postgresql, sqlite
+
+from open_scheduler.errors import TooManyRequests
+from open_scheduler.service import Scheduler
+
+from .models import AiThrottle, AiUsage
+
+__all__ = ["WINDOW", "check_limits", "tokens_today"]
+
+WINDOW: Final = timedelta(minutes=10)
+_THROTTLE = cast("Table", AiThrottle.__table__)
+_USAGE = cast("Table", AiUsage.__table__)
+
+
+def _window(now: datetime) -> datetime:
+    at = now.astimezone(UTC)
+    minutes = at.minute - at.minute % 10
+    return at.replace(minute=minutes, second=0, microsecond=0)
+
+
+def tokens_today(scheduler: Scheduler, tenant_id: str) -> int:
+    today = scheduler.clock().astimezone(UTC).date()
+    with scheduler.system_read() as s:
+        total = s.scalar(
+            select(func.coalesce(func.sum(_USAGE.c.input_tokens + _USAGE.c.output_tokens), 0)).where(
+                _USAGE.c.tenant_id == tenant_id, _USAGE.c.day == today
+            )
+        )
+    return int(total or 0)
+
+
+def check_limits(
+    scheduler: Scheduler, tenant_id: str, user_id: str, feature: str, *, throttle: int, ceiling: int
+) -> None:
+    """429 `ai.ceiling` when the organization used its tokens of the day, 429 `ai.throttled` when this request passes
+    the person's `throttle` for `feature` in the current ten minutes (it's counted either way)."""
+    if tokens_today(scheduler, tenant_id) >= ceiling:
+        tomorrow = datetime.combine(
+            scheduler.clock().astimezone(UTC).date() + timedelta(days=1), datetime.min.time(), tzinfo=UTC
+        )
+        wait = max(1, int((tomorrow - scheduler.clock()).total_seconds()))
+        raise TooManyRequests(
+            "the organization used today's AI allowance", code="ai.ceiling", headers={"Retry-After": str(wait)}
+        )
+    now = scheduler.clock()
+    window = _window(now)
+    db = scheduler.db
+    dialect = postgresql if db.dialect_name == "postgresql" else sqlite
+    insert = dialect.insert(_THROTTLE).values(
+        tenant_id=tenant_id, user_id=user_id, feature=feature, window_start=window, count=1
+    )
+    upsert = insert.on_conflict_do_update(
+        index_elements=[_THROTTLE.c.tenant_id, _THROTTLE.c.user_id, _THROTTLE.c.feature, _THROTTLE.c.window_start],
+        set_={"count": _THROTTLE.c.count + 1},
+    ).returning(_THROTTLE.c.count)
+    with db.system_write() as connection:
+        count = int(connection.execute(upsert).scalar_one())
+        connection.execute(
+            delete(_THROTTLE).where(
+                _THROTTLE.c.tenant_id == tenant_id,
+                _THROTTLE.c.user_id == user_id,
+                _THROTTLE.c.feature == feature,
+                _THROTTLE.c.window_start < window,
+            )
+        )
+    if count > throttle:
+        wait = max(1, int((window + WINDOW - now).total_seconds()))
+        raise TooManyRequests(
+            "too many AI requests in a short time", code="ai.throttled", headers={"Retry-After": str(wait)}
+        )

@@ -664,3 +664,17 @@ def test_the_guide_s_django_and_flask_excerpts_are_the_examples_own_code() -> No
     )
     for block in blocks:
         assert _without_line_end_spaces(block).strip("\n") in code, block
+
+
+def test_the_guide_tells_hosts_about_sealed_secrets_and_ai_what_the_m9_spec_asks() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    engine = guide[guide.index("### The engine: `open-scheduler serve`") : guide.index("## The REST API")]
+    for words in (
+        "`OPEN_SCHEDULER_SECRET_KEY`",  # M9 spec §2.5
+        "`OPEN_SCHEDULER_SECRET_KEY_OLD`",
+        "open-scheduler rotate-secrets",
+        "pip install 'open-scheduler[jwt,server,secrets]'",
+        "(ai.md)",
+    ):
+        assert words in engine, words
+    assert "`secret_key=`" in guide  # an embedded host's own key

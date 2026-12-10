@@ -1,0 +1,42 @@
+"""`docs/ai.md` against the code (part A plan, Task 7): its sections, every variable the plugin reads, and the limits'
+codes."""
+
+from pathlib import Path
+
+from open_scheduler_ai.environment import _NAMES, PREFIX  # pyright: ignore[reportPrivateUsage]
+from open_scheduler_ai.settings import DEFAULT_CEILING, DEFAULT_THROTTLE
+
+PAGE = Path(__file__).resolve().parents[3] / "docs" / "ai.md"
+
+
+def test_the_page_has_its_sections() -> None:
+    text = PAGE.read_text(encoding="utf-8")
+    for heading in ("## Turning it on", "## Providers", "## What is sent and kept", "## Limits and counts"):
+        assert f"\n{heading}\n" in text, heading
+
+
+def test_every_variable_the_plugin_reads_is_on_the_page() -> None:
+    text = PAGE.read_text(encoding="utf-8")
+    missing = [f"{PREFIX}{name}" for name in sorted(_NAMES) if f"`{PREFIX}{name}`" not in text]
+    assert missing == []
+
+
+def test_the_limits_are_the_codes() -> None:
+    text = PAGE.read_text(encoding="utf-8")
+    assert f"{DEFAULT_CEILING:,}" in text
+    assert f"{DEFAULT_THROTTLE['booking']} booking requests" in text
+    assert f"{DEFAULT_THROTTLE['setup']} setups" in text
+    for code in ("`ai.throttled`", "`ai.ceiling`", "`ai.no_secret_key`", "`ai.provider_missing`"):
+        assert code in text, code
+
+
+def test_the_page_says_what_never_leaves_and_what_is_never_kept() -> None:
+    text = PAGE.read_text(encoding="utf-8")
+    for words in (
+        "never the text",  # the log line
+        "`OPEN_SCHEDULER_AI_PRIVATE_NETWORKS`",
+        "`HTTPS_PROXY`",
+        "private booking types",
+        "`rotate-secrets`",
+    ):
+        assert words in text, words

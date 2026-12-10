@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # The headless engine (M6 spec §3.8): the library's API with its built-in plugins, `open-scheduler serve` on port 8080.
+# The AI plugin (`open-scheduler-ai`, M9 spec §2.1) is built in with both providers' SDKs, off until a key is set.
 # Build from the repository's root (`just engine-image` does):
 #
 #   docker build -f deploy/engine/Dockerfile -t open-scheduler-engine:dev .
@@ -14,7 +15,7 @@ ARG PYTHON_IMAGE=python:3.14-slim
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-# --- the engine's packages, installed under /install: the locked requirements of the extras asked for, and the wheel --
+# --- the engine's packages, installed under /install: the locked requirements of the extras asked for, and the wheels -
 FROM ${PYTHON_IMAGE} AS build
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008
@@ -26,10 +27,13 @@ ARG EXTRAS=jwt,server
 WORKDIR /src/python
 COPY python/ ./
 RUN set --; \
-    for extra in $(echo "$EXTRAS" | tr ',' ' '); do set -- "$@" --extra "$extra"; done; \
-    # The workspace root's own dependencies would add psycopg: export the library's alone.
-    uv export --frozen --no-dev --package open-scheduler --no-emit-workspace "$@" -o /dist/requirements.txt; \
+    # The AI plugin's: the library's sealed secrets and both providers' SDKs, whatever EXTRAS asks for.
+    for extra in $(echo "$EXTRAS" | tr ',' ' ') secrets anthropic openai; do set -- "$@" --extra "$extra"; done; \
+    # The workspace root's own dependencies would add psycopg: export the library's and the AI plugin's alone.
+    uv export --frozen --no-dev --package open-scheduler --package open-scheduler-ai --no-emit-workspace "$@" \
+        -o /dist/requirements.txt; \
     uv build --package open-scheduler --wheel --out-dir /dist; \
+    uv build --package open-scheduler-ai --wheel --out-dir /dist; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --require-hashes -r /dist/requirements.txt; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --no-deps /dist/*.whl; \
     # Debug symbols are a third of the native libraries' size (cryptography's, pydantic-core's), and no use here.

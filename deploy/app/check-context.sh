@@ -14,6 +14,7 @@ if found=$(grep -E "$forbidden" <<<"$listing"); then
     exit 1
 fi
 for needed in python/uv.lock python/open-scheduler-app/hatch_build.py python/open-scheduler-templates/pyproject.toml \
+    python/open-scheduler-ai/pyproject.toml python/open-scheduler-ai/src/open_scheduler_ai/__init__.py \
     python/open-scheduler-templates/src/open_scheduler_templates/vacation.json js/pnpm-lock.yaml js/app-web/index.html \
     js/core/src/index.ts; do
     grep -qx "$needed" <<<"$listing" || {

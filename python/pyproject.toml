@@ -1,17 +1,23 @@
 # uv workspace for the Python packages (CLAUDE.md §4.10). Dev tools and their settings live here.
 [tool.uv.workspace]
-members = ["open-scheduler", "open-scheduler-app", "open-scheduler-templates"]
+members = ["open-scheduler", "open-scheduler-app", "open-scheduler-templates", "open-scheduler-ai"]
 
 [tool.uv.sources]
 open-scheduler = { workspace = true }
 open-scheduler-app = { workspace = true }
 open-scheduler-templates = { workspace = true }
+open-scheduler-ai = { workspace = true }
 
 [project]
 name = "open-scheduler-workspace"
 version = "0"
 requires-python = ">=3.11"
-dependencies = ["open-scheduler[postgres,jwt,server]", "open-scheduler-app", "open-scheduler-templates"]
+dependencies = [
+    "open-scheduler[postgres,jwt,server,secrets]",
+    "open-scheduler-app",
+    "open-scheduler-templates",
+    "open-scheduler-ai[anthropic,openai]",
+]
 
 [tool.uv]
 package = false
@@ -46,7 +52,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["open_scheduler", "open_scheduler_app", "open_scheduler_templates"]
+known-first-party = ["open_scheduler", "open_scheduler_app", "open_scheduler_templates", "open_scheduler_ai"]
 
 [tool.pyright]
 include = [
@@ -56,6 +62,8 @@ include = [
     "open-scheduler-app/tests",
     "open-scheduler-templates/src",
     "open-scheduler-templates/tests",
+    "open-scheduler-ai/src",
+    "open-scheduler-ai/tests",
     "../deploy/engine",
     "../scripts",
 ]

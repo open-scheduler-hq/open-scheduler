@@ -437,3 +437,16 @@ def test_the_page_explains_the_sample_workspaces() -> None:
         "docs/templates.md",
     ):
         assert phrase in words, phrase
+
+
+def test_the_page_points_to_the_ai_guide_with_its_settings() -> None:
+    """M9 part A, Task 7: the AI plugin's variables (its own, so `describe` doesn't list them), the proxy, rotation."""
+    from open_scheduler_ai.environment import _NAMES, PREFIX  # pyright: ignore[reportPrivateUsage]
+
+    page = PAGE.read_text(encoding="utf-8")
+    section = page.split("## AI", 1)[1].split("\n## ", 1)[0]
+    assert "(ai.md)" in section
+    missing = [f"{PREFIX}{name}" for name in sorted(_NAMES) if f"`{PREFIX}{name}`" not in section]
+    assert missing == []
+    for words in ("`HTTPS_PROXY`", "open-scheduler app rotate-secrets", "Instance → AI"):
+        assert words in section, words

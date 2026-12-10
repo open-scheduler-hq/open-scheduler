@@ -7,6 +7,7 @@ __all__ = ["CODES", "AppError", "StartError"]
 
 # Every code the app answers with, and its English detail (the web app translates by code).
 CODES: Final[Mapping[str, str]] = {
+    "ai.off": "The AI plugin isn't installed or is switched off on this server.",
     "app.not_ready": "The app isn't ready: its database needs `open-scheduler app migrate`.",
     "auth.invalid": "The email or password is wrong.",
     "auth.required": "Sign in first.",

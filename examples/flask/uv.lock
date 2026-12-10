@@ -336,6 +336,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
+    { name = "cryptography", marker = "extra == 'secrets'", specifier = ">=44" },
     { name = "fastapi", specifier = ">=0.138" },
     { name = "holidays", specifier = ">=0.110" },
     { name = "packaging", specifier = ">=24" },
@@ -347,7 +348,7 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2025.1" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.34" },
 ]
-provides-extras = ["postgres", "jwt", "server"]
+provides-extras = ["postgres", "jwt", "server", "secrets"]
 
 [[package]]
 name = "open-scheduler-flask-example"

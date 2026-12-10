@@ -602,14 +602,16 @@ session (never a token), and their writes a recent confirmation (403 `reauth.req
 
 ### The screens
 
-The web app has the same, at `/admin/settings`, `/admin/email`, `/admin/sign-in`, `/admin/organizations` and
-`/admin/users`: the user menu's "Instance administration" link, shown to instance admins only (anyone else gets the
+The web app has the same, at `/admin/settings`, `/admin/email`, `/admin/ai`, `/admin/sign-in`, `/admin/organizations`
+and `/admin/users`: the user menu's "Instance administration" link, shown to instance admins only (anyone else gets the
 not-found page). Each write that the server answers with 403 `reauth.required` asks for your password (and second
 factor), then is sent again; cancelling leaves the form as it was.
 
 - **Settings**: the instance's name, sign-up and who creates organizations.
 - **Email**: the environment's SMTP settings shown read-only, else the form (the password is never shown: leave it
   empty to keep it) and "Remove"; "Send a test email" sends one to you.
+- **AI**: the provider, key, model and limits (see [AI](#ai)); the environment's values read-only; "Test"; the use per
+  organization.
 - **Sign-in**: each provider with its redirect URI to copy into the provider's settings. The environment's providers
   are read-only, and a saved one the environment replaces says "Replaced by the environment". The form's slug and
   issuer can't change once saved, and the client secret is write-only.
@@ -641,6 +643,32 @@ email is sealed with the secret key until it's sent. An address whose local part
 server that offers `SMTPUTF8`; domains are sent in their ASCII form. The app sends account emails (verification,
 reset, invitations, a changed email or password, a removed second factor, a provider linked) in the account's
 language, and notices to those who chose email for them.
+
+## AI
+
+AI is optional and off until an admin adds a key; [the AI guide](ai.md) says what is sent, kept and counted. The app
+installs the AI plugin. Turn it on for the whole instance on **Instance → AI** (`/admin/ai`;
+`GET`/`PUT`/`DELETE /api/app/v1/instance/ai`, `POST /api/app/v1/instance/ai/test`, `GET …/usage`, `GET …/models`), or
+in the environment, whose values win field by field and show read-only there:
+
+| Setting | What it does |
+|---|---|
+| `OPEN_SCHEDULER_AI_PROVIDER` | `anthropic`, `openai` or `openai_compatible` |
+| `OPEN_SCHEDULER_AI_API_KEY` | the key (or `OPEN_SCHEDULER_AI_API_KEY_FILE`) |
+| `OPEN_SCHEDULER_AI_MODEL` | the model's id |
+| `OPEN_SCHEDULER_AI_BASE_URL` | for `openai_compatible`: the endpoint, such as an Ollama's `http://ollama:11434/v1` |
+| `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS` | `true` lets compatible endpoints be on private networks (default `false`) |
+| `OPEN_SCHEDULER_AI_ALLOWED_BASE_URLS` | compatible endpoints organizations may choose for their own keys, comma-separated |
+| `OPEN_SCHEDULER_AI_FEATURES` | `setup,booking,mcp` by default; leave any out |
+| `OPEN_SCHEDULER_AI_SHARE` | `all` or `none`: whether organizations may use the instance's key; unset, it's shared only while instance admins alone create organizations |
+| `OPEN_SCHEDULER_AI_PROPOSAL_URL` | the engine's link for an assistant's proposal (the app makes its own) |
+| `OPEN_SCHEDULER_AI_TURN_SECONDS` | how long one setup turn may take (default `180`) |
+
+A misspelt `OPEN_SCHEDULER_AI_*` name stops `app serve` (and `app serve --check`) with a sentence naming it. The keys
+an admin saves are sealed with the secret key, so `open-scheduler app rotate-secrets` re-seals them too (see [The
+secret key](#the-secret-key)). Requests to the provider go out through `HTTPS_PROXY` (and `NO_PROXY`) when set; the
+providers' own variables (`ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, …) are not read. Each organization's admins choose
+on **Organization → AI** whether to use the instance's key, their own, or none.
 
 ## Notification preferences
 
@@ -757,7 +785,7 @@ until they're disabled in the app. When someone leaves, disable them here too (`
 ## The secret key
 
 The app seals the secrets it stores (second-factor secrets, the SMTP password and providers' client secrets an
-instance admin saves, queued emails) with a key. Unless
+instance admin saves, queued emails, the AI keys of the instance and of organizations) with a key. Unless
 you give `OPEN_SCHEDULER_SECRET_KEY`, `app serve` or `app migrate` makes one at the first start and keeps it in the data
 folder as `secret-key` (mode 0600). The database records the key's fingerprint, and the app refuses to start with
 another key ("the database was set up with another secret key"), so a wrong folder or a lost key is noticed at once.

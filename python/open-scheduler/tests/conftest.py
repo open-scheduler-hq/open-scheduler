@@ -1,11 +1,14 @@
 """Shared fixtures. `db` runs each test on SQLite and, when OS_TEST_POSTGRES_URL is set, on PostgreSQL too. Every test
 database is migrated with the test plugin `notes` (M4 spec §6), whose tables point at the core's."""
 
+import importlib.metadata
 import os
 import shutil
 import uuid
 from collections.abc import Iterator
+from importlib.metadata import EntryPoints
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, create_engine, inspect, text
@@ -16,6 +19,24 @@ from open_scheduler.storage import Database, migrate
 from .plugins.notes import NOTES
 
 POSTGRES_URL = os.environ.get("OS_TEST_POSTGRES_URL")
+REAL_ENTRY_POINTS = importlib.metadata.entry_points  # before the fixture hides any
+
+
+def library_entry_points(**params: Any) -> EntryPoints:
+    """The installed entry points, less the plugins of other distributions: the workspace installs the AI plugin and
+    the templates beside the library, and the library's tests see the library alone, whatever else is installed."""
+    found = REAL_ENTRY_POINTS(**params)
+    if params.get("group") != "open_scheduler.plugins":
+        return found
+    return EntryPoints(point for point in found if point.dist is not None and point.dist.name == "open-scheduler")
+
+
+@pytest.fixture(autouse=True)
+def _the_library_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    import open_scheduler.plugins.manager as manager
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", library_entry_points)
+    monkeypatch.setattr(manager, "entry_points", library_entry_points)
 
 
 def migrate_for_tests(engine: Engine) -> None:

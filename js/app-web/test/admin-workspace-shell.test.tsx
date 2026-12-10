@@ -121,7 +121,7 @@ describe('who may open the admin area', () => {
     const fake = api({ tenantAdmin: true });
     renderApp('/o/a/admin/organization', fake);
     const nav = await screen.findByRole('navigation', { name: 'Administration' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(12);
+    expect(within(nav).getAllByRole('link')).toHaveLength(13);
     await waitFor(() => expect(sent(fake.requests, 'GET', '/api/v1/workspaces').length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sent(fake.requests, 'GET', '/api/v1/workspaces')).toHaveLength(1);

@@ -48,6 +48,7 @@ from .env import Timeout as _Timeout
 if TYPE_CHECKING:
     from .file_settings import FileSettings
     from .plugins import Plugins
+    from .secrets import Rotator
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -66,6 +67,8 @@ __all__ = [
 ]
 
 ENV_URL = env.DATABASE_URL
+ENV_SECRET_KEY = "OPEN_SCHEDULER_SECRET_KEY"
+ENV_SECRET_KEY_OLD = "OPEN_SCHEDULER_SECRET_KEY_OLD"
 ENV_RETENTION = "OPEN_SCHEDULER_EVENT_RETENTION"
 ENV_NOTICE_RETENTION = "OPEN_SCHEDULER_NOTICE_RETENTION"
 ENV_WEBHOOK_TIMEOUT = "OPEN_SCHEDULER_WEBHOOK_TIMEOUT"
@@ -201,7 +204,7 @@ def _plugin_arguments(command: argparse.ArgumentParser, plugin_help: str | None 
 
 ENTRY_POINT_GROUP = "open_scheduler.cli"
 _Subcommands: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"  # pyright: ignore[reportPrivateUsage] - argparse names it no other way
-_CORE_COMMANDS = frozenset({"db", "roles", "events", "worker", "serve", "openapi"})
+_CORE_COMMANDS = frozenset({"db", "roles", "events", "worker", "serve", "openapi", "rotate-secrets"})
 _WORD = re.compile(r"[a-z][a-z0-9-]*")
 # The command line's own bookkeeping on an extension command's namespace: names no option of an extension takes.
 _NAMED = "_open_scheduler_extension_named"
@@ -243,6 +246,15 @@ class CliCommands:
     def __init__(self) -> None:
         self.commands: list[_Command] = []
         self.groups: dict[tuple[str, ...], str] = {}
+        self.rotators: list[Callable[[], Sequence[Rotator]]] = []
+
+    def sealed(self, rotators: Callable[[], "Sequence[Rotator]"]) -> None:
+        """Values of the host's own that the host's secret key seals, outside plugins' sealed columns (M9 spec
+        §2.5): `rotators()`, called when `open-scheduler rotate-secrets` runs, gives what re-seals them, so the
+        library's command re-seals the host's values with the plugins'."""
+        if not callable(rotators):
+            raise ValueError(f"sealed needs a function that gives the rotators, not {rotators!r}")
+        self.rotators.append(rotators)
 
     def add(
         self,
@@ -531,6 +543,17 @@ def _parser() -> argparse.ArgumentParser:
     serve.set_defaults(named="serve")
 
     commands.add_parser("openapi", help="print the OpenAPI document as JSON")
+    rotate = commands.add_parser(
+        "rotate-secrets",
+        help="seal every stored secret with OPEN_SCHEDULER_SECRET_KEY, opening those of OPEN_SCHEDULER_SECRET_KEY_OLD",
+        description="Re-seals the stored secrets (M9 spec §2.5): the plugins' sealed columns and the host's own values "
+        "(an installed extension's), in one transaction, then records the new key. Give the new key as "
+        "OPEN_SCHEDULER_SECRET_KEY and the old one as OPEN_SCHEDULER_SECRET_KEY_OLD (or their _FILE forms); a value "
+        "neither opens stops it, changing nothing.",
+    )
+    rotate.add_argument("--url", help=url_help)
+    _plugin_arguments(rotate)
+    rotate.set_defaults(named="rotate-secrets")
     _add_extensions(commands)
     return parser
 
@@ -766,6 +789,50 @@ def _until_stopped(run: Callable[[], object]) -> None:
             signal.signal(stop, handler if handler is not None else signal.SIG_DFL)
 
 
+def _key(parser: argparse.ArgumentParser, name: str) -> bytes | None:
+    from .secrets import key_from_text
+
+    try:
+        text = env.secret(os.environ, name)
+    except env.EnvError as error:
+        parser.error(str(error))
+    if text is None:
+        return None
+    try:
+        return key_from_text(text)
+    except ValueError as error:
+        parser.error(f"{name}: {error}")
+
+
+def _rotate(parser: argparse.ArgumentParser, url: str, plugins: _Plugins) -> int:
+    from .plugins import Plugins
+    from .secrets import SecretBox, SecretError, rotate_secrets
+    from .storage import Database
+
+    key = _key(parser, ENV_SECRET_KEY)
+    old = _key(parser, ENV_SECRET_KEY_OLD)
+    if key is None:
+        parser.error(f"rotate-secrets needs the new key as {ENV_SECRET_KEY} (or {ENV_SECRET_KEY}_FILE)")
+    extra: list[Rotator] = []
+    for _, extension in _extensions():
+        for given in extension.rotators:
+            extra.extend(given())
+    database = Database(url)
+    try:
+        registry = Plugins(plugins.given, disabled=plugins.disabled)
+        if not _up_to_date(database.engine, registry):
+            return 1
+        try:
+            changed = rotate_secrets(database, SecretBox(key, old), plugins=registry, extra=extra)
+        except SecretError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+    finally:
+        database.engine.dispose()
+    print(f"sealed {_counted(changed, 'value')} with the new key; the database now expects it")
+    return 0
+
+
 def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: bool) -> int:
     from .errors import SchedulerError
     from .service import Scheduler
@@ -833,6 +900,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _downgrade(parser, url, plugins, history, args.revision)
         if named == "roles bootstrap":
             return _bootstrap(url, plugins, args.tenant, args.user, args.reset_owner_role)
+        if named == "rotate-secrets":
+            return _rotate(parser, url, plugins)
         if named == "events prune":
             retention: _Retention | None = args.retention
             if retention is None:

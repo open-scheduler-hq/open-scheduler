@@ -60,7 +60,7 @@ SLUG: Final = 40  # an OIDC provider's slug
 ISSUER: Final = 2048  # an OIDC issuer's URL
 
 # The rows of `osa_setting` the migration inserts, so the rows the app locks always exist (decision 13).
-SEED_SETTINGS: Final[dict[str, Any]] = {"setup": {"step": "none"}, "secret_key": None}
+SEED_SETTINGS: Final[dict[str, Any]] = {"setup": {"step": "none"}}
 
 
 class Base(DeclarativeBase):

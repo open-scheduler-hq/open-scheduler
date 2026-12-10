@@ -25,6 +25,7 @@ from ..env import locale as parse_locale
 from ..env import webhook_timeout as parse_webhook_timeout
 from ..file_settings import FILE_NAMES, FILE_SECRETS, FileSettings, describe_files, read_files
 from ..identity.settings import JwtSettings
+from ..secrets import key_from_text
 
 __all__ = ["PREFIX", "EngineSettings", "SettingsError", "SettingsRead", "describe", "read_settings"]
 
@@ -36,7 +37,7 @@ _KEY_VARIABLES: Final = ("JWT_JWKS_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET")
 
 # The engine's settings, without the prefix (spec §3.2, amended with the part B plan). Secrets may also come from
 # `<name>_FILE`.
-_SECRETS: Final = ("DATABASE_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET", *FILE_SECRETS)
+_SECRETS: Final = ("DATABASE_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET", "SECRET_KEY", "SECRET_KEY_OLD", *FILE_SECRETS)
 _NAMES: Final = (
     *FILE_NAMES,
     "DATABASE_URL",
@@ -81,6 +82,8 @@ _NAMES: Final = (
     "ROLE_MAP",
     "KNOWN_USERS",
     "KNOWN_USER_MAX_AGE",
+    "SECRET_KEY",
+    "SECRET_KEY_OLD",
 )
 # The token hooks' settings: hooks of the host's own (`own_hooks`) leave them out.
 _IDENTITY: Final = (
@@ -164,6 +167,10 @@ class EngineSettings:
     known_user_max_age: timedelta | None = field(default=timedelta(days=90))
     files: FileSettings = field(default_factory=FileSettings)
     """Where pictures are kept (M8 spec §6.1): off unless `OPEN_SCHEDULER_FILES` says otherwise."""
+    secret_key: str | None = None
+    """The key that seals stored secrets (M9 spec §2.5), such as plugins' API keys; None: none are stored."""
+    secret_key_old: str | None = None
+    """The key it replaces, while `open-scheduler rotate-secrets` re-seals what it sealed."""
 
     def __repr__(self) -> str:
         return (
@@ -383,12 +390,23 @@ def _distance(a: str, b: str) -> int:
     return rows[-1][-1]
 
 
+def _installed_plugins() -> tuple[str, ...]:
+    """The names of the installed plugins (their entry points), without loading them."""
+    from importlib.metadata import entry_points
+
+    return tuple(point.name for point in entry_points(group="open_scheduler.plugins"))
+
+
 def _names(environ: Mapping[str, str]) -> tuple[list[str], list[str]]:
-    """Problems and warnings about the names in `environ` (decision 11)."""
+    """Problems and warnings about the names in `environ` (decision 11). Names under an installed plugin's own prefix
+    (`OPEN_SCHEDULER_AI_` for `ai`) are the plugin's to check (M9 part A)."""
     problems: list[str] = []
     warnings: list[str] = []
+    owned = tuple(
+        f"{PREFIX}{plugin.upper().replace('-', '_')}_" for plugin in _installed_plugins() if plugin.upper() != "JWT"
+    )
     for name in sorted(environ):
-        if not name.startswith(PREFIX) or name in KNOWN:
+        if not name.startswith(PREFIX) or name in KNOWN or name.startswith(owned):
             continue
         if _LINK_NAME.fullmatch(name) or (name.endswith("_PORT") and _LINK_VALUE.fullmatch(environ[name])):
             continue  # Kubernetes' service links
@@ -469,7 +487,13 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False, own_hoo
         webhook_timeout=read.parsed("WEBHOOK_TIMEOUT", parse_webhook_timeout, _TIMEOUT),
         webhooks_allow_private_networks=read.flag("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", False),
         stream_max_age=read.parsed("STREAM_MAX_AGE", lambda t: duration(t, units="smh"), timedelta(minutes=15)),
+        secret_key=_secret_key(read, "SECRET_KEY"),
+        secret_key_old=_secret_key(read, "SECRET_KEY_OLD"),
     )
+    if options["secret_key_old"] is not None and options["secret_key"] is None:
+        read.fail("SECRET_KEY_OLD", f"give {PREFIX}SECRET_KEY too: the old key is read only while rotating")
+    elif options["secret_key_old"] is not None and options["secret_key_old"] == options["secret_key"]:
+        read.fail("SECRET_KEY_OLD", f"it is {PREFIX}SECRET_KEY itself: give the key it replaces, or leave it out")
     if not own_hooks:
         options |= dict(
             role_map=read.parsed("ROLE_MAP", _role_map, None),
@@ -484,6 +508,19 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False, own_hoo
     if problems or url is None or (jwt is None and not own_hooks):  # None only with a problem listed
         raise SettingsError(problems)
     return SettingsRead(EngineSettings(database_url=url, jwt=jwt, **options), warnings)
+
+
+def _secret_key(read: _Reader, name: str) -> str | None:
+    """A secret key's text, or None; a problem for one shorter than the library takes."""
+    text = read.secret(name)
+    if text is None:
+        return None
+    try:
+        key_from_text(text)
+    except ValueError as error:
+        read.fail(name, str(error))
+        return None
+    return text.strip()
 
 
 def _jwt(read: _Reader, own_keys: bool) -> JwtSettings | None:
@@ -658,4 +695,6 @@ def _engine_lines(settings: EngineSettings) -> list[tuple[str, str]]:
         ("WEBHOOK_TIMEOUT", settings.webhook_timeout.text),
         ("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", _flagged(settings.webhooks_allow_private_networks)),
         ("STREAM_MAX_AGE", _span(settings.stream_max_age)),
+        ("SECRET_KEY", "***" if settings.secret_key else "(none)"),
+        ("SECRET_KEY_OLD", "***" if settings.secret_key_old else "(none)"),
     ]

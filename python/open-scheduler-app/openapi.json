@@ -2466,6 +2466,171 @@
         }
       }
     },
+    "/v1/instance/ai": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Get Ai",
+        "description": "The instance's AI settings as they apply; the key never.",
+        "operationId": "get_ai",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceAiOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Put Ai",
+        "description": "Save the instance's AI settings (422 for settings that can't work; the key sealed). The environment's values\nstill win.",
+        "operationId": "put_ai",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceAiIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceAiOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Delete Ai",
+        "description": "Forget the instance's saved AI settings and key; the environment's stay.",
+        "operationId": "delete_ai",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/instance/ai/test": {
+      "post": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Test Ai",
+        "description": "One small call with the instance's settings, counted as the instance's own and throttled like a setup: 409\n`ai.not_configured` without settings, the provider's problem with its message otherwise.",
+        "operationId": "test_ai",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTestOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/ai/models": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Ai Models",
+        "description": "The instance provider's models, at most 200; empty when it has none to list or can't list them.",
+        "operationId": "ai_models",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiModelsOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance/ai/usage": {
+      "get": {
+        "tags": [
+          "instance"
+        ],
+        "summary": "Ai Usage",
+        "description": "Every organization's use, per month and feature: this month and the `months - 1` before.",
+        "operationId": "ai_usage",
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 24,
+              "minimum": 1,
+              "default": 2,
+              "title": "Months"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceAiUsageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/notifications": {
       "get": {
         "tags": [
@@ -2888,6 +3053,45 @@
         ],
         "title": "AcceptedOut"
       },
+      "AiModelsOut": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "models"
+        ],
+        "title": "AiModelsOut"
+      },
+      "AiTestOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "title": "Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "model",
+          "latency_ms"
+        ],
+        "title": "AiTestOut"
+      },
       "CheckEmailOut": {
         "properties": {
           "status": {
@@ -3281,6 +3485,394 @@
           "last_used_at"
         ],
         "title": "IdentityOut"
+      },
+      "InstanceAiIn": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "remove_key": {
+            "type": "boolean",
+            "title": "Remove Key",
+            "default": false
+          },
+          "allowed_base_urls": {
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Allowed Base Urls",
+            "default": []
+          },
+          "features": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "setup",
+                "booking",
+                "mcp"
+              ]
+            },
+            "type": "array",
+            "title": "Features",
+            "default": [
+              "setup",
+              "booking",
+              "mcp"
+            ]
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "throttle_booking": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Throttle Booking"
+          },
+          "throttle_setup": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Throttle Setup"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InstanceAiIn",
+        "description": "The instance's AI settings. `key` is write-only: left out, the saved one stays while the provider stays;\n`remove_key` removes it. What the environment sets still wins when read."
+      },
+      "InstanceAiOut": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "key_set": {
+            "type": "boolean",
+            "title": "Key Set"
+          },
+          "key_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Hint"
+          },
+          "allowed_base_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Base Urls"
+          },
+          "features": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "setup",
+                "booking",
+                "mcp"
+              ]
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "share": {
+            "type": "string",
+            "enum": [
+              "all",
+              "none"
+            ],
+            "title": "Share"
+          },
+          "share_choice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "none"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Choice"
+          },
+          "ceiling": {
+            "type": "integer",
+            "title": "Ceiling"
+          },
+          "throttle_booking": {
+            "type": "integer",
+            "title": "Throttle Booking"
+          },
+          "throttle_setup": {
+            "type": "integer",
+            "title": "Throttle Setup"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          },
+          "private_networks": {
+            "type": "boolean",
+            "title": "Private Networks"
+          },
+          "from_environment": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "From Environment"
+          },
+          "providers": {
+            "items": {
+              "type": "string",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "base_url",
+          "key_set",
+          "key_hint",
+          "allowed_base_urls",
+          "features",
+          "share",
+          "share_choice",
+          "ceiling",
+          "throttle_booking",
+          "throttle_setup",
+          "fallback",
+          "private_networks",
+          "from_environment",
+          "providers"
+        ],
+        "title": "InstanceAiOut",
+        "description": "The instance's AI settings as they apply: the environment's values win, field by field, and are named in\n`from_environment`. The key is never shown: `key_set`, and its last four characters when it has 20 or more."
+      },
+      "InstanceAiUsageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InstanceAiUseOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "InstanceAiUsageOut"
+      },
+      "InstanceAiUseOut": {
+        "properties": {
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "requests": {
+            "type": "integer",
+            "title": "Requests"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization_id",
+          "organization_name",
+          "month",
+          "feature",
+          "requests",
+          "input_tokens",
+          "output_tokens",
+          "errors"
+        ],
+        "title": "InstanceAiUseOut",
+        "description": "One organization's use of one feature in one month; `organization_id` null for the instance's own tests."
       },
       "InstanceOrganizationCreatedOut": {
         "properties": {

@@ -70,6 +70,9 @@ jobs:
       - name: Template packs
         working-directory: python
         run: uv run pytest open-scheduler-templates/tests
+      - name: AI plugin
+        working-directory: python
+        run: uv run pytest open-scheduler-ai/tests
       - name: Demo host
         working-directory: examples/fastapi
         run: uv run pytest
@@ -122,6 +125,11 @@ jobs:
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres open-scheduler-templates/tests
+      - name: AI plugin on PostgreSQL ${{ matrix.postgres }}
+        working-directory: python
+        env:
+          OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
+        run: uv run pytest -m postgres open-scheduler-ai/tests
 
   examples:
     # No matrix: a matrix's Python would override each example's .python-version (3.14; Django 5.2 stops there).

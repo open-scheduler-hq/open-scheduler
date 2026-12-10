@@ -3309,6 +3309,16 @@ for a Service named `open-scheduler` are skipped, except `OPEN_SCHEDULER_PORT`, 
 | `PLUGINS`, `DISABLED_PLUGINS` | none | as `--plugin` and `--disable` (section 13) |
 | `SERVE_OPENAPI` | `true` | `/openapi.json` |
 | `LOG_LEVEL`, `ACCESS_LOG` | `info`, `false` | `debug`, `info`, `warning` or `error`; a line per request |
+| `SECRET_KEY`, `SECRET_KEY_OLD` | none | the key (at least 32 bytes; `_FILE` too) that seals secrets plugins store, such as AI keys; the old one while rotating |
+
+**Sealed secrets.** Plugins that store secrets, such as the AI plugin's keys, seal them with
+`OPEN_SCHEDULER_SECRET_KEY`, which needs the `secrets` extra (`pip install 'open-scheduler[jwt,server,secrets]'`). The
+database records the key's fingerprint, and the engine refuses another key. To rotate, move the key to
+`OPEN_SCHEDULER_SECRET_KEY_OLD`, set the new one as `OPEN_SCHEDULER_SECRET_KEY`, and run
+`open-scheduler rotate-secrets --url <database>`, which re-seals every plugin's secrets in one transaction; afterwards
+the old key can go. Without a key, the engine runs, and a plugin refuses to store a secret. An embedded host gives its
+own key to `create_app` as `secret_key=` (and `secret_key_old=` while rotating). The AI's settings are
+[their own page](ai.md).
 
 Flags take `true`, `false`, `1`, `0`, `yes`, `no`, `on` or `off`; durations a number and a unit (`30s`, `15m`, `2h`,
 `30d`). The providers' settings of section 18 as variables, for Keycloak:

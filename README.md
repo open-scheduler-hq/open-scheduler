@@ -9,7 +9,9 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > The library v1 (M1–M6) is complete, and so is the app built on it: accounts, sign-in (passwords, any OIDC provider,
 > a second factor), email, its web app and admin screens, in one container, with Docker Compose or Helm (see
 > [Self-hosting](docs/self-hosting.md)). So are the three templates, vacation and absence, equipment booking and
-> project staffing, offered right after setup with sample data (see [Templates](docs/templates.md)). AI comes next.
+> project staffing, offered right after setup with sample data (see [Templates](docs/templates.md)). AI is under way:
+> its providers and settings are in (see [AI](docs/ai.md)); setup from a description, booking from a sentence and the
+> MCP server come next.
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## Quick start
@@ -37,7 +39,7 @@ proxy with https, Kubernetes, backups and upgrades.
   [Bryntum Scheduler Community](https://github.com/bryntum/bryntum) (MIT).
 - **Self-host anywhere.** One container, SQLite by default or PostgreSQL in production, no cloud lock-in.
 - **Bring your own AI key, optional.** OpenAI, Anthropic, or a local model via any OpenAI-compatible endpoint
-  (e.g. Ollama), plus an MCP server.
+  (e.g. Ollama), plus an MCP server ([what is sent and kept](docs/ai.md)).
 
 **First templates:** vacation & absence planning · equipment booking · project staffing.
 

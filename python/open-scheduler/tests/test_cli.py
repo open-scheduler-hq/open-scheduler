@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
-from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +41,7 @@ from open_scheduler.storage import Database
 from open_scheduler.storage.migrate import alembic_config
 from open_scheduler.storage.models import Event
 
+from .conftest import REAL_ENTRY_POINTS, library_entry_points
 from .plugins.notes import NOTES, Note
 from .service.build import at, book, booking_type, place, resource, resource_type, workspace
 from .service.test_notice_retention import old_notice
@@ -50,7 +50,7 @@ from .storage.migration_helpers import to_revision
 CORE_HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
 NOTES_PLUGIN = "tests.plugins.notes:NOTES"
 # The built-in plugins, which every command runs (M4 spec §2.3), and those installed here (the template packs).
-INSTALLED = {entry.name for entry in entry_points(group="open_scheduler.plugins")}
+INSTALLED = {entry.name for entry in library_entry_points(group="open_scheduler.plugins")}  # conftest's view
 BUILT_IN = "plugins " + ", ".join(sorted({"csv", "ics", "notices"} | INSTALLED))
 HISTORIES = "ics 0001"  # the histories of those with tables, after the core's
 NOTES_TABLES = {"osp_notes_note", "osp_notes_share", "osp_notes_alembic_version"}
@@ -445,6 +445,10 @@ def test_the_worker_command_prunes_when_it_starts_and_stops_on_a_signal(
     url = upgraded(tmp_path, capsys)
     made_ago(url, timedelta(days=40), "Old")
     environment = {key: value for key, value in os.environ.items() if key not in WORKER_ENV} | {ENV_URL: url}
+    # Another process: the other distributions' plugins, which conftest hides here, are switched off there instead.
+    others = {point.name for point in REAL_ENTRY_POINTS(group="open_scheduler.plugins")} - INSTALLED
+    if others:
+        environment[ENV_DISABLED_PLUGINS] = ",".join(sorted(others))
     process = subprocess.Popen(
         [sys.executable, "-m", "open_scheduler.cli", "worker"],
         env=environment,

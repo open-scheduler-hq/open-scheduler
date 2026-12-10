@@ -4,31 +4,35 @@ The key is the setting's, or a file in the data directory that `app serve` and `
 written to a temporary file, then published with `os.link`, which fails if the name exists, so two first starts end
 with one key and no process reads a half-written file. AES-256-GCM seals values as text,
 `v1.<fingerprint>.<base64url(nonce ‖ ciphertext)>`, bound to their table, column and row. The database keeps the
-key's fingerprint, so a process started with another key refuses instead of failing to open what it finds."""
+key's fingerprint, so a process started with another key refuses instead of failing to open what it finds.
+
+The sealing itself is the library's (`open_scheduler.secrets`, M9 spec §2.5), in the same format: the app keeps its key
+file, its sealed columns and settings, and its messages."""
 
 import base64
-import binascii
 import contextlib
 import os
 import secrets
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, cast
+from typing import TYPE_CHECKING, Final, cast
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import TableClause, Text, Uuid, column, select, table, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, Text, column, select, table, update
 
+from open_scheduler import secrets as library
+from open_scheduler.plugins import EncryptedColumn
+from open_scheduler.secrets import ColumnRotator, Rotator, SecretStore
 from open_scheduler.server.settings import PREFIX
 from open_scheduler.storage import Database
+from open_scheduler.storage.types import JSONType
 
 from .errors import StartError
 from .settings import AppSettings
-from .storage import SettingRow, writing
+
+if TYPE_CHECKING:
+    from open_scheduler.plugins import Plugins
 
 __all__ = [
     "EMAIL_MESSAGE",
@@ -39,28 +43,20 @@ __all__ = [
     "EncryptedColumn",
     "SecretBox",
     "SecretError",
+    "SettingFieldRotator",
+    "app_rotators",
     "check_fingerprint",
     "load_secret_key",
     "rotate_secrets",
 ]
 
 KEY_FILE: Final = "secret-key"
-_VERSION: Final = "v1"
-_NONCE: Final = 12
-_MIN_KEY: Final = 32
-_SETTING: Final = "secret_key"
+_MIN_KEY: Final = library.MIN_KEY
+_COMMAND: Final = "open-scheduler app rotate-secrets"
 
 
-class SecretError(StartError):
+class SecretError(library.SecretError, StartError):
     """A key that can't be used, or a sealed value that can't be opened. The message never holds a key."""
-
-
-@dataclass(frozen=True)
-class EncryptedColumn:
-    """A column whose values are sealed; its table's primary key is `id`."""
-
-    table: str
-    column: str
 
 
 OIDC_CLIENT_SECRET: Final = EncryptedColumn("osa_oidc_provider", "client_secret")
@@ -78,69 +74,25 @@ SEALED_SETTINGS: list[tuple[str, str]] = [("smtp", "password")]
 _SETTING_ROW: Final = uuid.UUID(int=0)
 
 
-def _derive(key: bytes, info: bytes, length: int) -> bytes:
-    return HKDF(algorithm=hashes.SHA256(), length=length, salt=None, info=info).derive(key)
+class SecretBox(library.SecretBox):
+    """The library's box, with the app's sealed settings, and its errors as the app's `SecretError`."""
 
-
-def _fingerprint(key: bytes) -> str:
-    return _derive(key, b"open-scheduler-app fingerprint", 8).hex()
-
-
-class SecretBox:
-    """Seals and opens values with the current key, and opens those of `old` while rotating."""
-
-    def __init__(self, current: bytes, old: bytes | None = None) -> None:
-        self.fingerprint = _fingerprint(current)
-        self.old_fingerprint = _fingerprint(old) if old is not None else None
-        self._ciphers = {self.fingerprint: AESGCM(_derive(current, b"open-scheduler-app aes-gcm", 32))}
-        if old is not None and self.old_fingerprint is not None:
-            self._ciphers.setdefault(self.old_fingerprint, AESGCM(_derive(old, b"open-scheduler-app aes-gcm", 32)))
-
-    def __repr__(self) -> str:
-        return "SecretBox(...)"
-
-    @staticmethod
-    def _associated(where: EncryptedColumn, row_id: uuid.UUID) -> bytes:
-        return f"{_VERSION}|{where.table}|{where.column}|{row_id}".encode()
-
-    def seal(self, plain: bytes, *, where: EncryptedColumn, row_id: uuid.UUID) -> str:
-        nonce = secrets.token_bytes(_NONCE)
-        sealed = self._ciphers[self.fingerprint].encrypt(nonce, plain, self._associated(where, row_id))
-        text = base64.urlsafe_b64encode(nonce + sealed).decode().rstrip("=")
-        return f"{_VERSION}.{self.fingerprint}.{text}"
-
-    def open(self, sealed: str, *, where: EncryptedColumn, row_id: uuid.UUID) -> bytes:
-        parts = sealed.split(".")
-        if len(parts) != 3 or parts[0] != _VERSION:
-            raise SecretError(f"a value in {where.table}.{where.column} isn't one this version sealed")
-        cipher = self._ciphers.get(parts[1])
-        if cipher is None:
-            raise SecretError(
-                f"a value in {where.table}.{where.column} was sealed with a key this process doesn't have: give the "
-                f"key it was sealed with as {PREFIX}SECRET_KEY_OLD"
-            )
+    def open(self, sealed: str, *, where: EncryptedColumn, row_id: uuid.UUID | str) -> bytes:
         try:
-            data = base64.urlsafe_b64decode(parts[2] + "=" * (-len(parts[2]) % 4))
-            return cipher.decrypt(data[:_NONCE], data[_NONCE:], self._associated(where, row_id))
-        except (binascii.Error, ValueError, InvalidTag):
-            raise SecretError(
-                f"a value in {where.table}.{where.column} can't be opened: it was changed, or belongs to another row"
-            ) from None
+            return super().open(sealed, where=where, row_id=row_id)
+        except library.SecretError as error:
+            raise SecretError(str(error)) from None
 
     @staticmethod
-    def _setting(key: str, field: str) -> EncryptedColumn:
+    def setting_column(key: str, field: str) -> EncryptedColumn:
         return EncryptedColumn("osa_setting", f"{key}.{field}")
 
     def seal_setting(self, plain: bytes, key: str, field: str) -> str:
         """`plain` sealed as the field `field` of the setting `key`: it opens as that field only."""
-        return self.seal(plain, where=self._setting(key, field), row_id=_SETTING_ROW)
+        return self.seal(plain, where=self.setting_column(key, field), row_id=_SETTING_ROW)
 
     def open_setting(self, sealed: str, key: str, field: str) -> bytes:
-        return self.open(sealed, where=self._setting(key, field), row_id=_SETTING_ROW)
-
-    def needs_rotation(self, sealed: str) -> bool:
-        parts = sealed.split(".")
-        return len(parts) != 3 or parts[1] != self.fingerprint
+        return self.open(sealed, where=self.setting_column(key, field), row_id=_SETTING_ROW)
 
 
 # --- the key ----------------------------------------------------------------------------------------------------------
@@ -204,70 +156,62 @@ def _read_key(path: Path) -> bytes:
 
 
 def check_fingerprint(database: Database, box: SecretBox) -> str | None:
-    """Store this key's fingerprint at the first start; None when the database knows this key, a warning when it
-    knows the old one (rotating); `SecretError` when it was set up with another key."""
-    with writing(database) as s:
-        s.execute(
-            update(SettingRow)
-            .where(SettingRow.key == _SETTING, SettingRow.value.is_(None))
-            .values(value=box.fingerprint)
+    """Store this key's fingerprint at the first start (in the library's `os_secret_key`); None when the database
+    knows this key, a warning when it knows the old one (rotating); `SecretError` when it was set up with another
+    key."""
+    try:
+        return library.check_fingerprint(database, box, command=_COMMAND)
+    except library.SecretError:
+        raise SecretError(
+            f"the database was set up with another secret key: give that key as {PREFIX}SECRET_KEY (or the "
+            f"{KEY_FILE} file of the data directory it was set up with); to change keys, give the old one as "
+            f"{PREFIX}SECRET_KEY_OLD and run `{_COMMAND}`"
+        ) from None
+
+
+# --- rotating ---------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SettingFieldRotator:
+    """Re-seals the field `field` of the `osa_setting` value `key`, when it's under another key."""
+
+    key: str
+    field: str
+
+    def rotate(self, connection: Connection, box: SecretStore) -> int:
+        settings = table("osa_setting", column("key", Text()), column("value", JSONType))
+        value: object = connection.scalar(select(settings.c.value).where(settings.c.key == self.key).with_for_update())
+        if not isinstance(value, dict):
+            return 0
+        fields = cast("dict[str, object]", value)
+        sealed = fields.get(self.field)
+        if not isinstance(sealed, str) or not box.needs_rotation(sealed):
+            return 0
+        where = SecretBox.setting_column(self.key, self.field)
+        resealed = box.seal(box.open(sealed, where=where, row_id=_SETTING_ROW), where=where, row_id=_SETTING_ROW)
+        connection.execute(
+            update(settings).where(settings.c.key == self.key).values(value={**fields, self.field: resealed})
         )
-        stored = s.scalar(select(SettingRow.value).where(SettingRow.key == _SETTING))
-    if stored == box.fingerprint:
-        return None
-    if stored is not None and stored == box.old_fingerprint:
-        return (
-            f"the database's secrets are sealed with {PREFIX}SECRET_KEY_OLD: run `open-scheduler app rotate-secrets` "
-            f"to seal them with {PREFIX}SECRET_KEY"
-        )
-    raise SecretError(
-        f"the database was set up with another secret key: give that key as {PREFIX}SECRET_KEY (or the "
-        f"{KEY_FILE} file of the data directory it was set up with); to change keys, give the old one as "
-        f"{PREFIX}SECRET_KEY_OLD and run `open-scheduler app rotate-secrets`"
-    )
+        return 1
 
 
-def _table(where: EncryptedColumn) -> TableClause:
-    return table(where.table, column("id", Uuid()), column(where.column, Text()))
+def app_rotators() -> list[Rotator]:
+    """What re-seals the app's own sealed values: its columns and its sealed settings' fields."""
+    found: list[Rotator] = [ColumnRotator(where) for where in ENCRYPTED]
+    found.extend(SettingFieldRotator(key, field) for key, field in SEALED_SETTINGS)
+    return found
 
 
-def _rotate_setting(s: Session, box: SecretBox, key: str, field: str) -> int:
-    """Re-seal the field `field` of the setting `key` when it's under another key: 1 when it changed, else 0."""
-    row = s.scalar(select(SettingRow).where(SettingRow.key == key).with_for_update())
-    stored: object = row.value if row is not None else None
-    if row is None or not isinstance(stored, dict):
-        return 0
-    value = cast("dict[str, object]", stored)
-    sealed = value.get(field)
-    if not isinstance(sealed, str) or not box.needs_rotation(sealed):
-        return 0
-    row.value = {**value, field: box.seal_setting(box.open_setting(sealed, key, field), key, field)}
-    s.flush()
-    return 1
-
-
-def rotate_secrets(database: Database, box: SecretBox) -> int:
-    """Seal every encrypted value that isn't under the current key with it, in one transaction, then store the
-    current key's fingerprint. Returns how many values changed; `SecretError`, changing nothing, for a value neither
-    key opens or a database set up with another key."""
-    changed = 0
-    with writing(database) as s:
-        stored = s.scalar(select(SettingRow.value).where(SettingRow.key == _SETTING).with_for_update())
-        if stored not in (None, box.fingerprint, box.old_fingerprint):
-            raise SecretError(
-                f"the database was set up with another secret key: give it as {PREFIX}SECRET_KEY_OLD to rotate from it"
-            )
-        for where in ENCRYPTED:
-            found = _table(where)
-            value = found.c[where.column]
-            for row_id, sealed in s.execute(select(found.c.id, value).where(value.is_not(None))).all():
-                if not box.needs_rotation(sealed):
-                    continue
-                plain = box.open(sealed, where=where, row_id=row_id)
-                resealed = box.seal(plain, where=where, row_id=row_id)
-                s.execute(update(found).where(found.c.id == row_id).values({where.column: resealed}))
-                changed += 1
-        for key, field in SEALED_SETTINGS:
-            changed += _rotate_setting(s, box, key, field)
-        s.execute(update(SettingRow).where(SettingRow.key == _SETTING).values(value=box.fingerprint))
-    return changed
+def rotate_secrets(
+    database: Database, box: SecretBox, *, plugins: "Plugins | None" = None, extra: Sequence[Rotator] = ()
+) -> int:
+    """Seal every encrypted value that isn't under the current key with it: the app's and the plugins', in one
+    transaction, then store the current key's fingerprint. Returns how many values changed; `SecretError`, changing
+    nothing, for a value neither key opens or a database set up with another key."""
+    try:
+        return library.rotate_secrets(database, box, plugins=plugins, extra=[*app_rotators(), *extra])
+    except SecretError:
+        raise
+    except library.SecretError as error:
+        raise SecretError(str(error)) from None

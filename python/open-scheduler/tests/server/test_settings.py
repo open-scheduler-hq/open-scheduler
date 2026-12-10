@@ -203,6 +203,21 @@ def test_a_name_far_from_the_engines_is_a_warning_since_plugins_read_their_own(m
     ]
 
 
+def test_an_installed_plugins_own_names_are_left_to_it(
+    minimal: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plugin checks the names under its own prefix (OPEN_SCHEDULER_AI_* for `ai`): the engine says nothing of them,
+    even one close to an engine setting, and still warns of a name under no installed plugin's prefix."""
+    from open_scheduler.server import settings
+
+    monkeypatch.setattr(settings, "_installed_plugins", lambda: ("tickets", "open-vault"))
+    found = read_settings(
+        {**minimal, P + "TICKETS_URL": "https://tickets", P + "OPEN_VAULT_TOKEN": "x", P + "TICKETS_MODE": "y"}
+    )
+    assert found.warnings == []
+    assert read_settings({**minimal, P + "TICKET_URL": "https://tickets"}).warnings != []
+
+
 def test_kubernetes_service_links_are_skipped(minimal: dict[str, str]) -> None:
     links = {
         "SERVICE_HOST": "10.0.0.1",

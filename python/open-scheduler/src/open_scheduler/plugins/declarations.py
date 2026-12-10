@@ -39,6 +39,7 @@ __all__ = [
     "Action",
     "CustomFieldType",
     "Delivery",
+    "EncryptedColumn",
     "EventHandler",
     "Handling",
     "JobKind",
@@ -148,6 +149,17 @@ RESERVED: Final = frozenset(
 class PluginError(RuntimeError):
     """A plugin can't run: a missing or reserved name, a clash, or something it adds that breaks the rules. Startup
     stops, and the message names the plugin."""
+
+
+@dataclass(frozen=True)
+class EncryptedColumn:
+    """A column whose values are sealed with the host's secret key (M9 spec §2.5): `rotate-secrets` re-seals it. Each
+    value is bound to its table, column and row, the row named by `key_column`, a UUID (`key_type="uuid"`) or text."""
+
+    table: str
+    column: str
+    key_column: str = "id"
+    key_type: Literal["uuid", "text"] = "uuid"
 
 
 @dataclass(frozen=True)

@@ -35,6 +35,7 @@ from open_scheduler.api.problems import problem_response
 from open_scheduler.identity import default_fetch
 from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, files_limit
 
+from .ai import attach_ai
 from .api import create_app_api
 from .clock import SYSTEM_CLOCK, Clock
 from .errors import CODES
@@ -164,6 +165,7 @@ def create_app(
         raise
     email.attach(state)
     hooks.attach(state)
+    attach_ai(state)
     if isinstance(state.outbox, JobOutbox):
         state.outbox.attach(state)
     probe = ReadinessProbe(database, state.migrations, extra=[APP_HISTORY])

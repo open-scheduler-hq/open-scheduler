@@ -20,6 +20,7 @@ from ..engine.rules import NO_RULES, BlockedPeriodSpec, TypeRules
 from ..hooks import Hooks, User
 from .declarations import (
     Action,
+    EncryptedColumn,
     EventHandler,
     JobKind,
     NoticeKind,
@@ -195,6 +196,12 @@ class HookSpec:
     @hookspec
     def notification_channels(self) -> list[NotificationChannel]:
         """The plugin's ways of delivering notices (M7 spec §2.6), each named `<plugin>.<channel>`."""
+        raise NotImplementedError
+
+    @hookspec
+    def sealed_columns(self) -> list[EncryptedColumn]:
+        """The plugin's columns sealed with the host's secret key (M9 spec §2.5), in its own tables
+        (`osp_<plugin>_…`), which `rotate-secrets` re-seals."""
         raise NotImplementedError
 
     @hookspec

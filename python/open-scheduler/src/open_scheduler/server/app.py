@@ -28,7 +28,7 @@ from starlette.routing import BaseRoute, Mount, Route
 from .. import env
 from ..api import create_app, scheduler_of
 from ..hooks import Hooks
-from ..plugins import Plugins
+from ..plugins import PluginError, Plugins
 from ..service import Scheduler
 from ..storage import Database
 from .blocks import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, files_limit, worker_lifespan
@@ -158,6 +158,8 @@ def create_server(
                 locale=settings.locale,
                 files=store,
                 max_file_bytes=settings.files.max_file_bytes,
+                secret_key=settings.secret_key.encode() if settings.secret_key else None,
+                secret_key_old=settings.secret_key_old.encode() if settings.secret_key_old else None,
             )
         except ValueError as error:
             if roles is not None and not roles.bound:
@@ -247,5 +249,5 @@ def checked_server(
         return None, problems
     try:
         return create_server(settings, hooks=hooks, keys=keys, plugins=plugins), []
-    except (ValueError, TypeError, ImportError) as error:  # a PluginError is a ValueError
+    except (ValueError, TypeError, ImportError, PluginError) as error:  # a SecretError is a ValueError
         return None, [str(error)]

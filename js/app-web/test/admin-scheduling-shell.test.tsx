@@ -8,7 +8,7 @@ import { apiFor, renderApp, sessionOut } from './render';
 const GROUPS: [string, string[]][] = [
   ['People', ['Organization', 'Members', 'Groups', 'Roles', 'Assignments']],
   ['Scheduling', ['Workspaces', 'Resource types', 'Resources', 'Calendars']],
-  ['Integrations', ['Webhooks', 'Plugins', 'Data']],
+  ['Integrations', ['Webhooks', 'AI', 'Plugins', 'Data']],
 ];
 
 const SECTIONS: [string, string][] = [

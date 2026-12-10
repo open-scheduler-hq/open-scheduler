@@ -147,3 +147,19 @@ def test_the_apps_discovery_reads_it(servers: Servers, monkeypatch: pytest.Monke
     assert endpoints.token == f"{servers.issuer}/token"
     keys = json.loads(default_fetch(f"{servers.issuer}/jwks"))
     assert {key["kid"] for key in keys["keys"]} == {"rsa-1", "ec-1"}
+
+
+def test_its_ai_stub_answers_the_ai_plugins_own_provider(servers: Servers) -> None:
+    """M9 part A, Task 7: an OpenAI-compatible endpoint under `/llm/v1` that lists `stub-model` and answers every
+    completion with the JSON its schema asks for, here the test call's `{"ok": true}`."""
+    from open_scheduler_ai.calls import TEST_REQUEST
+    from open_scheduler_ai.providers import ProviderSettings, build_provider, list_models
+
+    settings = ProviderSettings(
+        kind="openai_compatible", model="stub-model", base_url=f"http://127.0.0.1:{servers.http_port}/llm/v1"
+    )
+    assert list_models(settings, allow_private=True, environ={}) == ["stub-model"]
+    answer = build_provider(settings, allow_private=True, environ={}).complete(TEST_REQUEST)
+    assert answer.data == {"ok": True} and answer.usage.input_tokens > 0
+    status, _, body = _call(servers, "GET", "/control/llm")
+    assert status == 200 and json.loads(body)["requests"] == 1

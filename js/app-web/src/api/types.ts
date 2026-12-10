@@ -22,6 +22,17 @@ export type OidcProviderOut = Schemas['OidcProviderOut'];
 export type InstanceOrganizationOut = Schemas['InstanceOrganizationOut'];
 export type InstanceUserOut = Schemas['InstanceUserOut'];
 
+// The AI settings' (M9 part A): the instance's from the app's document, the organization's from the plugin's.
+export type InstanceAiOut = Schemas['InstanceAiOut'];
+export type InstanceAiIn = Schemas['InstanceAiIn'];
+export type InstanceAiUseOut = Schemas['InstanceAiUseOut'];
+export type AiTestOut = Schemas['AiTestOut'];
+type Ai = import('./ai-schema').components['schemas'];
+export type AiSettingsOut = Ai['OrganizationSettings'];
+export type AiSettingsIn = Ai['OrganizationSettingsIn'];
+export type AiMonthUseOut = Ai['MonthUseOut'];
+export type AiProviderKind = NonNullable<AiSettingsOut['provider']>;
+
 // The library's types the admin screens for scheduling data use (part H1), from core's OpenAPI types.
 type Library = import('@open-scheduler/core').Schemas;
 export type WorkspaceOut = Library['WorkspaceOut'];

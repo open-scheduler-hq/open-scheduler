@@ -81,6 +81,9 @@ def test_every_table_has_the_tenant_keys() -> None:
         if table.name.startswith("osp_"):
             continue
         assert table.name.startswith("os_")
+        if table.name == "os_secret_key":  # the host's key's fingerprint, of the instance (M9 spec §2.5)
+            assert [c.name for c in table.primary_key.columns] == ["id"]
+            continue
         assert "tenant_id" in table.c
         if table.name == "os_event_counter":
             assert [c.name for c in table.primary_key.columns] == ["tenant_id"]

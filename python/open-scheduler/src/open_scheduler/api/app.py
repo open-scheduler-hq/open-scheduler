@@ -26,6 +26,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .. import __version__
 from ..files import FileStore
 from ..hooks import AllowAll, BindScheduler, Hooks, UserDirectory, UserLookup
+from ..secrets import MIN_KEY, SecretBox
 from ..service import Scheduler
 from ..service.delivery import DEFAULT_TIMEOUT
 from ..service.events import DEFAULT_RETENTION
@@ -83,6 +84,8 @@ def create_app(
     locale: str = "en",
     files: FileStore | None = None,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    secret_key: bytes | None = None,
+    secret_key_old: bytes | None = None,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `disabled_plugins` names plugins to switch off, built-in ones included (M4 spec
@@ -105,7 +108,16 @@ def create_app(
     `files`: where pictures are kept (M8 spec §6.1: `LocalFiles`, `S3Files` or the host's own `FileStore`); without
     one, the files routes answer 501 and `image` fields are refused. `max_file_bytes`: the most `POST /v1/files` takes,
     1 byte to 20 MiB (`ValueError` otherwise); a host with a general body limit gives that route this one instead
-    (`server.blocks.BodyLimit`'s `overrides`)."""
+    (`server.blocks.BodyLimit`'s `overrides`).
+
+    `secret_key`: the host's key that seals stored secrets (M9 spec §2.5), at least 32 bytes; `secret_key_old`, the
+    key it replaces, while rotating. They make the scheduler's `secrets` a `SecretBox` (which needs
+    `open-scheduler[secrets]`; `SecretError` otherwise); a host with a store of its own sets `scheduler_of(app).secrets`
+    instead. The host checks the key against the database once it is migrated (`secrets.check_fingerprint`)."""
+    if secret_key_old is not None and secret_key is None:
+        raise ValueError("secret_key_old is the key secret_key replaces: give secret_key too")
+    if secret_key is not None and len(secret_key) < MIN_KEY:
+        raise ValueError(f"secret_key must be at least {MIN_KEY} bytes")
     if not 1 <= max_file_bytes <= MAX_FILE_BYTES:
         raise ValueError(f"max_file_bytes must be 1 to {MAX_FILE_BYTES} bytes")
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
@@ -127,6 +139,8 @@ def create_app(
         files=files,
     )
     scheduler.max_file_bytes = max_file_bytes
+    if secret_key is not None:
+        scheduler.secrets = SecretBox(secret_key, secret_key_old)
     _say_about_notices(hooks)
     if isinstance(hooks, BindScheduler):  # M6 spec §2.7: once the plugins are known, before serving
         hooks.bind_scheduler(scheduler)

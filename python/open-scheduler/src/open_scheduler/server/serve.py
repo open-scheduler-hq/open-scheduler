@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from .. import __version__
 from ..hooks import Hooks
+from ..secrets import SecretError, check_fingerprint
 from .app import HooksFactory, ServerState, checked_server, server_state
 from .database import DatabaseNotReady, prepare_database
 from .settings import EngineSettings, masked_url
@@ -109,6 +110,14 @@ def serve(
         except KeyboardInterrupt:
             _error("stopped before the database was ready")
             return 1
+        if state.scheduler.secrets is not None:
+            try:
+                warning = check_fingerprint(state.database, state.scheduler.secrets)
+            except SecretError as error:
+                _error(str(error))
+                return 1
+            if warning is not None:
+                _log.warning("%s", warning)
         _announce(settings, state, own_hooks=hooks is not None)
         config = uvicorn.Config(
             app,

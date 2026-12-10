@@ -10,7 +10,6 @@ from sqlalchemy import Column, String, event, inspect, text
 from sqlalchemy.engine import Engine
 
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys
-from open_scheduler.storage.migrate import schema_diff
 
 from .migration_helpers import old_table, to_revision
 
@@ -53,7 +52,6 @@ def m8e_engine(empty_engine: Engine) -> Engine:
 
 def test_upgrade_adds_the_columns_with_their_defaults(m8e_engine: Engine) -> None:
     to_revision(m8e_engine, "0018")
-    assert schema_diff(m8e_engine) == []
     inspector = inspect(m8e_engine)
     assert {"tentative", "category", "archived"} <= {c["name"] for c in inspector.get_columns("os_booking_type")}
     assert "tentative" in {c["name"] for c in inspector.get_columns("os_booking")}

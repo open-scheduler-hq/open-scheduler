@@ -58,7 +58,7 @@ def test_the_apps_history_migrates_after_the_librarys(empty_database: Database) 
 def test_the_migration_inserts_the_rows_the_app_locks(database: Database) -> None:
     with reading(database) as s:
         rows = {row.key: row.value for row in s.scalars(select(SettingRow))}
-    assert rows == {"setup": {"step": "none"}, "secret_key": None}
+    assert rows == {"setup": {"step": "none"}}
 
 
 def user(email: str, key: str, clock: FakeClock) -> UserRow:

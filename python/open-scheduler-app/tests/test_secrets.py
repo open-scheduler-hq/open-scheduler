@@ -7,9 +7,11 @@ import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Column, MetaData, Table, Text, Uuid, select
+from sqlalchemy import Column, MetaData, Table, Text, Uuid, select, update
 
+from open_scheduler.plugins import hookimpl
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import SecretKeyRow
 from open_scheduler_app import secrets as secrets_module
 from open_scheduler_app.secrets import (
     EMAIL_MESSAGE,
@@ -145,8 +147,8 @@ def test_two_first_starts_end_with_one_key(tmp_path: Path, monkeypatch: pytest.M
 
 
 def stored(database: Database) -> object:
-    with reading(database) as s:
-        return s.scalar(select(SettingRow.value).where(SettingRow.key == "secret_key"))
+    with database.engine.connect() as connection:
+        return connection.scalar(select(SecretKeyRow.fingerprint))
 
 
 def test_the_first_key_is_stored_and_the_same_accepted(database: Database) -> None:
@@ -355,3 +357,93 @@ def test_a_key_that_cant_be_written_is_a_secret_error(tmp_path: Path, monkeypatc
     message = str(raised.value)
     assert str(settings.data_dir) in message and "Permission denied" in message
     assert "OPEN_SCHEDULER_SECRET_KEY" in message
+
+
+# --- the move to the library (M9 spec §2.5) ---------------------------------------------------------------------------
+
+
+def test_an_app_database_from_before_the_move_keeps_its_fingerprint(tmp_path: Path) -> None:
+    from alembic import command
+
+    from open_scheduler.plugins import Plugins
+    from open_scheduler.server.database import prepare_database
+    from open_scheduler_app.storage import APP_HISTORY
+
+    database = Database(f"sqlite:///{tmp_path / 'app.db'}")
+    prepare_database(database, Plugins(load_entry_points=False), migrate=True, extra=[APP_HISTORY])
+    with database.engine.begin() as connection:  # as osa_0003 left it: the fingerprint in the app's settings
+        command.downgrade(APP_HISTORY.config(connection), "osa_0003")
+    with database.engine.begin() as connection:
+        connection.execute(update(SecretKeyRow).values(fingerprint=None))
+        connection.execute(
+            update(SettingRow).where(SettingRow.key == "secret_key").values(value=SecretBox(OLD).fingerprint)
+        )
+    prepare_database(database, Plugins(load_entry_points=False), migrate=True, extra=[APP_HISTORY])
+    assert stored(database) == SecretBox(OLD).fingerprint
+    with reading(database) as s:
+        assert s.get(SettingRow, "secret_key") is None
+    assert check_fingerprint(database, SecretBox(OLD)) is None
+    with pytest.raises(SecretError, match="another secret key"):
+        check_fingerprint(database, SecretBox(NEW))
+    database.engine.dispose()
+
+
+class _Vault:
+    OPEN_SCHEDULER_NAME = "vault"
+    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+    @hookimpl
+    def sealed_columns(self) -> list[EncryptedColumn]:
+        return [EncryptedColumn("osp_vault_secret", "value")]
+
+
+def test_rotating_reseals_the_apps_values_with_the_plugins(database: Database, clock: FakeClock) -> None:
+    from open_scheduler.plugins import Plugins
+
+    plugins = Plugins([_Vault()], load_entry_points=False)
+    secret_table = Table("osp_vault_secret", MetaData(), Column("id", Uuid, primary_key=True), Column("value", Text))
+    secret_table.create(database.engine)
+    old = SecretBox(OLD)
+    check_fingerprint(database, old)
+    row = uuid.uuid4()
+    where = EncryptedColumn("osp_vault_secret", "value")
+    with database.engine.begin() as connection:
+        connection.execute(secret_table.insert().values(id=row, value=old.seal(b"api key", where=where, row_id=row)))
+    with writing(database) as s:
+        s.add(SettingRow(key="smtp", value={"password": old.seal_setting(b"pw", "smtp", "password")}))
+    try:
+        assert rotate_secrets(database, SecretBox(NEW, OLD), plugins=plugins) == 2
+        with database.engine.connect() as connection:
+            sealed = connection.scalar(select(secret_table.c.value))
+        assert isinstance(sealed, str)
+        assert SecretBox(NEW).open(sealed, where=where, row_id=row) == b"api key"
+    finally:
+        secret_table.drop(database.engine)
+
+
+def test_the_librarys_command_reseals_the_apps_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], clock: FakeClock
+) -> None:
+    from open_scheduler.cli import main
+    from open_scheduler.plugins import Plugins
+    from open_scheduler.server.database import prepare_database
+    from open_scheduler_app.storage import APP_HISTORY
+
+    url = f"sqlite:///{tmp_path / 'app.db'}"
+    database = Database(url)
+    # the installed plugins too (the AI plugin), as `app migrate` does: the library's command loads them
+    prepare_database(database, Plugins(), migrate=True, extra=[APP_HISTORY])
+    old = SecretBox(OLD)
+    check_fingerprint(database, old)
+    with writing(database) as s:
+        s.add(SettingRow(key="smtp", value={"password": old.seal_setting(b"pw", "smtp", "password")}))
+    for name in ("OPEN_SCHEDULER_PLUGINS", "OPEN_SCHEDULER_DISABLED_PLUGINS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPEN_SCHEDULER_SECRET_KEY", NEW.decode())
+    monkeypatch.setenv("OPEN_SCHEDULER_SECRET_KEY_OLD", OLD.decode())
+    assert main(["rotate-secrets", "--url", url]) == 0, capsys.readouterr().err
+    with reading(database) as s:
+        found = s.get(SettingRow, "smtp")
+        assert found is not None and found.value is not None
+        assert SecretBox(NEW).open_setting(found.value["password"], "smtp", "password") == b"pw"
+    database.engine.dispose()

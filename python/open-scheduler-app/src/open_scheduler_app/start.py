@@ -135,6 +135,7 @@ def _finish(state: AppState, *, create: bool, setup: bool = True) -> list[str]:
         box = _box(state.settings, create=create)
         _files(state)
         warning = check_fingerprint(state.database, box)
+        state.scheduler.secrets = box  # plugins seal their secrets with it (M9 spec §2.5)
         code = prepare_setup(state.database, state.settings, state.clock) if setup else None
         state.started.box = box
         state.started.refused = None

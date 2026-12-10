@@ -34,7 +34,7 @@ RUN --mount=type=cache,id=open-scheduler-pnpm,target=/root/.local/share/pnpm/sto
  && pnpm --filter "@open-scheduler/app-web..." build \
  && test -f /src/python/open-scheduler-app/src/open_scheduler_app/web_dist/index.html
 
-# --- the packages, installed under /install: the locked requirements of the extras asked for, and the three wheels --
+# --- the packages, installed under /install: the locked requirements of the extras asked for, and the four wheels ---
 FROM ${PYTHON_IMAGE} AS build
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008
@@ -54,6 +54,7 @@ RUN set --; \
     uv export --frozen --no-dev --package open-scheduler-app --no-emit-workspace "$@" -o /dist/requirements.txt; \
     uv build --package open-scheduler --wheel --out-dir /dist; \
     uv build --package open-scheduler-templates --wheel --out-dir /dist; \
+    uv build --package open-scheduler-ai --wheel --out-dir /dist; \
     uv build --package open-scheduler-app --wheel --out-dir /dist; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --require-hashes -r /dist/requirements.txt; \
     pip install --no-cache-dir --no-warn-script-location --prefix=/install --no-deps /dist/*.whl; \

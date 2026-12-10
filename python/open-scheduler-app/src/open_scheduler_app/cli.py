@@ -23,7 +23,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from open_scheduler.cli import CliCommands, CommandContext
+    from open_scheduler.secrets import Rotator
     from open_scheduler.storage import Database
 
     from .settings import AppSettings
@@ -57,6 +60,7 @@ def extend(commands: "CliCommands") -> None:
         database=False,
         plugins=False,
     )
+    commands.sealed(_app_rotators)  # the library's `rotate-secrets` re-seals the app's values too
     commands.add(
         "app rotate-secrets",
         help="seal every stored secret with OPEN_SCHEDULER_SECRET_KEY (the old key in OPEN_SCHEDULER_SECRET_KEY_OLD)",
@@ -197,14 +201,16 @@ def _serve(args: argparse.Namespace, context: "CommandContext") -> int:
     if settings is None:
         return 1
     if args.check:
+        from open_scheduler.plugins import PluginError
+
         from .settings import describe
-        from .start import load_plugins
+        from .start import migrations
 
         for name, value in describe(settings):
             print(f"{name}: {value}")
         try:
-            load_plugins(settings)
-        except ValueError as error:
+            migrations(settings, ())  # every plugin as `serve` loads them: one whose settings are wrong stops here
+        except (ValueError, PluginError) as error:
             _error(str(error))
             return 1
         return 0
@@ -246,9 +252,15 @@ def _worker(args: argparse.Namespace, context: "CommandContext") -> int:
     return worker(settings)
 
 
+def _app_rotators() -> "Sequence[Rotator]":
+    from .secrets import app_rotators
+
+    return app_rotators()
+
+
 def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
     from .secrets import SecretError, rotate_secrets
-    from .start import NotInstalled, open_installation
+    from .start import NotInstalled, migrations, open_installation
 
     settings = _settings()
     if settings is None:
@@ -259,7 +271,7 @@ def _rotate(args: argparse.Namespace, context: "CommandContext") -> int:
         _error(str(error))
         return 1
     try:
-        changed = rotate_secrets(database, box)
+        changed = rotate_secrets(database, box, plugins=migrations(settings, ()))
     except SecretError as error:
         _error(str(error))
         return 1

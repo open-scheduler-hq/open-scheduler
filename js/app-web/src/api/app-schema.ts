@@ -1149,6 +1149,96 @@ export interface paths {
         patch: operations["update_oidc_provider"];
         trace?: never;
     };
+    "/v1/instance/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai
+         * @description The instance's AI settings as they apply; the key never.
+         */
+        get: operations["get_ai"];
+        /**
+         * Put Ai
+         * @description Save the instance's AI settings (422 for settings that can't work; the key sealed). The environment's values
+         *     still win.
+         */
+        put: operations["put_ai"];
+        post?: never;
+        /**
+         * Delete Ai
+         * @description Forget the instance's saved AI settings and key; the environment's stay.
+         */
+        delete: operations["delete_ai"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/instance/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Ai
+         * @description One small call with the instance's settings, counted as the instance's own and throttled like a setup: 409
+         *     `ai.not_configured` without settings, the provider's problem with its message otherwise.
+         */
+        post: operations["test_ai"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/instance/ai/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Models
+         * @description The instance provider's models, at most 200; empty when it has none to list or can't list them.
+         */
+        get: operations["ai_models"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/instance/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Usage
+         * @description Every organization's use, per month and feature: this month and the `months - 1` before.
+         */
+        get: operations["ai_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -1341,6 +1431,20 @@ export interface components {
              */
             organization_id: string;
         };
+        /** AiModelsOut */
+        AiModelsOut: {
+            /** Models */
+            models: string[];
+        };
+        /** AiTestOut */
+        AiTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Model */
+            model: string;
+            /** Latency Ms */
+            latency_ms: number;
+        };
         /** CheckEmailOut */
         CheckEmailOut: {
             /**
@@ -1491,6 +1595,122 @@ export interface components {
              * Format: date-time
              */
             last_used_at: string;
+        };
+        /**
+         * InstanceAiIn
+         * @description The instance's AI settings. `key` is write-only: left out, the saved one stays while the provider stays;
+         *     `remove_key` removes it. What the environment sets still wins when read.
+         */
+        InstanceAiIn: {
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Key */
+            key?: string | null;
+            /**
+             * Remove Key
+             * @default false
+             */
+            remove_key?: boolean;
+            /**
+             * Allowed Base Urls
+             * @default []
+             */
+            allowed_base_urls?: string[];
+            /**
+             * Features
+             * @default [
+             *       "setup",
+             *       "booking",
+             *       "mcp"
+             *     ]
+             */
+            features?: ("setup" | "booking" | "mcp")[];
+            /** Share */
+            share?: ("all" | "none") | null;
+            /** Ceiling */
+            ceiling?: number | null;
+            /** Throttle Booking */
+            throttle_booking?: number | null;
+            /** Throttle Setup */
+            throttle_setup?: number | null;
+            /**
+             * Fallback
+             * @default false
+             */
+            fallback?: boolean;
+        };
+        /**
+         * InstanceAiOut
+         * @description The instance's AI settings as they apply: the environment's values win, field by field, and are named in
+         *     `from_environment`. The key is never shown: `key_set`, and its last four characters when it has 20 or more.
+         */
+        InstanceAiOut: {
+            /** Provider */
+            provider: string | null;
+            /** Model */
+            model: string | null;
+            /** Base Url */
+            base_url: string | null;
+            /** Key Set */
+            key_set: boolean;
+            /** Key Hint */
+            key_hint: string | null;
+            /** Allowed Base Urls */
+            allowed_base_urls: string[];
+            /** Features */
+            features: ("setup" | "booking" | "mcp")[];
+            /**
+             * Share
+             * @enum {string}
+             */
+            share: "all" | "none";
+            /** Share Choice */
+            share_choice: ("all" | "none") | null;
+            /** Ceiling */
+            ceiling: number;
+            /** Throttle Booking */
+            throttle_booking: number;
+            /** Throttle Setup */
+            throttle_setup: number;
+            /** Fallback */
+            fallback: boolean;
+            /** Private Networks */
+            private_networks: boolean;
+            /** From Environment */
+            from_environment: string[];
+            /** Providers */
+            providers: string[];
+        };
+        /** InstanceAiUsageOut */
+        InstanceAiUsageOut: {
+            /** Items */
+            items: components["schemas"]["InstanceAiUseOut"][];
+        };
+        /**
+         * InstanceAiUseOut
+         * @description One organization's use of one feature in one month; `organization_id` null for the instance's own tests.
+         */
+        InstanceAiUseOut: {
+            /** Organization Id */
+            organization_id: string | null;
+            /** Organization Name */
+            organization_name: string | null;
+            /** Month */
+            month: string;
+            /** Feature */
+            feature: string;
+            /** Requests */
+            requests: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Errors */
+            errors: number;
         };
         /** InstanceOrganizationCreatedOut */
         InstanceOrganizationCreatedOut: {
@@ -4372,6 +4592,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OidcProviderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceAiOut"];
+                };
+            };
+        };
+    };
+    put_ai: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceAiIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_ai: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    test_ai: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTestOut"];
+                };
+            };
+        };
+    };
+    ai_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiModelsOut"];
+                };
+            };
+        };
+    };
+    ai_usage: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceAiUsageOut"];
                 };
             };
             /** @description Validation Error */

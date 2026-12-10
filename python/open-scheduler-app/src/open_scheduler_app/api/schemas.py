@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SecretStr,
     StrictBool,
     StrictInt,
     StringConstraints,
@@ -638,6 +639,86 @@ class SmtpOut(_Out):
 
 class SmtpTestOut(_Out):
     to: str  # the calling admin's address, which the test email went to
+
+
+# --- the instance's AI (M9 spec §2.4, §2.9; part A plan, Task 6) ------------------------------------------------------
+
+# Any installed provider (M9 spec §2.1: the AI plugin's built-in three, or one another package adds); the plugin's
+# settings check it against those installed.
+AiProvider = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]
+AiFeature = Literal["setup", "booking", "mcp"]
+AiShare = Literal["all", "none"]
+AiUrl = Annotated[str, StringConstraints(max_length=500), NoNul]
+AiLimit = Annotated[StrictInt, Field(ge=1, le=1_000_000_000_000)]
+
+
+class InstanceAiOut(_Out):
+    """The instance's AI settings as they apply: the environment's values win, field by field, and are named in
+    `from_environment`. The key is never shown: `key_set`, and its last four characters when it has 20 or more."""
+
+    provider: AiProvider | None
+    model: str | None
+    base_url: str | None
+    key_set: bool
+    key_hint: str | None
+    allowed_base_urls: list[str]  # the compatible base URLs organizations may choose
+    features: list[AiFeature]
+    share: AiShare  # whether organizations may use the instance's key, as it applies now
+    share_choice: AiShare | None  # the saved choice; null follows who may create organizations
+    ceiling: int  # tokens a day, per organization
+    throttle_booking: int  # booking requests per person in 10 minutes
+    throttle_setup: int  # setups (and tests) per person in 10 minutes
+    fallback: bool
+    private_networks: bool  # the operator's `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS`, read-only
+    from_environment: list[str]
+    providers: list[AiProvider]  # the providers this server has
+
+
+class InstanceAiIn(_In):
+    """The instance's AI settings. `key` is write-only: left out, the saved one stays while the provider stays;
+    `remove_key` removes it. What the environment sets still wins when read."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    provider: AiProvider | None = None
+    model: Annotated[str, StringConstraints(min_length=1, max_length=200), NoNul] | None = None
+    base_url: AiUrl | None = None
+    key: Annotated[SecretStr, Field(min_length=1, max_length=500)] | None = None
+    remove_key: StrictBool = False
+    allowed_base_urls: Annotated[list[AiUrl], Field(max_length=50)] = []
+    features: list[AiFeature] = ["setup", "booking", "mcp"]
+    share: AiShare | None = None
+    ceiling: AiLimit | None = None
+    throttle_booking: Annotated[StrictInt, Field(ge=1, le=10_000)] | None = None
+    throttle_setup: Annotated[StrictInt, Field(ge=1, le=10_000)] | None = None
+    fallback: StrictBool = False
+
+
+class AiTestOut(_Out):
+    ok: bool
+    model: str  # the model that answered
+    latency_ms: int
+
+
+class InstanceAiUseOut(_Out):
+    """One organization's use of one feature in one month; `organization_id` null for the instance's own tests."""
+
+    organization_id: uuid.UUID | None
+    organization_name: str | None  # null too for an organization since deleted
+    month: str  # YYYY-MM
+    feature: str
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    errors: int
+
+
+class InstanceAiUsageOut(_Out):
+    items: list[InstanceAiUseOut]
+
+
+class AiModelsOut(_Out):
+    models: list[str]
 
 
 NoticeName = Annotated[str, StringConstraints(min_length=1, max_length=64), NoNul]

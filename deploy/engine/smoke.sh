@@ -81,6 +81,13 @@ grep -q '^HTTP/1.1 401' <<<"$headers" || fail "GET /v1/me without a token isn't 
 grep -qi '^www-authenticate: Bearer' <<<"$headers" || fail "the 401 has no WWW-Authenticate"
 pass "GET /v1/me without a token: 401 with WWW-Authenticate"
 
+# AI, built in and off until a key is set (M9 part A).
+ai=$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/v1/plugins/ai/status") ||
+    fail "GET /v1/plugins/ai/status didn't answer"
+[[ $ai == '{"setup":false,"booking":false,"mcp":false}' ]] || fail "AI isn't off: $ai"
+docker exec "$container" python -c 'import anthropic, openai, open_scheduler_ai' || fail "the AI package or an SDK is missing"
+pass "AI: off, both SDKs installed"
+
 document=$(curl -fsS "http://127.0.0.1:$port/openapi.json") || fail "/openapi.json didn't answer"
 grep -q '"openapi"' <<<"$document" || fail "/openapi.json isn't the document"
 pass "/openapi.json"
@@ -97,7 +104,8 @@ pass "uid 10001"
 kib=$(docker exec --user 0 "$container" du -sxk / | cut -f1)
 [[ $kib =~ ^[0-9]+$ ]] || fail "du gave no size: $kib"
 size=$((kib * 1024))
-((size < 250000000)) || fail "the image is $((size / 1000000)) MB unpacked, more than 250 MB"
+# 250 MB before M9, raised by the AI plugin's two SDKs (anthropic 41 MB, openai 31 MB) and cryptography (12 MB).
+((size < 340000000)) || fail "the image is $((size / 1000000)) MB unpacked, more than 340 MB"
 pass "$((size / 1000000)) MB unpacked"
 
 docker exec "$container" test -f /data/open-scheduler.db || fail "the default database isn't /data/open-scheduler.db"

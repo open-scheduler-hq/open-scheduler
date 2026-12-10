@@ -1,0 +1,150 @@
+"""Limits, counts and the log line (M9 spec §2.6–2.8; plan Task 5)."""
+
+import logging
+from datetime import date
+
+import pytest
+
+from open_scheduler.errors import TooManyRequests
+from open_scheduler.storage import Database
+from open_scheduler_ai.calls import call as ai_call
+from open_scheduler_ai.providers import Completion, Message, ProviderError, Usage
+from open_scheduler_ai.settings import InstanceChange, effective, update_instance
+from open_scheduler_ai.testing import FakeProvider
+from open_scheduler_ai.usage import first_month, tenant_usage, usage_by_tenant
+
+from .helpers import ANTHROPIC_KEY, Env, call, client_for, own_key
+
+SECRET_TEXT = "I'm off for my surgery Dec 23"
+REQUEST = Completion(system="sys", messages=[Message("user", SECRET_TEXT)], schema=None)
+
+
+def ask(env: Env, feature: str = "booking", tenant: str = "acme", user: str = "bob") -> object:
+    found = effective(env.scheduler, env.ai, tenant)
+    return ai_call(env.scheduler, env.ai, found, tenant_id=tenant, user_id=user, feature=feature, request=REQUEST)
+
+
+def code_of(env: Env, **kwargs: str) -> str:
+    with pytest.raises(Exception) as raised:
+        ask(env, **kwargs)
+    return getattr(raised.value, "code", repr(raised.value))
+
+
+def test_without_a_provider_a_call_is_not_configured(db: Database) -> None:
+    with client_for(db) as env:
+        assert code_of(env) == "ai.not_configured"
+        assert env.made.settings == []
+
+
+def test_twenty_booking_requests_in_ten_minutes_then_throttled(db: Database) -> None:
+    with client_for(db) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        for _ in range(20):
+            ask(env)
+        with pytest.raises(TooManyRequests) as raised:
+            ask(env)
+        assert raised.value.code == "ai.throttled" and int(raised.value.headers["Retry-After"]) <= 600
+        ask(env, user="carol")  # per person
+        ask(env, feature="setup")  # per feature
+        env.clock.move(minutes=10)
+        ask(env)  # a new window
+
+
+def test_five_setups_and_the_instance_admins_own_limits(db: Database) -> None:
+    with client_for(db) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        update_instance(env.scheduler, env.ai, InstanceChange(throttle_setup=2, throttle_booking=1), by="r")
+        ask(env, feature="setup")
+        ask(env, feature="setup")
+        assert code_of(env, feature="setup") == "ai.throttled"
+        ask(env)
+        assert code_of(env) == "ai.throttled"
+
+
+def test_a_failed_call_still_counts_and_throttles(db: Database) -> None:
+    fake = FakeProvider(replies=[ProviderError("ai.timeout", "slow", usage=Usage(5, 0))])
+    with client_for(db, fake=fake) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        update_instance(env.scheduler, env.ai, InstanceChange(throttle_booking=2), by="r")
+        assert code_of(env) == "ai.timeout"
+        assert code_of(env) == "ai.timeout"
+        assert code_of(env) == "ai.throttled"
+        [use] = tenant_usage(env.scheduler, "acme", 1)
+        assert (use.requests, use.errors, use.input_tokens) == (2, 2, 10)
+
+
+def test_the_daily_ceiling(db: Database) -> None:
+    fake = FakeProvider(replies=[{"a": 1}], usage=Usage(600, 400))
+    with client_for(db, fake=fake) as env:
+        call(env.client, "PUT", "/settings", own_key(ceiling=2500), status=200)
+        ask(env)
+        ask(env)
+        ask(env)  # 2,000 used: below 2,500, so this one runs and passes it
+        with pytest.raises(TooManyRequests) as raised:
+            ask(env, user="carol")
+        assert raised.value.code == "ai.ceiling"
+        call(env.client, "PUT", "/settings", own_key(), status=200, headers={"X-Tenant": "globex"})
+        ask(env, tenant="globex")  # another organization's own day
+        env.clock.move(days=1)
+        ask(env)
+
+
+def test_counts_per_day_and_feature_summed_per_month(db: Database) -> None:
+    fake = FakeProvider(replies=[{"a": 1}], usage=Usage(100, 10))
+    with client_for(db, fake=fake) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        ask(env)
+        env.clock.move(days=1)
+        ask(env)
+        ask(env, feature="setup")
+        env.clock.move(days=31)  # into January
+        ask(env)
+        got = call(env.client, "GET", "/usage?months=2", status=200)["months"]
+        assert got == [
+            {
+                "month": "2026-12",
+                "feature": "booking",
+                "requests": 2,
+                "input_tokens": 200,
+                "output_tokens": 20,
+                "errors": 0,
+            },
+            {
+                "month": "2026-12",
+                "feature": "setup",
+                "requests": 1,
+                "input_tokens": 100,
+                "output_tokens": 10,
+                "errors": 0,
+            },
+            {
+                "month": "2027-01",
+                "feature": "booking",
+                "requests": 1,
+                "input_tokens": 100,
+                "output_tokens": 10,
+                "errors": 0,
+            },
+        ]
+        assert [m["month"] for m in call(env.client, "GET", "/usage?months=1", status=200)["months"]] == ["2027-01"]
+        assert set(usage_by_tenant(env.scheduler, 2)) == {"acme"}
+
+
+def test_first_month() -> None:
+    assert first_month(date(2027, 1, 15), 2) == date(2026, 12, 1)
+    assert first_month(date(2027, 3, 1), 1) == date(2027, 3, 1)
+    assert first_month(date(2027, 3, 1), 15) == date(2026, 1, 1)
+
+
+def test_the_log_line_holds_no_text_and_no_key(db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    fake = FakeProvider(replies=[{"a": 1}, ProviderError("ai.key_refused", f"bad key {ANTHROPIC_KEY}")])
+    with client_for(db, fake=fake) as env, caplog.at_level(logging.DEBUG):
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        ask(env)
+        assert code_of(env) == "ai.key_refused"
+    lines = [record.getMessage() for record in caplog.records if record.name == "open_scheduler_ai"]
+    assert len(lines) == 2
+    assert "feature=booking" in lines[0] and "input_tokens=10" in lines[0] and "code=ok" in lines[0]
+    assert "duration_ms=" in lines[0] and "code=ai.key_refused" in lines[1]
+    every = caplog.text
+    assert SECRET_TEXT not in every and ANTHROPIC_KEY not in every

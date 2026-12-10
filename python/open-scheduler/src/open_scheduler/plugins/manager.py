@@ -46,6 +46,7 @@ from .declarations import (
     THING,
     Action,
     CustomFieldType,
+    EncryptedColumn,
     EventHandler,
     JobKind,
     NoticeKind,
@@ -698,6 +699,23 @@ class Plugins:
             _check_callable(plugin, channel, "deliver")
             _check_schedule(plugin, channel)
         self.channels: dict[str, NotificationChannel] = {c.name: c for _, c in self.channel_declarations}
+
+        sealed: list[EncryptedColumn] = []
+        for plugin, value in self._results("sealed_columns"):
+            items = cast(list[object], value) if isinstance(value, (list, tuple)) else None
+            if items is None or not all(isinstance(item, EncryptedColumn) for item in items):
+                raise PluginError(
+                    f"plugin {plugin!r}: sealed_columns() must return a list of EncryptedColumn, not {value!r}"
+                )
+            for item in cast(list[EncryptedColumn], items):
+                if not item.table.startswith(f"osp_{plugin}_"):
+                    raise PluginError(
+                        f"plugin {plugin!r}: the sealed column {item.table}.{item.column} isn't in one of its own "
+                        f"tables, which start with osp_{plugin}_"
+                    )
+                sealed.append(item)
+        self.sealed_columns: tuple[EncryptedColumn, ...] = tuple(sealed)
+        """The active plugins' sealed columns (M9 spec §2.5), which `rotate-secrets` re-seals."""
         """The active plugins' notification channels, by name (M7 spec §2.6); the inbox is core's, not here."""
 
         self.messages: dict[str, dict[str, dict[str, str]]] = {

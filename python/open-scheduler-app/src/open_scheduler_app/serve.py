@@ -17,6 +17,7 @@ from typing import Final
 
 from starlette.applications import Starlette
 
+from open_scheduler.plugins import PluginError
 from open_scheduler.server import DatabaseNotReady
 from open_scheduler.server.serve import GRACE_S
 
@@ -81,7 +82,7 @@ class _Built:
 def _built(settings: AppSettings) -> _Built | None:
     try:
         return _Built(create_app(settings))
-    except ValueError as error:  # a plugin that won't load, named by its setting
+    except (ValueError, PluginError) as error:  # a plugin that won't load, or whose settings are wrong
         _error(str(error))
         return None
 

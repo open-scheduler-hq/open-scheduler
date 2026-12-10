@@ -5,7 +5,7 @@
 import type { ApiClient, Problem } from '@open-scheduler/core';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { type AppClient, createClients } from '../api/clients';
+import { type AiClient, type AppClient, createClients } from '../api/clients';
 import { Connection } from '../api/connection';
 import { problemOf, unwrap } from '../api/problems';
 import type { SessionOut, StatusOut } from '../api/types';
@@ -32,6 +32,7 @@ export interface SessionState {
 export interface ClientsState {
   app: AppClient;
   library: ApiClient;
+  ai: AiClient;
   connection: Connection;
 }
 

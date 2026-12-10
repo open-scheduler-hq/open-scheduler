@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, inspect, select, text
 
 from open_scheduler.errors import Forbidden, ValidationFailed
 from open_scheduler.hooks import User
@@ -230,10 +230,14 @@ def test_parameters_are_checked_as_fields(clock_s: SchedulerSession) -> None:
 
 
 def counts(db: Database) -> dict[str, int]:
+    """Rows per table of the database: the metadata also holds the tables of plugins imported in this process but not
+    migrated here (another package's, when the app's command extension loaded it)."""
     with db.engine.connect() as connection:
+        present = set(inspect(connection).get_table_names())
         return {
             table.name: connection.scalar(text(f'SELECT count(*) FROM "{table.name}"')) or 0
             for table in Base.metadata.sorted_tables
+            if table.name in present
         }
 
 

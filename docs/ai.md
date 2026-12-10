@@ -1,0 +1,122 @@
+# AI in Open Scheduler
+
+Open Scheduler's AI features are optional and bring-your-own-key: they use a model you choose, through your own
+provider account or your own server, and **everything works without them**. AI is off until an admin adds a key. The
+AI only suggests; a person reviews and confirms, and nothing it proposes goes past the rules or the person's
+permissions. Your own key's use is never metered by us: the counts below are your view of your provider's bill.
+
+> **Status:** the providers, the settings, the limits and the counts are in place, with "Test" on both screens. AI
+> workspace setup, booking from a sentence and the MCP server follow in the next parts of this milestone.
+
+The AI is the built-in plugin `ai` (the package `open-scheduler-ai`). The app installs it. A host of the library or the
+engine installs it with `pip install 'open-scheduler-ai[anthropic,openai]'`.
+
+- [Turning it on](#turning-it-on)
+- [Providers](#providers)
+- [What is sent and kept](#what-is-sent-and-kept)
+- [Limits and counts](#limits-and-counts)
+- [Settings](#settings)
+
+## Turning it on
+
+There are three levels, and the most specific wins, field by field:
+
+1. **The server's environment** (`OPEN_SCHEDULER_AI_*`, below), for the engine and the app's whole instance. A value
+   set here shows read-only on the instance screen.
+2. **The app's Instance → AI screen**, for an instance admin who recently confirmed it's them: the provider, its key,
+   the model, the base URL, the endpoints organizations may choose, whether organizations may use the instance's key,
+   the daily ceiling, the per-person limits and the features. "Test" makes one small call.
+3. **Each organization's Organization → AI screen**, for its admins: "Use the instance's" (offered when the instance
+   shares its key), "Use our own key", or "Off"; setup and booking each on or off; private booking types in booking;
+   the MCP server's switch; a lower daily ceiling. "Test" makes one small call.
+
+**Whether organizations may use the instance's key** (`OPEN_SCHEDULER_AI_SHARE`, or the instance screen) is `all` or
+`none`. Left unset, it follows who may create organizations: shared where only instance admins create them, not shared
+where anyone may, so a stranger can't open an organization and spend your key. The change applies at once.
+
+**A key goes only where it was set for.** A key from the environment goes to the environment's provider and base
+URL alone. A saved key goes to the provider and base URL it was saved with: changing either needs the key again, and a
+base URL counts only for an OpenAI-compatible endpoint (Anthropic and OpenAI have their own address).
+
+Stored keys are sealed with the host's secret key (the app's own; the engine's `OPEN_SCHEDULER_SECRET_KEY`) and never
+shown again: the screens say "set, ends in …" for a key of 20 characters or more. Without a secret key, the engine
+still takes a key from the environment and answers `ai.no_secret_key` to a key sent to it. Rotating the secret key
+with `rotate-secrets` (`open-scheduler app rotate-secrets` in the app, `open-scheduler rotate-secrets` for the engine)
+re-seals the AI keys too.
+
+## Providers
+
+| Provider | Setting | Notes |
+|---|---|---|
+| Anthropic | `anthropic` | the Messages API; the answer's shape is enforced by the API |
+| OpenAI | `openai` | Chat Completions with a strict JSON schema |
+| OpenAI-compatible | `openai_compatible` | any endpoint that speaks Chat Completions, such as Ollama, vLLM or OpenRouter, at a base URL; a key only if it needs one |
+
+The software for a provider comes with the package's extras (`open-scheduler-ai[anthropic]`, `[openai]`; the
+compatible provider uses the OpenAI one). A provider whose software isn't installed answers `ai.provider_missing`,
+naming the command that installs it.
+
+**Outbound requests** go only to the provider's address. A compatible base URL is checked before every connection: an
+address on a private network, the machine itself or a cloud's metadata service is refused unless the operator sets
+`OPEN_SCHEDULER_AI_PRIVATE_NETWORKS=true` (for an Ollama or vLLM on your own network), and the checked address is the
+one used, so a name can't change its answer between the check and the call. `http://` is accepted only to such private
+addresses. Redirects are never followed. A proxy from `HTTPS_PROXY` (and `NO_PROXY`) is used for public hosts; the
+host is still checked first. The providers' own environment variables (their default keys, extra headers, logging)
+are not read.
+
+**Organizations' own endpoints** must be one of the instance's `OPEN_SCHEDULER_AI_ALLOWED_BASE_URLS` (or the list on
+the instance screen); a URL taken off the list stops working for them at once.
+
+Anthropic's **server-side fallback** (answering with another model when the chosen one declines) is off unless the
+instance admin turns it on, since the answer may then come from a model nobody chose.
+
+## What is sent and kept
+
+- **Setup** sends the admin's description, our instructions, the template format's guide and one example template,
+  and the locale. No data from the organization.
+- **Booking** sends the person's text, today's date, the workspace's name and time zone, the booking types they may
+  book (name, id, granularity, whether it's booked for oneself), the resources they may book (name, id, type; at most
+  200), and the names of their own resources. Private booking types are left out unless the organization admin
+  includes them, since their names can be health data (sick leave) and the person's text about them goes to the
+  provider. Never other people's bookings, never anyone's email.
+- **MCP** sends nothing to a model from our side: the person's assistant reads through the tools what the API would
+  show them, without private types' details, and their assistant's provider receives it. The organization admin's
+  switch is the decision to allow that.
+- **Kept:** a setup's description, turns and result, deleted an hour after it ends; a proposal until it's saved,
+  discarded or seven days old; and the counts below. No prompt or answer is kept for counting.
+- **The server's log** has one line per call: the feature, how long it took, the tokens and the error code. It's
+  never the text and never the key.
+- **Prompt injection:** the model's answer is data. It's parsed, checked against a schema, checked by the rules as the
+  person, and shown for review. It can't call anything.
+
+## Limits and counts
+
+- **Per person:** at most 20 booking requests and 5 setups in 10 minutes (an admin's "Test" counts as a setup), then
+  429 `ai.throttled` until the next window. The instance admin can change both numbers.
+- **Per organization and day:** a token ceiling, 2,000,000 tokens by default. The instance admin sets it; an
+  organization admin may lower it for their organization. Past it, 429 `ai.ceiling` until midnight UTC. It counts what
+  the provider reports, and a request already running finishes.
+- **Input:** a booking text of at most 2,000 characters, a setup description of at most 4,000.
+- **Output:** at most 8,000 tokens for booking and 32,000 for each setup turn, thinking included.
+- **Counts:** every call adds to its organization's count for the day and feature: requests, tokens sent, tokens
+  received and errors. A failed call counts too. The organization's screen shows this month and the last; the instance
+  screen shows the sums per organization.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPEN_SCHEDULER_AI_PROVIDER` | none | `anthropic`, `openai` or `openai_compatible` |
+| `OPEN_SCHEDULER_AI_API_KEY` | none | the key; or `OPEN_SCHEDULER_AI_API_KEY_FILE`, a file holding it (a Docker or Kubernetes secret) |
+| `OPEN_SCHEDULER_AI_MODEL` | none | the model's id, such as `claude-opus-5-5` or `gpt-5.2` |
+| `OPEN_SCHEDULER_AI_BASE_URL` | none | for `openai_compatible`: the endpoint, such as `http://ollama:11434/v1` |
+| `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS` | `false` | `true` lets compatible base URLs reach private addresses |
+| `OPEN_SCHEDULER_AI_ALLOWED_BASE_URLS` | none | compatible base URLs organizations may choose, comma-separated |
+| `OPEN_SCHEDULER_AI_FEATURES` | `setup,booking,mcp` | the features on; leave any out |
+| `OPEN_SCHEDULER_AI_SHARE` | follows who creates organizations | `all` or `none`: whether organizations may use the instance's key |
+| `OPEN_SCHEDULER_AI_PROPOSAL_URL` | none | the engine's link for an assistant's proposal, with `{organization}`, `{workspace}` and `{id}` |
+| `OPEN_SCHEDULER_AI_TURN_SECONDS` | `180` | how long one setup turn may take, 30 to 270 seconds |
+
+A misspelt `OPEN_SCHEDULER_AI_*` name stops the server with a sentence naming it, since a misspelt feature list would
+leave a feature on. Kubernetes' service links (`OPEN_SCHEDULER_AI_SERVICE_HOST`, `…_PORT`, for a Service named
+`open-scheduler-ai`) are ignored.

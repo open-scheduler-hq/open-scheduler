@@ -149,6 +149,16 @@ python3 -c 'import json, sys; sys.exit(0 if len(json.load(open(sys.argv[1]))["it
     fail "vacation and staffing didn't share their people: $(cat "$work/body")"
 pass "the three templates apply, with sample bookings and shared people"
 
+# --- (b3) AI, built in and off until an admin adds a key (M9 part A) ---
+[[ $(library GET /plugins/ai/status) == 200 ]] || fail "the AI status didn't answer: $(cat "$work/body")"
+python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])) == {"setup": False, "booking": False, "mcp": False} else 1)' \
+    "$work/body" || fail "AI isn't off: $(cat "$work/body")"
+[[ $(app "$port" "$work/jar" GET /api/app/v1/instance/ai) == 200 ]] || fail "Instance → AI didn't answer: $(cat "$work/body")"
+python3 -c 'import json, sys; b = json.load(open(sys.argv[1])); sys.exit(0 if b["key_set"] is False and b["provider"] is None else 1)' \
+    "$work/body" || fail "Instance → AI isn't empty: $(cat "$work/body")"
+docker exec "$container" python -c 'import anthropic, openai, open_scheduler_ai' || fail "the AI package or an SDK is missing"
+pass "AI: off, its screens answer, both SDKs installed"
+
 # --- (c) a new container on the same volume: the data and the key kept, no setup code ---
 docker rm -f "$container" >/dev/null
 port=$(free_port)
@@ -175,6 +185,11 @@ pass "no psycopg"
 out=$(refused "a misspelt setting" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 -e OPEN_SCHEDULER_SMTP_HSOT=x)
 grep -q 'OPEN_SCHEDULER_SMTP_HSOT' <<<"$out" || fail "a misspelt setting: not named: $out"
 pass "a misspelt setting: refused, named"
+
+# --- (d2) a misspelt AI setting (M9 part A, plan decision 18) ---
+out=$(refused "a misspelt AI setting" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 -e OPEN_SCHEDULER_AI_FEATRUES=setup)
+grep -q 'OPEN_SCHEDULER_AI_FEATRUES' <<<"$out" || fail "a misspelt AI setting: not named: $out"
+pass "a misspelt AI setting: refused, named"
 
 # --- (e) a /data the app's user can't write ---
 out=$(refused "a root-owned /data" -e OPEN_SCHEDULER_PUBLIC_URL=http://localhost:8080 \
@@ -207,7 +222,8 @@ fi
 kib=$(docker run --rm --user 0 --entrypoint du "$image" -sxk / | cut -f1)
 [[ $kib =~ ^[0-9]+$ ]] || fail "du gave no size: $kib"
 size=$((kib * 1024))
-((size < 270000000)) || fail "the image is $((size / 1000000)) MB unpacked, more than 270 MB"
+# 270 MB before M9, raised by the AI plugin's two SDKs (anthropic 41 MB, openai 31 MB): 332 MB measured in part A.
+((size < 350000000)) || fail "the image is $((size / 1000000)) MB unpacked, more than 350 MB"
 pass "$((size / 1000000)) MB unpacked"
 
 echo "smoke: all passed"

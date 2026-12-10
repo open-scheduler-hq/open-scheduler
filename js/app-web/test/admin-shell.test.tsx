@@ -90,6 +90,7 @@ describe("the organization's administration", () => {
       'Resources',
       'Calendars',
       'Webhooks',
+      'AI',
       'Plugins',
       'Data',
     ]);
@@ -116,7 +117,7 @@ describe("the instance's administration", () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Settings', 'Email', 'Sign-in providers', 'Organizations', 'Users']);
+    ).toEqual(['Settings', 'Email', 'AI', 'Sign-in providers', 'Organizations', 'Users']);
     expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
   });
 

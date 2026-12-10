@@ -45,6 +45,7 @@ function operations(file: string, mount: string): Operation[] {
 const OPERATIONS = [
   ...operations('python/open-scheduler-app/openapi.json', '/api/app'),
   ...operations('openapi.json', '/api'),
+  ...operations('python/open-scheduler-ai/openapi.json', '/api'),
 ];
 
 /** The app's codes, from `errors.CODES` itself; the library's, from core's catalog. */
@@ -56,12 +57,21 @@ const APP_CODES = new Set(
       ?.matchAll(/^ {4}"([a-z0-9_.]+)":/gm) ?? []),
   ].map((match) => match[1] ?? ''),
 );
+/** The AI plugin's codes, from its English texts (M9 part A). */
+const AI_CODES = new Set(
+  [
+    ...(readFileSync(join(ROOT, 'python/open-scheduler-ai/src/open_scheduler_ai/messages.py'), 'utf8')
+      .split('_EN: Final')[1]
+      ?.split('\n}\n')[0]
+      ?.matchAll(/^ {4}"([a-z0-9_.]+)":/gm) ?? []),
+  ].map((match) => match[1] ?? ''),
+);
 const LIBRARY_CODES = new Set(
   Object.keys(JSON.parse(readFileSync(join(ROOT, 'js/core/src/i18n/en.json'), 'utf8')) as object),
 );
 
 export function knownCode(code: string): boolean {
-  return APP_CODES.has(code) || LIBRARY_CODES.has(code);
+  return APP_CODES.has(code) || LIBRARY_CODES.has(code) || AI_CODES.has(code);
 }
 
 /** A request as a handler sees it. */

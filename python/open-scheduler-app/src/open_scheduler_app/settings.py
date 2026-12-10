@@ -240,10 +240,10 @@ def _split(environ: Mapping[str, str]) -> tuple[dict[str, str], list[str], list[
         elif name[len(PREFIX) :] in _REFUSED:
             if text:
                 problems.append(f"{name}: {_REFUSED[name[len(PREFIX) :]]}")
+        elif name in APP_NAMES:
+            continue  # the app reads these itself, the secret key too, which the engine knows as well
         elif name in ENGINE_NAMES:
             engine[name] = text
-        elif name in APP_NAMES:
-            continue
         else:
             ours = APP_NAMES
             near = min(ours | ENGINE_NAMES, key=lambda known: (_distance(name, known), known))

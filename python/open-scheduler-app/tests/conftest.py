@@ -31,8 +31,9 @@ SETTING = table("osa_setting", column("key", String()), column("value", JSON()))
 
 
 def migrate_for_tests(database: Database) -> None:
-    """The library's tables, its built-in plugins' and the app's, as `app migrate` makes them."""
-    prepare_database(database, Plugins(load_entry_points=False), migrate=True, extra=[APP_HISTORY])
+    """The library's tables, its built-in plugins', the installed plugins' (the AI plugin's, M9) and the app's, as
+    `app migrate` makes them."""
+    prepare_database(database, Plugins(), migrate=True, extra=[APP_HISTORY])
 
 
 def seed(database: Database) -> None:

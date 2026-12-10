@@ -828,6 +828,38 @@ for _method, _path, _body in OIDC_PROBES:
     _oidc_probe(_method, _path, _body)
 
 
+AI_PROBES: list[tuple[str, str, Any]] = [
+    ("GET", "/v1/instance/ai", None),
+    ("PUT", "/v1/instance/ai", {"provider": "anthropic", "model": "m", "key": "sk-ant-isolation-probe-0000"}),
+    ("DELETE", "/v1/instance/ai", None),
+    ("POST", "/v1/instance/ai/test", None),
+    ("GET", "/v1/instance/ai/models", None),
+    ("GET", "/v1/instance/ai/usage", None),
+]
+
+
+def _ai_probe(method: str, path: str, body: Any) -> None:
+    @probe(
+        method,
+        path,
+        not_scoped="an instance admin's (the installation's AI provider and every organization's use): Alice, "
+        "without the flag, is refused",
+    )
+    def _check(two: Two) -> None:
+        from open_scheduler_ai.models import AiInstance
+
+        problem(two.call(method, path, body), 403, "instance.admin_required")
+        with reading(two.world.database) as s:
+            # The migration's row, or none (PostgreSQL's runs empty the tables between tests): either way, nothing set.
+            row = s.scalars(select(AiInstance)).one_or_none()
+            assert row is None or (row.provider, row.key_sealed) == (None, None)
+        assert two.bob.id in two.globex_members()
+
+
+for _method, _path, _body in AI_PROBES:
+    _ai_probe(_method, _path, _body)
+
+
 # --- the registry ---------------------------------------------------------------------------------------------------
 
 

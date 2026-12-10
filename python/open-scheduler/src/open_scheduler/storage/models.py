@@ -51,6 +51,7 @@ __all__ = [
     "ResourceType",
     "Role",
     "RoleAssignment",
+    "SecretKeyRow",
     "Webhook",
     "WebhookAttempt",
     "Workspace",
@@ -656,6 +657,18 @@ class KnownUserRow(Base):
     groups: Mapped[list[str]] = mapped_column(JSONType, default=list)
     issued_at: Mapped[datetime] = mapped_column(UTCDateTime)
     seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class SecretKeyRow(Base):
+    """The fingerprint of the host's secret key (M9 spec §2.5): one row, seeded by the migration with no fingerprint,
+    which the first start fills, so a process started with another key refuses instead of failing to open what it
+    finds. Of the instance, not of a tenant: read and written outside the tenant filter."""
+
+    __tablename__ = "os_secret_key"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    fingerprint: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    set_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class Webhook(MainEntity, Base):

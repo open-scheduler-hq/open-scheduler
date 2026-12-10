@@ -12,9 +12,11 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "open-scheduler[jwt,server]==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
+    "open-scheduler[jwt,server,secrets]==0.1.0.dev0",  # the versions move together (CLAUDE.md §4.10)
     # The vacation, equipment and staffing templates (M8 spec §8.2), offered at setup and on "New workspace".
     "open-scheduler-templates==0.1.0.dev0",
+    # The optional AI with the admin's own key (M9 spec §2.1), off until turned on; both providers' SDKs.
+    "open-scheduler-ai[anthropic,openai]==0.1.0.dev0",
     # Password hashing with argon2id (M7 spec §4.5, decision 6). MIT.
     "argon2-cffi>=23.1",
     # AES-GCM and HKDF for the secrets the app keeps (spec §5.7). Apache-2.0 or BSD; also what PyJWT's crypto uses.

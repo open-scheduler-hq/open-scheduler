@@ -5,6 +5,9 @@
 !python/uv.lock
 !python/open-scheduler/pyproject.toml
 !python/open-scheduler/src/
+!python/open-scheduler-ai/pyproject.toml
+!python/open-scheduler-ai/README.md
+!python/open-scheduler-ai/src/
 **/__pycache__
 **/*.py[co]
 **/*.db

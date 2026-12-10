@@ -8,6 +8,7 @@ import { CalendarPage, CalendarsPage, NewCalendarPage } from '../admin/calendars
 import { DataPage } from '../admin/data';
 import { GroupPage } from '../admin/group';
 import { GroupsPage } from '../admin/groups';
+import { InstanceAiPage } from '../admin/instance-ai';
 import { InstanceEmailPage } from '../admin/instance-email';
 import { InstanceOrganizationsPage } from '../admin/instance-organizations';
 import { InstanceProvidersPage } from '../admin/instance-providers';
@@ -17,6 +18,7 @@ import { AdminIndex, InstanceAdminLayout, OrganizationAdminLayout, TenantOnly } 
 import { MembersPage } from '../admin/members';
 import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
+import { OrganizationAiPage } from '../admin/organization-ai';
 import { AdminPluginsPage, TenantPanelPage } from '../admin/plugins';
 import { QrSheetPage } from '../admin/qr-sheet';
 import { NewQuotaPage, QuotaPage, QuotasPage } from '../admin/quotas';
@@ -111,6 +113,7 @@ export function AppRoutes() {
               <Route index element={<Navigate to="/admin/settings" replace />} />
               <Route path="settings" element={<InstanceSettingsPage />} />
               <Route path="email" element={<InstanceEmailPage />} />
+              <Route path="ai" element={<InstanceAiPage />} />
               <Route path="sign-in" element={<InstanceProvidersPage />} />
               <Route path="organizations" element={<InstanceOrganizationsPage />} />
               <Route path="users" element={<InstanceUsersPage />} />
@@ -136,6 +139,7 @@ export function AppRoutes() {
             <Route path="admin" element={<OrganizationAdminLayout />}>
               <Route index element={<AdminIndex />} />
               <Route path="organization" element={tenant(<OrganizationPage />)} />
+              <Route path="ai" element={tenant(<OrganizationAiPage />)} />
               <Route path="members" element={tenant(<MembersPage />)} />
               <Route path="groups" element={tenant(<GroupsPage />)} />
               <Route path="groups/:group" element={tenant(<GroupPage />)} />

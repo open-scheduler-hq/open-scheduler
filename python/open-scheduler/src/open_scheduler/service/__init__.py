@@ -34,6 +34,7 @@ from ..schemas import (
     TimelineOut,
     UtilizationOut,
 )
+from ..secrets import SecretStore
 from ..storage import Database, OSSession
 from . import carry_over as carry_over  # registers its job kinds and schedule, as delivery does
 from . import events, holders, jobs, notices
@@ -364,6 +365,9 @@ class Scheduler:
         """The most `POST /v1/files` takes (`create_app(max_file_bytes=…)`)."""
         self.unnamed_file_limit = UNNAMED_LIMIT
         """The most files of a day that no field names, per tenant (part E plan decision 7); tests lower it."""
+        self.secrets: SecretStore | None = None
+        """What seals stored secrets (M9 spec §2.5): `create_app(secret_key=…)` sets it, or the host does; None: no
+        secret can be stored."""
         self._slots: dict[str, datetime] = {}  # each schedule's last slot this process queued
         self._slots_lock = threading.Lock()
 

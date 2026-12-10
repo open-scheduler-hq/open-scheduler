@@ -7,7 +7,8 @@
  * part in every sign-in through it. The `setup` project sets the installation up through its screen and seeds the
  * people (Alice, the owner; Bob); `chromium` runs every spec, `german` the main flow, the fields and rules across
  * resources (M8 part A), approval in stages (part B), quotas over time (part C), handover (part D) and the template
- * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack.
+ * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack. The support servers' AI
+ * stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -120,6 +121,8 @@ export default defineConfig({
         OPEN_SCHEDULER_THROTTLE_ACCOUNT: '1000/1h',
         OPEN_SCHEDULER_THROTTLE_ADDRESS: '1000/15m',
         OPEN_SCHEDULER_THROTTLE_SIGN_UPS: '1000/1h',
+        // The AI stub (M9 part A) is on the loopback, under the support servers' `/llm/v1`.
+        OPEN_SCHEDULER_AI_PRIVATE_NETWORKS: 'true',
         OPEN_SCHEDULER_OIDC_PROVIDERS: JSON.stringify([
           {
             slug: 'test-id',

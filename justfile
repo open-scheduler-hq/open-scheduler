@@ -35,6 +35,7 @@ test:
     cd python && uv run pytest
     cd python && uv run pytest open-scheduler-app/tests
     cd python && uv run pytest open-scheduler-templates/tests
+    cd python && uv run pytest open-scheduler-ai/tests
     cd examples/fastapi && uv run pytest
     cd examples/django && uv run pytest
     cd examples/flask && uv run pytest
@@ -60,6 +61,7 @@ test-pg *ARGS:
         uv run pytest  # the library's
         uv run pytest open-scheduler-app/tests  # the app's: a second package named tests, so a run of its own
         uv run pytest open-scheduler-templates/tests  # the packs' (M8 part G): a third
+        uv run pytest open-scheduler-ai/tests  # the AI plugin's (M9): a fourth
     else
         uv run pytest {{ARGS}}
     fi
@@ -68,8 +70,10 @@ test-pg *ARGS:
 gen-client:
     cd python && uv run open-scheduler openapi > ../openapi.json
     cd python && uv run python -c 'import sys; from open_scheduler_app.api import render_app_openapi; sys.stdout.write(render_app_openapi())' > open-scheduler-app/openapi.json
+    cd python && uv run python -c 'import sys; from open_scheduler_ai.openapi import render_openapi; sys.stdout.write(render_openapi())' > open-scheduler-ai/openapi.json
     cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-app/openapi.json -o ../app-web/src/api/app-schema.ts --default-non-nullable=false
+    cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-ai/openapi.json -o ../app-web/src/api/ai-schema.ts --default-non-nullable=false
 
 # Build the JS packages.
 build:
