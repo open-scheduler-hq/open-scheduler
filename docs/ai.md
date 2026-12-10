@@ -6,7 +6,7 @@ AI only suggests; a person reviews and confirms, and nothing it proposes goes pa
 permissions. Your own key's use is never metered by us: the counts below are your view of your provider's bill.
 
 > **Status:** the providers, the settings, the limits and the counts are in place, with "Test" on both screens, and so
-> is AI workspace setup. Booking from a sentence and the MCP server come in this milestone's later parts.
+> are AI workspace setup and booking from a sentence. Free time and the MCP server come in this milestone's last part.
 
 The AI is the built-in plugin `ai` (the package `open-scheduler-ai`). The app installs it. A host of the library or the
 engine installs it with `pip install 'open-scheduler-ai[anthropic,openai]'`.
@@ -76,6 +76,31 @@ summary.
 - **Trying a provider:** `just ai-smoke setup` runs two fixed descriptions against the provider in
   `OPEN_SCHEDULER_AI_*` and prints each answer beside what a good one holds, for a person to judge. It spends the key's
   tokens, and never runs in CI.
+
+## Booking from a sentence
+
+With the feature on (Organization → AI, "Booking from a sentence"), a workspace's page shows a field, **Describe a
+booking**: "I'm off Dec 23 – Jan 2", "the confocal microscope every Tuesday 9–11 in March". The booking form opens
+filled in, with a line above it saying what the AI understood; the form's own check shows conflicts, rules and quota
+use as it opens, and nothing is saved until the person saves it. Hosts call the same route:
+`POST /v1/plugins/ai/bookings/propose` with `{workspace_id, text, locale}` (see the guide's recipe).
+
+- **What is sent:** the workspace's name and time zone, today's date, weekday and time there, the language, the booking
+  types the person may book (with their granularity, step, tentative and default amount), and the resources they may
+  book, at most 200: their own resource first, then the ones whose names share words with the text. Never other
+  people's bookings, emails, or a colleague's own resource for someone who may book only for themselves. The
+  organization's private types are left out unless its settings include private types.
+- **The person's own resource:** a resource linked to the person is marked as theirs; "I'm off…" books it. Someone with
+  no own resource gets the draft without resources, and the form asks for one.
+- **Amounts:** only where a resource's amount can be chosen ("6 h/day"); no amount means the type's default, never the
+  whole capacity.
+- **A question:** when the text is unclear, the AI asks one question with choices; a choice is sent back with the text.
+  When the AI's answer can't be a booking the form can show (an id it wasn't given, a date it can't read, a repeat the
+  form can't show), the answer is a 422 `ai.booking_unclear` with a `reason` and a sentence in the person's language.
+- **Limits:** a text of 1 to 2,000 characters; a request is one call of at most 8,000 output tokens with a 30-second
+  deadline, counted under `booking` (20 per person in 10 minutes by default) and in the organization's daily ceiling.
+- **Smoke:** `just ai-smoke booking` runs ten texts against the three template packs with the provider in the
+  environment, and prints each draft or question and its check for a person to judge.
 
 ## Providers
 

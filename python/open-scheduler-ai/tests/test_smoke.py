@@ -7,8 +7,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from open_scheduler_ai.providers import ProviderSettings
-from open_scheduler_ai.smoke import SETUP_CASES, main
+from open_scheduler_ai.booking.prompt import ANSWER_SCHEMA
+from open_scheduler_ai.providers import Completion, ProviderSettings
+from open_scheduler_ai.smoke import BOOKING_CASES, SETUP_CASES, main
 from open_scheduler_ai.testing import FakeProvider
 
 LAB: dict[str, Any] = json.loads(
@@ -43,8 +44,9 @@ def test_without_a_provider_in_the_environment_it_says_so_in_one_sentence() -> N
 
 
 def test_an_unknown_case_list_is_a_usage_error() -> None:
-    code, _, err = run(["bookings"], ENVIRON)
-    assert code == 2 and "setup" in err
+    for argv in (["bookings"], [], ["setup", "nonsense"]):
+        code, _, err = run(argv, ENVIRON)
+        assert code == 2 and "setup|booking" in err, argv
 
 
 def test_it_prints_each_case_beside_what_a_good_answer_holds() -> None:
@@ -59,3 +61,42 @@ def test_it_prints_each_case_beside_what_a_good_answer_holds() -> None:
     assert "A lab with three microscopes." in out and "Microscope" in out
     assert "checks: passed" in out and "checks: failed" in out and "value.required" in out
     assert ENVIRON["OPEN_SCHEDULER_AI_API_KEY"] not in out
+
+
+def booking_answer(request: Completion) -> dict[str, Any]:
+    """The first type sent, for the person's own resource (left out) or the first resource, tomorrow."""
+    text = request.messages[0].text
+    facts = json.loads(text[: text.index("\n\n")])
+    kind = facts["booking_types"][0]
+    return {
+        "booking_type": kind["id"],
+        "resources": [],
+        "start": facts["today"],
+        "end": None,
+        "start_half": None,
+        "end_half": None,
+        "repeat": None,
+        "tentative": False,
+        "description": None,
+        "question": None if "room" not in text.rsplit("\n", 1)[-1] else "Which room?",
+        "choices": [{"label": "Big room", "text": "the big room"}],
+    }
+
+
+def test_the_booking_texts_print_each_draft_or_question_and_its_check() -> None:
+    lab = {k: v for k, v in LAB.items() if k != "bookings"}
+
+    def reply(request: Completion) -> dict[str, Any]:
+        if request.schema is ANSWER_SCHEMA:
+            return booking_answer(request)
+        return {"template": lab, "summary": "A lab."}
+
+    fake = FakeProvider(replies=[reply])
+    code, out, err = run(["setup", "booking"], ENVIRON, fake)
+    assert (code, err) == (0, "")
+    booking = [r for r in fake.requests if r.schema is ANSWER_SCHEMA]
+    assert len(BOOKING_CASES) == 10 and len(booking) == 10
+    for case in BOOKING_CASES:
+        assert case.text in out and case.holds in out
+    assert "draft: Vacation for Anna Schmidt" in out and "check: ok" in out
+    assert "the model's question: Which room?" in out and "Big room → the big room" in out

@@ -74,3 +74,4 @@ export type BalanceOut = Library['BalanceOut'];
 export type BlockedPeriodOut = Library['BlockedPeriodOut'];
 export type BlockedPeriodIn = Library['BlockedPeriodIn'];
 export type BlockedPeriodPatch = Library['BlockedPeriodPatch'];
+export type AiProposeOut = Ai['ProposeOut'];

@@ -71,6 +71,14 @@ describe('formInit', () => {
     });
   });
 
+  it('carries a repeat rule and tentative (M9 spec §4.5); a null rule is none', () => {
+    expect(formInit({}, { rule: 'FREQ=WEEKLY;UNTIL=20270331;BYDAY=TU', tentative: true })).toEqual({
+      rule: 'FREQ=WEEKLY;UNTIL=20270331;BYDAY=TU',
+      tentative: true,
+    });
+    expect(formInit({}, { rule: null, tentative: false })).toEqual({ tentative: false });
+  });
+
   it('leaves out what the draft property doesn’t give, and a time it can’t read', () => {
     expect(formInit({ bookingTypeId: 't1' }, { start: 'soon' })).toEqual({ bookingTypeId: 't1' });
     expect(formInit({ bookingTypeId: 't1' }, undefined)).toEqual({ bookingTypeId: 't1' });

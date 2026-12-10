@@ -82,6 +82,16 @@ def _(env: Env, setup_id: str) -> None:
     assert call(env.client, "GET", f"/setup/{setup_id}", status=200)["state"] == "done"
 
 
+@probe("post", "/v1/plugins/ai/bookings/propose")
+def _(env: Env, setup_id: str) -> None:
+    """globex can't name acme's workspace: 404 before any call, even with acme's key in the same database."""
+    workspace = env.client.post("/v1/workspaces", json={"name": "Acme's", "time_zone": "Europe/Berlin"}).json()["id"]
+    calls = len(env.made.fake.requests)
+    body = {"workspace_id": workspace, "text": "tomorrow"}
+    found = call(env.client, "POST", "/bookings/propose", body, status=404, headers=GLOBEX)
+    assert found["code"] == "not_found" and len(env.made.fake.requests) == calls
+
+
 def test_every_route_keeps_to_its_tenant(db: Database) -> None:
     lab = json.loads((Path(__file__).parents[2] / "open-scheduler/tests/templates/lab.json").read_text())
     lab.pop("bookings")

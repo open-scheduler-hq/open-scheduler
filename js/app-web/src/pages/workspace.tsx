@@ -17,6 +17,7 @@ import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { unwrap } from '../api/problems';
+import type { AiProposeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
@@ -24,6 +25,7 @@ import { useNarrow } from '../shell/narrow';
 import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
+import { BookIt, draftLine } from './book-it';
 import { NotFound } from './not-found';
 import { browserStorage, readRememberedView, rememberView } from './remembered-view';
 import { useWorkspaceBalances } from './workspace-balances';
@@ -38,7 +40,7 @@ type ViewChanged = CustomEvent<{ view: string; date: string }>;
 export function WorkspacePage() {
   const { t, tag, translator } = useI18n();
   const { workspace: id = '' } = useParams();
-  const { library, connection } = useClients();
+  const { library, ai, connection } = useClients();
   const { session } = useSession();
   const user = session?.user.id ?? '';
   const narrow = useNarrow();
@@ -48,6 +50,10 @@ export function WorkspacePage() {
   const bookFor = search.get('book');
   const [creating, setCreating] = useState(bookFor !== null);
   const [picked, setPicked] = useState<readonly string[]>([]);
+  const [proposal, setProposal] = useState<AiProposeOut | null>(null);
+  // "Describe it" shows when the organization's AI books (M9 part C, decision 12); absent without the plugin.
+  const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
+  const bookingAi = aiStatus.data?.booking === true;
   const balances = useWorkspaceBalances(id);
   const booked = balances.quotas && picked.length === 1 ? (picked[0] ?? null) : null;
   const state = useApi(
@@ -83,6 +89,7 @@ export function WorkspacePage() {
   };
   const closeForm = () => {
     setCreating(false);
+    setProposal(null);
     setPicked([]);
     if (bookFor !== null) {
       const next = new URLSearchParams(search);
@@ -133,6 +140,17 @@ export function WorkspacePage() {
             {t('app.workspace.newBooking')}
           </button>
         </div>
+        {bookingAi && (
+          <BookIt
+            key={id}
+            workspace={id}
+            onDraft={(answer) => {
+              if (creating) return; // the person opened the form meanwhile: their form stays as it is (review M9C I3)
+              setProposal(answer);
+              setCreating(true);
+            }}
+          />
+        )}
         {balances.own && (
           <Balances
             workspace={id}
@@ -160,6 +178,11 @@ export function WorkspacePage() {
             onClose={closeForm}
             className={booked ? 'booking-dialog with-balances' : 'booking-dialog'}
           >
+            {proposal && workspace && (
+              <p className="book-it-line">
+                {draftLine(proposal, t, tag, workspace.time_zone, translator.timeZone ?? workspace.time_zone)}
+              </p>
+            )}
             <div className="booking-dialog-body">
               <BookingForm
                 workspace={id}
@@ -168,7 +191,8 @@ export function WorkspacePage() {
                 timeZone={translator.timeZone}
                 theme="auto"
                 getHeaders={getHeaders}
-                {...(bookFor ? { resources: [bookFor] } : {})}
+                {...(bookFor && !proposal ? { resources: [bookFor] } : {})}
+                {...(proposal?.draft ? { draft: proposal.draft } : {})}
                 onClose={closeForm}
                 onBookingSaved={closeForm}
                 onDraftChange={(event) => setPicked(event.detail.resources)}

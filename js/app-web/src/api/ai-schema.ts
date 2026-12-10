@@ -50,6 +50,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/ai/bookings/propose': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Propose Booking
+     * @description A draft for the person's text (spec §4.1), checked as them; or a question. 403 without `workspace.book`, 404
+     *     for a workspace the organization hasn't, 409 `ai.not_configured` unless booking is on, 422 `ai.booking_unclear`
+     *     for an answer the server can't make a draft of, the limits' 429s and the provider's errors.
+     */
+    post: operations['ai_propose_booking'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/ai/status': {
     parameters: {
       query?: never;
@@ -149,6 +171,79 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** CheckItem */
+    CheckItem: {
+      /** Code */
+      code: string;
+      /** Path */
+      path: (string | number)[];
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
+    };
+    /**
+     * CheckOut
+     * @description `ok`: the booking (every occurrence) would save as it is. `usage`: a booking's quota use (a series has none).
+     */
+    CheckOut: {
+      /** Ok */
+      ok: boolean;
+      /** Warnings */
+      warnings: components['schemas']['WarningItem'][];
+      /** Usage */
+      usage: components['schemas']['open_scheduler__schemas__UsageOut'][];
+      /** Errors */
+      errors: components['schemas']['CheckItem'][];
+    };
+    /** ChoiceOut */
+    ChoiceOut: {
+      /** Label */
+      label: string;
+      /** Text */
+      text: string;
+    };
+    /**
+     * DraftAllocationOut
+     * @description `amount` left out: the type's default (never null, which would book the whole capacity). The route leaves
+     *     out what isn't set, so an absent amount stays absent.
+     */
+    DraftAllocationOut: {
+      /** Resource Id */
+      resource_id: string;
+      /** Amount */
+      amount?: number | null;
+    };
+    /**
+     * DraftOut
+     * @description What the booking form's `draft` takes, times with the workspace's offset.
+     */
+    DraftOut: {
+      /** Booking Type Id */
+      booking_type_id: string;
+      /** Resources */
+      resources: components['schemas']['DraftAllocationOut'][];
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Description */
+      description: string | null;
+      /** Fields */
+      fields: {
+        [key: string]: unknown;
+      };
+      /** Tentative */
+      tentative: boolean;
+      /** Rule */
+      rule: string | null;
+    };
     /** EffectiveOut */
     EffectiveOut: {
       /**
@@ -174,6 +269,17 @@ export interface components {
       allowed_base_urls: string[];
       /** Features */
       features: string[];
+    };
+    /** LabelsOut */
+    LabelsOut: {
+      /** Booking Type */
+      booking_type: string;
+      /** Granularity */
+      granularity: string;
+      /** Resources */
+      resources: {
+        [key: string]: string;
+      };
     };
     /** ModelsOut */
     ModelsOut: {
@@ -370,6 +476,35 @@ export interface components {
        */
       overridable?: boolean;
     };
+    /** ProposeIn */
+    ProposeIn: {
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /** Text */
+      text: string;
+      /**
+       * Locale
+       * @default en
+       */
+      locale?: string;
+    };
+    /**
+     * ProposeOut
+     * @description A draft with its labels and check, or a question with its choices (sent back appended to the text).
+     */
+    ProposeOut: {
+      draft: components['schemas']['DraftOut'] | null;
+      labels: components['schemas']['LabelsOut'] | null;
+      check: components['schemas']['CheckOut'] | null;
+      /** Question */
+      question: string | null;
+      /** Choices */
+      choices: components['schemas']['ChoiceOut'][];
+      usage: components['schemas']['TokenUsage'];
+    };
     /** RejectedOccurrence */
     RejectedOccurrence: {
       /**
@@ -457,14 +592,7 @@ export interface components {
       template_draft?: {
         [key: string]: unknown;
       } | null;
-      usage: components['schemas']['SetupUsage'];
-    };
-    /** SetupUsage */
-    SetupUsage: {
-      /** Input Tokens */
-      input_tokens: number;
-      /** Output Tokens */
-      output_tokens: number;
+      usage: components['schemas']['TokenUsage'];
     };
     /**
      * Status
@@ -501,6 +629,44 @@ export interface components {
       model: string;
       /** Latency Ms */
       latency_ms: number;
+    };
+    /** TokenUsage */
+    TokenUsage: {
+      /** Input Tokens */
+      input_tokens: number;
+      /** Output Tokens */
+      output_tokens: number;
+    };
+    /** WarningItem */
+    WarningItem: {
+      /** Code */
+      code: string;
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
+    };
+    /**
+     * UsageOut
+     * @description What a booking uses of a quota for one subject in one period (`period_start`/`period_end` None for a quota
+     *     without periods).
+     */
+    open_scheduler__schemas__UsageOut: {
+      /**
+       * Quota Id
+       * Format: uuid
+       */
+      quota_id: string;
+      /** Subject */
+      subject: string;
+      /** Period Start */
+      period_start: string | null;
+      /** Period End */
+      period_end: string | null;
+      /** Amount */
+      amount: number;
+      /** Remaining */
+      remaining: number;
     };
     /** UsageOut */
     open_scheduler_ai__routes__UsageOut: {
@@ -651,6 +817,66 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_propose_booking: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ProposeIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProposeOut'];
+        };
       };
       /** @description Unauthorized */
       401: {

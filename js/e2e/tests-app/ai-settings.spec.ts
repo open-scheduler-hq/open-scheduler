@@ -6,7 +6,7 @@
  * since the stub is on the loopback.
  */
 import { openFromMenu, openSection } from './admin';
-import { asPerson, PEOPLE, readSeed } from './api';
+import { asPerson, llmAnswers, PEOPLE, readSeed } from './api';
 import { expect, test } from './fixtures';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -19,6 +19,7 @@ test("Alice sets the instance's provider, tests it, and her organization uses it
   test.slow();
   const organization = readSeed().organization;
   await signIn(page, PEOPLE.alice, t);
+  await llmAnswers(page.request, [{ ok: true }]); // the provider test's answer, whatever ran before
 
   await openFromMenu(page, PEOPLE.alice, 'app.shell.instanceAdministration', t);
   await openSection(page, 'app.instance.title', 'app.instance.ai', t);

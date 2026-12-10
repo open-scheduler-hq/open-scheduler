@@ -16,6 +16,7 @@ from ..limits import check_limits
 from ..models import AiSetup
 from ..plugin import ai_plugin
 from ..settings import effective
+from ..usage_out import TokenUsage
 from .turns import KIND
 
 __all__ = ["SetupCreated", "SetupIn", "SetupOut", "setup_routes"]
@@ -40,11 +41,6 @@ class SetupCreated(BaseModel):
     id: uuid.UUID
 
 
-class SetupUsage(BaseModel):
-    input_tokens: int
-    output_tokens: int
-
-
 class SetupOut(BaseModel):
     """A setup's state and, once done, the checked `template`, its `summary` (the model's, plain text) and the dry
     run's `warnings`; once failed, the last check's `errors` and `template_draft`, the last answer's template. `usage`:
@@ -58,7 +54,7 @@ class SetupOut(BaseModel):
     warnings: list[dict[str, Any]] | None = None
     errors: list[dict[str, Any]] | None = None
     template_draft: dict[str, Any] | None = None
-    usage: SetupUsage
+    usage: TokenUsage
 
 
 def _draft(history: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -81,7 +77,7 @@ def _out(row: AiSetup) -> SetupOut:
         warnings=row.warnings,
         errors=row.errors,
         template_draft=_draft(row.history) if row.state == "failed" else None,
-        usage=SetupUsage(input_tokens=row.input_tokens, output_tokens=row.output_tokens),
+        usage=TokenUsage(input_tokens=row.input_tokens, output_tokens=row.output_tokens),
     )
 
 

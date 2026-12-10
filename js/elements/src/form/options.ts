@@ -44,6 +44,10 @@ export interface FormDraft {
   readonly fields?: Readonly<Record<string, unknown>>;
   readonly description?: string | null;
   readonly booked_for?: string | null;
+  /** An RFC 5545 rule: a new booking opens with its Repeat section set to it, in the workspace's zone (M9 §4.5). */
+  readonly rule?: string | null;
+  /** Tentative, for a type that takes tentative bookings (M8 spec §7.1). */
+  readonly tentative?: boolean;
 }
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -124,5 +128,7 @@ export function formInit(attributes: FormInit, draft: FormDraft | null | undefin
     ...(draft.fields === undefined ? {} : { fields: { ...draft.fields } }),
     ...(draft.description === undefined ? {} : { description: draft.description }),
     ...(draft.booked_for === undefined ? {} : { bookedFor: draft.booked_for }),
+    ...(draft.rule ? { rule: draft.rule } : {}),
+    ...(draft.tentative === undefined ? {} : { tentative: draft.tentative }),
   };
 }

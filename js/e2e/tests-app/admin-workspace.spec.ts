@@ -164,6 +164,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   // place a hand aimed at before it pressed is still the place it drops on.
   const tops = () =>
     page.locator('.tree-entry').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+  await expect(page.locator('.tree-entry')).toHaveCount(4); // the last one added is drawn before measuring
   const before = await tops();
   await entry(deskA).locator('.tree-name').hover();
   await page.mouse.down();

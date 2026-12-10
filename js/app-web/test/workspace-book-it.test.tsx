@@ -1,0 +1,233 @@
+/**
+ * "Describe it" on a workspace's page (M9 part C, Task 6): the field shows when the organization's AI books; a draft
+ * opens the booking form with it and a line written from it; a question shows its choices, each sent back with the
+ * text. The views and the form are mocked: the form's own handling of a draft is the elements' tests' and e2e's.
+ */
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiProposeOut } from '../src/api/types';
+import { draftLine, withChoice } from '../src/pages/book-it';
+import { json, refused } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }));
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => (props: Record<string, unknown>) => {
+    seen.props[name] = props;
+    return <div data-testid={name} />;
+  };
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm: view('form'), Balances: view('b') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div /> }));
+
+const workspace = {
+  id: 'w-1',
+  name: 'Team',
+  time_zone: 'Europe/Berlin',
+  description: null,
+  metadata: {},
+  external_id: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+
+function proposal(changes: Partial<NonNullable<AiProposeOut['draft']>> = {}, granularity = 'half_day'): AiProposeOut {
+  return {
+    draft: {
+      booking_type_id: 't-1',
+      resources: [{ resource_id: 'r-anna' }],
+      start: '2026-12-23T00:00:00+01:00',
+      end: '2027-01-03T00:00:00+01:00',
+      description: null,
+      fields: {},
+      tentative: false,
+      rule: null,
+      ...changes,
+    },
+    labels: { booking_type: 'Vacation', granularity, resources: { 'r-anna': 'Anna Schmidt' } },
+    check: { ok: true, warnings: [], usage: [], errors: [] },
+    question: null,
+    choices: [],
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+}
+
+function api(booking: boolean, answer: (body: unknown) => Response, session = sessionOut()) {
+  return apiFor(session, undefined, {
+    'GET /api/v1/workspaces/{workspace_id}': () => json(workspace),
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    'GET /api/v1/plugins/ai/status': () => json({ setup: false, booking, mcp: false }),
+    'POST /api/v1/plugins/ai/bookings/propose': (request) => answer(request.body),
+  });
+}
+
+beforeEach(() => {
+  seen.props = {};
+  window.localStorage.clear();
+});
+
+async function say(text: string) {
+  const field = await screen.findByLabelText('Describe a booking');
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+}
+
+describe('Describe it', () => {
+  it('shows only when the organization’s AI books', async () => {
+    renderApp(
+      '/o/a/w/w-1',
+      api(false, () => json(proposal())),
+    );
+    await screen.findByTestId('timeline');
+    expect(screen.queryByLabelText('Describe a booking')).toBeNull();
+  });
+
+  it('posts the text in the page’s language and opens the form with the draft as it is, and its line', async () => {
+    const sent: unknown[] = [];
+    const answer = proposal();
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, (body) => {
+        sent.push(body);
+        return json(answer);
+      }),
+    );
+    await say("  I'm off Dec 23 – Jan 2 ");
+    await screen.findByTestId('form');
+    expect(sent).toEqual([{ workspace_id: 'w-1', text: "I'm off Dec 23 – Jan 2", locale: 'en' }]);
+    expect(seen.props.form?.draft).toEqual(answer.draft);
+    expect(screen.getByText('Vacation for Anna Schmidt, December 23 – January 2')).toBeTruthy();
+  });
+
+  it('shows a question’s choices, and sends a choice back after the text', async () => {
+    const sent: unknown[] = [];
+    const question = {
+      ...proposal(),
+      draft: null,
+      labels: null,
+      check: null,
+      question: 'Which room?',
+      choices: [{ label: 'Big room', text: 'the big room' }],
+    };
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, (body) => {
+        sent.push(body);
+        return json(sent.length === 1 ? question : proposal());
+      }),
+    );
+    await say('book the room');
+    fireEvent.click(await screen.findByRole('button', { name: 'Big room' }));
+    await screen.findByTestId('form');
+    expect(sent[1]).toEqual({ workspace_id: 'w-1', text: 'book the room\nthe big room', locale: 'en' });
+  });
+
+  it('says a refusal’s sentence, and hides when the AI is off', async () => {
+    let code = 'ai.throttled';
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => refused(code === 'ai.throttled' ? 429 : 409, code)),
+    );
+    await say('tomorrow');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Too many AI requests/);
+    code = 'ai.not_configured';
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await waitFor(() => expect(screen.queryByLabelText('Describe a booking')).toBeNull());
+  });
+
+  it('says the server’s own question, its sentence for the reason (review M9C I5)', async () => {
+    const params = { reason: 'time', text: 'The AI couldn’t tell when; give the dates.' };
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => refused(422, 'ai.booking_unclear', { params })),
+    );
+    await say('whenever');
+    expect((await screen.findByRole('alert')).textContent).toBe('The AI couldn’t tell when; give the dates.');
+  });
+
+  it('carries each choice forward through a second question (review M9C I2)', async () => {
+    const sent: { text: string }[] = [];
+    const ask = (question: string, label: string, text: string) => ({
+      ...proposal(),
+      draft: null,
+      labels: null,
+      check: null,
+      question,
+      choices: [{ label, text }],
+    });
+    const answers = [ask('Which room?', 'Big room', 'the big room'), ask('When?', 'Tomorrow', 'tomorrow'), proposal()];
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, (body) => {
+        sent.push(body as { text: string });
+        return json(answers[sent.length - 1]);
+      }),
+    );
+    await say('book the room');
+    fireEvent.click(await screen.findByRole('button', { name: 'Big room' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tomorrow' }));
+    await screen.findByTestId('form');
+    expect(sent[2]?.text).toBe('book the room\nthe big room\ntomorrow');
+  });
+
+  it('drops an answer that comes after the person opened the form themselves (review M9C I3)', async () => {
+    let release: (response: Response) => void = () => {};
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => new Promise<Response>((resolve) => (release = resolve)) as never),
+    );
+    await say('tomorrow');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    await screen.findByTestId('form');
+    release(json(proposal()));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(seen.props.form?.draft).toBeUndefined();
+    expect(screen.queryByText(/^Vacation for Anna Schmidt/)).toBeNull();
+  });
+
+  it('is in German for a German person', async () => {
+    const de = sessionOut({ user: { ...sessionOut().user, locale: 'de-DE' } });
+    renderApp(
+      '/o/a/w/w-1',
+      api(true, () => json(proposal()), de),
+    );
+    expect(await screen.findByLabelText('Buchung beschreiben')).toBeTruthy();
+  });
+});
+
+describe('the line', () => {
+  const t = (code: string, params?: Record<string, unknown>) =>
+    ({
+      'app.bookIt.line': `${params?.type} for ${params?.who}, ${params?.when}`,
+      'app.bookIt.morning': 'morning',
+      'app.bookIt.afternoon': 'afternoon',
+      'app.bookIt.repeats': 'repeats',
+      'app.bookIt.nobody': 'no one yet',
+    })[code] ?? code;
+  const line = (answer: AiProposeOut, shown = 'Europe/Berlin') => draftLine(answer, t, 'en-GB', 'Europe/Berlin', shown);
+
+  it('names whole days, the end as the last one', () => {
+    expect(line(proposal({}, 'day'))).toBe('Vacation for Anna Schmidt, 23 December – 2 January');
+  });
+
+  it('names a half day', () => {
+    const afternoon = proposal({ start: '2026-12-18T12:00:00+01:00', end: '2026-12-19T00:00:00+01:00' });
+    expect(line(afternoon)).toBe('Vacation for Anna Schmidt, 18 December, afternoon');
+    const mornings = proposal({ start: '2026-12-17T00:00:00+01:00', end: '2026-12-18T12:00:00+01:00' });
+    expect(line(mornings)).toBe('Vacation for Anna Schmidt, 17 December – 18 December, morning');
+  });
+
+  it('shows a timed booking’s times in the person’s zone, and a repeat', () => {
+    const timed = proposal({ start: '2027-01-15T10:00:00+01:00', end: '2027-01-15T12:00:00+01:00' }, 'minute');
+    expect(line(timed, 'Europe/London')).toBe('Vacation for Anna Schmidt, 15 January, 09:00–11:00');
+    const weekly = proposal({ ...timed.draft, rule: 'FREQ=WEEKLY;COUNT=4;BYDAY=FR' } as never, 'minute');
+    expect(line(weekly)).toBe('Vacation for Anna Schmidt, 15 January, 10:00–12:00, repeats');
+  });
+
+  it('keeps a choice within 2,000 characters, trimming the original', () => {
+    const sent = withChoice('x'.repeat(2000), 'the big room');
+    expect(sent.length).toBe(2000);
+    expect(sent.endsWith('\nthe big room')).toBe(true);
+  });
+});

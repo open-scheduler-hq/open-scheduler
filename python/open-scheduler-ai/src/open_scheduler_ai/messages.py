@@ -25,6 +25,15 @@ _EN: Final = {
     "ai.key_missing": "Using your own key needs the API key.",
     "ai.setup_failed": "The AI couldn't write a template this time; try again, or describe it differently.",
     "ai.setup_not_found": "This setup doesn't exist, or it expired.",
+    "ai.booking_unclear": "The AI's answer couldn't become a booking; try saying it differently.",
+    "ai.booking_unclear_unknown_id": (
+        "The AI's answer named something you can't book here; say which type and what to book, as listed."
+    ),
+    "ai.booking_unclear_refused": "The AI's answer picked something that can't be booked that way; choose another.",
+    "ai.booking_unclear_time": "The AI couldn't tell when; give the dates, for example 23 December to 2 January.",
+    "ai.booking_unclear_repeat": (
+        "The AI's repeat can't be shown in the form; say it as daily, weekly on given days, or monthly on one day."
+    ),
 }
 _DE: Final = {
     "ai.not_configured": "KI ist für diese Organisation nicht eingerichtet.",
@@ -55,6 +64,20 @@ _DE: Final = {
         "Die KI konnte diesmal keine Vorlage schreiben; versuchen Sie es erneut oder beschreiben Sie es anders."
     ),
     "ai.setup_not_found": "Diese Einrichtung gibt es nicht, oder sie ist abgelaufen.",
+    "ai.booking_unclear": "Die KI-Antwort ergab keine Buchung; versuchen Sie es anders zu formulieren.",
+    "ai.booking_unclear_unknown_id": (
+        "Die KI-Antwort nannte etwas, das Sie hier nicht buchen können; nennen Sie Art und Gegenstand wie aufgeführt."
+    ),
+    "ai.booking_unclear_refused": (
+        "Die KI-Antwort wählte etwas, das so nicht gebucht werden kann; wählen Sie etwas anderes."
+    ),
+    "ai.booking_unclear_time": (
+        "Die KI konnte nicht erkennen, wann; nennen Sie die Daten, zum Beispiel 23. Dezember bis 2. Januar."
+    ),
+    "ai.booking_unclear_repeat": (
+        "Die Wiederholung der KI passt nicht ins Formular; sagen Sie täglich, wöchentlich an Tagen "
+        "oder monatlich an einem Tag."
+    ),
 }
 
 MESSAGES: Final[dict[str, dict[str, str]]] = {"en": _EN, "de": _DE}

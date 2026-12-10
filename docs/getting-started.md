@@ -2560,7 +2560,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 
 | Property | Meaning |
 |---|---|
-| `draft` | a partial booking to start a new one from, as the API spells it (`booking_type_id`, `resources`, `start`, `end`, `fields`, `description`, `booked_for`); it wins over the attributes |
+| `draft` | a partial booking to start a new one from, as the API spells it (`booking_type_id`, `resources`, `start`, `end`, `fields`, `description`, `booked_for`, `tentative`, and `rule`, an RFC 5545 rule the Repeat section opens with, in the workspace's zone); it wins over the attributes |
 | `registry` | the UI registry whose field editors and texts the form uses (section 13); `defaultRegistry` unless set |
 | `getHeaders` | extra request headers, as above |
 | `readOnly` | show the booking without editing it, and without its status buttons |
@@ -2575,6 +2575,35 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 | `os-close` | `{}`: the user pressed Close; nothing was saved since the last `os-booking-saved`. In the timeline's dialog, Escape closes the form too |
 | `os-error` | `{ problem, message }`: the form couldn't load, e.g. the booking is gone |
 | `os-draft-change` | `{ bookingType, resources }`: the booking type or the picked resources changed, and once when the form has loaded; a page shows what goes with them, such as `<os-balances>` for the one resource picked |
+
+**A booking from a sentence.** With the AI plugin on (see [AI](ai.md#booking-from-a-sentence)),
+`POST /v1/plugins/ai/bookings/propose` answers `{draft, labels, check, question, choices}`; its `draft` is the form's
+`draft` as it is. A page of your own can put the two together:
+
+```html
+<!-- recipe: describe-it -->
+<form id="describe"><input name="text" aria-label="Describe a booking" /> <button>Go</button></form>
+<p id="asked"></p>
+<os-booking-form api-base="/api" workspace="WORKSPACE-ID"></os-booking-form>
+<script type="module">
+  const form = document.querySelector('os-booking-form');
+  document.querySelector('#describe').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = event.target.querySelector('input').value;
+    const workspace_id = form.getAttribute('workspace');
+    const response = await fetch('/api/v1/plugins/ai/bookings/propose', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workspace_id, text, locale: 'en' }),
+    });
+    const answer = await response.json();
+    if (answer.draft) form.draft = answer.draft;
+    else document.querySelector('#asked').textContent = answer.question ?? answer.code;
+  });
+</script>
+```
+
+The form then checks the draft as it opens, as for any new booking; nothing is saved until the person saves it.
 
 What the form shows follows the booking type and what the user may do:
 

@@ -63,3 +63,27 @@ def test_the_page_says_how_setup_works_and_what_it_needs() -> None:
     ):
         assert words in text, words
     assert "follow in the next parts" not in text  # the status line moved on
+
+
+def test_the_page_says_how_booking_from_a_sentence_works() -> None:
+    """M9 part C, Task 7: the field, the route, what is sent (and what isn't), the person's own resource, amounts,
+    the question, the check, the limits and `just ai-smoke booking`."""
+    from open_scheduler_ai.booking.context import MAX_RESOURCES
+    from open_scheduler_ai.booking.prompt import MAX_OUTPUT_TOKENS
+
+    assert "\n## Booking from a sentence\n" in PAGE.read_text(encoding="utf-8")
+    text = " ".join(PAGE.read_text(encoding="utf-8").split())
+    for words in (
+        "Describe a booking",
+        "`POST /v1/plugins/ai/bookings/propose`",
+        f"at most {MAX_RESOURCES}",
+        "private types",
+        "own resource",
+        "no amount",
+        "`ai.booking_unclear`",
+        "2,000 characters",
+        f"{MAX_OUTPUT_TOKENS:,} output tokens",
+        "nothing is saved",
+        "`just ai-smoke booking`",
+    ):
+        assert words in text, words

@@ -108,6 +108,10 @@ export interface FormInit {
   readonly fields?: Readonly<Record<string, unknown>>;
   readonly description?: string | null;
   readonly bookedFor?: string | null;
+  /** A new booking's repeat, as an RFC 5545 rule in the workspace's zone (M9 spec §4.5). */
+  readonly rule?: string;
+  /** A new booking's tentative mark, kept for a type that takes tentative bookings. */
+  readonly tentative?: boolean;
 }
 
 export interface FormModelOptions {
@@ -274,6 +278,8 @@ export class FormModel {
       this.stored = inRead ?? fetched;
       this.allowed = inRead ? (read.allowed[inRead.id] ?? []) : [];
       this.#draft = this.stored ? storedDraft(this.stored) : this.#fresh(read);
+      // A new booking's repeat from its draft, once the draft's start is placed (M9 spec §4.5).
+      if (!this.stored && init.rule) this.repeat = repeatOf(init.rule, this.#draft.start, read.workspace.time_zone);
       this.state = 'ready';
       this.#recheck();
     } catch (error) {
@@ -387,7 +393,12 @@ export class FormModel {
     });
     const type = read.booking_types.find((t) => t.id === draft.bookingTypeId);
     if (!type) return draft;
-    return { ...draft, ...placed(start, end, { start: true, end: true }, gridOf(type), read.workspace.time_zone) };
+    const tentative = init.tentative === true && type.tentative === true;
+    return {
+      ...draft,
+      tentative,
+      ...placed(start, end, { start: true, end: true }, gridOf(type), read.workspace.time_zone),
+    };
   }
 
   get #loaded(): { read: Timeline; draft: Draft } {

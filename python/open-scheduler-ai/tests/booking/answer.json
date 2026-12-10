@@ -1,0 +1,56 @@
+{
+  "draft": {
+    "booking_type_id": "01a2607c-4731-716a-8a8d-1f220f495cf2",
+    "resources": [
+      {
+        "resource_id": "01a2607c-4711-7352-a48f-7335269cf718"
+      }
+    ],
+    "start": "2026-12-23T00:00:00+01:00",
+    "end": "2027-01-03T00:00:00+01:00",
+    "description": null,
+    "fields": {},
+    "tentative": false,
+    "rule": null
+  },
+  "labels": {
+    "booking_type": "Vacation",
+    "granularity": "half_day",
+    "resources": {
+      "01a2607c-4711-7352-a48f-7335269cf718": "Anna Schmidt"
+    }
+  },
+  "check": {
+    "ok": true,
+    "warnings": [
+      {
+        "code": "booking.blocked",
+        "params": {
+          "blocked_period_id": "01a2607c-473c-71ce-ad1e-a84260d44edc",
+          "name": "Turn of the year",
+          "start": "2026-12-23T23:00:00Z",
+          "end": "2027-01-01T23:00:00Z",
+          "resource_id": "01a2607c-4711-7352-a48f-7335269cf718",
+          "resource_name": "Anna Schmidt"
+        }
+      }
+    ],
+    "usage": [
+      {
+        "quota_id": "01a2607c-473a-71c5-af32-c5b22f1186db",
+        "subject": "01a2607c-4711-7352-a48f-7335269cf718",
+        "period_start": "2026-01-01",
+        "period_end": "2026-12-31",
+        "amount": 6,
+        "remaining": 24
+      }
+    ],
+    "errors": []
+  },
+  "question": null,
+  "choices": [],
+  "usage": {
+    "input_tokens": 10,
+    "output_tokens": 5
+  }
+}

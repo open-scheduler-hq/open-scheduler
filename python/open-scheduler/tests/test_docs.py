@@ -691,3 +691,12 @@ def test_the_guide_tells_hosts_about_describes_preview() -> None:
         "to three levels",
     ):
         assert words in guide, words
+
+
+def test_the_guide_has_the_describe_it_recipe_and_the_drafts_repeat() -> None:
+    """M9 part C, Task 7: the form's `draft` takes `rule` and `tentative`; a recipe puts a proposal into the form."""
+    text = GUIDE.read_text(encoding="utf-8")
+    [row] = [line for line in text.splitlines() if line.startswith("| `draft` |")]
+    assert "`rule`" in row and "`tentative`" in row
+    assert "```html\n<!-- recipe: describe-it -->\n" in text
+    assert "form.draft = answer.draft" in text

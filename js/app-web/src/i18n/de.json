@@ -1587,5 +1587,18 @@
   "ai.invalid": "Diese KI-Einstellungen funktionieren so nicht; prüfen Sie Anbieter, Modell und Adresse.",
   "ai.key_missing": "Für den eigenen Schlüssel wird der API-Schlüssel gebraucht.",
   "ai.setup_failed": "Die KI konnte diesmal keine Vorlage schreiben; versuchen Sie es erneut oder beschreiben Sie es anders.",
-  "ai.setup_not_found": "Diese Einrichtung gibt es nicht, oder sie ist abgelaufen."
+  "ai.setup_not_found": "Diese Einrichtung gibt es nicht, oder sie ist abgelaufen.",
+  "ai.booking_unclear": "Die KI-Antwort ergab keine Buchung; versuchen Sie es anders zu formulieren.",
+  "ai.booking_unclear_unknown_id": "Die KI-Antwort nannte etwas, das Sie hier nicht buchen können; nennen Sie Art und Gegenstand wie aufgeführt.",
+  "ai.booking_unclear_refused": "Die KI-Antwort wählte etwas, das so nicht gebucht werden kann; wählen Sie etwas anderes.",
+  "ai.booking_unclear_time": "Die KI konnte nicht erkennen, wann; nennen Sie die Daten, zum Beispiel 23. Dezember bis 2. Januar.",
+  "ai.booking_unclear_repeat": "Die Wiederholung der KI passt nicht ins Formular; sagen Sie täglich, wöchentlich an Tagen oder monatlich an einem Tag.",
+  "app.bookIt.label": "Buchung beschreiben",
+  "app.bookIt.placeholder": "Zum Beispiel: Ich bin vom 23.12. bis 2.1. weg",
+  "app.bookIt.go": "Los",
+  "app.bookIt.line": "{type} für {who}, {when}",
+  "app.bookIt.nobody": "noch niemanden",
+  "app.bookIt.morning": "vormittags",
+  "app.bookIt.afternoon": "nachmittags",
+  "app.bookIt.repeats": "wiederholt sich"
 }

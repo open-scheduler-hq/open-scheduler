@@ -1,6 +1,6 @@
 """Helpers of the AI plugin's tests: an API client with the plugin, signed in by headers, on a clock tests move."""
 
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,6 +10,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from open_scheduler.api import create_app, scheduler_of
+from open_scheduler.files import FileStore
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.permissions import decide
 from open_scheduler.service import Scheduler
@@ -87,13 +88,22 @@ def client_for(
     secret_key: bytes | None = KEY,
     fake: FakeProvider | None = None,
     factory: Callable[[ProviderSettings], Provider] | None = None,
+    plugins: Sequence[object] = (),
+    files: FileStore | None = None,
 ) -> Generator[Env]:
     made = Made(fake or FakeProvider(replies=[{"ok": True}]), [])
     ai = AiPlugin(environ=dict(environ or {}), factory=factory or made.factory)
     clock = Clock()
     hooks = Hooks()
     app = create_app(
-        db, hooks, plugins=[ai], load_entry_points=False, run_jobs=False, secret_key=secret_key, clock=clock
+        db,
+        hooks,
+        plugins=[ai, *plugins],
+        load_entry_points=False,
+        run_jobs=False,
+        secret_key=secret_key,
+        clock=clock,
+        files=files,
     )
     with TestClient(app, headers={"X-User": ADMIN}) as client:
         yield Env(client, scheduler_of(app), ai, clock, made, hooks)

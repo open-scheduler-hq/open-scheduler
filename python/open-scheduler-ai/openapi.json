@@ -216,6 +216,78 @@
         }
       }
     },
+    "/v1/plugins/ai/bookings/propose": {
+      "post": {
+        "tags": [
+          "plugin:ai"
+        ],
+        "summary": "Propose Booking",
+        "description": "A draft for the person's text (spec §4.1), checked as them; or a question. 403 without `workspace.book`, 404\nfor a workspace the organization hasn't, 409 `ai.not_configured` unless booking is on, 422 `ai.booking_unclear`\nfor an answer the server can't make a draft of, the limits' 429s and the provider's errors.",
+        "operationId": "ai_propose_booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/ai/status": {
       "get": {
         "tags": [
@@ -627,6 +699,190 @@
   },
   "components": {
     "schemas": {
+      "CheckItem": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "path",
+          "params"
+        ],
+        "title": "CheckItem"
+      },
+      "CheckOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningItem"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/open_scheduler__schemas__UsageOut"
+            },
+            "type": "array",
+            "title": "Usage"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/CheckItem"
+            },
+            "type": "array",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "warnings",
+          "usage",
+          "errors"
+        ],
+        "title": "CheckOut",
+        "description": "`ok`: the booking (every occurrence) would save as it is. `usage`: a booking's quota use (a series has none)."
+      },
+      "ChoiceOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "ChoiceOut"
+      },
+      "DraftAllocationOut": {
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "title": "Resource Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_id"
+        ],
+        "title": "DraftAllocationOut",
+        "description": "`amount` left out: the type's default (never null, which would book the whole capacity). The route leaves\nout what isn't set, so an absent amount stays absent."
+      },
+      "DraftOut": {
+        "properties": {
+          "booking_type_id": {
+            "type": "string",
+            "title": "Booking Type Id"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/DraftAllocationOut"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields"
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_type_id",
+          "resources",
+          "start",
+          "end",
+          "description",
+          "fields",
+          "tentative",
+          "rule"
+        ],
+        "title": "DraftOut",
+        "description": "What the booking form's `draft` takes, times with the workspace's offset."
+      },
       "EffectiveOut": {
         "properties": {
           "mode": {
@@ -706,6 +962,32 @@
         ],
         "title": "InstanceOffer",
         "description": "What the instance offers organizations."
+      },
+      "LabelsOut": {
+        "properties": {
+          "booking_type": {
+            "type": "string",
+            "title": "Booking Type"
+          },
+          "granularity": {
+            "type": "string",
+            "title": "Granularity"
+          },
+          "resources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Resources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_type",
+          "granularity",
+          "resources"
+        ],
+        "title": "LabelsOut"
       },
       "ModelsOut": {
         "properties": {
@@ -1218,6 +1500,102 @@
         "title": "ProblemItem",
         "type": "object"
       },
+      "ProposeIn": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 35,
+            "minLength": 2,
+            "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+            "title": "Locale",
+            "default": "en"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "text"
+        ],
+        "title": "ProposeIn"
+      },
+      "ProposeOut": {
+        "properties": {
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabelsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceOut"
+            },
+            "type": "array",
+            "title": "Choices"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TokenUsage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "draft",
+          "labels",
+          "check",
+          "question",
+          "choices",
+          "usage"
+        ],
+        "title": "ProposeOut",
+        "description": "A draft with its labels and check, or a question with its choices (sent back appended to the text)."
+      },
       "RejectedOccurrence": {
         "properties": {
           "recurrence_id": {
@@ -1381,7 +1759,7 @@
             "title": "Template Draft"
           },
           "usage": {
-            "$ref": "#/components/schemas/SetupUsage"
+            "$ref": "#/components/schemas/TokenUsage"
           }
         },
         "type": "object",
@@ -1393,24 +1771,6 @@
         ],
         "title": "SetupOut",
         "description": "A setup's state and, once done, the checked `template`, its `summary` (the model's, plain text) and the dry\nrun's `warnings`; once failed, the last check's `errors` and `template_draft`, the last answer's template. `usage`:\nevery turn's tokens."
-      },
-      "SetupUsage": {
-        "properties": {
-          "input_tokens": {
-            "type": "integer",
-            "title": "Input Tokens"
-          },
-          "output_tokens": {
-            "type": "integer",
-            "title": "Output Tokens"
-          }
-        },
-        "type": "object",
-        "required": [
-          "input_tokens",
-          "output_tokens"
-        ],
-        "title": "SetupUsage"
       },
       "Status": {
         "properties": {
@@ -1520,6 +1880,113 @@
           "latency_ms"
         ],
         "title": "TestOut"
+      },
+      "TokenUsage": {
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "TokenUsage"
+      },
+      "WarningItem": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "params"
+        ],
+        "title": "WarningItem"
+      },
+      "open_scheduler__schemas__UsageOut": {
+        "properties": {
+          "quota_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Quota Id"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Remaining"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quota_id",
+          "subject",
+          "period_start",
+          "period_end",
+          "amount",
+          "remaining"
+        ],
+        "title": "UsageOut",
+        "description": "What a booking uses of a quota for one subject in one period (`period_start`/`period_end` None for a quota\nwithout periods)."
       },
       "open_scheduler_ai__routes__UsageOut": {
         "properties": {

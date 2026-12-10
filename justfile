@@ -66,8 +66,9 @@ test-pg *ARGS:
         uv run pytest {{ARGS}}
     fi
 
-# Run the AI smoke cases against the provider in OPEN_SCHEDULER_AI_* (docs/ai.md), for a person to judge: `just
-# ai-smoke setup`, the two setup descriptions. It spends the key's tokens; never in CI.
+# Run the AI smoke cases against the provider in OPEN_SCHEDULER_AI_* (docs/ai.md), for a person to judge:
+# `just ai-smoke setup`, the two setup descriptions; `booking`, the ten texts (`just ai-smoke "setup booking"`: both).
+# It spends the key's tokens; never in CI.
 ai-smoke CASES="setup":
     cd python && uv run python -m open_scheduler_ai.smoke {{CASES}}
 
