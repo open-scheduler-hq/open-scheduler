@@ -163,3 +163,21 @@ def test_its_ai_stub_answers_the_ai_plugins_own_provider(servers: Servers) -> No
     assert answer.data == {"ok": True} and answer.usage.input_tokens > 0
     status, _, body = _call(servers, "GET", "/control/llm")
     assert status == 200 and json.loads(body)["requests"] == 1
+
+
+def test_its_ai_stub_answers_a_queue_whose_last_answer_repeats(servers: Servers) -> None:
+    """M9 part B, Task 7: `POST /control/llm` with `{"answers": [...]}` sets the answers in turn, the last one repeating
+    (a setup's repairs); any other object is the one answer, as before."""
+    from open_scheduler_ai.providers import Completion, Message, ProviderSettings, build_provider
+
+    settings = ProviderSettings(
+        kind="openai_compatible", model="stub-model", base_url=f"http://127.0.0.1:{servers.http_port}/llm/v1"
+    )
+    provider = build_provider(settings, allow_private=True, environ={})
+    ask = Completion(system="Answer with a JSON object.", messages=[Message("user", "A lab")], schema=None)
+    queue = json.dumps({"answers": [{"turn": 1}, {"turn": 2}]}).encode()
+    assert _call(servers, "POST", "/control/llm", queue, {"Content-Type": "application/json"})[0] == 204
+    assert [provider.complete(ask).data for _ in range(3)] == [{"turn": 1}, {"turn": 2}, {"turn": 2}]
+    one = json.dumps({"ok": True}).encode()
+    assert _call(servers, "POST", "/control/llm", one, {"Content-Type": "application/json"})[0] == 204
+    assert [provider.complete(ask).data for _ in range(2)] == [{"ok": True}, {"ok": True}]

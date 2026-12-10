@@ -4,32 +4,37 @@
  * the server in the UI's language. A template's parameters are custom fields under `parameters`; its sample bookings
  * come too unless unticked. "Check" applies it as a dry run and shows what would be made and each warning; "Create"
  * applies it and opens the new workspace. A problem in the template itself reads with its place in the document.
+ *
+ * Every template choice shows what it makes (M9 spec §3.5): the preview `describe` answers, read again with the
+ * parameters at "Check". "Describe it" (M9 part B) is offered when the AI plugin says setup is on; its document goes
+ * through the same steps as a file's.
  */
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
-import type { TemplateAppliedOut, TemplateDescriptionOut, TemplateSummaryOut, TemplateWarningOut } from '../api/types';
+import type {
+  TemplateAppliedOut,
+  TemplateDescriptionOut,
+  TemplatePreviewOut,
+  TemplateSummaryOut,
+  TemplateWarningOut,
+} from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { browserZone, localeRegion, type Place, placeValues } from '../pages/place-defaults';
-import { useClients } from '../session/session';
+import { useClients, useSession } from '../session/session';
 import { CheckboxField, Field, SelectField, TextAreaField } from '../ui/field';
 import { Form, useFormState } from '../ui/form';
 import { Page } from '../ui/page';
 import { CustomFields, type CustomFieldsHandle } from './custom-fields';
+import { DescribeIt, storedSetup, type Written } from './describe-it';
 import { useFocusLater } from './list';
 import { formProblem } from './refusal';
+import { inDocument } from './template-paths';
+import { TemplatePreview } from './template-preview';
 import { TimeZoneField } from './time-zone';
 
-export type StartFrom = 'empty' | 'installed' | 'file';
-
-type Path = readonly (string | number)[];
-
-/** Where in the template document `path` (a validation item's) points, or null when it isn't inside the document. */
-function inDocument(path: Path): (string | number)[] | null {
-  const field = path[0] === 'body' ? path.slice(1) : path;
-  return field[0] === 'template' && field.length > 1 ? field.slice(1) : null;
-}
+export type StartFrom = 'empty' | 'installed' | 'file' | 'describe';
 
 function EmptyWorkspace() {
   const { t } = useI18n();
@@ -111,29 +116,45 @@ function Warnings(props: { warnings: readonly TemplateWarningOut[] }) {
 
 /**
  * The values a template's parameters start with (M8 part G decisions 1 and 4): its defaults, then the browser's zone
- * and the UI locale's country where it takes them.
+ * and the UI locale's country where it takes them. A template the AI wrote keeps its own defaults: it chose them from
+ * the description, and its setup's dry run checked them (review I2).
  */
-function prefilled(shown: TemplateSummaryOut | TemplateDescriptionOut | undefined | null, place: Place) {
+function prefilled(
+  shown: TemplateSummaryOut | TemplateDescriptionOut | undefined | null,
+  place: Place,
+  written: boolean,
+): Record<string, unknown> {
   if (!shown) return {};
+  if (written) return { ...(shown.defaults ?? {}) };
   const keys = shown.parameters.map((parameter) => parameter.key);
   return { ...(shown.defaults ?? {}), ...placeValues(keys, place) };
 }
 
-function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: readonly TemplateSummaryOut[] }) {
+function TemplateWorkspace(props: {
+  from: 'installed' | 'file' | 'describe';
+  templates: readonly TemplateSummaryOut[];
+  /** "Describe it"'s document, its samples flag and the setup's dry run's warnings. */
+  written?: Written;
+  onCreated?: () => void;
+}) {
   const { t, translator, tag } = useI18n();
+  // A written template is made in the language its setup was checked in (review I3); the others in the page's.
+  const locale = props.from === 'describe' && props.written ? props.written.locale : tag;
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
   const later = useFocusLater();
   const [chosen, setChosen] = useState(props.templates[0]?.id ?? '');
-  const [document, setDocument] = useState<Record<string, unknown> | null>(null);
+  const [document, setDocument] = useState<Record<string, unknown> | null>(props.written?.template ?? null);
   const [described, setDescribed] = useState<TemplateDescriptionOut | null>(null);
+  const [preview, setPreview] = useState<TemplatePreviewOut | null>(null);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<TemplateAppliedOut | null>(null);
   const handle = useRef<CustomFieldsHandle>(null);
   const picks = useRef(0);
   const result = useRef<HTMLParagraphElement>(null);
   const shown = props.from === 'installed' ? props.templates.find((item) => item.id === chosen) : described;
+  const written = props.written;
   const countries = useApi((signal) => unwrap(library.GET('/v1/holidays/countries', { signal })), [library]);
   const place = useMemo<Place>(
     () => ({
@@ -143,7 +164,54 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
     }),
     [countries.data, tag],
   );
-  const values = useMemo(() => prefilled(shown, place), [shown, place]);
+  const values = useMemo(() => prefilled(shown, place, props.from === 'describe'), [shown, place, props.from]);
+  // The values' content: a new object with the same values (a parent drawn again) reads nothing again (review M6).
+  const valuesKey = JSON.stringify(values);
+  const writtenTemplate = written?.template;
+
+  // A written document is described once, like a file's: its parameters, and its preview with its defaults.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `placed` reads the translator, which follows `tag`
+  useEffect(() => {
+    if (props.from !== 'describe' || !writtenTemplate) return;
+    let stale = false;
+    unwrap(library.POST('/v1/templates/describe', { body: { template: writtenTemplate, locale } })).then(
+      (answer) => {
+        if (stale) return;
+        setDescribed(answer);
+        setPreview(answer.preview ?? null);
+      },
+      (error: unknown) => {
+        // The preview is a help: the template's own problems show at "Check" and "Create".
+        if (!stale) setFileProblem(placed(problemOf(error).problem));
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [library, locale, props.from, writtenTemplate]);
+
+  // The preview is what "Create" would make with the values the form starts with (review I2): an installed
+  // template's follows the choice; a file's or a written one's is read again when those values aren't its defaults.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `valuesKey` is `values`' content
+  useEffect(() => {
+    const template = props.from === 'installed' ? chosen : document;
+    if (!template || !shown) return;
+    const defaults = JSON.stringify({ ...(shown.defaults ?? {}) });
+    if (props.from !== 'installed' && valuesKey === defaults) return; // described with its defaults already
+    let stale = false;
+    if (props.from === 'installed') setPreview(null);
+    unwrap(library.POST('/v1/templates/describe', { body: { template, locale, parameters: values } })).then(
+      (answer) => {
+        if (!stale) setPreview(answer.preview ?? null);
+      },
+      () => {
+        // The preview is a help: the template's own problems show at "Check" and "Create".
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [chosen, document, library, locale, props.from, shown?.defaults, valuesKey]);
 
   /** Each item's text, the template's with its place in the document. */
   const placed = (problem: ApiProblem['problem']): string =>
@@ -178,10 +246,11 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
     }
     const template = parsed as Record<string, unknown>;
     try {
-      const answer = await unwrap(library.POST('/v1/templates/describe', { body: { template, locale: tag } }));
+      const answer = await unwrap(library.POST('/v1/templates/describe', { body: { template, locale } }));
       if (round !== picks.current) return;
       setDocument(template);
       setDescribed(answer);
+      setPreview(answer.preview ?? null);
     } catch (error) {
       const found = problemOf(error);
       if (round === picks.current && !found.handled) setFileProblem(placed(found.problem));
@@ -200,19 +269,20 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
       if (!document) throw formProblem([{ path: ['template_file'], code: 'app.adminWorkspaces.chooseFile' }]);
       template = document;
     }
+    // A prefilled value cleared is null: the template's default doesn't come back (decision 1).
+    const parameters = {
+      ...Object.fromEntries(Object.keys(values).map((key) => [key, null])),
+      ...(handle.current?.read() ?? {}),
+    };
     let answer: TemplateAppliedOut;
     try {
       answer = await unwrap(
         library.POST('/v1/templates/apply', {
           body: {
             template,
-            // A prefilled value cleared is null: the template's default doesn't come back (decision 1).
-            parameters: {
-              ...Object.fromEntries(Object.keys(values).map((key) => [key, null])),
-              ...(handle.current?.read() ?? {}),
-            },
+            parameters,
             samples: data.get('samples') === 'on',
-            locale: tag,
+            locale,
             dry_run: dry,
           },
         }),
@@ -242,8 +312,16 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
     if (dry) {
       setChecked(answer);
       later(() => result.current?.focus());
+      // The preview as it would be made with these parameters (M9 spec §3.5).
+      try {
+        const again = await unwrap(library.POST('/v1/templates/describe', { body: { template, locale, parameters } }));
+        setPreview(again.preview ?? null);
+      } catch {
+        // the dry run passed: a preview that can't be read again keeps the last one
+      }
       return;
     }
+    props.onCreated?.();
     navigate(`/o/${org}/admin/workspaces/${answer.workspace.id}`);
   };
 
@@ -268,12 +346,14 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
             setChecked(null);
           }}
         />
-      ) : (
+      ) : props.from === 'file' ? (
         <TemplateFile problem={fileProblem} onPick={(file) => void pick(file)} />
+      ) : (
+        fileProblem && <p role="alert">{fileProblem}</p>
       )}
       {shown && (
         <>
-          {props.from === 'file' && <h3>{shown.name}</h3>}
+          {props.from !== 'installed' && <h3>{shown.name}</h3>}
           {shown.description && <p className="field-hint">{shown.description}</p>}
           {shown.parameters.length > 0 && !countries.loading && (
             <>
@@ -289,7 +369,13 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
           )}
         </>
       )}
-      <CheckboxField name="samples" label={t('app.adminWorkspaces.samples')} defaultChecked />
+      {preview && <TemplatePreview preview={preview} />}
+      <CheckboxField
+        name="samples"
+        label={t('app.adminWorkspaces.samples')}
+        defaultChecked={written?.samples ?? true}
+      />
+      {written && !checked && <Warnings warnings={written.warnings} />}
       {checked && (
         <div className="template-check">
           <p ref={result} tabIndex={-1} role="status">
@@ -304,15 +390,23 @@ function TemplateWorkspace(props: { from: 'installed' | 'file'; templates: reado
 
 export function NewWorkspacePage() {
   const { t, translator, tag } = useI18n();
-  const { library } = useClients();
+  const { library, ai } = useClients();
+  const person = useSession().session?.user.id ?? '';
   const { org = '' } = useParams();
   const [from, setFrom] = useState<StartFrom>('empty');
+  // Absent when the AI plugin isn't installed: then there's no "Describe it".
+  const status = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
+  const setupOn = status.data?.setup === true;
+  // A setup this tab started is picked up again (a reload).
+  useEffect(() => {
+    if (setupOn && storedSetup(org, person)) setFrom('describe');
+  }, [setupOn, org, person]);
   const templates = useApi(
     (signal) => unwrap(library.GET('/v1/templates', { params: { query: { locale: tag } }, signal })),
     [library, tag],
   );
   const installed = templates.data ?? [];
-  const choices: StartFrom[] = ['empty', 'installed', 'file'];
+  const choices: StartFrom[] = setupOn ? ['empty', 'installed', 'file', 'describe'] : ['empty', 'installed', 'file'];
 
   return (
     <Page title={t('app.adminWorkspaces.new')}>
@@ -344,7 +438,15 @@ export function NewWorkspacePage() {
         ))}
       </fieldset>
       {from === 'empty' && <EmptyWorkspace />}
-      {from !== 'empty' && <TemplateWorkspace key={from} from={from} templates={installed} />}
+      {(from === 'installed' || from === 'file') && <TemplateWorkspace key={from} from={from} templates={installed} />}
+      {from === 'describe' && setupOn && (
+        <DescribeIt
+          org={org}
+          template={(written, onCreated) => (
+            <TemplateWorkspace from="describe" templates={installed} written={written} onCreated={onCreated} />
+          )}
+        />
+      )}
     </Page>
   );
 }

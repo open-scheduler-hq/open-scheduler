@@ -15,7 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ..engine.fields import FieldType, Issue, is_file_id, validate_values
 from ..engine.localtime import zone
@@ -37,8 +37,6 @@ from ..schemas import (
     CalendarIn,
     CalendarOut,
     NodeIn,
-    PresetName,
-    Principal,
     QuotaAllowanceIn,
     QuotaIn,
     ResourceIn,
@@ -62,6 +60,7 @@ from ..templates import (
     relative_time,
     tree_nodes,
 )
+from ..templates.models import IN_WORKSPACE, RENAMES, AssignmentItem, section_models
 from ..validation import body_issues
 from .context import Context
 from .roles import ensure_presets
@@ -76,29 +75,8 @@ Back = Callable[[Path_], Path_]
 """Maps a path into an item's API form back to the same place in the template's form."""
 M = TypeVar("M", bound=BaseModel)
 
-RENAMES: Final[Mapping[str, Mapping[str, str]]] = {
-    "calendars": {"parent": "parent_id"},
-    "resource_types": {"calendar": "calendar_id"},
-    "resources": {"type": "resource_type_id", "calendar": "calendar_id"},
-    "tree": {"resource": "resource_id"},
-    "quotas": {"booking_types": "booking_type_ids"},
-    "blocked_periods": {"booking_types": "booking_type_ids", "nodes": "node_ids"},
-    "bookings": {"type": "booking_type_id"},
-}
-"""Template keys where the API takes ids, by section: the item's key → the input model's (spec §13.1)."""
-_IN_WORKSPACE: Final = frozenset({"booking_types", "quotas", "blocked_periods"})
-"""Sections whose input models take the workspace's id."""
 _UTC: Final = ZoneInfo("UTC")
 _Shared = CalendarOut | ResourceTypeOut | ResourceOut
-
-
-class _Assignment(BaseModel):
-    """An item of `assignments`: a preset role, in the new workspace, for a principal (spec §13.1)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    preset: PresetName
-    principal: Principal
 
 
 def _same(path: Path_) -> Path_:
@@ -423,7 +401,7 @@ class Loader:
             return
         presets = ensure_presets(self._ctx)
         for path, raw in items:
-            item, _ = self._made(_Assignment, "assignments", raw, path)
+            item, _ = self._made(AssignmentItem, "assignments", raw, path)
             data = RoleAssignmentIn(role_id=presets[item.preset], principal=item.principal, workspace_id=self._ws())
             with self._at(path, _preset_back):
                 out = self._session.role_assignments.create(data)
@@ -508,6 +486,9 @@ class Loader:
         """The item at `path` as `model`: substituted, renamed and validated, its errors at its place. `kept`: for a
         booking type made first, which of its template rules it has. `workspace`: whether to add the workspace's id,
         in a section whose model takes one. `extra`: what the loader adds itself, such as a node's parent."""
+        # The section's model is the format's (`section_models()`), which describes it elsewhere: they can't drift.
+        if model is not section_models().get(section, model) and model is not BookingTypePatch:
+            raise TypeError(f"the {section} section is applied with {model.__name__}, not its section model")
         made, shrunk = self._sub.item_kept(raw, path)
         renames = RENAMES.get(section, {})
         api: dict[str, object] = {}
@@ -522,7 +503,7 @@ class Loader:
         bare: frozenset[int] = frozenset()
         if section == "bookings" and "resources" in api:
             api["resources"], bare = _api_allocations(api["resources"])
-        if section in _IN_WORKSPACE and workspace:
+        if section in IN_WORKSPACE and workspace:
             api["workspace_id"] = str(self._ws())
         api.update(extra or {})
         reverse = {new: old for old, new in renames.items()}

@@ -58,9 +58,11 @@ def call(
     request: Completion,
     settings: ProviderSettings | None = None,
     for_admin: bool = False,
+    throttled: bool = True,
 ) -> Answer:
     """The provider's answer to `request` for `feature`; `settings` overrides the effective provider (the test call).
-    Raises 409 `ai.not_configured`, 429 `ai.throttled`/`ai.ceiling`, or the provider's error as a problem."""
+    Raises 409 `ai.not_configured`, 429 `ai.throttled`/`ai.ceiling`, or the provider's error as a problem.
+    `throttled` False: the ceiling only, for a call the person's request was counted for already."""
     chosen = settings or found.provider
     if chosen is None:
         raise InvalidState("AI isn't set up for this organization", code="ai.not_configured")
@@ -69,7 +71,7 @@ def call(
         tenant_id,
         user_id,
         feature,
-        throttle=found.throttle.get(feature, found.throttle["setup"]),
+        throttle=found.throttle.get(feature, found.throttle["setup"]) if throttled else None,
         ceiling=found.ceiling,
     )
     started = time.monotonic()

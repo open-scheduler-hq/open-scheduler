@@ -32,6 +32,9 @@ export type AiSettingsOut = Ai['OrganizationSettings'];
 export type AiSettingsIn = Ai['OrganizationSettingsIn'];
 export type AiMonthUseOut = Ai['MonthUseOut'];
 export type AiProviderKind = NonNullable<AiSettingsOut['provider']>;
+// The AI workspace setup's (M9 part B).
+export type AiStatusOut = Ai['Status'];
+export type AiSetupOut = Ai['SetupOut'];
 
 // The library's types the admin screens for scheduling data use (part H1), from core's OpenAPI types.
 type Library = import('@open-scheduler/core').Schemas;
@@ -53,6 +56,9 @@ export type TemplateSummaryOut = Library['TemplateSummaryOut'];
 export type TemplateAppliedOut = Library['TemplateAppliedOut'];
 export type TemplateDescriptionOut = Library['TemplateDescriptionOut'];
 export type TemplateWarningOut = Library['TemplateWarningOut'];
+export type TemplatePreviewOut = Library['TemplatePreviewOut'];
+export type PreviewNodeOut = Library['PreviewNodeOut'];
+export type PreviewRuleOut = Library['PreviewRuleOut'];
 
 // A workspace's (part H2).
 export type NodeOut = Library['NodeOut'];

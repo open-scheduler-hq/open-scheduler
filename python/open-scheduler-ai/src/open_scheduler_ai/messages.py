@@ -23,6 +23,8 @@ _EN: Final = {
     "ai.address_refused": "This address can't be reached from the server.",
     "ai.invalid": "These AI settings can't work as they are; check the provider, the model and the address.",
     "ai.key_missing": "Using your own key needs the API key.",
+    "ai.setup_failed": "The AI couldn't write a template this time; try again, or describe it differently.",
+    "ai.setup_not_found": "This setup doesn't exist, or it expired.",
 }
 _DE: Final = {
     "ai.not_configured": "KI ist für diese Organisation nicht eingerichtet.",
@@ -49,6 +51,10 @@ _DE: Final = {
     "ai.address_refused": "Diese Adresse ist vom Server aus nicht erreichbar.",
     "ai.invalid": "Diese KI-Einstellungen funktionieren so nicht; prüfen Sie Anbieter, Modell und Adresse.",
     "ai.key_missing": "Für den eigenen Schlüssel wird der API-Schlüssel gebraucht.",
+    "ai.setup_failed": (
+        "Die KI konnte diesmal keine Vorlage schreiben; versuchen Sie es erneut oder beschreiben Sie es anders."
+    ),
+    "ai.setup_not_found": "Diese Einrichtung gibt es nicht, oder sie ist abgelaufen.",
 }
 
 MESSAGES: Final[dict[str, dict[str, str]]] = {"en": _EN, "de": _DE}

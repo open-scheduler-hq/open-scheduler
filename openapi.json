@@ -5820,6 +5820,333 @@
         "title": "PresetRoleOut",
         "description": "A preset role as `POST /roles/presets` leaves it (M4 spec §5.2): `created`, whether this call created it;\n`gained`, the permissions this call gave it, those its preset gained since the role was created or last caught\nup."
       },
+      "PreviewAssignmentOut": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "principal"
+        ],
+        "title": "PreviewAssignmentOut",
+        "description": "A preset role and whom it goes to; `principal` None: everyone."
+      },
+      "PreviewBlockedPeriodOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "start": {
+            "title": "Start"
+          },
+          "end": {
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "start",
+          "end"
+        ],
+        "title": "PreviewBlockedPeriodOut",
+        "description": "A blocked period, its times as the template gives them; a `$relative` one as the instant applying it now would\nmake, in the workspace's zone."
+      },
+      "PreviewBookingTypeOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "granularity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Granularity"
+          },
+          "approval_stages": {
+            "type": "integer",
+            "title": "Approval Stages"
+          },
+          "quotas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Quotas"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewRuleOut"
+            },
+            "type": "array",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "color",
+          "granularity",
+          "approval_stages",
+          "quotas",
+          "rules"
+        ],
+        "title": "PreviewBookingTypeOut",
+        "description": "A booking type: its name, color, granularity, how many approval stages, the names of the quotas that count it,\nand its rules."
+      },
+      "PreviewFieldOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "type",
+          "required"
+        ],
+        "title": "PreviewFieldOut"
+      },
+      "PreviewNodeOut": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewNodeOut"
+            },
+            "type": "array",
+            "title": "Children"
+          },
+          "more": {
+            "type": "integer",
+            "title": "More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "resource",
+          "children",
+          "more"
+        ],
+        "title": "PreviewNodeOut",
+        "description": "A node of the tree: a group's label or a resource's name; its children to the third level; below that, `more`\ncounts the nodes left out."
+      },
+      "PreviewQuotaOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "booking_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Booking Types"
+          },
+          "allowance": {
+            "title": "Allowance"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "per": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "booking_types",
+          "allowance",
+          "unit",
+          "per",
+          "period"
+        ],
+        "title": "PreviewQuotaOut"
+      },
+      "PreviewResourceTypeOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewFieldOut"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "resources": {
+            "type": "integer",
+            "title": "Resources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "fields",
+          "resources"
+        ],
+        "title": "PreviewResourceTypeOut",
+        "description": "A resource type: its name, fields, and how many of the template's resources are of it."
+      },
+      "PreviewRuleOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "on_violation": {
+            "type": "string",
+            "title": "On Violation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "settings",
+          "on_violation"
+        ],
+        "title": "PreviewRuleOut",
+        "description": "A booking type's rule: its kind (a plugin's rule: the plugin kind's name), its settings (a plugin's: its\nparams) with the names of what they refer to, and whether it rejects or warns."
+      },
+      "PreviewWorkspaceOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "views": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Views"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "time_zone",
+          "views"
+        ],
+        "title": "PreviewWorkspaceOut",
+        "description": "The workspace a template makes: its name, time zone (None: a parameter left out) and views."
+      },
       "Principal": {
         "properties": {
           "kind": {
@@ -9034,8 +9361,18 @@
       "TemplateDescriptionIn": {
         "properties": {
           "template": {
-            "additionalProperties": true,
-            "type": "object",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                "description": "A pack's template, `<plugin>.<name>`, as `GET /v1/templates` lists it."
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            ],
             "title": "Template"
           },
           "locale": {
@@ -9045,6 +9382,11 @@
             "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
             "title": "Locale",
             "default": "en"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
           }
         },
         "additionalProperties": false,
@@ -9053,7 +9395,7 @@
           "template"
         ],
         "title": "TemplateDescriptionIn",
-        "description": "A template document to describe (M7 part H1 plan, decision 11), and the locale its texts are picked in."
+        "description": "A template to describe (M7 part H1 plan, decision 11): a pack's by id or a whole document; the locale its texts\nare picked in; and the values of its parameters the preview shows it with (M9 spec §3.5), checked as values (an\nunknown key or an invalid value is refused; a required one may be missing)."
       },
       "TemplateDescriptionOut": {
         "properties": {
@@ -9084,16 +9426,86 @@
             "type": "object",
             "title": "Defaults",
             "description": "Each parameter's default, by key: what applying uses when the parameter isn't given (M8 spec §8.3). A given null leaves the parameter out instead."
+          },
+          "preview": {
+            "$ref": "#/components/schemas/TemplatePreviewOut"
           }
         },
         "type": "object",
         "required": [
           "name",
           "description",
-          "parameters"
+          "parameters",
+          "preview"
         ],
         "title": "TemplateDescriptionOut",
-        "description": "A template document's name, description and parameters in the asked locale: what a UI shows before applying a\ntemplate file, as `TemplateSummaryOut` for a pack's."
+        "description": "A template's name, description and parameters in the asked locale: what a UI shows before applying a template\nfile, as `TemplateSummaryOut` for a pack's; and its `preview` with the given parameters."
+      },
+      "TemplatePreviewOut": {
+        "properties": {
+          "workspace": {
+            "$ref": "#/components/schemas/PreviewWorkspaceOut"
+          },
+          "resource_types": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewResourceTypeOut"
+            },
+            "type": "array",
+            "title": "Resource Types"
+          },
+          "tree": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewNodeOut"
+            },
+            "type": "array",
+            "title": "Tree"
+          },
+          "booking_types": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewBookingTypeOut"
+            },
+            "type": "array",
+            "title": "Booking Types"
+          },
+          "quotas": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewQuotaOut"
+            },
+            "type": "array",
+            "title": "Quotas"
+          },
+          "blocked_periods": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewBlockedPeriodOut"
+            },
+            "type": "array",
+            "title": "Blocked Periods"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewAssignmentOut"
+            },
+            "type": "array",
+            "title": "Assignments"
+          },
+          "samples": {
+            "type": "integer",
+            "title": "Samples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace",
+          "resource_types",
+          "tree",
+          "booking_types",
+          "quotas",
+          "blocked_periods",
+          "assignments",
+          "samples"
+        ],
+        "title": "TemplatePreviewOut",
+        "description": "What applying a template would make (M9 spec §3.5), as facts a UI words in its own language: read from the\ndocument with the given parameters, never from the tenant."
       },
       "TemplateSummaryOut": {
         "properties": {
@@ -22275,7 +22687,7 @@
           "templates"
         ],
         "summary": "Describe Template",
-        "description": "A template document's name, description and parameters in `locale`, for any signed-in user: what a UI shows\nbefore applying a template file. The document is checked as applying checks it (422 with paths into\n`template`); nothing is read from or written to the tenant.",
+        "description": "A template's name, description and parameters in `locale`, and its `preview` with `parameters`, for any\nsigned-in user: what a UI shows before applying a template, a pack's (`template`: its id) or a whole document. The\ndocument is checked as applying checks it (422 with paths into `template`); the parameters are checked as values\n(422 at `parameters.<key>` for an unknown key or an invalid value; a required one may be missing). Nothing is read\nfrom or written to the tenant.",
         "operationId": "describe_template",
         "requestBody": {
           "content": {

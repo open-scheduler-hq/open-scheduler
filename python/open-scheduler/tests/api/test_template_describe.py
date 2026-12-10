@@ -36,7 +36,13 @@ def test_a_document_is_described_in_the_asked_locale(alice: TestClient) -> None:
         {"template": {"format": 1, "name": "Desks", "workspace": {"name": "D"}}},
         status=200,
     )
-    assert bare == {"name": "Desks", "description": None, "parameters": [], "defaults": {}}
+    assert {key: bare[key] for key in ("name", "description", "parameters", "defaults")} == {
+        "name": "Desks",
+        "description": None,
+        "parameters": [],
+        "defaults": {},
+    }
+    assert bare["preview"]["workspace"]["name"] == "D" and bare["preview"]["samples"] == 0
 
 
 def test_a_broken_document_is_refused_with_paths_into_it(alice: TestClient) -> None:
@@ -45,7 +51,7 @@ def test_a_broken_document_is_refused_with_paths_into_it(alice: TestClient) -> N
     assert [(e["path"], e["params"]["reason"]) for e in found["errors"]] == [
         (["template", "resources", 0, "type"], "unknown_ref")
     ]
-    for template in ("rooms.meeting", 5, ["x"]):
+    for template in ("rooms.nowhere", 5, ["x"]):
         problem(alice.post("/v1/templates/describe", json={"template": template}), 422, "validation_failed")
 
 
@@ -59,3 +65,38 @@ def test_describing_needs_a_signed_in_user(alice: TestClient) -> None:
     problem(
         alice.post("/v1/templates/describe", json={"template": MEETING}, headers={"X-User": ""}), 401, "unauthenticated"
     )
+
+
+def test_a_pack_is_described_by_its_id_with_the_same_preview_as_its_document(alice: TestClient) -> None:
+    """A pack's template by id (M9 part B plan, decision 1): the same answer as its document, preview included."""
+    by_id = call(alice, "POST", "/templates/describe", {"template": "rooms.meeting", "locale": "de"}, status=200)
+    by_document = call(alice, "POST", "/templates/describe", {"template": MEETING, "locale": "de"}, status=200)
+    assert by_id == by_document
+    assert by_id["preview"]["resource_types"][0]["name"] == "Raum"
+
+
+def test_the_preview_follows_the_parameters(alice: TestClient) -> None:
+    """`parameters` are checked as values (decision 21): a missing required one isn't an error, and shows absent; a
+    given one fills its `$param`; an unknown key or an invalid value is refused at its place."""
+    without = call(alice, "POST", "/templates/describe", {"template": MEETING}, status=200)
+    assert without["preview"]["tree"][0]["children"][0]["resource"] == "Room A"
+    given = call(alice, "POST", "/templates/describe", {"template": MEETING, "parameters": {"seats": 12}}, status=200)
+    assert given["preview"]["resource_types"][0]["resources"] == 1
+    unknown = problem(
+        alice.post("/v1/templates/describe", json={"template": MEETING, "parameters": {"chairs": 3}}),
+        422,
+        "validation_failed",
+    )
+    assert [e["path"] for e in unknown["errors"]] == [["parameters", "chairs"]]
+    invalid = problem(
+        alice.post("/v1/templates/describe", json={"template": MEETING, "parameters": {"seats": "many"}}),
+        422,
+        "validation_failed",
+    )
+    assert [e["path"] for e in invalid["errors"]] == [["parameters", "seats"]]
+
+
+def test_a_viewer_describes_too(alice: TestClient) -> None:
+    """Describing asks no permission (spec §3.5: the preview is for any template a UI shows)."""
+    bob = alice.post("/v1/templates/describe", json={"template": MEETING}, headers={"X-User": "bob"})
+    assert bob.status_code == 200 and "preview" in bob.json()

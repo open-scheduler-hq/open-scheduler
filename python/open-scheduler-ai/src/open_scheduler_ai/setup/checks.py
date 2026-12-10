@@ -1,0 +1,132 @@
+"""The checks of a setup turn's answer (M9 spec §3.3; part B plan, decisions 7 and 12), in order, stopping at the
+first that fails:
+
+1. one JSON object with `template`, an object, and `summary`, a non-empty string (cut to `MAX_SUMMARY`); other keys
+   are ignored, and without samples asked for, `bookings` is removed;
+2. no `id` or `external_id` on an item that would match a record of the organization;
+3. `describe` in the locale, which checks the document first (`check_document`);
+4. a dry run of applying it, as the person, with the parameters' defaults and the samples as asked.
+
+Errors are the API's: `{code, path, params}`. A dry run the person may not make is final; anything else repairable,
+but for a failure the checks don't expect, which is final as `ai.setup_failed`."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Final, cast
+
+from open_scheduler.engine.fields import Issue
+from open_scheduler.errors import Forbidden, SchedulerError, ValidationFailed
+from open_scheduler.schemas import TemplateApplyIn, TemplateDescriptionIn
+from open_scheduler.service import SchedulerSession
+from open_scheduler.templates import SECTIONS
+
+__all__ = ["MAX_SUMMARY", "Checked", "Failed", "check_answer", "error"]
+
+MAX_SUMMARY: Final = 1000
+"""The summary's longest, in characters; a longer one is cut (spec §3.4)."""
+
+_RECORD_IDS: Final = ("id", "external_id")
+
+
+@dataclass(frozen=True)
+class Checked:
+    """An answer that passed: the document as checked, the summary, and the dry run's warnings."""
+
+    template: dict[str, Any]
+    summary: str
+    warnings: list[dict[str, Any]] = field(default_factory=lambda: list[dict[str, Any]]())
+
+
+@dataclass(frozen=True)
+class Failed:
+    """An answer that didn't: the errors, and whether no repair can help (`final`)."""
+
+    errors: list[dict[str, Any]]
+    final: bool = False
+
+
+def error(code: str, path: Sequence[str | int] = (), **params: object) -> dict[str, Any]:
+    return {"code": code, "path": list(path), "params": dict(params)}
+
+
+def _of(issues: Sequence[Issue]) -> list[dict[str, Any]]:
+    return [{"code": i.code, "path": list(i.path), "params": dict(i.params)} for i in issues]
+
+
+def _shape(data: object) -> tuple[dict[str, Any], str] | Failed:
+    if not isinstance(data, Mapping):
+        return Failed([error("value.invalid", (), reason="dict_type")])
+    answer = cast(Mapping[str, object], data)
+    errors: list[dict[str, Any]] = []
+    template = answer.get("template")
+    if template is None:
+        errors.append(error("value.required", ("template",)))
+    elif not isinstance(template, dict):
+        errors.append(error("value.invalid", ("template",), reason="dict_type"))
+    summary = answer.get("summary")
+    if summary is not None and not isinstance(summary, str):
+        errors.append(error("value.invalid", ("summary",), reason="string_type"))
+    elif summary is None or not summary.strip():
+        errors.append(error("value.required", ("summary",)))
+    if errors:
+        return Failed(errors)
+    return cast(dict[str, Any], template), cast(str, summary).strip()[:MAX_SUMMARY]
+
+
+def _record_ids(template: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """`id` and `external_id` where applying would match the organization's records by them (decision 7): on the
+    workspace and on any section's item. A principal's `id`, deeper, names a user or group, as it should."""
+    found: list[dict[str, Any]] = []
+    workspace = template.get("workspace")
+    if isinstance(workspace, Mapping):
+        found += [
+            error("value.invalid", ("template", "workspace", key), reason="ai_ids")
+            for key in _RECORD_IDS
+            if key in cast(Mapping[str, object], workspace)
+        ]
+    for section in SECTIONS:
+        items = template.get(section)
+        if not isinstance(items, list):
+            continue
+        for index, item in enumerate(cast(list[object], items)):
+            if isinstance(item, Mapping):
+                found += [
+                    error("value.invalid", ("template", section, index, key), reason="ai_ids")
+                    for key in _RECORD_IDS
+                    if key in cast(Mapping[str, object], item)
+                ]
+    return found
+
+
+def _problem(failure: SchedulerError) -> Failed:
+    if isinstance(failure, ValidationFailed):
+        return Failed(_of(failure.issues) or [error(failure.code)])
+    if isinstance(failure, Forbidden):
+        return Failed([error(failure.code, (), **failure.params)], final=True)
+    if failure.status == 409:
+        path = failure.params.get("path")
+        where = cast(list[str | int], path) if isinstance(path, list) else ["template"]
+        return Failed([error(failure.code, where, **{k: v for k, v in failure.params.items() if k != "path"})])
+    return Failed([error("ai.setup_failed")], final=True)
+
+
+def check_answer(data: object, *, person: SchedulerSession, locale: str, samples: bool) -> Checked | Failed:
+    """`data`, a turn's answer, checked; `person`: a session as the person who asked (their id and groups)."""
+    shaped = _shape(data)
+    if isinstance(shaped, Failed):
+        return shaped
+    template, summary = shaped
+    if not samples:
+        template = {key: value for key, value in template.items() if key != "bookings"}
+    ids = _record_ids(template)
+    if ids:
+        return Failed(ids)
+    try:
+        person.templates.describe(TemplateDescriptionIn(template=template, locale=locale))
+        applied = person.templates.apply(
+            TemplateApplyIn(template=template, locale=locale, samples=samples, dry_run=True)
+        )
+    except SchedulerError as failure:
+        return _problem(failure)
+    warnings = [warning.model_dump(mode="json") for warning in applied.warnings]
+    return Checked(template, summary, warnings)

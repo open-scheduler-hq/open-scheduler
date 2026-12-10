@@ -1625,9 +1625,11 @@ export interface paths {
         put?: never;
         /**
          * Describe Template
-         * @description A template document's name, description and parameters in `locale`, for any signed-in user: what a UI shows
-         *     before applying a template file. The document is checked as applying checks it (422 with paths into
-         *     `template`); nothing is read from or written to the tenant.
+         * @description A template's name, description and parameters in `locale`, and its `preview` with `parameters`, for any
+         *     signed-in user: what a UI shows before applying a template, a pack's (`template`: its id) or a whole document. The
+         *     document is checked as applying checks it (422 with paths into `template`); the parameters are checked as values
+         *     (422 at `parameters.<key>` for an unknown key or an invalid value; a required one may be missing). Nothing is read
+         *     from or written to the tenant.
          */
         post: operations["describe_template"];
         delete?: never;
@@ -4159,6 +4161,132 @@ export interface components {
             gained: string[];
         };
         /**
+         * PreviewAssignmentOut
+         * @description A preset role and whom it goes to; `principal` None: everyone.
+         */
+        PreviewAssignmentOut: {
+            /** Role */
+            role: string;
+            /** Principal */
+            principal: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * PreviewBlockedPeriodOut
+         * @description A blocked period, its times as the template gives them; a `$relative` one as the instant applying it now would
+         *     make, in the workspace's zone.
+         */
+        PreviewBlockedPeriodOut: {
+            /** Name */
+            name: string;
+            /** Start */
+            start: unknown;
+            /** End */
+            end: unknown;
+        };
+        /**
+         * PreviewBookingTypeOut
+         * @description A booking type: its name, color, granularity, how many approval stages, the names of the quotas that count it,
+         *     and its rules.
+         */
+        PreviewBookingTypeOut: {
+            /** Name */
+            name: string;
+            /** Color */
+            color: string | null;
+            /** Granularity */
+            granularity: string | null;
+            /** Approval Stages */
+            approval_stages: number;
+            /** Quotas */
+            quotas: string[];
+            /** Rules */
+            rules: components["schemas"]["PreviewRuleOut"][];
+        };
+        /** PreviewFieldOut */
+        PreviewFieldOut: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Required */
+            required: boolean;
+        };
+        /**
+         * PreviewNodeOut
+         * @description A node of the tree: a group's label or a resource's name; its children to the third level; below that, `more`
+         *     counts the nodes left out.
+         */
+        PreviewNodeOut: {
+            /** Label */
+            label: string | null;
+            /** Resource */
+            resource: string | null;
+            /** Children */
+            children: components["schemas"]["PreviewNodeOut"][];
+            /** More */
+            more: number;
+        };
+        /** PreviewQuotaOut */
+        PreviewQuotaOut: {
+            /** Name */
+            name: string;
+            /** Booking Types */
+            booking_types: string[];
+            /** Allowance */
+            allowance: unknown;
+            /** Unit */
+            unit: string | null;
+            /** Per */
+            per: string | null;
+            /** Period */
+            period: string | null;
+        };
+        /**
+         * PreviewResourceTypeOut
+         * @description A resource type: its name, fields, and how many of the template's resources are of it.
+         */
+        PreviewResourceTypeOut: {
+            /** Name */
+            name: string;
+            /** Fields */
+            fields: components["schemas"]["PreviewFieldOut"][];
+            /** Resources */
+            resources: number;
+        };
+        /**
+         * PreviewRuleOut
+         * @description A booking type's rule: its kind (a plugin's rule: the plugin kind's name), its settings (a plugin's: its
+         *     params) with the names of what they refer to, and whether it rejects or warns.
+         */
+        PreviewRuleOut: {
+            /** Kind */
+            kind: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** On Violation */
+            on_violation: string;
+        };
+        /**
+         * PreviewWorkspaceOut
+         * @description The workspace a template makes: its name, time zone (None: a parameter left out) and views.
+         */
+        PreviewWorkspaceOut: {
+            /** Name */
+            name: string;
+            /** Time Zone */
+            time_zone: string | null;
+            /** Views */
+            views: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * Principal
          * @description Whom a role is given to: a user or a group, by the id the host gives them, or everyone signed in to the tenant
          *     (no id).
@@ -5364,11 +5492,13 @@ export interface components {
         };
         /**
          * TemplateDescriptionIn
-         * @description A template document to describe (M7 part H1 plan, decision 11), and the locale its texts are picked in.
+         * @description A template to describe (M7 part H1 plan, decision 11): a pack's by id or a whole document; the locale its texts
+         *     are picked in; and the values of its parameters the preview shows it with (M9 spec §3.5), checked as values (an
+         *     unknown key or an invalid value is refused; a required one may be missing).
          */
         TemplateDescriptionIn: {
             /** Template */
-            template: {
+            template: string | {
                 [key: string]: unknown;
             };
             /**
@@ -5376,11 +5506,15 @@ export interface components {
              * @default en
              */
             locale?: string;
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * TemplateDescriptionOut
-         * @description A template document's name, description and parameters in the asked locale: what a UI shows before applying a
-         *     template file, as `TemplateSummaryOut` for a pack's.
+         * @description A template's name, description and parameters in the asked locale: what a UI shows before applying a template
+         *     file, as `TemplateSummaryOut` for a pack's; and its `preview` with the given parameters.
          */
         TemplateDescriptionOut: {
             /** Name */
@@ -5396,6 +5530,29 @@ export interface components {
             defaults?: {
                 [key: string]: unknown;
             };
+            preview: components["schemas"]["TemplatePreviewOut"];
+        };
+        /**
+         * TemplatePreviewOut
+         * @description What applying a template would make (M9 spec §3.5), as facts a UI words in its own language: read from the
+         *     document with the given parameters, never from the tenant.
+         */
+        TemplatePreviewOut: {
+            workspace: components["schemas"]["PreviewWorkspaceOut"];
+            /** Resource Types */
+            resource_types: components["schemas"]["PreviewResourceTypeOut"][];
+            /** Tree */
+            tree: components["schemas"]["PreviewNodeOut"][];
+            /** Booking Types */
+            booking_types: components["schemas"]["PreviewBookingTypeOut"][];
+            /** Quotas */
+            quotas: components["schemas"]["PreviewQuotaOut"][];
+            /** Blocked Periods */
+            blocked_periods: components["schemas"]["PreviewBlockedPeriodOut"][];
+            /** Assignments */
+            assignments: components["schemas"]["PreviewAssignmentOut"][];
+            /** Samples */
+            samples: number;
         };
         /**
          * TemplateSummaryOut

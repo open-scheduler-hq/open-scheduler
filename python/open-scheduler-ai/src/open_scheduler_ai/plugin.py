@@ -9,7 +9,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from open_scheduler.plugins import ActivePlugin, EncryptedColumn, PluginRoutes, Plugins, PurgeContext, hookimpl
+from open_scheduler.plugins import (
+    ActivePlugin,
+    EncryptedColumn,
+    JobKind,
+    PluginRoutes,
+    Plugins,
+    PurgeContext,
+    Schedule,
+    hookimpl,
+)
 
 from .environment import AiEnvironment, read_environment
 from .messages import MESSAGES
@@ -90,12 +99,13 @@ class AiPlugin:
 
     @hookimpl
     def purge_user(self, context: PurgeContext, user_id: str) -> int:
-        """The person's throttle counts go, and their name on the organization's settings (M9 spec §2.8)."""
+        """The person's throttle counts go, their name on the organization's settings, and their setups (M9 spec
+        §2.8)."""
         from typing import Any
 
         from sqlalchemy import CursorResult, delete, update
 
-        from .models import AiSetting, AiThrottle
+        from .models import AiSetting, AiSetup, AiThrottle
 
         s = context.session
         mine = AiThrottle.tenant_id == context.tenant_id, AiThrottle.user_id == user_id
@@ -108,7 +118,24 @@ class AiPlugin:
             .values(updated_by=None)
             .execution_options(synchronize_session=False)
         )
-        return gone.rowcount + named.rowcount
+        setups: CursorResult[Any] = s.execute(  # pyright: ignore[reportAssignmentType]
+            delete(AiSetup)
+            .where(AiSetup.tenant_id == context.tenant_id, AiSetup.user_id == user_id)
+            .execution_options(synchronize_session=False)
+        )
+        return gone.rowcount + named.rowcount + setups.rowcount
+
+    @hookimpl
+    def job_kinds(self) -> list[JobKind]:
+        from .setup.turns import setup_prune, setup_turn
+
+        return [setup_turn, setup_prune]
+
+    @hookimpl
+    def schedules(self) -> list[Schedule]:
+        from .setup.turns import prune_schedule
+
+        return [prune_schedule]
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:

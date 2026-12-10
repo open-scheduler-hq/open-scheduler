@@ -10,8 +10,8 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > a second factor), email, its web app and admin screens, in one container, with Docker Compose or Helm (see
 > [Self-hosting](docs/self-hosting.md)). So are the three templates, vacation and absence, equipment booking and
 > project staffing, offered right after setup with sample data (see [Templates](docs/templates.md)). AI is under way:
-> its providers and settings are in (see [AI](docs/ai.md)); setup from a description, booking from a sentence and the
-> MCP server come next.
+> its providers and settings are in, and so is setting a workspace up from a description (see [AI](docs/ai.md));
+> booking from a sentence and the MCP server come next.
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## Quick start

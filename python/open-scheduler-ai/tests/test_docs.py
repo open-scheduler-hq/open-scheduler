@@ -40,3 +40,26 @@ def test_the_page_says_what_never_leaves_and_what_is_never_kept() -> None:
         "`rotate-secrets`",
     ):
         assert words in text, words
+
+
+def test_the_page_says_how_setup_works_and_what_it_needs() -> None:
+    """M9 part B, Task 7: the flow, a local model's context window, minutes a turn, what's kept and for how long, the
+    output tokens a model must allow, where a failed turn's provider message goes, and `just ai-smoke`."""
+    from open_scheduler_ai.setup.prompt import MAX_OUTPUT_TOKENS
+
+    text = " ".join(PAGE.read_text(encoding="utf-8").split())
+    assert "\n## AI workspace setup\n" in PAGE.read_text(encoding="utf-8")
+    for words in (
+        "Describe it",
+        "64,000 tokens",
+        "minutes",
+        f"{MAX_OUTPUT_TOKENS:,} output tokens",
+        "provider's own message",
+        "an hour after it ends",
+        "a day",
+        "`just ai-smoke setup`",
+        "`ai.setup_failed`",
+        "at most twice",
+    ):
+        assert words in text, words
+    assert "follow in the next parts" not in text  # the status line moved on

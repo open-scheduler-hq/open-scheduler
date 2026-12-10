@@ -2432,15 +2432,111 @@ class TemplateApplyIn(_In):
 
 
 class TemplateDescriptionIn(_In):
-    """A template document to describe (M7 part H1 plan, decision 11), and the locale its texts are picked in."""
+    """A template to describe (M7 part H1 plan, decision 11): a pack's by id or a whole document; the locale its texts
+    are picked in; and the values of its parameters the preview shows it with (M9 spec §3.5), checked as values (an
+    unknown key or an invalid value is refused; a required one may be missing)."""
 
-    template: dict[str, Any]
+    template: TemplateName | dict[str, Any]
     locale: LocaleTag = "en"
+    parameters: dict[str, Any] = Field(default_factory=dict[str, Any])
+
+
+class PreviewWorkspaceOut(_Out):
+    """The workspace a template makes: its name, time zone (None: a parameter left out) and views."""
+
+    name: str
+    time_zone: str | None
+    views: dict[str, Any]
+
+
+class PreviewFieldOut(_Out):
+    key: str
+    name: str
+    type: str
+    required: bool
+
+
+class PreviewResourceTypeOut(_Out):
+    """A resource type: its name, fields, and how many of the template's resources are of it."""
+
+    name: str
+    fields: list[PreviewFieldOut]
+    resources: int
+
+
+class PreviewNodeOut(_Out):
+    """A node of the tree: a group's label or a resource's name; its children to the third level; below that, `more`
+    counts the nodes left out."""
+
+    label: str | None
+    resource: str | None
+    children: list["PreviewNodeOut"]
+    more: int
+
+
+class PreviewRuleOut(_Out):
+    """A booking type's rule: its kind (a plugin's rule: the plugin kind's name), its settings (a plugin's: its
+    params) with the names of what they refer to, and whether it rejects or warns."""
+
+    kind: str
+    settings: dict[str, Any]
+    on_violation: str
+
+
+class PreviewBookingTypeOut(_Out):
+    """A booking type: its name, color, granularity, how many approval stages, the names of the quotas that count it,
+    and its rules."""
+
+    name: str
+    color: str | None
+    granularity: str | None
+    approval_stages: int
+    quotas: list[str]
+    rules: list[PreviewRuleOut]
+
+
+class PreviewQuotaOut(_Out):
+    name: str
+    booking_types: list[str]
+    allowance: Any
+    unit: str | None
+    per: str | None
+    period: str | None
+
+
+class PreviewBlockedPeriodOut(_Out):
+    """A blocked period, its times as the template gives them; a `$relative` one as the instant applying it now would
+    make, in the workspace's zone."""
+
+    name: str
+    start: Any
+    end: Any
+
+
+class PreviewAssignmentOut(_Out):
+    """A preset role and whom it goes to; `principal` None: everyone."""
+
+    role: str
+    principal: dict[str, Any] | None
+
+
+class TemplatePreviewOut(_Out):
+    """What applying a template would make (M9 spec §3.5), as facts a UI words in its own language: read from the
+    document with the given parameters, never from the tenant."""
+
+    workspace: PreviewWorkspaceOut
+    resource_types: list[PreviewResourceTypeOut]
+    tree: list[PreviewNodeOut]
+    booking_types: list[PreviewBookingTypeOut]
+    quotas: list[PreviewQuotaOut]
+    blocked_periods: list[PreviewBlockedPeriodOut]
+    assignments: list[PreviewAssignmentOut]
+    samples: int
 
 
 class TemplateDescriptionOut(_Out):
-    """A template document's name, description and parameters in the asked locale: what a UI shows before applying a
-    template file, as `TemplateSummaryOut` for a pack's."""
+    """A template's name, description and parameters in the asked locale: what a UI shows before applying a template
+    file, as `TemplateSummaryOut` for a pack's; and its `preview` with the given parameters."""
 
     name: str
     description: str | None
@@ -2450,6 +2546,7 @@ class TemplateDescriptionOut(_Out):
         description="Each parameter's default, by key: what applying uses when the parameter isn't given (M8 spec "
         "§8.3). A given null leaves the parameter out instead.",
     )
+    preview: TemplatePreviewOut
 
 
 class TemplateWarningOut(_Out):

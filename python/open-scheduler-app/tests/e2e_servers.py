@@ -10,8 +10,9 @@ answers once both listen.
 
 The AI stub (M9 part A, Task 7) is an OpenAI-compatible endpoint under `/llm/v1`: `GET /llm/v1/models` lists
 `stub-model`, and `POST /llm/v1/chat/completions` answers every request with the JSON object last set through
-`POST /control/llm` (`{"ok": true}` at first, the provider test's answer). `GET /control/llm` says how many
-completions it answered.
+`POST /control/llm` (`{"ok": true}` at first, the provider test's answer). `{"answers": [...]}` sets several, answered
+in turn with the last repeating (M9 part B: a setup's repairs). `GET /control/llm` says how many completions it
+answered.
 
     uv run python -m tests.e2e_servers --http-port 9091 --smtp-port 9025   (from python/open-scheduler-app)
 """
@@ -54,7 +55,8 @@ class Servers:
     http_port: int
     smtp_port: int
     deny: bool = False
-    llm_answer: dict[str, Any] = field(default_factory=lambda: {"ok": True})
+    llm_answers: list[dict[str, Any]] = field(default_factory=lambda: [{"ok": True}])
+    llm_next: int = 0
     llm_requests: int = 0
 
     @property
@@ -127,7 +129,11 @@ class _Handler(BaseHTTPRequestHandler):
             servers.deny = bool(given.get("deny", False))
             return self._send(204)
         if path == "/control/llm":
-            servers.llm_answer = cast(dict[str, Any], json.loads(self._body() or b"{}"))
+            given = cast(dict[str, Any], json.loads(self._body() or b"{}"))
+            answers = given.get("answers")
+            many = isinstance(answers, list) and answers and set(given) == {"answers"}
+            servers.llm_answers = cast(list[dict[str, Any]], answers) if many else [given]
+            servers.llm_next = 0
             return self._send(204)
         if path == f"{LLM}/chat/completions":
             return self._completion()
@@ -147,7 +153,8 @@ class _Handler(BaseHTTPRequestHandler):
         servers = self.servers
         request = cast(dict[str, Any], json.loads(self._body() or b"{}"))
         servers.llm_requests += 1
-        content = json.dumps(servers.llm_answer)
+        content = json.dumps(servers.llm_answers[min(servers.llm_next, len(servers.llm_answers) - 1)])
+        servers.llm_next += 1
         return self._json(
             {
                 "id": f"chatcmpl-{servers.llm_requests}",

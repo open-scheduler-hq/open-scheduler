@@ -7,6 +7,9 @@
 - No redirect is followed: a 3xx answer is refused.
 - An answer is read up to 4 MiB.
 - A proxy from `HTTPS_PROXY` (and `NO_PROXY`) is used for public hosts; the host is still checked first.
+- Inside `deadline_scope`, the whole call ends by its deadline (M9 part B plan, decision 17): no request is sent
+  after it, each phase's timeout is cut to the time left, and once the headers are in, a watchdog shuts the
+  connection's socket at the deadline, so a read blocked in it ends then.
 
 The SDKs get an `httpx2.Client` with this transport, `trust_env=False`, no redirects, and no headers of the
 environment's."""
@@ -14,7 +17,10 @@ environment's."""
 import ipaddress
 import socket
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import time
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -29,6 +35,7 @@ __all__ = [
     "PinnedBackend",
     "PinnedTransport",
     "Refused",
+    "deadline_scope",
     "host_resolver",
     "pinned_client",
     "proxy_for",
@@ -44,6 +51,22 @@ class Refused(httpx2.TransportError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+_END: ContextVar[float | None] = ContextVar("open_scheduler_ai_deadline", default=None)
+
+
+@contextmanager
+def deadline_scope(seconds: float) -> Generator[None]:
+    """Requests made inside end within `seconds` from now (`time.monotonic`), in this thread or task; inside another
+    scope, by the earlier of the two ends."""
+    end = time.monotonic() + seconds
+    outer = _END.get()
+    token = _END.set(end if outer is None else min(outer, end))
+    try:
+        yield
+    finally:
+        _END.reset(token)
 
 
 def _resolve(host: str, port: int, allow_private: bool) -> list[Address]:
@@ -88,20 +111,67 @@ class PinnedBackend(httpcore2.NetworkBackend):
         self._inner.sleep(seconds)
 
 
+class _Watchdog:
+    """Shuts the answer's socket at `end`, which wakes a read blocked in it (closing it from another thread
+    doesn't, on every system). Only for answers that came over a socket of ours."""
+
+    def __init__(self, response: httpx2.Response, end: float) -> None:
+        stream = response.extensions.get("network_stream")
+        found = stream.get_extra_info("socket") if stream is not None else None
+        self._socket = found if isinstance(found, socket.socket) else None
+        self._timer: threading.Timer | None = None
+        if self._socket is not None:
+            self._timer = threading.Timer(max(0.0, end - time.monotonic()), self._shut)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _shut(self) -> None:
+        assert self._socket is not None
+        with suppress(OSError):  # already closed
+            self._socket.shutdown(socket.SHUT_RDWR)
+
+    def cancel(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+
+
 class _Capped(httpx2.SyncByteStream):
-    def __init__(self, inner: httpx2.SyncByteStream, limit: int) -> None:
+    """An answer read up to `limit` bytes and, with an `end`, until then: past it, `httpx2.ReadTimeout`."""
+
+    def __init__(self, inner: httpx2.SyncByteStream, limit: int, end: float | None, watchdog: _Watchdog | None) -> None:
         self._inner = inner
         self._limit = limit
+        self._end = end
+        self._watchdog = watchdog
+
+    def _late(self) -> bool:
+        return self._end is not None and time.monotonic() >= self._end
 
     def __iter__(self) -> Iterator[bytes]:
         read = 0
-        for chunk in self._inner:
-            read += len(chunk)
-            if read > self._limit:
-                raise Refused("ai.provider_error", f"the answer is longer than {self._limit} bytes")
-            yield chunk
+        try:
+            for chunk in self._inner:
+                if self._late():
+                    raise httpx2.ReadTimeout("the deadline passed")
+                read += len(chunk)
+                if read > self._limit:
+                    raise Refused("ai.provider_error", f"the answer is longer than {self._limit} bytes")
+                yield chunk
+        except (httpx2.TimeoutException, Refused):
+            raise
+        except Exception as error:  # the watchdog shut the socket: the read failed because the deadline passed
+            if self._late():
+                raise httpx2.ReadTimeout("the deadline passed") from error
+            raise
+        finally:
+            if self._watchdog is not None:
+                self._watchdog.cancel()
+        if self._late():
+            raise httpx2.ReadTimeout("the deadline passed")
 
     def close(self) -> None:
+        if self._watchdog is not None:
+            self._watchdog.cancel()
         self._inner.close()
 
 
@@ -208,6 +278,16 @@ class PinnedTransport(httpx2.BaseTransport):
             raise Refused(code, str(error)) from None
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        end = _END.get()
+        if end is not None:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise Refused("ai.timeout", "the deadline passed")
+            given = dict(request.extensions.get("timeout") or {})
+            request.extensions["timeout"] = {
+                phase: left if given.get(phase) is None else min(float(given[phase]), left)
+                for phase in ("connect", "read", "write", "pool")
+            }
         addresses = self.check(request.url)
         if self._keep is not None:
             for name in [name for name in request.headers if not self._keep(name)]:
@@ -223,7 +303,8 @@ class PinnedTransport(httpx2.BaseTransport):
         if encoding not in ("", "identity"):
             response.close()
             raise Refused("ai.provider_error", f"the answer is compressed ({encoding}) though it wasn't asked to be")
-        response.stream = _Capped(response.stream, self._max_answer)  # type: ignore[arg-type]
+        watchdog = _Watchdog(response, end) if end is not None else None
+        response.stream = _Capped(response.stream, self._max_answer, end, watchdog)  # type: ignore[arg-type]
         return response
 
     def close(self) -> None:

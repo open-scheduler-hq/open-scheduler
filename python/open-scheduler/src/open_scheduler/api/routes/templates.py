@@ -53,9 +53,11 @@ def get_template(s: Session, template_id: TemplateName) -> dict[str, Any]:
 
 @templates.post("/templates/describe", responses=problems(415))
 def describe_template(s: Session, body: TemplateDescriptionIn) -> TemplateDescriptionOut:
-    """A template document's name, description and parameters in `locale`, for any signed-in user: what a UI shows
-    before applying a template file. The document is checked as applying checks it (422 with paths into
-    `template`); nothing is read from or written to the tenant."""
+    """A template's name, description and parameters in `locale`, and its `preview` with `parameters`, for any
+    signed-in user: what a UI shows before applying a template, a pack's (`template`: its id) or a whole document. The
+    document is checked as applying checks it (422 with paths into `template`); the parameters are checked as values
+    (422 at `parameters.<key>` for an unknown key or an invalid value; a required one may be missing). Nothing is read
+    from or written to the tenant."""
     return s.templates.describe(body)
 
 

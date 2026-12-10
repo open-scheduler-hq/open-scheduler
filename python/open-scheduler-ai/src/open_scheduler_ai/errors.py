@@ -5,7 +5,7 @@ from typing import Final
 
 from open_scheduler.errors import SchedulerError
 
-from .providers.base import ProviderError
+from .providers.base import ProviderError, Usage
 
 __all__ = ["AiProblem", "problem_of"]
 
@@ -24,9 +24,20 @@ _STATUS: Final = {
 
 
 class AiProblem(SchedulerError):
-    def __init__(self, status: int, detail: str, *, code: str, params: dict[str, object] | None = None) -> None:
+    """A provider's failure as a problem; `usage`: what the failed call still cost, as the provider reported it."""
+
+    def __init__(
+        self,
+        status: int,
+        detail: str,
+        *,
+        code: str,
+        params: dict[str, object] | None = None,
+        usage: Usage | None = None,
+    ) -> None:
         super().__init__(detail, code=code, params=params)
         self.status = status  # pyright: ignore[reportAttributeAccessIssue]  # per instance: one class, many codes
+        self.usage = usage
 
 
 def problem_of(error: ProviderError, *, for_admin: bool) -> AiProblem:
@@ -36,7 +47,11 @@ def problem_of(error: ProviderError, *, for_admin: bool) -> AiProblem:
         params["install"] = error.detail
     headers_wait = int(error.retry_after) if error.retry_after is not None else None
     problem = AiProblem(
-        _STATUS.get(error.code, 502), f"the AI provider's call failed: {error.code}", code=error.code, params=params
+        _STATUS.get(error.code, 502),
+        f"the AI provider's call failed: {error.code}",
+        code=error.code,
+        params=params,
+        usage=error.usage,
     )
     if headers_wait is not None:
         problem.headers["Retry-After"] = str(max(1, headers_wait))

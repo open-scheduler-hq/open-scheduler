@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "name": {"en": "Lab", "de": "Labor"},
+  "description": {"en": "Three microscopes only trained people may book.", "de": "Drei Mikroskope, die nur Eingewiesene buchen dürfen."},
+  "parameters": [
+    {"key": "time_zone", "label": {"en": "Time zone", "de": "Zeitzone"}, "type": "text", "required": true, "default": "Europe/Berlin"}
+  ],
+  "workspace": {
+    "name": {"en": "Lab", "de": "Labor"},
+    "time_zone": {"$param": "time_zone"},
+    "views": {"default": "timeline", "range": "week"}
+  },
+  "resource_types": [
+    {
+      "ref": "microscope",
+      "name": {"en": "Microscope", "de": "Mikroskop"},
+      "capacity_unit": "units",
+      "default_capacity": 1,
+      "field_defs": [
+        {"key": "qualified", "label": {"en": "Qualified users", "de": "Eingewiesene Personen"}, "type": "principals"},
+        {"key": "head", "label": {"en": "Lab head", "de": "Laborleitung"}, "type": "principals"}
+      ]
+    }
+  ],
+  "resources": [
+    {"ref": "m1", "type": {"$ref": "microscope"}, "name": {"en": "Microscope 1", "de": "Mikroskop 1"}},
+    {"ref": "m2", "type": {"$ref": "microscope"}, "name": {"en": "Microscope 2", "de": "Mikroskop 2"}},
+    {"ref": "m3", "type": {"$ref": "microscope"}, "name": {"en": "Microscope 3", "de": "Mikroskop 3"}}
+  ],
+  "tree": [
+    {"label": {"en": "Lab", "de": "Labor"}, "children": [
+      {"resource": {"$ref": "m1"}}, {"resource": {"$ref": "m2"}}, {"resource": {"$ref": "m3"}}
+    ]}
+  ],
+  "booking_types": [
+    {
+      "ref": "booking",
+      "name": {"en": "Booking", "de": "Buchung"},
+      "color": "#2563eb",
+      "granularity": "minute",
+      "minute_step": 30,
+      "approval": "required",
+      "approval_stages": [
+        {"key": "head", "label": {"en": "Lab head", "de": "Laborleitung"}, "approvers": {"field": "head"}}
+      ],
+      "rules": [
+        {"kind": "notice", "min": "P1D", "max": "P14D"},
+        {"kind": "allowed_users", "field": "qualified", "if_empty": "anyone"}
+      ]
+    }
+  ],
+  "assignments": [{"preset": "member", "principal": {"kind": "everyone"}}],
+  "bookings": [
+    {"type": {"$ref": "booking"}, "resources": [{"$ref": "m1"}], "start": {"$relative": {"anchor": "week", "days": 10, "time": "10:00"}}, "end": {"$relative": {"anchor": "week", "days": 10, "time": "12:00"}}, "status": "confirmed"},
+    {"type": {"$ref": "booking"}, "resources": [{"$ref": "m2"}], "start": {"$relative": {"anchor": "week", "days": 11, "time": "09:00"}}, "end": {"$relative": {"anchor": "week", "days": 11, "time": "11:00"}}, "status": "confirmed"}
+  ]
+}

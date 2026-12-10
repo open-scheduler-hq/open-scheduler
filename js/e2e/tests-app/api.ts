@@ -308,6 +308,11 @@ export async function providerPerson(
   await answer(await request.post(`${CONTROL}/identity`, { data: who }), 'POST /control/identity');
 }
 
+/** What the AI stub answers next, in turn, the last one repeating (M9 part B). */
+export async function llmAnswers(request: APIRequestContext, answers: readonly unknown[]): Promise<void> {
+  await answer(await request.post(`${CONTROL}/llm`, { data: { answers } }), 'POST /control/llm');
+}
+
 /** The link in an email's text to the app's `page` (such as `/invitation`), with its fragment. */
 export function linkIn(text: string, page: string): string {
   const found = text.match(new RegExp(`https?://\\S+${page.replace(/[/.]/g, '\\$&')}\\S*`));

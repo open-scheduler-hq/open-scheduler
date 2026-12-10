@@ -26,7 +26,12 @@ ANTHROPIC_KEY: Final = "sk-ant-api03-" + "A" * 30 + "wxyz"
 
 class Hooks:
     """Tenant from `X-Tenant` (default "acme"), user from `X-User`; the admin may do anything, everyone else what
-    the library's role model gives them (nothing, without a role)."""
+    the library's role model gives them (nothing, without a role). `denied`: actions refused to everyone, the admin
+    included (a test takes a permission away)."""
+
+    def __init__(self) -> None:
+        self.denied: set[str] = set()
+        self.admins: set[str] = {ADMIN}
 
     def get_tenant_id(self, request: Request) -> str:
         return request.headers.get("X-Tenant", "acme")
@@ -36,7 +41,9 @@ class Hooks:
         return User(id=user, display_name=user.title()) if user else None
 
     def authorize(self, check: AuthCheck) -> bool:
-        return check.user.id == ADMIN or decide(check)
+        if check.action in self.denied:
+            return False
+        return check.user.id in self.admins or decide(check)
 
 
 class Clock:
@@ -69,6 +76,7 @@ class Env:
     ai: AiPlugin
     clock: Clock
     made: Made
+    hooks: Hooks
 
 
 @contextmanager
@@ -83,11 +91,12 @@ def client_for(
     made = Made(fake or FakeProvider(replies=[{"ok": True}]), [])
     ai = AiPlugin(environ=dict(environ or {}), factory=factory or made.factory)
     clock = Clock()
+    hooks = Hooks()
     app = create_app(
-        db, Hooks(), plugins=[ai], load_entry_points=False, run_jobs=False, secret_key=secret_key, clock=clock
+        db, hooks, plugins=[ai], load_entry_points=False, run_jobs=False, secret_key=secret_key, clock=clock
     )
     with TestClient(app, headers={"X-User": ADMIN}) as client:
-        yield Env(client, scheduler_of(app), ai, clock, made)
+        yield Env(client, scheduler_of(app), ai, clock, made, hooks)
 
 
 def call(client: TestClient, method: str, path: str, body: Any = None, *, status: int, **kwargs: Any) -> Any:

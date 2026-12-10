@@ -678,3 +678,16 @@ def test_the_guide_tells_hosts_about_sealed_secrets_and_ai_what_the_m9_spec_asks
     ):
         assert words in engine, words
     assert "`secret_key=`" in guide  # an embedded host's own key
+
+
+def test_the_guide_tells_hosts_about_describes_preview() -> None:
+    """M9 part B, Task 1 and Task 7: `describe` takes a pack's name and `parameters`, and answers `preview`."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`POST /v1/templates/describe` takes a whole document or an installed template's name as `template`",
+        "`parameters`",
+        "`preview`",
+        "facts, not sentences",
+        "to three levels",
+    ):
+        assert words in guide, words

@@ -23,11 +23,13 @@ from .settings import (
     unprocessable,
     update_organization,
 )
+from .setup.routes import setup_routes
 from .usage import tenant_usage
 
 __all__ = ["Status", "signed_in"]
 
 signed_in = router()
+signed_in.include_router(setup_routes)
 ADMIN: Final = "tenant.admin"
 # Any installed provider (M9 spec §2.1: another package may add one); the settings check it against those installed.
 Kind = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]

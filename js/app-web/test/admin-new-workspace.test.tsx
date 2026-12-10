@@ -6,7 +6,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, sent, workspaceOut } from './admin';
-import { type Handler, json, refused } from './fake-api';
+import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
 const VACATION = {
@@ -40,6 +40,7 @@ function api(routes: Record<string, Handler> = {}, session = sessionOut()) {
       'POST /api/v1/templates/describe': () =>
         json({ name: 'Room booking', description: 'Rooms by the hour', parameters: VACATION.parameters }),
       'GET /api/v1/workspaces/{workspace_id}': () => json(MADE),
+      'GET /api/v1/plugins/ai/status': () => json({ setup: false, booking: false, mcp: false }),
       ...routes,
     },
     { session },
@@ -283,5 +284,75 @@ describe('a workspace from a template file', () => {
     await waitFor(() => expect(fileField().getAttribute('aria-invalid')).toBe('true'));
     expect(screen.getByText('Choose a template file.')).toBeTruthy();
     expect(applies(fake)).toHaveLength(0);
+  });
+});
+
+describe('the preview of what a template makes (M9 spec §3.5)', () => {
+  function preview(name: string) {
+    return {
+      workspace: { name, time_zone: 'Europe/Berlin', views: {} },
+      resource_types: [{ name: 'Person', fields: [], resources: 2 }],
+      tree: [],
+      booking_types: [],
+      quotas: [],
+      blocked_periods: [],
+      assignments: [],
+      samples: 0,
+    };
+  }
+
+  function described(request: FakeRequest) {
+    const body = request.body as { parameters?: { team?: string } };
+    const team = body.parameters?.team ?? 'Team';
+    return json({ ...VACATION, defaults: {}, preview: preview(`${team} leave`) });
+  }
+
+  it('shows an installed template’s, and follows "Check" with the parameters given', async () => {
+    const fake = api({ 'POST /api/v1/templates/describe': described });
+    await installed(fake);
+    const region = await screen.findByRole('region', { name: 'What it makes' });
+    expect(within(region).getByText('The workspace Team leave, in Europe/Berlin')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/templates/describe')[0]?.body).toEqual({
+      template: 'vacation.team',
+      locale: 'en',
+      parameters: {},
+    });
+    fireEvent.change(screen.getByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('The workspace Ops leave, in Europe/Berlin')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/templates/describe').at(-1)?.body).toEqual({
+      template: 'vacation.team',
+      locale: 'en',
+      parameters: { team: 'Ops' },
+    });
+  });
+
+  it('is made with the values the form starts with, the browser’s zone over the template’s (review I2)', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...new Intl.DateTimeFormat('en').resolvedOptions(),
+      timeZone: 'America/New_York',
+    });
+    const fake = api({
+      'GET /api/v1/templates': () => json([DEFAULTED]),
+      'POST /api/v1/templates/describe': described,
+    });
+    await installed(fake);
+    await screen.findByRole('region', { name: 'What it makes' });
+    await waitFor(() =>
+      expect(sent(fake.requests, 'POST', '/api/v1/templates/describe').at(-1)?.body).toEqual({
+        template: DEFAULTED.id,
+        locale: 'en',
+        parameters: { time_zone: 'America/New_York', opening: '08:00', closing: '18:00' },
+      }),
+    );
+  });
+
+  it('shows a file’s once it’s described', async () => {
+    const fake = api({ 'POST /api/v1/templates/describe': described });
+    renderApp('/o/a/admin/workspaces/new', fake);
+    fireEvent.click(await screen.findByLabelText('A template file'));
+    pick(JSON.stringify({ format: 'open-scheduler.template/1', workspace: { name: 'Rooms' } }));
+    const region = await screen.findByRole('region', { name: 'What it makes' });
+    expect(within(region).getByText('Person: 2 resources')).toBeTruthy();
   });
 });

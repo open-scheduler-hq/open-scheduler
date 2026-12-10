@@ -4,6 +4,52 @@
  */
 
 export interface paths {
+  '/v1/plugins/ai/setup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Setup
+     * @description Starts a setup (spec §3.1): stores the description with the caller's id and groups, and queues its first turn.
+     *     The page polls `GET setup/{id}`. 409 `ai.not_configured` when setup isn't on; counted against the setup throttle
+     *     once, whatever its repairs.
+     */
+    post: operations['ai_start_setup'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/ai/setup/{setup_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Setup
+     * @description The caller's own setup; 404 `ai.setup_not_found` for anyone else's, and once it's pruned.
+     */
+    get: operations['ai_get_setup'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Setup
+     * @description Cancels and forgets the caller's own setup: a turn running meanwhile finishes and writes nothing.
+     */
+    delete: operations['ai_delete_setup'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/ai/status': {
     parameters: {
       query?: never;
@@ -343,6 +389,83 @@ export interface components {
       end: string;
       problem: components['schemas']['OccurrenceProblem'];
     };
+    /** SetupCreated */
+    SetupCreated: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+    };
+    /**
+     * SetupIn
+     * @description What to set up: a description of what to schedule, the language to write in, and whether to add a few sample
+     *     bookings.
+     */
+    SetupIn: {
+      /** Description */
+      description: string;
+      /**
+       * Locale
+       * @default en
+       */
+      locale?: string;
+      /**
+       * Samples
+       * @default false
+       */
+      samples?: boolean;
+    };
+    /**
+     * SetupOut
+     * @description A setup's state and, once done, the checked `template`, its `summary` (the model's, plain text) and the dry
+     *     run's `warnings`; once failed, the last check's `errors` and `template_draft`, the last answer's template. `usage`:
+     *     every turn's tokens.
+     */
+    SetupOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'queued' | 'writing' | 'checking' | 'repairing' | 'done' | 'failed';
+      /** Turn */
+      turn: number;
+      /** Template */
+      template?: {
+        [key: string]: unknown;
+      } | null;
+      /** Summary */
+      summary?: string | null;
+      /** Warnings */
+      warnings?:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
+      /** Errors */
+      errors?:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
+      /** Template Draft */
+      template_draft?: {
+        [key: string]: unknown;
+      } | null;
+      usage: components['schemas']['SetupUsage'];
+    };
+    /** SetupUsage */
+    SetupUsage: {
+      /** Input Tokens */
+      input_tokens: number;
+      /** Output Tokens */
+      output_tokens: number;
+    };
     /**
      * Status
      * @description Which AI features work for the caller's organization; nothing about the key or the provider.
@@ -393,6 +516,180 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  ai_start_setup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SetupIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SetupCreated'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_get_setup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        setup_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SetupOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_delete_setup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        setup_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   ai_status: {
     parameters: {
       query?: never;

@@ -6,9 +6,11 @@ reasoning models."""
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final, cast
 
+import httpx2
+
 from ._common import Deadline, headers_kept, parse_answer, quiet_sdk_logs, redact, refused_code, with_retry
 from .base import Answer, Completion, ProviderError, ProviderSettings, Usage
-from .transport import Network, pinned_client
+from .transport import Network, deadline_scope, pinned_client
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletion
@@ -67,7 +69,8 @@ class OpenAIProvider:
 
     def complete(self, request: Completion) -> Answer:
         deadline = Deadline(request.deadline)
-        return with_retry(lambda left: self._schema_or_object(request, left), self._classify, deadline)
+        with deadline_scope(request.deadline):  # the whole call, every read included (decision 17)
+            return with_retry(lambda left: self._schema_or_object(request, left), self._classify, deadline)
 
     def list_models(self) -> list[str]:
         try:
@@ -132,7 +135,7 @@ class OpenAIProvider:
         code = refused_code(error)
         if code is not None:
             return ProviderError(code, detail)
-        if isinstance(error, sdk.APITimeoutError):
+        if isinstance(error, (sdk.APITimeoutError, httpx2.TimeoutException)):
             return ProviderError("ai.timeout", detail)
         if isinstance(error, sdk.APIConnectionError):
             return ProviderError("ai.unreachable", detail)

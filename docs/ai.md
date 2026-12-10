@@ -5,13 +5,14 @@ provider account or your own server, and **everything works without them**. AI i
 AI only suggests; a person reviews and confirms, and nothing it proposes goes past the rules or the person's
 permissions. Your own key's use is never metered by us: the counts below are your view of your provider's bill.
 
-> **Status:** the providers, the settings, the limits and the counts are in place, with "Test" on both screens. AI
-> workspace setup, booking from a sentence and the MCP server follow in the next parts of this milestone.
+> **Status:** the providers, the settings, the limits and the counts are in place, with "Test" on both screens, and so
+> is AI workspace setup. Booking from a sentence and the MCP server come in this milestone's later parts.
 
 The AI is the built-in plugin `ai` (the package `open-scheduler-ai`). The app installs it. A host of the library or the
 engine installs it with `pip install 'open-scheduler-ai[anthropic,openai]'`.
 
 - [Turning it on](#turning-it-on)
+- [AI workspace setup](#ai-workspace-setup)
 - [Providers](#providers)
 - [What is sent and kept](#what-is-sent-and-kept)
 - [Limits and counts](#limits-and-counts)
@@ -43,6 +44,38 @@ shown again: the screens say "set, ends in …" for a key of 20 characters or mo
 still takes a key from the environment and answers `ai.no_secret_key` to a key sent to it. Rotating the secret key
 with `rotate-secrets` (`open-scheduler app rotate-secrets` in the app, `open-scheduler rotate-secrets` for the engine)
 re-seals the AI keys too.
+
+## AI workspace setup
+
+On **New workspace**, an organization's admin chooses **Describe it** (offered when setup is on), writes what they
+schedule in a few sentences (at most 4,000 characters), picks the workspace's language and whether to add a few sample
+bookings, and presses **Write it**. The AI writes a template, in the same format as a template file, and a short
+summary.
+
+- **Checked before it's shown.** Each answer is checked as applying it would check it: the document's shape,
+  `describe`, and a dry run as the admin, so it keeps to the rules and to the admin's permissions. An answer that fails
+  is sent back to the model with the errors, at most twice. After a third failure the page says the AI couldn't write a
+  valid template, with the last errors at their places, and the admin may download what it wrote (`ai.setup_failed`
+  when something unexpected ends a setup). An answer that names records by `id` or `external_id` is sent back too, so
+  it can never match the organization's own records.
+- **Reviewed, then made.** A done setup shows the summary, marked as written by AI, what the template makes, its
+  parameters and the dry run's warnings. **Create** applies it as any template is applied; nothing is made before.
+  **Download** saves the document, to change and upload through "A template file"; **Try again** keeps the
+  description.
+- **It takes a while.** Each turn is a background job with its own deadline (`OPEN_SCHEDULER_AI_TURN_SECONDS`, 180
+  seconds by default), and an organization's setups run one at a time. The page asks every 2 seconds and shows where it
+  is. A hosted model usually answers within a minute; a local model may take minutes a turn.
+- **What the model needs.** The request is about 28,000 characters (our instructions, the format's guide and an
+  example template), and a turn may answer up to 32,000 output tokens, thinking included: choose a model that allows
+  32,000 output tokens, and for a local model a context window of 64,000 tokens or more (Ollama's default is far
+  smaller: raise `num_ctx`). When a turn fails at the provider, the provider's own message (such as its output limit)
+  goes to the server's log, never to the screen.
+- **Kept:** a setup, its description and each turn's answer, is its admin's own: nobody else, not even another admin,
+  can read it. It's deleted an hour after it ends, or a day after it began; **Cancel** deletes it at once, and removing
+  a person removes their setups.
+- **Trying a provider:** `just ai-smoke setup` runs two fixed descriptions against the provider in
+  `OPEN_SCHEDULER_AI_*` and prints each answer beside what a good one holds, for a person to judge. It spends the key's
+  tokens, and never runs in CI.
 
 ## Providers
 

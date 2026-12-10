@@ -66,11 +66,17 @@ test-pg *ARGS:
         uv run pytest {{ARGS}}
     fi
 
+# Run the AI smoke cases against the provider in OPEN_SCHEDULER_AI_* (docs/ai.md), for a person to judge: `just
+# ai-smoke setup`, the two setup descriptions. It spends the key's tokens; never in CI.
+ai-smoke CASES="setup":
+    cd python && uv run python -m open_scheduler_ai.smoke {{CASES}}
+
 # Regenerate both OpenAPI documents from the code, and the TypeScript types from them (core's and the web app's).
 gen-client:
     cd python && uv run open-scheduler openapi > ../openapi.json
     cd python && uv run python -c 'import sys; from open_scheduler_app.api import render_app_openapi; sys.stdout.write(render_app_openapi())' > open-scheduler-app/openapi.json
     cd python && uv run python -c 'import sys; from open_scheduler_ai.openapi import render_openapi; sys.stdout.write(render_openapi())' > open-scheduler-ai/openapi.json
+    cd python && uv run python -m open_scheduler_ai.setup --write
     cd js/core && pnpm exec openapi-typescript ../../openapi.json -o src/api/schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-app/openapi.json -o ../app-web/src/api/app-schema.ts --default-non-nullable=false
     cd js/core && pnpm exec openapi-typescript ../../python/open-scheduler-ai/openapi.json -o ../app-web/src/api/ai-schema.ts --default-non-nullable=false

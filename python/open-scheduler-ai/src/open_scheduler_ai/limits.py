@@ -39,10 +39,11 @@ def tokens_today(scheduler: Scheduler, tenant_id: str) -> int:
 
 
 def check_limits(
-    scheduler: Scheduler, tenant_id: str, user_id: str, feature: str, *, throttle: int, ceiling: int
+    scheduler: Scheduler, tenant_id: str, user_id: str, feature: str, *, throttle: int | None, ceiling: int
 ) -> None:
     """429 `ai.ceiling` when the organization used its tokens of the day, 429 `ai.throttled` when this request passes
-    the person's `throttle` for `feature` in the current ten minutes (it's counted either way)."""
+    the person's `throttle` for `feature` in the current ten minutes (it's counted either way). `throttle` None: the
+    ceiling only (a setup's turns, counted once when the setup was asked for)."""
     if tokens_today(scheduler, tenant_id) >= ceiling:
         tomorrow = datetime.combine(
             scheduler.clock().astimezone(UTC).date() + timedelta(days=1), datetime.min.time(), tzinfo=UTC
@@ -51,6 +52,8 @@ def check_limits(
         raise TooManyRequests(
             "the organization used today's AI allowance", code="ai.ceiling", headers={"Retry-After": str(wait)}
         )
+    if throttle is None:
+        return
     now = scheduler.clock()
     window = _window(now)
     db = scheduler.db

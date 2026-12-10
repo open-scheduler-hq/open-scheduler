@@ -1,0 +1,321 @@
+/**
+ * "Describe it" on "New workspace" (M9 spec §3.1; part B plan, Task 6, decisions 15 and 16): offered when the AI
+ * plugin's status says setup is on; the description, the workspace's language and the samples box are posted, the
+ * setup is polled every 2 s with its progress shown, and a done setup goes through the file flow (preview,
+ * parameters, "Check", "Create"), the summary marked as the AI's. Cancel, a reload, an expired setup, a failed one and
+ * a throttled one each say what happened.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SETUP_POLL } from '../src/admin/describe-it';
+import { adminApi, sent, workspaceOut } from './admin';
+import { type FakeRequest, type Handler, json, refused } from './fake-api';
+import { renderApp } from './render';
+
+const DOCUMENT = { format: 'open-scheduler.template/1', workspace: { name: 'Lab' }, bookings: [] };
+const PREVIEW = {
+  workspace: { name: 'Lab', time_zone: 'Europe/Berlin', views: {} },
+  resource_types: [{ name: 'Microscope', fields: [], resources: 3 }],
+  tree: [],
+  booking_types: [],
+  quotas: [],
+  blocked_periods: [],
+  assignments: [],
+  samples: 2,
+};
+const PARAMETERS = [{ key: 'team', label: 'Team name', type: 'text', required: false }];
+const MADE = workspaceOut('w-new', 'Lab');
+const STORED = 'open-scheduler.setup.a.u-alice';
+
+type Setup = Record<string, unknown>;
+
+function setup(state: string, extra: Setup = {}): Setup {
+  return { id: 's-1', state, turn: 1, usage: { input_tokens: 0, output_tokens: 0 }, ...extra };
+}
+
+const DONE = setup('done', {
+  turn: 2,
+  template: DOCUMENT,
+  summary: 'A lab with three microscopes.',
+  warnings: [{ path: ['template', 'bookings', 1], code: 'template.time_skipped', params: {}, left_out: true }],
+  usage: { input_tokens: 20, output_tokens: 10 },
+});
+
+/** Answers each GET with the next of `states`; the last repeats. */
+function polled(states: Setup[]): Handler {
+  let index = 0;
+  return () => {
+    const answer = states[Math.min(index, states.length - 1)];
+    index += 1;
+    return json(answer);
+  };
+}
+
+function api(routes: Record<string, Handler> = {}, on = true) {
+  return adminApi({
+    'GET /api/v1/templates': () => json([]),
+    'GET /api/v1/plugins/ai/status': () => json({ setup: on, booking: false, mcp: false }),
+    'POST /api/v1/plugins/ai/setup': () => json({ id: 's-1' }, 202),
+    'GET /api/v1/plugins/ai/setup/{setup_id}': polled([DONE]),
+    'DELETE /api/v1/plugins/ai/setup/{setup_id}': () => new Response(null, { status: 204 }),
+    'POST /api/v1/templates/describe': () =>
+      json({ name: 'Lab', description: null, parameters: PARAMETERS, defaults: {}, preview: PREVIEW }),
+    'POST /api/v1/templates/apply': (request) => {
+      const dry = (request.body as { dry_run?: boolean }).dry_run === true;
+      return json({ workspace: MADE, refs: {}, warnings: [], dry_run: dry }, dry ? 200 : 201);
+    },
+    'GET /api/v1/workspaces/{workspace_id}': () => json(MADE),
+    ...routes,
+  });
+}
+
+async function describeIt(fake: ReturnType<typeof api>) {
+  const app = renderApp('/o/a/admin/workspaces/new', fake);
+  fireEvent.click(await screen.findByLabelText('Describe it'));
+  return app;
+}
+
+function write(text = 'A lab with three microscopes') {
+  fireEvent.change(screen.getByLabelText('Describe what to schedule'), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Write it' }));
+}
+
+function gets(requests: readonly FakeRequest[]) {
+  return sent(requests, 'GET', '/api/v1/plugins/ai/setup/s-1');
+}
+
+/** Writes it, and waits until the setup has started. */
+async function started(text?: string) {
+  write(text);
+  await screen.findByText('Waiting for the AI…');
+}
+
+async function tick() {
+  await vi.advanceTimersByTimeAsync(SETUP_POLL);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  window.sessionStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('Describe it', () => {
+  it('is offered only when the AI plugin says setup is on', async () => {
+    renderApp('/o/a/admin/workspaces/new', api({}, false));
+    await screen.findByLabelText('An installed template');
+    await waitFor(() => expect(screen.queryByLabelText('Describe it')).toBeNull());
+  });
+
+  it('posts the description, polls every 2 s with its progress, and shows the done setup to check and create', async () => {
+    const fake = api({
+      'GET /api/v1/plugins/ai/setup/{setup_id}': polled([
+        setup('writing'),
+        setup('checking'),
+        setup('repairing', { turn: 2 }),
+        DONE,
+      ]),
+    });
+    const app = await describeIt(fake);
+    expect((screen.getByLabelText('Language of the workspace') as HTMLSelectElement).value).toBe('en');
+    expect((screen.getByLabelText('Include a few sample bookings') as HTMLInputElement).checked).toBe(false);
+    fireEvent.change(screen.getByLabelText('Language of the workspace'), { target: { value: 'de' } });
+    fireEvent.click(screen.getByLabelText('Include a few sample bookings'));
+    write();
+    expect(await screen.findByText('Waiting for the AI…')).toBeTruthy();
+    expect(sent(fake.requests, 'POST', '/api/v1/plugins/ai/setup')[0]?.body).toEqual({
+      description: 'A lab with three microscopes',
+      locale: 'de',
+      samples: true,
+    });
+    expect(gets(fake.requests)).toHaveLength(0);
+    await tick();
+    expect(await screen.findByText('The AI is writing the template…')).toBeTruthy();
+    await tick();
+    expect(await screen.findByText('Checking the template…')).toBeTruthy();
+    await tick();
+    expect(await screen.findByText('Fixing the template (2 of 3)…')).toBeTruthy();
+    await tick();
+    const summary = await screen.findByText('A lab with three microscopes.');
+    expect(within(summary.closest('section') as HTMLElement).getByText('Written by AI')).toBeTruthy();
+    expect(screen.getByText(/the clocks skip it/)).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'What it makes' })).toBeTruthy();
+    expect(screen.getByLabelText('Team name')).toBeTruthy();
+    expect((screen.getByLabelText('Add the template’s sample bookings') as HTMLInputElement).checked).toBe(true);
+    // The workspace is made in the language chosen for it, as the setup's checks made it (review I3).
+    expect(sent(fake.requests, 'POST', '/api/v1/templates/describe').map((request) => request.body)).toEqual([
+      { template: DOCUMENT, locale: 'de' },
+    ]);
+    await tick();
+    expect(gets(fake.requests)).toHaveLength(4); // done: no more polling
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/workspaces/w-new'));
+    expect(sent(fake.requests, 'POST', '/api/v1/templates/apply').map((request) => request.body)).toEqual([
+      { template: DOCUMENT, parameters: {}, samples: true, locale: 'de', dry_run: false },
+    ]);
+    expect(window.sessionStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('downloads the document alone, and "Try again" keeps the description', async () => {
+    let saved: Blob | null = null;
+    let name = '';
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      saved = blob as Blob;
+      return 'blob:test';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      name = this.download;
+    });
+    const fake = api();
+    await describeIt(fake);
+    await started('Three microscopes');
+    await tick();
+    fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+    expect(name).toBe('template.json');
+    expect(JSON.parse(await (saved as unknown as Blob).text())).toEqual(DOCUMENT);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect((screen.getByLabelText('Describe what to schedule') as HTMLTextAreaElement).value).toBe('Three microscopes');
+  });
+
+  it('cancels a running setup, back to the form with the description', async () => {
+    const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing')]) });
+    await describeIt(fake);
+    await started('Three microscopes');
+    await tick();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(sent(fake.requests, 'DELETE', '/api/v1/plugins/ai/setup/s-1')).toHaveLength(1));
+    expect(((await screen.findByLabelText('Describe what to schedule')) as HTMLTextAreaElement).value).toBe(
+      'Three microscopes',
+    );
+    const before = gets(fake.requests).length;
+    await tick();
+    expect(gets(fake.requests)).toHaveLength(before);
+    expect(window.sessionStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('resumes a running setup after a reload, from its id kept for the organization', async () => {
+    window.sessionStorage.setItem(
+      STORED,
+      JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
+    );
+    const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) });
+    renderApp('/o/a/admin/workspaces/new', fake);
+    expect(await screen.findByText('The AI is writing the template…')).toBeTruthy();
+    expect((screen.getByLabelText('Describe it') as HTMLInputElement).checked).toBe(true);
+    await tick();
+    expect(await screen.findByText('A lab with three microscopes.')).toBeTruthy();
+  });
+
+  it('keeps a setup for the person who started it: another person signed in on the tab doesn’t get it', async () => {
+    window.sessionStorage.setItem(
+      'open-scheduler.setup.a.u-bob',
+      JSON.stringify({ id: 's-1', description: 'Bob’s lab', locale: 'en', samples: false }),
+    );
+    const fake = api();
+    renderApp('/o/a/admin/workspaces/new', fake);
+    const choice = (await screen.findByLabelText('Describe it')) as HTMLInputElement;
+    await tick();
+    expect(choice.checked).toBe(false);
+    fireEvent.click(choice);
+    expect((screen.getByLabelText('Describe what to schedule') as HTMLTextAreaElement).value).toBe('');
+    expect(gets(fake.requests)).toHaveLength(0);
+  });
+
+  it('says why a running setup can’t be read: a refusal ends it, a failing server is tried again', async () => {
+    window.sessionStorage.setItem(
+      STORED,
+      JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
+    );
+    let reads = 0;
+    const fake = api({
+      'GET /api/v1/plugins/ai/setup/{setup_id}': () => {
+        reads += 1;
+        return reads === 1 ? refused(503, 'server.unavailable') : json(DONE);
+      },
+    });
+    renderApp('/o/a/admin/workspaces/new', fake);
+    expect(await screen.findByRole('alert')).toBeTruthy(); // the failing server, while it's tried again
+    expect(screen.getByText('Waiting for the AI…')).toBeTruthy();
+    await tick();
+    expect(await screen.findByText('A lab with three microscopes.')).toBeTruthy();
+  });
+
+  it('ends a setup the server refuses to show, saying why, back to the description', async () => {
+    window.sessionStorage.setItem(
+      STORED,
+      JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'en', samples: false }),
+    );
+    renderApp(
+      '/o/a/admin/workspaces/new',
+      api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': () => refused(403, 'forbidden') }),
+    );
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(((await screen.findByLabelText('Describe what to schedule')) as HTMLTextAreaElement).value).toBe(
+      'Three microscopes',
+    );
+    expect(window.sessionStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('says a setup expired, keeps the description, and offers to write it again', async () => {
+    window.sessionStorage.setItem(
+      STORED,
+      JSON.stringify({ id: 's-1', description: 'Three microscopes', locale: 'de', samples: true }),
+    );
+    renderApp(
+      '/o/a/admin/workspaces/new',
+      api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': () => refused(404, 'ai.setup_not_found') }),
+    );
+    expect(await screen.findByText("This setup doesn't exist, or it expired.")).toBeTruthy();
+    expect((screen.getByLabelText('Describe what to schedule') as HTMLTextAreaElement).value).toBe('Three microscopes');
+    expect((screen.getByLabelText('Language of the workspace') as HTMLSelectElement).value).toBe('de');
+    expect(screen.getByRole('button', { name: 'Write it' })).toBeTruthy();
+    expect(window.sessionStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('says when the AI couldn’t write a valid template, with each error at its place, and offers its draft', async () => {
+    let name = '';
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      name = this.download;
+    });
+    const failed = setup('failed', {
+      turn: 3,
+      errors: [{ path: ['template', 'resources', 0, 'name'], code: 'field.required', params: {} }],
+      template_draft: DOCUMENT,
+    });
+    await describeIt(api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([failed]) }));
+    await started();
+    await tick();
+    expect(await screen.findByText('The AI couldn’t write a valid template.')).toBeTruthy();
+    expect(screen.getByText('resources.0.name: “name” is required.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Download what it wrote' }));
+    expect(name).toBe('template.json');
+  });
+
+  it('says why a setup can’t start, such as the throttle', async () => {
+    await describeIt(api({ 'POST /api/v1/plugins/ai/setup': () => refused(429, 'ai.throttled') }));
+    write();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Too many AI requests in a short time; try again in a few minutes.',
+    );
+  });
+
+  it('stops polling when the page is left', async () => {
+    const fake = api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing')]) });
+    const app = await describeIt(fake);
+    await started();
+    await tick();
+    await screen.findByText('The AI is writing the template…');
+    const before = gets(fake.requests).length;
+    app.unmount();
+    await tick();
+    await tick();
+    expect(gets(fake.requests)).toHaveLength(before);
+  });
+});

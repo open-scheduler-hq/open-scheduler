@@ -1132,7 +1132,22 @@ def _(frank: TestClient, s: Seed) -> None:
     """The document's own texts, and nothing of any tenant (M7 part H1 plan, decision 11)."""
     document = {"format": 1, "name": "Mine", "workspace": {"name": "Mine"}}
     answer = ask(frank, "POST", "/templates/describe", {"template": document, "locale": "en"}, status=200)
-    assert answer == {"name": "Mine", "description": None, "parameters": [], "defaults": {}}
+    assert answer == {
+        "name": "Mine",
+        "description": None,
+        "parameters": [],
+        "defaults": {},
+        "preview": {
+            "workspace": {"name": "Mine", "time_zone": None, "views": {}},
+            "resource_types": [],
+            "tree": [],
+            "booking_types": [],
+            "quotas": [],
+            "blocked_periods": [],
+            "assignments": [],
+            "samples": 0,
+        },
+    }
 
 
 @probe("POST", "/templates/apply")

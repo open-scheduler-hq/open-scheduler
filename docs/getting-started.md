@@ -2365,10 +2365,18 @@ pack fails there; the rest is checked when it's applied.
 - `dry_run: true` answers 200 with what it would make, and keeps nothing. Otherwise it's 201, with the new
   `workspace`, its `refs` (each ref's id) and the `warnings`.
 
-`POST /v1/templates/describe` takes a whole document as `template`, and a `locale`, and answers its `name`,
-`description` and `parameters` in that language, after the checks `apply` makes (422 with paths into `template`). Any
-signed-in user may ask, and it reads and writes nothing of the tenant: a screen that takes a template file shows the
-file's parameters with it, before anyone applies it.
+`POST /v1/templates/describe` takes a whole document or an installed template's name as `template`, a `locale`, and
+optionally `parameters`, and answers its `name`, `description` and `parameters` in that language, after the checks
+`apply` makes (422 with paths into `template`; `reference.not_found` for a name no installed template has; a refused
+value at `parameters.<key>`). It also answers `preview`, what applying it would make, as facts, not sentences, for a
+screen to word in its own language: the workspace (name, time zone, views); the resource types (name, fields, how many
+resources); the tree to three levels, then how many nodes are left out; the booking types (name, color, granularity,
+approval stages, the quotas that count them, and each rule's `kind` and `settings`, a plugin's rule by its kind's
+name); the quotas, blocked periods (a `$relative` time as the instant applying the template now would make, in the
+workspace's zone) and role assignments; and how many sample bookings. With `parameters`, the preview
+is the template as it would be made with them (its time zone, the names `$param` gives). Any signed-in user may ask,
+and it reads and writes nothing of the tenant: a screen that takes a template file shows the file's parameters and
+what it makes, before anyone applies it.
 
 **Records the tenant shares.** Calendars, resource types and resources belong to the tenant, not to a workspace. An
 item of those sections that names one of the tenant's records by `id` or `external_id` uses that record as it is,

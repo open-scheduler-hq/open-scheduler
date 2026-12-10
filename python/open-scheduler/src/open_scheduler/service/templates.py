@@ -5,7 +5,7 @@ import copy
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from ..engine.fields import Issue
+from ..engine.fields import Issue, validate_values
 from ..errors import NotFound, ValidationFailed
 from ..schemas import (
     TemplateAppliedOut,
@@ -14,7 +14,7 @@ from ..schemas import (
     TemplateDescriptionOut,
     TemplateSummaryOut,
 )
-from ..templates import check_document, localized, parameter_defaults, parameter_defs
+from ..templates import check_document, localized, parameter_defaults, parameter_defs, template_preview
 from .context import Context
 from .template_apply import Loader
 from .template_export import Exporter
@@ -55,17 +55,32 @@ class Templates:
         return copy.deepcopy(document)
 
     def describe(self, data: TemplateDescriptionIn) -> TemplateDescriptionOut:
-        """A document's name, description and parameters in `data.locale`, after the checks `apply` makes; asks no
-        permission and touches no tenant data."""
-        issues = check_document(data.template, field_types=self._ctx.plugins.field_types)
-        if issues:
-            raise ValidationFailed(issues)
-        description = localized(data.template.get("description"), data.locale)
+        """A template's name, description and parameters in `data.locale`, after the checks `apply` makes, and its
+        preview with `data.parameters` (M9 spec §3.5); a pack's by id or a whole document. Asks no permission and
+        touches no tenant data. The parameters are checked as values (M9 part B plan, decision 21): an unknown key or
+        an invalid value is refused at `parameters.<key>`; a required one may be missing, and shows as absent."""
+        if isinstance(data.template, str):
+            found = self._ctx.plugins.templates.get(data.template)
+            if found is None:
+                raise ValidationFailed([Issue("reference.not_found", ("template",))])
+            document: dict[str, Any] = found
+        else:
+            issues = check_document(data.template, field_types=self._ctx.plugins.field_types)
+            if issues:
+                raise ValidationFailed(issues)
+            document = data.template
+        defs = parameter_defs(document, data.locale)
+        loose = [definition.model_copy(update={"required": False}) for definition in defs]
+        wrong = validate_values(loose, data.parameters, self._ctx.plugins.field_types)
+        if wrong:
+            raise ValidationFailed([Issue(i.code, ("parameters", *i.path[1:]), i.params) for i in wrong])
+        description = localized(document.get("description"), data.locale)
         return TemplateDescriptionOut(
-            name=str(localized(data.template["name"], data.locale)),
+            name=str(localized(document["name"], data.locale)),
             description=description if isinstance(description, str) else None,
-            parameters=parameter_defs(data.template, data.locale),
-            defaults=parameter_defaults(data.template),
+            parameters=defs,
+            defaults=parameter_defaults(document),
+            preview=template_preview(document, locale=data.locale, parameters=data.parameters),
         )
 
     def apply(self, data: TemplateApplyIn) -> TemplateAppliedOut:

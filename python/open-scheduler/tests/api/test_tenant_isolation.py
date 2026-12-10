@@ -634,6 +634,23 @@ def _(b: TestClient, a: Seed) -> None:  # reads only the document it's given: no
         )["name"]
         == "T"
     )
+    # A's resource type and resource named by id: the preview shows the document's names, never A's records.
+    document = {
+        "format": 1,
+        "name": "T",
+        "parameters": [{"key": "zone", "label": "Zone", "type": "text", "default": "UTC"}],
+        "workspace": {"name": "W", "time_zone": {"$param": "zone"}},
+        "resource_types": [{"ref": "t", "id": a.resource_type, "name": "Mine"}],
+        "resources": [{"ref": "r", "id": a.resource, "type": {"$ref": "t"}, "name": "Mine too"}],
+        "tree": [{"resource": {"$ref": "r"}}],
+    }
+    preview = call(
+        b, "POST", "/templates/describe", {"template": document, "parameters": {"zone": "Asia/Tokyo"}}, status=200
+    )["preview"]
+    assert preview["workspace"]["time_zone"] == "Asia/Tokyo"
+    assert [t["name"] for t in preview["resource_types"]] == ["Mine"]
+    assert [n["resource"] for n in preview["tree"]] == ["Mine too"]
+    problem(b.post("/v1/templates/describe", json={"template": "nowhere.pack"}), 422, "validation_failed")
 
 
 @check("POST", "/calendars")
