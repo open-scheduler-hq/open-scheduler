@@ -172,6 +172,9 @@ def booking_type_out(t: BookingType) -> BookingTypeOut:
         privacy=t.privacy,  # pyright: ignore[reportArgumentType]
         private_label=t.private_label,
         handover=t.handover,  # pyright: ignore[reportArgumentType]
+        tentative=t.tentative,
+        category=t.category,
+        archived=t.archived,
         description=t.description,
         metadata=t.meta,
         external_id=t.external_id,
@@ -228,6 +231,7 @@ def booking_out(b: Booking, defs: Sequence[FieldDef] | None = None, *, now: date
         returned_at=b.returned_at,
         returned_by=b.returned_by,
         overdue=now is not None and is_overdue(b, now),
+        tentative=b.tentative,
     )
 
 
@@ -260,6 +264,7 @@ def series_out(x: BookingSeries, defs: Sequence[FieldDef] | None = None, *, stag
         created_at=x.created_at,
         updated_at=x.updated_at,
         approval_stage=stage,
+        tentative=x.tentative,
     )
 
 

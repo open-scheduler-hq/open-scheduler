@@ -380,6 +380,17 @@ Privacy = Literal["public", "private"]
 # the booking is for.
 Handover = Literal["none", "staff", "self"]
 PrivateLabel = Annotated[str, Field(max_length=200)]
+
+
+def _blank_is_none(value: Any) -> Any:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+# A booking type's group in filters and legends (M8 spec §7.2): trimmed; blank means none.
+Category = Annotated[Annotated[str, Field(max_length=100)] | None, BeforeValidator(_blank_is_none)]
 BookingStatusName = Literal["requested", "confirmed", "declined", "cancelled"]
 ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may ask for (M2 spec §5.2)
 Comment = Annotated[str, Field(max_length=2000)]
@@ -1040,6 +1051,17 @@ _HANDOVER_DOC = (
 )
 
 
+_TENTATIVE_TYPE_DOC = "Whether its bookings may be saved as tentative (M8 spec §7.1)."
+_CATEGORY_DOC = (
+    "A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; "
+    "blank or null: none."
+)
+_ARCHIVED_DOC = (
+    "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form "
+    "and, by default, the filter."
+)
+
+
 class BookingTypeIn(_In):
     workspace_id: uuid.UUID
     name: Name
@@ -1056,6 +1078,9 @@ class BookingTypeIn(_In):
     privacy: Privacy = "public"  # `private`: users who may not see its bookings see a block instead (M3 spec §4.1)
     private_label: PrivateLabel = ""  # what that block says; empty: the UI's word for "Private"
     handover: Handover = Field(default="none", description=_HANDOVER_DOC)
+    tentative: bool = Field(default=False, description=_TENTATIVE_TYPE_DOC)
+    category: Category = Field(default=None, description=_CATEGORY_DOC)
+    archived: bool = Field(default=False, description=_ARCHIVED_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
     external_id: ExternalId | None = None
@@ -1076,6 +1101,9 @@ class BookingTypePatch(_Patch):
     privacy: Privacy | None = None
     private_label: PrivateLabel | None = None
     handover: Handover | None = Field(default=None, description=_HANDOVER_DOC)
+    tentative: bool | None = Field(default=None, description=_TENTATIVE_TYPE_DOC)
+    category: Category = Field(default=None, description=_CATEGORY_DOC)
+    archived: bool | None = Field(default=None, description=_ARCHIVED_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
     external_id: ExternalId | None = None
@@ -1094,6 +1122,8 @@ class BookingTypePatch(_Patch):
         "privacy",
         "private_label",
         "handover",
+        "tentative",
+        "archived",
         "metadata",
     )(_refuse_null)
 
@@ -1115,6 +1145,9 @@ class BookingTypeOut(_Out):
     privacy: Privacy
     private_label: str
     handover: Handover = Field(default="none", description=_HANDOVER_DOC)
+    tentative: bool = Field(default=False, description=_TENTATIVE_TYPE_DOC)
+    category: str | None = Field(default=None, description=_CATEGORY_DOC)
+    archived: bool = Field(default=False, description=_ARCHIVED_DOC)
     description: str | None
     metadata: dict[str, Any]
     external_id: str | None
@@ -1416,6 +1449,12 @@ class AllocationOut(_Out):
     amount: Number | None
 
 
+_TENTATIVE_DOC = (
+    "Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. "
+    "Changing it alone needs no approval."
+)
+
+
 class BookingIn(_In):
     booking_type_id: uuid.UUID
     start: UtcDateTime
@@ -1434,6 +1473,7 @@ class BookingIn(_In):
     # Save despite the rules a user allowed `booking.override` may book around: the type's rules and blocked periods.
     # They come back as warnings marked `overridden` (M3 spec §3.7).
     override_rules: bool = False
+    tentative: bool = Field(default=False, description=_TENTATIVE_DOC)
 
 
 class BookingPatch(_Patch):
@@ -1449,10 +1489,11 @@ class BookingPatch(_Patch):
     # Left out while the resources change: it follows the row (M3 spec §2.2).
     booked_for: UserId | None = None
     override_rules: bool = False  # as on a create (M3 spec §3.7)
+    tentative: bool | None = Field(default=None, description=_TENTATIVE_DOC)
 
-    _check = field_validator("booking_type_id", "start", "end", "resources", "fields", "metadata", "status")(
-        _refuse_null
-    )
+    _check = field_validator(
+        "booking_type_id", "start", "end", "resources", "fields", "metadata", "status", "tentative"
+    )(_refuse_null)
 
     def changes(self) -> dict[str, Any]:
         """The properties to change: `override_rules` isn't one."""
@@ -1480,6 +1521,7 @@ class BookingDraft(_Out):
         default=None,
         description="The key of the approval stage the request waits at (M8 spec §3.1); null unless it's requested.",
     )
+    tentative: bool = Field(default=False, description=_TENTATIVE_DOC)
 
 
 class QuotaSubject(_Out):
@@ -1527,6 +1569,7 @@ class BookingOut(_Out):
     overdue: bool = Field(
         default=False, description="Checked out, not returned, and past its end, at the time of the read."
     )
+    tentative: bool = Field(default=False, description=_TENTATIVE_DOC)
 
 
 class BookingPage(Page[BookingOut]):
@@ -1645,10 +1688,12 @@ class SeriesIn(_In):
     time_zone: TimeZoneName | None = None
     on_conflict: SeriesConflictMode = "fail"
     override_rules: bool = False  # for every occurrence, as on a booking (M3 spec §3.7)
+    tentative: bool = Field(default=False, description=f"For every occurrence. {_TENTATIVE_DOC}")
 
 
 class SeriesPatch(_Patch):
-    """A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`) updates each
+    """A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`, `tentative`)
+    updates each
     requested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,
     `time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).
     `on_conflict` is how this request treats rejected occurrences."""
@@ -1665,8 +1710,14 @@ class SeriesPatch(_Patch):
     time_zone: TimeZoneName | None = None
     on_conflict: SeriesConflictMode = "fail"
     override_rules: bool = False  # for every occurrence this request writes (M3 spec §3.7)
+    tentative: bool | None = Field(
+        default=None,
+        description="For every occurrence of the series' type; one of a type without `tentative` stays firm.",
+    )
 
-    _check = field_validator("resources", "fields", "metadata", "rule", "start", "end", "time_zone")(_refuse_null)
+    _check = field_validator("resources", "fields", "metadata", "rule", "start", "end", "time_zone", "tentative")(
+        _refuse_null
+    )
 
     def changes(self) -> dict[str, Any]:
         """The properties to change: `on_conflict` and `override_rules` aren't."""
@@ -1706,6 +1757,7 @@ class SeriesOut(_Out):
             "approving the series approves; null when there's none."
         ),
     )
+    tentative: bool = Field(default=False, description="Its occurrences' `tentative`, as the template has it.")
 
 
 class OccurrenceIssue(_Out):
@@ -2018,6 +2070,11 @@ class UtilizationValueOut(_Out):
         default=None,
         description="The most units in use at once in the bucket's working time, booked or away, in the resource's "
         "capacity unit (M8 spec §5.2); null without working time.",
+    )
+    tentative: Number = Field(
+        default=Decimal(0),
+        description="The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this "
+        "workspace's bookings of types that aren't private count here, others' count as firm.",
     )
 
 

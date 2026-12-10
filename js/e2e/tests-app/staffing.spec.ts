@@ -1,0 +1,160 @@
+/**
+ * Staffing in the browser (M8 spec §7, done-when 8; part F plan, Task 6), in English and in German. Alice, the
+ * organization's admin, makes a project type with a category, "May be tentative" and a 100-hour budget. Wendy (Xavier
+ * in German) books it as tentative on the workspace's timeline: the bar is hatched, so is the calendar's entry, the
+ * utilization strip shows its share, and a calendar feed says `STATUS:TENTATIVE`. Alice archives the type: the filter
+ * panel no longer offers it, a new booking has no type to take, and the booking still shows.
+ */
+import type { Page } from '@playwright/test';
+import { addDays, invite, mondayIn, PEOPLE, type Person, personFor, readSeed, signedIn } from './api';
+import { expect, test, watch } from './fixtures';
+import { signIn } from './session';
+import { type Language, textsOf } from './texts';
+import { barOf, drawDays, row, treeRows } from './timeline';
+
+/** Each project's planner and week, so the two projects never share them. */
+const CAST: Record<string, keyof typeof PEOPLE> = { chromium: 'wendy', german: 'xavier' };
+const WEEKS: Record<string, number> = { chromium: 12, german: 13 };
+
+interface Booking {
+  id: string;
+  tentative?: boolean;
+}
+
+function heading(page: Page) {
+  return page.getByRole('heading', { level: 1 });
+}
+
+test('a tentative allocation is hatched, counted apart and fed as tentative; an archived type takes no new ones', async ({
+  page,
+  browser,
+  locale,
+  viewport,
+  baseURL,
+}, info) => {
+  test.slow();
+  const project = info.project.name;
+  const run = info.retry + 1;
+  const language: Language = locale?.startsWith('de') ? 'de' : 'en';
+  const t = textsOf(language);
+  const org = readSeed().organization;
+  const who: Person = personFor(CAST[project] ?? 'wendy', info.retry);
+  const monday = mondayIn(WEEKS[project] ?? 12);
+  const [tuesday, wednesday] = [addDays(monday, 1), addDays(monday, 2)];
+  const typeName = `Apollo ${project} ${run}`;
+
+  // The workspace with its utilization strip, the planner's row, and the planner as a member.
+  const alice = await signedIn(PEOPLE.alice);
+  const workspace = await alice.library<{ id: string }>(
+    'POST',
+    '/workspaces',
+    { name: `Projects ${project} ${run}`, time_zone: 'UTC', views: { utilization: 'percent' } },
+    org,
+  );
+  const kind = await alice.library<{ id: string }>('POST', '/resource-types', { name: `Staff ${project} ${run}` }, org);
+  const userId = await invite(alice, org, who);
+  const person = await alice.library<{ id: string }>(
+    'POST',
+    '/resources',
+    { resource_type_id: kind.id, name: who.name, capacity: 100, user_id: userId },
+    org,
+  );
+  await alice.library('POST', `/workspaces/${workspace.id}/nodes`, { resource_id: person.id, position: 0 }, org);
+  const roles = await alice.library<{ id: string; preset: string | null }[]>('POST', '/roles/presets', undefined, org);
+  await alice.library(
+    'POST',
+    '/role-assignments',
+    {
+      role_id: roles.find((role) => role.preset === 'member')?.id ?? '',
+      principal: { kind: 'user', id: userId },
+      workspace_id: workspace.id,
+    },
+    org,
+  );
+
+  // Alice makes the project type in its editor: a category, "May be tentative", whole days at 50 %.
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${org}/admin/workspaces/${workspace.id}/booking-types/new`);
+  await page.getByLabel(t('app.bookingTypes.name'), { exact: true }).fill(typeName);
+  await page.getByLabel(t('app.bookingTypes.tentative'), { exact: true }).check();
+  await page.getByLabel(t('app.bookingTypes.category'), { exact: true }).fill('Client work');
+  await page.getByLabel(t('app.bookingTypes.amount'), { exact: true }).fill('50');
+  await page.getByLabel(t('app.bookingTypes.granularity'), { exact: true }).selectOption('day');
+  await page.getByRole('button', { name: t('app.bookingTypes.create'), exact: true }).click();
+  await expect(heading(page)).toHaveText(typeName);
+  const typeId = page.url().split('/').at(-1) ?? '';
+  const stored = await alice.library<{ tentative: boolean; category: string | null }>(
+    'GET',
+    `/booking-types/${typeId}`,
+    undefined,
+    org,
+  );
+  expect([stored.tentative, stored.category]).toEqual([true, 'Client work']);
+
+  // Its budget: 100 hours.
+  const budget = page.getByRole('region', { name: t('app.budget.title') });
+  await budget.getByLabel(t('app.budget.hours'), { exact: true }).fill('100');
+  await budget.getByRole('button', { name: t('app.budget.save'), exact: true }).click();
+  await expect(budget.getByRole('button', { name: t('app.budget.remove'), exact: true })).toBeVisible();
+  await expect(budget).toContainText(/100\s*h/);
+
+  // The planner, on their own device, pencils themselves in on Tuesday and Wednesday.
+  const theirs = await browser.newContext({ baseURL, locale, viewport });
+  const their = await theirs.newPage();
+  await watch(their);
+  await signIn(their, who, t);
+  await their.goto(`/o/${org}/w/${workspace.id}?view=timeline&scale=week&date=${tuesday}`);
+  await expect(treeRows(their)).toHaveText([who.name]);
+  await drawDays(their, who.name, tuesday, wednesday);
+  const form = their.locator('os-timeline dialog.os-sheet os-booking-form');
+  await expect(form.locator('h2')).toHaveText(t('ui.form.new_title'));
+  await form.locator('[name="tentative"]').check();
+  const written = their.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/v1/bookings' &&
+      !new URL(response.url()).searchParams.has('dry_run'),
+  );
+  await form.locator('[name="save"]').click();
+  const response = await written;
+  expect(response.status(), await response.text()).toBe(201);
+  const booking = (await response.json()) as Booking;
+  expect(booking.tentative).toBe(true);
+  await expect(barOf(their, booking.id)).toHaveClass(/os-tentative/);
+  await expect((await row(their, who.name)).locator('.os-utilization .os-u-tentative').first()).toBeVisible();
+
+  // The calendar view hatches it too.
+  await their.goto(`/o/${org}/w/${workspace.id}?view=calendar&scale=week&date=${tuesday}`);
+  await expect(their.locator(`os-calendar .b-cal-event-wrap[data-event-id="${booking.id}"]`).first()).toHaveClass(
+    /os-tentative/,
+  );
+
+  // A calendar feed of the workspace says it's tentative.
+  const planner = await signedIn(who);
+  const feed = await planner.library<{ path: string }>(
+    'POST',
+    '/plugins/ics/feeds',
+    { name: `Staffing ${project} ${run}`, workspace_ids: [workspace.id] },
+    org,
+  );
+  const ics = await their.request.get(`/api${feed.path}`);
+  expect(ics.status()).toBe(200);
+  expect(await ics.text()).toContain('STATUS:TENTATIVE');
+
+  // Alice archives the type.
+  await page.getByLabel(t('app.bookingTypes.archived'), { exact: true }).check();
+  await page.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
+
+  // The planner's booking still shows; the filter panel doesn't offer the type; a new booking has none to take.
+  await their.goto(`/o/${org}/w/${workspace.id}?view=timeline&scale=week&date=${tuesday}`);
+  await expect(barOf(their, booking.id)).toBeVisible();
+  await their.locator('os-timeline [name="filter"]').click();
+  await expect(their.locator('os-timeline .os-filter-panel')).toBeVisible();
+  await expect(their.locator('os-timeline [name="filter-type"]')).toHaveCount(0);
+  await expect(their.locator('os-timeline [name="filter-archived"]')).toHaveCount(1);
+  await their.keyboard.press('Escape');
+  await their.getByRole('button', { name: t('app.workspace.newBooking'), exact: true }).click();
+  await expect(their.getByText(t('ui.form.noOpenType'))).toBeVisible();
+  await theirs.close();
+});

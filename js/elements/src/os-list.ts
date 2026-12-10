@@ -76,6 +76,7 @@ import { openDialog } from './dialog';
 import { emit, type OsListEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { LIST_ATTRIBUTES, type ListOptions, readListOptions } from './list-options';
+import { FIELD_PREFIX, type StoreRow, storeRow } from './list-rows';
 import { Narrow } from './narrow';
 import type { HeaderSource } from './options';
 import { isoDate } from './range';
@@ -94,7 +95,6 @@ const RELOAD_EVERY_MS = 1000;
 const FILTER_ID = 'os-filter';
 const STATUS_ID = 'os-status';
 /** A custom field's column and record field: `field_<key>`. */
-const FIELD_PREFIX = 'field_';
 /** What a narrow list shows (M5 spec §16.1). */
 const NARROW_COLUMNS = new Set(['status', 'typeName', 'start', 'resources']);
 /** The status icons (Bryntum's Font Awesome classes). */
@@ -106,9 +106,6 @@ const DAY_MS = 86_400_000;
  * zone is known, so its last day isn't cut.
  */
 const SAFE_FIRST_READ_DAYS = 397;
-
-/** A row as the grid's store holds it: the list row without `fields`, each custom field as `field_<key>`. */
-type StoreRow = Omit<ListRow, 'fields'> & Record<string, unknown>;
 
 /** The fields the store's records have; the custom fields' are added as columns ask for them. */
 const STORE_FIELDS = [
@@ -134,6 +131,8 @@ const STORE_FIELDS = [
   'version',
   { name: 'waiting', type: 'object' },
   'handover',
+  'tentative',
+  'cls', // a tentative booking's row class (M8 spec §7.1)
 ];
 
 export class OsList extends HTMLElement {
@@ -679,7 +678,12 @@ export class OsList extends HTMLElement {
     if (status === '') return '';
     const icon = STATUS_ICONS[status];
     const text = StringHelper.encodeHtml(this.#statusText(record));
-    return `${icon ? `<i class="${icon} os-status-icon" aria-hidden="true"></i> ` : ''}${text}`;
+    // "Tentative" beside the status (M8 spec §7.1), a mark of its own: the status stays what it is.
+    const tentative =
+      record.get('tentative') === true
+        ? ` <span class="os-tentative-mark">${StringHelper.encodeHtml(this.#t('ui.tentative'))}</span>`
+        : '';
+    return `${icon ? `<i class="${icon} os-status-icon" aria-hidden="true"></i> ` : ''}${text}${tentative}`;
   }
 
   #narrowChanged(narrow: boolean): void {
@@ -769,12 +773,12 @@ export class OsList extends HTMLElement {
     this.#fieldColumns = wanted;
   }
 
-  /** A row as the store holds it: every custom column's field set, so a value that went doesn't stay. */
+  /** A row as the store holds it (`storeRow`), with this list's custom columns. */
   #storeRow(row: ListRow): StoreRow {
-    const { fields, ...rest } = row;
-    const stored: StoreRow = { ...rest };
-    for (const column of this.#fieldColumns) stored[`${FIELD_PREFIX}${column.key}`] = fields[column.key] ?? '';
-    return stored;
+    return storeRow(
+      row,
+      this.#fieldColumns.map((column) => column.key),
+    );
   }
 
   #rowOptions() {
@@ -1120,6 +1124,7 @@ export class OsList extends HTMLElement {
     const kept = cleanFilter({
       text: filter.text,
       mine: filter.mine,
+      hideTentative: filter.hideTentative,
       ...(fields.length > 0 ? { fields: Object.fromEntries(fields) } : {}),
       ...(bookingTypes.length > 0 ? { bookingTypes } : {}),
     });
@@ -1241,6 +1246,7 @@ function listRowOf(record: Model): ListRow {
     version: (record.get('version') as number | null | undefined) ?? null,
     waiting: (record.get('waiting') as WaitingFor | null | undefined) ?? null,
     handover: (record.get('handover') as ListRow['handover'] | undefined) ?? 'none',
+    tentative: record.get('tentative') === true,
   };
 }
 

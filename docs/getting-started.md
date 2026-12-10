@@ -912,6 +912,71 @@ resource of a workspace's tree, each holding that page's address. A host builds 
 `GET /v1/workspaces?resource_id=` and `GET /v1/bookings?resource_id=` find the workspaces and the bookings of one
 resource.
 
+### Tentative bookings, categories and archived types
+
+Staffing pencils people in before a project is sure, groups its types by client, and retires a project when it ends.
+A booking type has three settings for that:
+
+- **`tentative`** (default `false`): its bookings may be marked tentative. A booking's own `tentative` (default
+  `false`) says it's only pencilled in. A tentative booking counts like any other, for capacity, conflicts and quotas;
+  it only reads differently. Marking a booking tentative when its type doesn't allow it answers 422
+  `booking.tentative_off`. A type switched off keeps its tentative bookings: they can still be edited, and made firm.
+  Changing only `tentative` never sends a booking back for approval, and keeps its stage.
+- **`category`** (optional, up to 100 characters): a free-form group, such as a client. The filter panel shows the
+  types under their categories, as typed, and the rest under "Other".
+- **`archived`** (default `false`): no new bookings or series of the type, and no booking moved to it (422
+  `booking_type.archived`). Its bookings stay: they're read, exported, counted in their quotas and can still be edited.
+
+Tentative shows wherever a booking does. Calendar feeds say `STATUS:TENTATIVE`, the CSV export has a `tentative`
+column, and the utilization strip's cells carry `tentative`: the share of the booked load that is only pencilled in,
+in the timeline read's own workspace (never another workspace's, nor a private type's). The elements draw a tentative
+booking hatched the other way from a request, with the class `os-tentative`, and say "Tentative" in its tooltip and
+the list. The form shows a "Tentative" switch for a type that allows it, and the filter's `hideTentative` hides them.
+Archived types are left out of the form's type picker (an edit keeps its own) and of the filter panel, unless the user
+ticks "Show archived types".
+
+**A project's budget** is a quota: on the project's type alone, `per: "workspace"`, `unit: "working_hours"`,
+`weight: "share"` (each booking counts by its share of the people's working hours) and `period: "none"`, with
+`on_exceed: "warn"`. The app's booking type page edits it as "Budget".
+
+```python
+from open_scheduler.schemas import BookingPatch, BookingTypePatch
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    projects = s.workspaces.create(WorkspaceIn(name="Projects"))
+    studio = s.resources.create(ResourceIn(resource_type_id=device.id, name="Design studio", capacity=Decimal(100)))
+    s.nodes.create(projects.id, NodeIn(resource_id=studio.id))
+    apollo = s.booking_types.create(
+        BookingTypeIn(workspace_id=projects.id, name="Apollo", category="Acme", tentative=True, granularity="day")
+    )
+    monday = datetime(2027, 3, 1, tzinfo=UTC)
+    pencilled = s.bookings.create(
+        BookingIn(
+            booking_type_id=apollo.id,
+            start=monday,
+            end=monday + timedelta(days=2),
+            resources=[AllocationIn(resource_id=studio.id, amount=Decimal(50))],
+            tentative=True,
+        )
+    )
+    s.booking_types.update(apollo.id, BookingTypePatch(archived=True))  # the project is over
+    firm = s.bookings.update(pencilled.id, BookingPatch(tentative=False))  # its bookings can still be edited
+    try:
+        s.bookings.create(
+            BookingIn(
+                booking_type_id=apollo.id,
+                start=monday + timedelta(days=7),
+                end=monday + timedelta(days=8),
+                resources=[AllocationIn(resource_id=studio.id, amount=Decimal(50))],
+            )
+        )
+    except SchedulerError as error:
+        refused = [(issue.code, *issue.path) for issue in error.issues]
+
+print(pencilled.tentative, firm.tentative, firm.status)  # True False confirmed
+print(refused)  # [('booking_type.archived', 'booking_type_id')]
+```
+
 ## 7. Series
 
 A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.

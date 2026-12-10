@@ -37,6 +37,8 @@ export interface Booking {
   checked_out_by?: string | null;
   returned_by?: string | null;
   overdue?: boolean;
+  /** Only pencilled in (M8 spec §7.1); absent on reads from before part F. */
+  tentative?: boolean;
 }
 
 export interface Series {

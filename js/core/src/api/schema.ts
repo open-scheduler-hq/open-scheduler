@@ -2234,6 +2234,12 @@ export interface components {
              * @default false
              */
             override_rules?: boolean;
+            /**
+             * Tentative
+             * @description Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.
+             * @default false
+             */
+            tentative?: boolean;
         };
         /** BookingOut */
         BookingOut: {
@@ -2339,6 +2345,12 @@ export interface components {
              * @default false
              */
             overdue?: boolean;
+            /**
+             * Tentative
+             * @description Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.
+             * @default false
+             */
+            tentative?: boolean;
         };
         /**
          * BookingPage
@@ -2388,6 +2400,11 @@ export interface components {
              * @default false
              */
             override_rules?: boolean;
+            /**
+             * Tentative
+             * @description Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.
+             */
+            tentative?: boolean | null;
         };
         /** BookingTypeIn */
         BookingTypeIn: {
@@ -2453,6 +2470,23 @@ export interface components {
              * @enum {string}
              */
             handover?: "none" | "staff" | "self";
+            /**
+             * Tentative
+             * @description Whether its bookings may be saved as tentative (M8 spec §7.1).
+             * @default false
+             */
+            tentative?: boolean;
+            /**
+             * Category
+             * @description A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none.
+             */
+            category?: string | null;
+            /**
+             * Archived
+             * @description Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.
+             * @default false
+             */
+            archived?: boolean;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2517,6 +2551,23 @@ export interface components {
              * @enum {string}
              */
             handover?: "none" | "staff" | "self";
+            /**
+             * Tentative
+             * @description Whether its bookings may be saved as tentative (M8 spec §7.1).
+             * @default false
+             */
+            tentative?: boolean;
+            /**
+             * Category
+             * @description A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none.
+             */
+            category?: string | null;
+            /**
+             * Archived
+             * @description Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.
+             * @default false
+             */
+            archived?: boolean;
             /** Description */
             description: string | null;
             /** Metadata */
@@ -2570,6 +2621,21 @@ export interface components {
              * @description Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).
              */
             handover?: ("none" | "staff" | "self") | null;
+            /**
+             * Tentative
+             * @description Whether its bookings may be saved as tentative (M8 spec §7.1).
+             */
+            tentative?: boolean | null;
+            /**
+             * Category
+             * @description A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none.
+             */
+            category?: string | null;
+            /**
+             * Archived
+             * @description Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.
+             */
+            archived?: boolean | null;
             /** Description */
             description?: string | null;
             /** Metadata */
@@ -2687,6 +2753,12 @@ export interface components {
              * @default false
              */
             overdue?: boolean;
+            /**
+             * Tentative
+             * @description Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.
+             * @default false
+             */
+            tentative?: boolean;
             /** Warnings */
             warnings?: components["schemas"]["WarningOut"][];
             /** Usage */
@@ -4963,6 +5035,12 @@ export interface components {
              * @default false
              */
             override_rules?: boolean;
+            /**
+             * Tentative
+             * @description For every occurrence. Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.
+             * @default false
+             */
+            tentative?: boolean;
         };
         /**
          * SeriesOut
@@ -5039,10 +5117,17 @@ export interface components {
              * @description The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none.
              */
             approval_stage?: string | null;
+            /**
+             * Tentative
+             * @description Its occurrences' `tentative`, as the template has it.
+             * @default false
+             */
+            tentative?: boolean;
         };
         /**
          * SeriesPatch
-         * @description A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`) updates each
+         * @description A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`, `tentative`)
+         *     updates each
          *     requested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,
          *     `time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).
          *     `on_conflict` is how this request treats rejected occurrences.
@@ -5083,6 +5168,11 @@ export interface components {
              * @default false
              */
             override_rules?: boolean;
+            /**
+             * Tentative
+             * @description For every occurrence of the series' type; one of a type without `tentative` stays firm.
+             */
+            tentative?: boolean | null;
         };
         /**
          * SeriesWrite
@@ -5158,6 +5248,12 @@ export interface components {
              * @description The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none.
              */
             approval_stage?: string | null;
+            /**
+             * Tentative
+             * @description Its occurrences' `tentative`, as the template has it.
+             * @default false
+             */
+            tentative?: boolean;
             /** Bookings */
             bookings: components["schemas"]["BookingWrite"][];
             /** Skipped */
@@ -5467,6 +5563,12 @@ export interface components {
              * @description The most units in use at once in the bucket's working time, booked or away, in the resource's capacity unit (M8 spec §5.2); null without working time.
              */
             peak?: number | null;
+            /**
+             * Tentative
+             * @description The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this workspace's bookings of types that aren't private count here, others' count as firm.
+             * @default 0
+             */
+            tentative?: number;
         };
         /**
          * WarningOut

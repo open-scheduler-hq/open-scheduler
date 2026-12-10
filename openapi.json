@@ -896,6 +896,12 @@
             "type": "boolean",
             "title": "Override Rules",
             "default": false
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -1121,6 +1127,12 @@
             "type": "boolean",
             "title": "Overdue",
             "description": "Checked out, not returned, and past its end, at the time of the read.",
+            "default": false
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.",
             "default": false
           }
         },
@@ -1351,6 +1363,18 @@
             "type": "boolean",
             "title": "Override Rules",
             "default": false
+          },
+          "tentative": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentative",
+            "description": "Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval."
           }
         },
         "additionalProperties": false,
@@ -1507,6 +1531,31 @@
             "title": "Handover",
             "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).",
             "default": "none"
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Whether its bookings may be saved as tentative (M8 spec §7.1).",
+            "default": false
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none."
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.",
+            "default": false
           },
           "description": {
             "anyOf": [
@@ -1687,6 +1736,30 @@
             "title": "Handover",
             "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else).",
             "default": "none"
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Whether its bookings may be saved as tentative (M8 spec §7.1).",
+            "default": false
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none."
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter.",
+            "default": false
           },
           "description": {
             "anyOf": [
@@ -1978,6 +2051,43 @@
             "title": "Handover",
             "description": "Who checks its bookings out and returns them (M8 spec §5.1): `none`, `staff` (holders of `booking.handover`) or `self` (also the person a booking is for, when none of its resources is someone else)."
           },
+          "tentative": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentative",
+            "description": "Whether its bookings may be saved as tentative (M8 spec §7.1)."
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category",
+            "description": "A group the filter panel puts the type under, such as a client (M8 spec §7.2): trimmed, at most 100 characters; blank or null: none."
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived",
+            "description": "Closed to new bookings, series and moves to it (M8 spec §7.3); what's stored stays. Hidden from the booking form and, by default, the filter."
+          },
           "description": {
             "anyOf": [
               {
@@ -2233,6 +2343,12 @@
             "type": "boolean",
             "title": "Overdue",
             "description": "Checked out, not returned, and past its end, at the time of the read.",
+            "default": false
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.",
             "default": false
           },
           "warnings": {
@@ -8135,6 +8251,12 @@
             "type": "boolean",
             "title": "Override Rules",
             "default": false
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "For every occurrence. Not yet firm (M8 spec §7.1): counts like any active booking, drawn hatched; only on a type with `tentative`. Changing it alone needs no approval.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -8299,6 +8421,12 @@
             ],
             "title": "Approval Stage",
             "description": "The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none."
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Its occurrences' `tentative`, as the template has it.",
+            "default": false
           }
         },
         "type": "object",
@@ -8472,12 +8600,24 @@
             "type": "boolean",
             "title": "Override Rules",
             "default": false
+          },
+          "tentative": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tentative",
+            "description": "For every occurrence of the series' type; one of a type without `tentative` stays firm."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "SeriesPatch",
-        "description": "A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`) updates each\nrequested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,\n`time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).\n`on_conflict` is how this request treats rejected occurrences."
+        "description": "A template change (`resources`, `fields`, `description`, `metadata`, `external_id`, `booked_for`, `tentative`)\nupdates each\nrequested or confirmed occurrence that hasn't started, in place. A schedule change (`rule`, `start`, `end`,\n`time_zone`) ends the series before its next occurrence and starts a new series there (M2 spec §7.4).\n`on_conflict` is how this request treats rejected occurrences."
       },
       "SeriesWrite": {
         "properties": {
@@ -8629,6 +8769,12 @@
             ],
             "title": "Approval Stage",
             "description": "The approval stage of the series' earliest requested occurrence that hasn't started (M8 spec §3.1), what approving the series approves; null when there's none."
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative",
+            "description": "Its occurrences' `tentative`, as the template has it.",
+            "default": false
           },
           "bookings": {
             "items": {
@@ -9435,6 +9581,19 @@
             ],
             "title": "Peak",
             "description": "The most units in use at once in the bucket's working time, booked or away, in the resource's capacity unit (M8 spec §5.2); null without working time."
+          },
+          "tentative": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Tentative",
+            "description": "The part of `booked` that tentative bookings use (M8 spec §7.1), in the same hours; only this workspace's bookings of types that aren't private count here, others' count as firm.",
+            "default": 0
           }
         },
         "type": "object",

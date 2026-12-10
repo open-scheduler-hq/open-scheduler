@@ -224,6 +224,27 @@ def test_views_and_handover_travel_with_the_template(alice: TestClient) -> None:
     assert copied["items"][0]["handover"] == "staff"
 
 
+def test_staffing_settings_travel_with_the_template(alice: TestClient) -> None:
+    """M8 part F plan decision 1: a booking type's `tentative`, `category` and `archived` export and apply again;
+    defaults stay out of the export."""
+    made = call(
+        alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201
+    )
+    workspace = made["workspace"]["id"]
+    body = {"workspace_id": workspace, "name": "Apollo", "tentative": True, "category": "Acme", "archived": True}
+    create(alice, "/booking-types", body)
+    exported = call(alice, "GET", f"/workspaces/{workspace}/template", status=200)
+    apollo = next(t for t in exported["booking_types"] if t["name"] == "Apollo")
+    assert (apollo["tentative"], apollo["category"], apollo["archived"]) == (True, "Acme", True)
+    assert not {"tentative", "category", "archived"} & {
+        key for t in exported["booking_types"] if t["name"] != "Apollo" for key in t
+    }
+    again = call(alice, "POST", "/templates/apply", {"template": exported}, status=201)
+    copied = call(alice, "GET", "/booking-types", status=200, params={"workspace_id": again["workspace"]["id"]})
+    twin = next(t for t in copied["items"] if t["name"] == "Apollo")
+    assert (twin["tentative"], twin["category"], twin["archived"]) == (True, "Acme", True)
+
+
 def test_an_export_in_a_locale_and_a_malformed_locale(alice: TestClient) -> None:
     made = call(
         alice, "POST", "/templates/apply", {"template": "rooms.meeting", "parameters": {"seats": 4}}, status=201

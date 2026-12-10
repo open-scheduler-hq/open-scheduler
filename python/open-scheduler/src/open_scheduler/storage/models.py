@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     text,
     true,
 )
@@ -190,6 +191,10 @@ class BookingType(MainEntity, Base):
     private_label: Mapped[str] = mapped_column(String(200), default="", server_default="")
     # Who checks its bookings out and in (M8 spec §5.1): `none`, `staff` (holders of booking.handover) or `self`.
     handover: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    # Staffing (M8 spec §7): may its bookings be tentative; a free-text group for filters; closed to new bookings.
+    tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class BlockedPeriod(MainEntity, Base):
@@ -245,6 +250,7 @@ class BookingSeries(MainEntity, Base):
     booked_for: Mapped[str | None] = mapped_column(String(255), nullable=True)  # M3 spec §2.2
     version: Mapped[int] = mapped_column(Integer, default=1)
     excluded: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # M8 spec §7.1
 
     allocations: Mapped[list["BookingSeriesResource"]] = relationship(
         primaryjoin="BookingSeries.id == foreign(BookingSeriesResource.series_id)",
@@ -330,6 +336,8 @@ class Booking(MainEntity, Base):
     returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     returned_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     overdue_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Not yet firm (M8 spec §7.1): a flag beside the status, which counts like any active booking.
+    tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     allocations: Mapped[list["BookingResource"]] = relationship(
         primaryjoin="Booking.id == foreign(BookingResource.booking_id)",

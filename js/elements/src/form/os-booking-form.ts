@@ -311,6 +311,12 @@ export class OsBookingForm extends HTMLElement {
       this.#showFailure(model.problem);
       return;
     }
+    if (model.noOpenType) {
+      // Every type is archived (part F plan decision 11a): nothing a new booking could be.
+      // In a sheet it's the only way out on a phone (review I3): the note gets the failure's Close button.
+      this.#frame.replaceChildren(this.#note(this.#t('ui.form.noOpenType')), this.#closeButtons());
+      return;
+    }
     this.#view = new FormView(this.#frame, model, {
       translator: this.#translator,
       registry: this.#registry,
@@ -348,6 +354,12 @@ export class OsBookingForm extends HTMLElement {
     error.className = 'osf-error';
     error.setAttribute('role', 'alert');
     error.textContent = message;
+    this.#frame.replaceChildren(error, this.#closeButtons());
+    if (problem) emit(this, 'os-error', { problem, message });
+  }
+
+  /** A row with one button, Close, for a form that shows a message instead of its fields. */
+  #closeButtons(): HTMLDivElement {
     const buttons = this.ownerDocument.createElement('div');
     buttons.className = 'osf-buttons';
     const close = this.ownerDocument.createElement('button');
@@ -355,8 +367,7 @@ export class OsBookingForm extends HTMLElement {
     close.textContent = this.#t('ui.close');
     close.addEventListener('click', () => this.#close());
     buttons.append(close);
-    this.#frame.replaceChildren(error, buttons);
-    if (problem) emit(this, 'os-error', { problem, message });
+    return buttons;
   }
 
   #close(): void {
@@ -495,6 +506,9 @@ class FormView {
   readonly #confirm: HTMLInputElement;
   /** A 403 while "Confirm now" is ticked: the user may not confirm this booking (spec §4.3 item 5). */
   readonly #confirmError: HTMLParagraphElement;
+  /** "Tentative" (M8 spec §7.1). */
+  readonly #tentativeField: HTMLDivElement;
+  readonly #tentative: HTMLInputElement;
   readonly #fields: HTMLDivElement;
   #slots: FieldSlot[] = [];
   #fieldsKey = '';
@@ -535,10 +549,12 @@ class FormView {
     const typeField = this.#labelled(t('ui.type'));
     this.#type = this.#el('select');
     this.#type.name = 'type';
-    for (const type of model.types) {
+    // Archived types aren't offered, but a stored booking keeps its own (M8 spec §7.3).
+    for (const type of model.pickableTypes) {
       const option = this.#el('option');
       option.value = type.id;
-      option.textContent = type.name;
+      option.textContent =
+        type.archived === true ? translator.t('ui.form.archived_type', { name: type.name }) : type.name;
       this.#type.append(option);
     }
     this.#type.addEventListener('change', () => model.setType(this.#type.value));
@@ -588,6 +604,17 @@ class FormView {
     this.#confirmError.hidden = true;
     this.#confirm.setAttribute('aria-describedby', this.#confirmError.id);
     this.#confirmField.append(confirmLabel, this.#confirmError);
+
+    this.#tentativeField = this.#el('div', 'osf-tentative');
+    const tentativeLabel = this.#el('label', 'osf-check');
+    this.#tentative = this.#el('input');
+    this.#tentative.type = 'checkbox';
+    this.#tentative.name = 'tentative';
+    this.#tentative.addEventListener('change', () => model.setTentative(this.#tentative.checked));
+    const tentativeText = this.#el('span');
+    tentativeText.textContent = t('ui.form.tentative');
+    tentativeLabel.append(this.#tentative, tentativeText);
+    this.#tentativeField.append(tentativeLabel);
 
     this.#fields = this.#el('div', 'osf-fields');
 
@@ -673,6 +700,7 @@ class FormView {
       this.#times,
       this.#forField,
       this.#confirmField,
+      this.#tentativeField,
       this.#fields,
       descriptionField,
       this.#repeat.element,
@@ -792,6 +820,9 @@ class FormView {
     this.#confirmField.hidden = !model.showConfirm;
     this.#confirm.checked = draft.confirm;
     this.#confirm.disabled = readOnly;
+    this.#tentativeField.hidden = !model.showTentative;
+    this.#tentative.checked = draft.tentative;
+    this.#tentative.disabled = readOnly;
     this.#syncFields();
     const text = draft.description ?? '';
     if (this.#description.value !== text && !this.#focused(this.#description)) this.#description.value = text;

@@ -169,6 +169,7 @@ class Series:
                 booked_for=booked_for,
                 types=types,
                 override_rules=data.override_rules,
+                tentative=data.tentative,
             )
             plans = [replace(template, start=o.start, end=o.end) for o in occurrences]
             visibility = Visibility(self._ctx, s)
@@ -183,7 +184,13 @@ class Series:
             steps.lock_for_rules(self._ctx, s, workspace.id, [booking_type.id])
             quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
-            raise_issues([*field_issues, *steps.business_issues(s, workspace.id, template, resources)])
+            raise_issues(
+                [
+                    *steps.type_issues(template, None),
+                    *field_issues,
+                    *steps.business_issues(s, workspace.id, template, resources),
+                ]
+            )
             ensure_external_id_free(s, BookingSeries, data.external_id)
             planned = list(zip(occurrences, plans, strict=True))
             return self._insert(
@@ -481,7 +488,13 @@ class Series:
         resources = {**steps.load_resources(s, sorted(held - resources.keys())), **resources}
         # Amounts the template keeps aren't compared with the capacity again, as on a booking's update (spec §3.6).
         kept = set(stored.allocations)
-        raise_issues([*issues, *steps.business_issues(s, series.workspace_id, template, resources, kept=kept)])
+        raise_issues(
+            [
+                *steps.type_issues(template, (series.booking_type_id, series.tentative)),
+                *issues,
+                *steps.business_issues(s, series.workspace_id, template, resources, kept=kept),
+            ]
+        )
         external_id = changes.get("external_id", series.external_id)
         if external_id != series.external_id:
             ensure_external_id_free(s, BookingSeries, external_id, series.id)
@@ -594,7 +607,13 @@ class Series:
         if patch.resources is None:
             resources = steps.load_resources(s, [r for r, _ in template.allocations])
         self._ctx.db.lock_resources(s, [*resources, *(a.resource_id for b in affected for a in b.allocations)])
-        raise_issues([*private_issues, *steps.business_issues(s, series.workspace_id, template, resources)])
+        raise_issues(
+            [
+                *steps.type_issues(template, None),  # new occurrences, as on a create (part F plan decision 7)
+                *private_issues,
+                *steps.business_issues(s, series.workspace_id, template, resources),
+            ]
+        )
         external_id: str | None = changes.get("external_id", series.external_id)
         changed = series.external_id is not None
         series.external_id = None  # it moves to the new series
@@ -655,6 +674,7 @@ class Series:
             external_id=external_id,
             created_by=template.created_by,
             booked_for=template.booked_for,
+            tentative=template.tentative,
             version=1,
             excluded=[],
             allocations=[BookingSeriesResource(resource_id=r, amount=a) for r, a in template.allocations],
@@ -815,6 +835,7 @@ def _template(series: BookingSeries, types: Mapping[str, CustomFieldType]) -> st
         created_by=series.created_by,
         booked_for=series.booked_for,
         types=types,
+        tentative=series.tentative,
     )
 
 
@@ -858,6 +879,7 @@ def _patched(
         description=changes.get("description", template.description),
         metadata=changes.get("metadata", template.metadata),
         booked_for=_follow(template.booked_for, template.allocations, allocations, changes, users),
+        tentative=changes.get("tentative", template.tentative),
     )
 
 
@@ -898,6 +920,8 @@ def _occurrence_plan(
         booked_for=booked_for,
         types=template.types,
         override_rules=template.override_rules,
+        # The template's, where the occurrence's own type allows it; its own otherwise (part F plan decision 7).
+        tentative=(template.tentative and booking_type.tentative) if "tentative" in changes else booking.tentative,
     )
 
 
@@ -909,6 +933,7 @@ def _write_template(s: OSSession, series: BookingSeries, template: steps.Plan, e
         "meta": template.metadata,
         "external_id": external_id,
         "booked_for": template.booked_for,
+        "tentative": template.tentative,
     }
     changed = [name for name, value in new.items() if getattr(series, name) != value]
     for name in changed:
@@ -1023,9 +1048,14 @@ def _restart(
 
 
 def _changed(series: BookingSeries, changes: Mapping[str, Any]) -> dict[str, Any]:
-    """The patch's changes without the schedule values it repeats as stored, so a client that sends a whole series
-    back changes its schedule only where a value differs. A rule is the same when it reads the same."""
-    stored = {"start": series.start_at, "end": series.end_at, "time_zone": series.time_zone}
+    """The patch's changes without the schedule values (and `tentative`) it repeats as stored, so a client that sends
+    a whole series back changes its schedule only where a value differs. A rule is the same when it reads the same."""
+    stored = {
+        "start": series.start_at,
+        "end": series.end_at,
+        "time_zone": series.time_zone,
+        "tentative": series.tentative,
+    }
     result: dict[str, Any] = {}
     for name, value in changes.items():
         if name in stored and value == stored[name]:

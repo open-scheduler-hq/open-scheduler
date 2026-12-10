@@ -84,6 +84,7 @@ class Plan:
     booked_for: str | None  # M3 spec §2.2
     types: Mapping[str, CustomFieldType]  # the active plugins' field types (M4 spec §7)
     override_rules: bool = False  # overridable findings don't reject (M3 spec §3.7)
+    tentative: bool = False  # M8 spec §7.1
 
     def draft(self) -> BookingDraft:
         return BookingDraft(
@@ -100,6 +101,7 @@ class Plan:
             booked_for=self.booked_for,
             status=self.status.value,
             approval_stage=first_stage(self.booking_type) if self.status is BookingStatus.REQUESTED else None,
+            tentative=self.tentative,
         )
 
 
@@ -234,6 +236,19 @@ def business_issues(
                 issues.append(
                     Issue("booking.amount_exceeds_capacity", ("resources", index, "amount"), to_json_value(params))
                 )
+    return issues
+
+
+def type_issues(plan: Plan, stored: tuple[uuid.UUID, bool] | None) -> list[Issue]:
+    """What the type allows (M8 spec §7.1, §7.3; part F plan decisions 2, 8a). `stored`: on an update, the booking's
+    or template's type and `tentative` as saved; None for a new one. Only what differs from it is checked, so an
+    archived type keeps its bookings editable and a type switched off keeps its tentative ones."""
+    issues: list[Issue] = []
+    type_ = plan.booking_type
+    if type_.archived and (stored is None or stored[0] != type_.id):
+        issues.append(Issue("booking_type.archived", ("booking_type_id",)))
+    if plan.tentative and not type_.tentative and (stored is None or stored != (type_.id, plan.tentative)):
+        issues.append(Issue("booking.tentative_off", ("tentative",)))
     return issues
 
 
@@ -537,6 +552,7 @@ def insert(
         booked_for=plan.booked_for,
         status=plan.status.value,
         approval_stage=written_stage(None, plan, restart=True),
+        tentative=plan.tentative,
         version=1,
         series_id=series_id,
         recurrence_id=recurrence_id,
@@ -574,6 +590,7 @@ def apply(s: OSSession, booking: Booking, plan: Plan, user_id: str) -> None:
         "booked_for": plan.booked_for,
         "status": plan.status.value,
         "approval_stage": written_stage(booking, plan, restart=moved or allocations_changed),
+        "tentative": plan.tentative,  # not a move: it keeps the stage (part F plan decision 3)
     }
     changed = [name for name, value in new.items() if getattr(booking, name) != value]
     if not changed and not allocations_changed:

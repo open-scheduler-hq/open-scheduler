@@ -14,6 +14,8 @@ export interface Filter {
   readonly bookingTypes?: readonly string[];
   /** Only the bookings the user is involved in, and the rows they're on. */
   readonly mine?: boolean;
+  /** Leave out tentative bookings (M8 spec §7.1); the rows stay. */
+  readonly hideTentative?: boolean;
 }
 
 /**
@@ -38,6 +40,7 @@ export interface FilterBooking {
   readonly createdBy?: string | null | undefined;
   /** The users of the booking's resources (null for a resource that isn't a person). */
   readonly resourceUserIds: readonly (string | null)[];
+  readonly tentative?: boolean | undefined;
 }
 
 /** What the filter reads of a resource row. */
@@ -76,13 +79,14 @@ function usedFields(filter: Filter): [string, readonly string[]][] {
   return Object.entries(filter.fields ?? {}).filter(([, values]) => values.length > 0);
 }
 
-/** How many parts are in use: the text, each field with values, the types, "Only mine". */
+/** How many parts are in use: the text, each field with values, the types, "Only mine", "Hide tentative". */
 export function filterParts(filter: Filter): number {
   return (
     (filter.text?.trim() ? 1 : 0) +
     usedFields(filter).length +
     (filter.bookingTypes === undefined ? 0 : 1) +
-    (filter.mine === true ? 1 : 0)
+    (filter.mine === true ? 1 : 0) +
+    (filter.hideTentative === true ? 1 : 0)
   );
 }
 
@@ -111,6 +115,7 @@ export function cleanFilter(value: unknown): Filter {
     ...(Object.keys(fields).length > 0 ? { fields } : {}),
     ...(types ? { bookingTypes: types } : {}),
     ...(given.mine === true ? { mine: true } : {}),
+    ...(given.hideTentative === true ? { hideTentative: true } : {}),
   };
 }
 
@@ -141,6 +146,7 @@ export function compileFilter(filter: Filter, context: FilterContext): CompiledF
   const bookingShown = (booking: FilterBooking): boolean => {
     if (booking.kind === 'block') return true;
     if (types && !types.has(booking.bookingTypeId ?? '')) return false;
+    if (filter.hideTentative === true && booking.tentative === true) return false;
     return !onlyMine || isMine(booking);
   };
   return {

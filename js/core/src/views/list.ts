@@ -55,6 +55,8 @@ export interface ListRow {
   waiting: WaitingFor | null;
   /** The loan's state (M8 spec §5.1) by `ListOptions.now`; `none` without a handover and for a private booking. */
   handover: HandoverState;
+  /** Not yet firm (M8 spec §7.1); false for a private booking. */
+  tentative: boolean;
 }
 
 export interface ListOptions {
@@ -117,6 +119,7 @@ export function bookingRow(read: Timeline, booking: Booking, options: ListOption
     version: booking.version,
     waiting: waitingFor(booking, type),
     handover: handoverState(booking, options.now ?? new Date()),
+    tentative: booking.tentative === true,
   };
 }
 
@@ -143,6 +146,7 @@ export function privateRow(read: Timeline, block: PrivateBooking, options: ListO
     version: null,
     waiting: null,
     handover: 'none',
+    tentative: false,
   };
 }
 
@@ -185,6 +189,7 @@ export function listMatcher(filter: CompiledFilter, read: Timeline): (row: Filte
             bookedFor: row.bookedForId,
             createdBy: row.createdById,
             resourceUserIds: row.resourceIds.map((id) => resources.get(id)?.user_id ?? null),
+            tentative: row.tentative,
           };
     if (!filter.bookingShown(facts)) return false;
     return row.resourceIds.some((id) => {
@@ -199,7 +204,7 @@ export function listMatcher(filter: CompiledFilter, read: Timeline): (row: Filte
 /** What `listMatches` reads of a row: a booking, or a private one (a block that follows its resources). */
 export type FilterEntry = Pick<
   ListRow,
-  'kind' | 'typeId' | 'fullDescription' | 'bookedForId' | 'createdById' | 'resourceIds'
+  'kind' | 'typeId' | 'fullDescription' | 'bookedForId' | 'createdById' | 'resourceIds' | 'tentative'
 >;
 
 /** The list's window (Decision 7): dates, `to` included; its start and end as wall-clock midnights. */

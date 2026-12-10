@@ -9,7 +9,8 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > The library v1 (M1–M6) is complete, and so is the app built on it: accounts, sign-in (passwords, any OIDC provider,
 > a second factor), email, its web app and admin screens, in one container, with Docker Compose or Helm (see
 > [Self-hosting](docs/self-hosting.md)). The templates are under way (see the roadmap: approval in stages, quotas over
-> time, loans with handover, pictures and QR codes are in), and AI comes after them.
+> time, loans with handover, pictures and QR codes, tentative bookings and project budgets are in), and AI comes after
+> them.
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## Quick start

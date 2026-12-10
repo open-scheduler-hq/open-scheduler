@@ -75,8 +75,13 @@ test('Alice disables Ken, whose sign-in is then refused, then deletes him', asyn
   await request.dispose();
 
   // Deleting him through the folded menu: its question stays in the open menu (review I1).
-  await openRowActions(row);
-  await row.getByRole('button', { name: t('app.users.delete'), exact: true }).click();
+  // The row redraws after Disable and folds its menu again, so open it until Delete shows (it raced under load).
+  const remove = row.getByRole('button', { name: t('app.users.delete'), exact: true });
+  await expect(async () => {
+    await openRowActions(row);
+    await expect(remove).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await remove.click();
   await row.getByRole('button', { name: t('app.users.deleteConfirm', { name: ken.name }), exact: true }).click();
   await expect(page.getByText(t('app.users.deleted', { name: ken.name }))).toBeVisible();
   await expect(row).toHaveCount(0);

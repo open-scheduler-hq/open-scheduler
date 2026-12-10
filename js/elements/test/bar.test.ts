@@ -63,3 +63,17 @@ describe('bars that aren’t the workspace’s bookings (M3 spec §4.7)', () => 
     expect(workspaceLine(undefined, words, encode)).toEqual([]);
   });
 });
+
+describe('a tentative booking’s marker (M8 part F plan decision 10)', () => {
+  const words = (code: string): string => (code === 'ui.tentative' ? 'Tentative' : t(code));
+
+  it('says "Tentative" after the status line and before the series', () => {
+    expect(markerLines('confirmed', null, words, encode, '', true)).toEqual(['<em>Tentative</em>']);
+    expect(markerLines('requested', 's1', words, encode, '', true)).toEqual([
+      '<em>Waiting for approval</em>',
+      '<em>Tentative</em>',
+      '↻ Part of a repeating series',
+    ]);
+    expect(markerLines('confirmed', null, words, encode, '', false)).toEqual([]);
+  });
+});

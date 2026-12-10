@@ -150,3 +150,23 @@ describe('utilizationHtml text by bucket (M8 part D decision 26)', () => {
     expect([...layer.querySelectorAll('.os-u')].map((child) => child.textContent)).toEqual(['3 of 5', '5 of 5']);
   });
 });
+
+describe('utilizationHtml’s tentative band (M8 part F plan decision 9)', () => {
+  it('draws the tentative part of a cell as a lighter band of its share of booked, only when there is one', () => {
+    const layer = document.createElement('div');
+    const maybe: UtilizationValue = { ...working(0.5), tentative: 1 };
+    layer.innerHTML = utilizationHtml([cell(0, maybe), cell(1, working(0.5)), cell(2, AWAY)], AXIS, x, {
+      group: false,
+      minText: 36,
+      text: () => '50%',
+    });
+    const [first, second, third] = [...(layer.firstElementChild?.children ?? [])];
+    const band = first?.querySelector('.os-u-tentative');
+    expect(band?.getAttribute('style')).toBe('height:25%');
+    expect(first?.getAttribute('data-tentative')).toBe('0.25');
+    expect(first?.textContent).toBe('50%');
+    expect(second?.querySelector('.os-u-tentative')).toBeNull();
+    expect(second?.hasAttribute('data-tentative')).toBe(false);
+    expect(third?.querySelector('.os-u-tentative')).toBeNull();
+  });
+});

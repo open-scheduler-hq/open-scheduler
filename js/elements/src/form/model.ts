@@ -410,6 +410,20 @@ export class FormModel {
   }
 
   /**
+   * The types the picker offers (M8 spec §7.3): those open to new bookings, and the stored booking's (or series') own
+   * type even when it's archived, so an edit keeps it.
+   */
+  get pickableTypes(): readonly BookingType[] {
+    const own = this.stored?.booking_type_id ?? this.storedSeries?.booking_type_id;
+    return this.types.filter((type) => type.archived !== true || type.id === own);
+  }
+
+  /** A new booking with no type open to new bookings: the form says so instead of its fields (decision 11a). */
+  get noOpenType(): boolean {
+    return !this.stored && !this.storedSeries && this.pickableTypes.length === 0;
+  }
+
+  /**
    * The stage the stored request (or series) waits at, as its stored type names its stages (M8 spec §3.5); null for
    * anything else, and for a new booking.
    */
@@ -525,6 +539,19 @@ export class FormModel {
   /** "Confirm now". */
   setConfirm(confirm: boolean): void {
     this.#set({ ...this.draft, confirm });
+  }
+
+  /** "Tentative" (M8 spec §7.1). */
+  setTentative(tentative: boolean): void {
+    this.#set({ ...this.draft, tentative });
+  }
+
+  /**
+   * Whether "Tentative" shows: for a type that takes tentative bookings, or while the draft is tentative, so a booking
+   * whose type was switched off can still be made firm (part F plan decision 11).
+   */
+  get showTentative(): boolean {
+    return this.type?.tentative === true || this.draft.tentative;
   }
 
   /** The type's fields the user sees, in its order (spec §4.3 item 6). */

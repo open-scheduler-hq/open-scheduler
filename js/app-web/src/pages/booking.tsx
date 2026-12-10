@@ -127,6 +127,7 @@ export function BookingPage() {
           <>
             <p>
               <span className={`booking-status status-${booking.status}`}>{t(`app.status.${booking.status}`)}</span>
+              {booking.tentative === true && <span className="tag">{t('app.booking.tentative')}</span>}
             </p>
             <HandoverState
               booking={booking}

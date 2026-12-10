@@ -79,8 +79,13 @@ export function utilizationHtml(
     const width = Math.abs(to - from);
     const ratio = cell.value.ratio === null ? '' : ` data-ratio="${Math.round(cell.value.ratio * 10_000) / 10_000}"`;
     const text = level !== 'away' && width >= options.minText ? options.text(cell.value, index) : '';
+    // The tentative part of booked as a lighter band at the bottom (M8 spec §7.1): its share of booked.
+    const share = level !== 'away' && cell.value.booked > 0 ? (cell.value.tentative ?? 0) / cell.value.booked : 0;
+    const held = share > 0 ? Math.round(Math.min(share, 1) * 10_000) / 10_000 : 0;
+    const band = held > 0 ? `<div class="os-u-tentative" style="height:${Math.round(held * 1000) / 10}%"></div>` : '';
+    const tentative = held > 0 ? ` data-tentative="${held}"` : '';
     parts.push(
-      `<div class="os-u os-u-${level}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}>${text}</div>`,
+      `<div class="os-u os-u-${level}" style="left:${px(Math.min(from, to))};width:${px(width)}" data-start="${cell.day}" data-state="${cell.value.state}"${ratio}${tentative}>${band}${text}</div>`,
     );
   }
   if (parts.length === 0) return '';

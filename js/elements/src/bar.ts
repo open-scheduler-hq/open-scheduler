@@ -23,7 +23,7 @@ export function barHtml(name: string, seriesId: unknown, encode: (text: string) 
 
 /**
  * The tooltip's HTML lines under the name: a request waits for approval, or, given `waiting`, at the stage it names
- * (M8 spec §3.5); an occurrence is part of a series.
+ * (M8 spec §3.5); a tentative booking isn't firm yet (M8 spec §7.1); an occurrence is part of a series.
  */
 export function markerLines(
   status: unknown,
@@ -31,9 +31,11 @@ export function markerLines(
   t: (code: string) => string,
   encode: (text: string) => string,
   waiting = '',
+  tentative: unknown = false,
 ): string[] {
   const lines: string[] = [];
   if (status === 'requested') lines.push(`<em>${encode(waiting || t('ui.pending'))}</em>`);
+  if (tentative === true) lines.push(`<em>${encode(t('ui.tentative'))}</em>`);
   if (isOccurrence(seriesId)) lines.push(`${REPEAT} ${encode(t('ui.occurrence'))}`);
   return lines;
 }

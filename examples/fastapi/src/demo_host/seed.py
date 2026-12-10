@@ -14,7 +14,8 @@ booking rules (M2 spec §4):
   10 weeks, a series (M2 spec §7): the weeks when the lab is closed then are skipped.
 - Projects: Alice on two projects at 60 % each (120 %: saved, with a warning); Bob at the type's default of 50 %. Its
   tree groups people by department, as Vacation's does, with an open role, "Designer (open)": no department, no user.
-  Allocations are whole days, each with its project's ticket, a field of the demo plugin's type `demo.ticket`.
+  Allocations are whole days, each with its project's ticket, a field of the demo plugin's type `demo.ticket`; they
+  may be tentative (the website redesign is), under the category "Client work".
 - Vacation: Alice's week of vacation over her project allocation (a warning; the Projects timeline shows it to those who
   may view Vacation, and her load to others); Bob's Thursday and Friday off in the same week, also over his
   allocation; Chris's, which ends at noon. Vacations are half days, one person's never
@@ -288,6 +289,8 @@ class _Seed:
                     Decimal(50),
                     granularity="day",
                     field_defs=(TICKET_FIELD,) if self.plugin else (),
+                    tentative=True,
+                    category="Client work",
                 )
             ],
         )
@@ -581,6 +584,8 @@ class _Seed:
         end: datetime,
         description: str | None = None,
         fields: dict[str, Any] | None = None,
+        *,
+        tentative: bool = False,
     ) -> None:
         resources = [
             AllocationIn(resource_id=self.resources[share])
@@ -597,6 +602,7 @@ class _Seed:
                 description=description,
                 fields=fields or {},
                 status="confirmed",  # the sample's own: vacations need approval, which the seed gives itself
+                tentative=tentative,
             )
         )
 
@@ -626,7 +632,10 @@ class _Seed:
         book("alice_apollo", "Allocation", [("Alice", 60)], at(0), at(12), "Project Apollo", apollo)
         book("alice_zephyr", "Allocation", [("Alice", 60)], at(2), at(5), "Project Zephyr", zephyr)  # Alice at 120 %
         book("bob_apollo", "Allocation", ["Bob"], at(0), at(12), "Project Apollo", apollo)  # the type's default, 50 %
-        book("chris_redesign", "Allocation", [("Chris", 80)], at(0), at(3), "Website redesign", redesign)
+        # Only pencilled in (M8 spec §7.1): drawn hatched, and a lighter share of Chris's utilization.
+        book(
+            "chris_redesign", "Allocation", [("Chris", 80)], at(0), at(3), "Website redesign", redesign, tentative=True
+        )
         # Vacation: Chris's fits, and ends at noon; Alice's lies over her Project Apollo allocation.
         book("chris_vacation", "Vacation", ["Chris"], at(7), at(9, 12), "Moving house")
         book("alice_vacation", "Vacation", ["Alice"], at(7), at(14), "Family visit")  # Monday to Sunday
@@ -697,6 +706,8 @@ class BookingTypeDef:
     private_label: str = ""
     field_defs: tuple[FieldDef, ...] = ()
     handover: Handover = "none"
+    tentative: bool = False  # M8 spec §7.1
+    category: str | None = None  # M8 spec §7.2
 
     def input(self, workspace_id: uuid.UUID) -> BookingTypeIn:
         return BookingTypeIn(
@@ -714,6 +725,8 @@ class BookingTypeDef:
             private_label=self.private_label,
             field_defs=list(self.field_defs),
             handover=self.handover,
+            tentative=self.tentative,
+            category=self.category,
         )
 
 

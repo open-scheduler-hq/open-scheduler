@@ -83,6 +83,8 @@ export interface EventRow {
   createdBy?: string | null;
   /** The loan's state when the row was made (M8 spec §5.1); `none` without a handover. */
   handover?: HandoverState;
+  /** Not yet firm (M8 spec §7.1): drawn hatched, said in the tooltip, what "Hide tentative" reads. */
+  tentative?: boolean;
 }
 
 export interface AssignmentRow {
@@ -170,6 +172,7 @@ export function bookingRows(
       description: booking.description,
       bookedFor: booking.booked_for,
       createdBy: booking.created_by,
+      tentative: booking.tentative === true,
       cls: classes(booking, now),
       ...(handover === 'none' ? {} : { handover }),
       allowed: [...allowed],
@@ -252,12 +255,14 @@ export function otherRows(
 }
 
 /**
- * `os-pending` for a booking that waits for approval, `os-occurrence` for an occurrence of a series; for a loan
- * (M8 spec §5.1), `os-checked-out` while it's out and `os-overdue` too once it's past its end, by `now`.
+ * `os-pending` for a booking that waits for approval, `os-tentative` for one that isn't firm yet (M8 spec §7.1),
+ * `os-occurrence` for an occurrence of a series; for a loan (M8 spec §5.1), `os-checked-out` while it's out and
+ * `os-overdue` too once it's past its end, by `now`.
  */
 function classes(booking: Booking, now: Date = new Date()): string {
   const names: string[] = [];
   if (booking.status === 'requested') names.push('os-pending');
+  if (booking.tentative === true) names.push('os-tentative');
   if (booking.series_id) names.push('os-occurrence');
   const state = handoverState(booking, now);
   if (state === 'checked_out' || state === 'overdue') names.push('os-checked-out');

@@ -124,6 +124,7 @@ class Bookings:
                 booked_for=booked_for,
                 types=types,
                 override_rules=data.override_rules,
+                tentative=data.tentative,
             )
             draft = plan.draft()
             self._ctx.authorize("booking.create", draft)
@@ -136,7 +137,13 @@ class Bookings:
             steps.lock_for_rules(self._ctx, s, booking_type.workspace_id, [booking_type.id])
             quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
-            raise_issues([*field_issues, *steps.business_issues(s, booking_type.workspace_id, plan, resources)])
+            raise_issues(
+                [
+                    *steps.type_issues(plan, None),
+                    *field_issues,
+                    *steps.business_issues(s, booking_type.workspace_id, plan, resources),
+                ]
+            )
             ensure_external_id_free(s, Booking, plan.external_id)
             booking_id = uuid7()
             warnings, usage = steps.check(self._ctx, s, booking_id, booking_type.workspace_id, plan, resources, quotas)
@@ -240,6 +247,7 @@ class Bookings:
                 booked_for=booked_for,
                 types=types,
                 override_rules=patch.override_rules,
+                tentative=changes.get("tentative", booking.tentative),
             )
             if patch.status is None and _stays_confirmed_while_out(self._ctx, booking, plan, default):
                 plan.status = BookingStatus.CONFIRMED
@@ -255,6 +263,7 @@ class Bookings:
             # Amounts the update keeps aren't compared with the capacity again: lowering a capacity doesn't reject
             # existing bookings (spec §3.6), so it mustn't block editing them either.
             issues = [
+                *steps.type_issues(plan, (booking.booking_type_id, booking.tentative)),
                 *private_issues,
                 *field_issues,
                 *steps.business_issues(s, booking.workspace_id, plan, resources, kept=set(stored)),

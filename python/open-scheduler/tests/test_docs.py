@@ -17,11 +17,11 @@ def test_the_getting_started_examples_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     blocks = PYTHON_BLOCK.findall(GUIDE.read_text(encoding="utf-8"))
-    assert len(blocks) == 37, (
+    assert len(blocks) == 38, (
         "expected the examples for migrations, mounting, your own engine, calls without HTTP, the engine alone, "
         "calendars, booking rules, rules across resources, approvals, quotas, approval in stages, substitutes, "
-        "carry-over and pro-rating, bridge days, handover, files and pictures, series, the two on permissions, "
-        "privacy, the two on events, "
+        "carry-over and pro-rating, bridge days, handover, files and pictures, staffing, series, the two on "
+        "permissions, privacy, the two on events, "
         "webhooks, the three on plugins, the two on exporting, templates, the three on service mode, the engine "
         "under another server, the workspace's views, and the three on building an app (commands, the server in "
         "pieces, purging)"
@@ -508,6 +508,28 @@ def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_d() -> None:
         "Overdue since",
         '`status="overdue"`',
         "End the booking now",
+    ):
+        assert words in guide, words
+
+
+def test_the_guide_tells_hosts_what_the_m8_spec_asks_of_part_f() -> None:
+    """M8 spec §7 (part F): tentative bookings, categories, archived types, the strip's tentative share, the feed's
+    status, the filter and the budget as a quota (part F plan, decisions 1–17)."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "### Tentative bookings, categories and archived types",
+        "`booking.tentative_off`",
+        "`booking_type.archived`",
+        "never sends a booking back for approval",
+        "counts like any other",
+        "`STATUS:TENTATIVE`",
+        "`os-tentative`",
+        "`hideTentative`",
+        "Show archived types",
+        '`unit: "working_hours"`',
+        '`weight: "share"`',
+        '`period: "none"`',
+        "Budget",
     ):
         assert words in guide, words
 

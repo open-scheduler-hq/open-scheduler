@@ -76,7 +76,7 @@ KINDS: Final[Mapping[str, str]] = {
 """The kind of item each section holds: what its items' refs name."""
 SHARED: Final = frozenset({"calendars", "resource_types", "resources"})
 """Sections of records the tenant shares (spec §13.2): their items may carry an `id` or `external_id` to match."""
-TEXT_KEYS: Final = frozenset({"name", "label", "description", "private_label"})
+TEXT_KEYS: Final = frozenset({"name", "label", "description", "private_label", "category"})
 """Where localized text may stand."""
 
 _TOP_KEYS: Final = frozenset({"format", "name", "description", "parameters", "workspace", *SECTIONS})

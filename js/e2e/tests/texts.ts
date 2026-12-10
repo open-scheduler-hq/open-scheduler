@@ -157,7 +157,7 @@ function unique(found: readonly Found[]): Found[] {
 
 /**
  * The sample's names, as the user signed in on `page` reads them: workspaces and their trees' groups, resource types
- * (with their units) and booking types (with their fields' labels and choices), resources, calendars, bookings'
+ * (with their units) and booking types (with their fields' labels and choices, and categories), resources, calendars, bookings'
  * descriptions, fields and creators; longest first.
  */
 export async function sampleData(page: Page): Promise<string[]> {
@@ -174,6 +174,7 @@ export async function sampleData(page: Page): Promise<string[]> {
         'value',
         'capacity_unit',
         'created_by',
+        'category', // a booking type's (M8 spec §7.2): the filter panel's headings
       ];
       if (keys.includes(key)) names.add(value); // "Laptops (2 units)": the unit is the resource type's
       return;

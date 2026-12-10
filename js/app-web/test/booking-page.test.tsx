@@ -51,6 +51,20 @@ describe("a booking's page", () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
   });
 
+  it('marks a tentative booking beside its status (M8 part F plan, decision 17)', async () => {
+    renderApp(
+      '/o/a/bookings/b-1',
+      api({ 'GET /api/v1/bookings/{booking_id}': () => json({ ...booking(), tentative: true }) }),
+    );
+    expect(await screen.findByText('Tentative', { selector: '.tag' })).toBeTruthy();
+  });
+
+  it('marks nothing for a firm booking', async () => {
+    renderApp('/o/a/bookings/b-1', api());
+    await screen.findByText('Requested', { selector: '.booking-status' });
+    expect(screen.queryByText('Tentative', { selector: '.tag' })).toBeNull();
+  });
+
   it('links each resource to its page (M8 part E plan, decision 23)', async () => {
     renderApp('/o/a/bookings/b-1', api());
     const link = await screen.findByRole('link', { name: 'Alice' });

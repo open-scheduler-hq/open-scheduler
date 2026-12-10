@@ -127,6 +127,7 @@ def test_busy_only_a_feed_tells_when_and_nothing_more(client: TestClient) -> Non
     assert (early.uid, allocation.uid) == (f"{w.early['id']}@open-scheduler", f"{w.allocation['id']}@open-scheduler")
     assert (utc(14, 9), utc(14, 11, 30)) == (early.DTSTART, early.DTEND)
     assert (early.status, early.sequence) == ("CONFIRMED", w.early["version"])
+    assert (w.allocation["status"], allocation.status) == ("confirmed", "TENTATIVE")  # part F plan decision 5
     assert early.DTSTAMP == early.LAST_MODIFIED == second(w.early["updated_at"])
     assert {name for name in early} == {
         "UID",

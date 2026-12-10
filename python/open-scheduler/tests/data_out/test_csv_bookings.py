@@ -33,6 +33,7 @@ KEYS = [
     "series_id",
     "created_at",
     "updated_at",
+    "tentative",
     "field.project",
     "field.hours",
     "field.phase",
@@ -56,6 +57,7 @@ TITLES = [
     "Series",
     "Created",
     "Updated",
+    "Tentative",
     "Project",
     "Planned hours",
     "Phase",
@@ -79,6 +81,7 @@ GERMAN = [
     "Serie",
     "Erstellt am",
     "Geändert am",
+    "Vorläufig",
     "Project",
     "Planned hours",
     "Phase",
@@ -111,6 +114,7 @@ def test_one_row_per_booking_and_resource_titled_in_english(client: TestClient) 
             "Series": "",
             "Created": minute(w.early["created_at"]),
             "Updated": minute(w.early["updated_at"]),
+            "Tentative": "false",
             "Project": "'=cmd",  # guarded: a spreadsheet would run it
             "Planned hours": "",
             "Phase": "",
@@ -135,6 +139,7 @@ def test_one_row_per_booking_and_resource_titled_in_english(client: TestClient) 
                 "Series": "",
                 "Created": minute(w.allocation["created_at"]),
                 "Updated": minute(w.allocation["updated_at"]),
+                "Tentative": "true",  # M8 part F plan decision 5
                 "Project": "P-1",
                 "Planned hours": "7.5",
                 "Phase": "Analysis",  # the option's label

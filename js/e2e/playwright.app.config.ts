@@ -72,6 +72,7 @@ export default defineConfig({
         /quotas-over-time\.spec\.ts/,
         /handover\.spec\.ts/,
         /pictures\.spec\.ts/,
+        /staffing\.spec\.ts/,
       ],
       use: { ...desktop, locale: 'de-DE' },
     },

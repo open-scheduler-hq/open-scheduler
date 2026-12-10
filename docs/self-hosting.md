@@ -349,6 +349,24 @@ resource page's address from `OPEN_SCHEDULER_PUBLIC_URL`, so a sticker keeps wor
 another workspace; scanning it signed out asks to sign in first, then opens the page. Set the public URL before
 printing: with `localhost` the codes open on no phone, and the page warns.
 
+## Projects
+
+The Projects template is for staffing: people in a tree by team, booked onto projects in hours a day or a share of
+their time, with a utilization strip that turns red above 100 %. In a workspace's admin, under "Booking types":
+
+- **A type per project.** Each project is a booking type with its own color. "Category" groups projects, for example
+  by client: the filter panel lists the types under their categories, and the field offers the categories already used.
+- **"May be tentative"** lets the project's bookings be marked tentative: pencilled in, drawn hatched, and shown as
+  their own share of the utilization strip. They still count against capacity and budgets. Calendar feeds mark them
+  tentative, and "Hide tentative" in the filter hides them.
+- **"Archived"** retires a finished project: nobody can book it any more, the form and the filter stop offering it,
+  and its bookings stay, still counted and editable. Untick it to bring the project back.
+- **"Budget"**, on a type's page, gives the project an hour budget: the hours its bookings may use in all, counted by
+  each booking's share of the people's working hours. The page shows what's booked and what's left, and going over
+  warns rather than refuses. The budget is a quota of the workspace, and its own page under "Quotas" has the rest.
+- **A project lead** makes, budgets and archives projects, which needs administering the workspace: give them the
+  **Admin** preset role in that workspace alone. Someone who only books people onto projects needs **Planner**.
+
 ## Sessions
 
 People sign in at `POST /api/app/v1/auth/login` and get a session cookie: `os_session`, or `__Host-os_session` over

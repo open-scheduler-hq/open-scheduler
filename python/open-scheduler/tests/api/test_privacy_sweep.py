@@ -487,7 +487,8 @@ def _(frank: TestClient, s: Seed) -> None:
     for entry in found["resources"]:
         assert entry.keys() == {"resource_id", "capacity", "capacity_unit", "values"}
         for value in entry["values"]:
-            assert value.keys() == {"state", "present", "available", "booked", "ratio", "peak"}
+            # `tentative` counts only this workspace's non-private bookings (M8 part F plan decision 9).
+            assert value.keys() == {"state", "present", "available", "booked", "ratio", "peak", "tentative"}
     assert any(value["state"] != "off" for entry in found["resources"] for value in entry["values"])
 
 

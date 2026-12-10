@@ -77,6 +77,7 @@ import {
   localProblem,
   networkProblem,
   type OverdueTail,
+  openTypes,
   dateFormat as osDateFormat,
   overdueTails,
   ProblemError,
@@ -1324,6 +1325,7 @@ export class OsTimeline extends HTMLElement {
     const kept = cleanFilter({
       text: filter.text,
       mine: filter.mine,
+      hideTentative: filter.hideTentative,
       ...(fields.length > 0 ? { fields: Object.fromEntries(fields) } : {}),
       ...(bookingTypes.length > 0 ? { bookingTypes } : {}),
     });
@@ -1378,7 +1380,7 @@ export class OsTimeline extends HTMLElement {
     const filter = compileFilter(this.#filter, { userId: read.user.id, textFields: textFieldKeys(read) });
     const bookings = this.#filterBookings(scheduler);
     const events = scheduler.eventStore;
-    if (this.#filter.bookingTypes !== undefined || this.#filter.mine === true) {
+    if (this.#filter.bookingTypes !== undefined || this.#filter.mine === true || this.#filter.hideTentative === true) {
       events.filter({
         id: FILTER_ID,
         filterBy: (record: Model) =>
@@ -1446,6 +1448,7 @@ export class OsTimeline extends HTMLElement {
       bookedFor: record.get('bookedFor'),
       createdBy: record.get('createdBy'),
       resourceUserIds: resources.map(userOf),
+      tentative: record.get('tentative') === true,
     };
   }
 
@@ -1524,9 +1527,9 @@ export class OsTimeline extends HTMLElement {
     this.#markDrawn(eventRecord);
   };
 
-  /** A drawn bar shows as the workspace's first type until the form says otherwise. */
+  /** A drawn bar shows as the workspace's first type open to new bookings (M8 spec §7.3) until the form says otherwise. */
   #markDrawn(record: EventModel): void {
-    const [type] = this.#controller?.bookingTypes ?? [];
+    const [type] = openTypes(this.#controller?.bookingTypes ?? []);
     if (type) record.set({ bookingTypeId: type.id, name: type.name, eventColor: type.color });
   }
 

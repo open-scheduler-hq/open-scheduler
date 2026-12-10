@@ -27,6 +27,8 @@ export interface Draft {
   readonly confirm: boolean;
   /** "Save anyway": send `override_rules`. */
   readonly overrideRules: boolean;
+  /** Not yet firm (M8 spec §7.1): on a type with `tentative`, or kept from the stored booking until cleared. */
+  readonly tentative: boolean;
 }
 
 /** Whether a field value counts as filled in: not missing, not null, not empty text. */
@@ -58,9 +60,18 @@ export interface DraftInit {
   readonly description?: string | null;
 }
 
-/** A new booking's draft: the type asked for (else the first), the type's default amount on each resource. */
+/** The types a new booking may take: those that aren't archived (M8 spec §7.3). */
+export function openTypes<T extends Pick<BookingType, 'archived'>>(types: readonly T[]): T[] {
+  return types.filter((type) => type.archived !== true);
+}
+
+/**
+ * A new booking's draft: the type asked for (else the first), never an archived one (part F plan decision 11a), the
+ * type's default amount on each resource. Without a type open to new bookings, `bookingTypeId` is ''.
+ */
 export function newDraft(types: readonly BookingType[], init: DraftInit): Draft {
-  const type = types.find((t) => t.id === init.bookingTypeId) ?? types[0];
+  const open = openTypes(types);
+  const type = open.find((t) => t.id === init.bookingTypeId) ?? open[0];
   const amount = type?.default_amount ?? null;
   return {
     bookingTypeId: type?.id ?? '',
@@ -75,6 +86,7 @@ export function newDraft(types: readonly BookingType[], init: DraftInit): Draft 
     description: init.description ?? null,
     confirm: false,
     overrideRules: false,
+    tentative: false,
   };
 }
 
@@ -82,7 +94,7 @@ export function newDraft(types: readonly BookingType[], init: DraftInit): Draft 
 /** What a booking and a series' template share: what a draft is made from and compared with. */
 export type Template = Pick<
   Booking,
-  'booking_type_id' | 'resources' | 'start' | 'end' | 'fields' | 'description' | 'booked_for'
+  'booking_type_id' | 'resources' | 'start' | 'end' | 'fields' | 'description' | 'booked_for' | 'tentative'
 >;
 
 export function storedDraft(booking: Template): Draft {
@@ -96,6 +108,7 @@ export function storedDraft(booking: Template): Draft {
     description: booking.description,
     confirm: false,
     overrideRules: false,
+    tentative: booking.tentative === true,
   };
 }
 
@@ -131,6 +144,7 @@ export function rebaseDraft(mine: Draft, base: Draft, theirs: Draft): Draft {
     description: pick('description'),
     confirm: pick('confirm'),
     overrideRules: pick('overrideRules'),
+    tentative: pick('tentative'),
   };
 }
 
@@ -150,6 +164,7 @@ export function switchType(draft: Draft, to: BookingType, gridZone: string): Dra
     end: times.end,
     fields,
     confirm: draft.confirm && to.approval === 'required',
+    tentative: draft.tentative && to.tentative === true,
   };
 }
 
@@ -167,6 +182,7 @@ export function createInput(draft: Draft, hidden: ReadonlySet<string> = new Set(
     ...(draft.bookedFor === undefined ? {} : { booked_for: draft.bookedFor }),
     ...(draft.confirm ? { status: 'confirmed' as const } : {}),
     ...(draft.overrideRules ? { override_rules: true } : {}),
+    ...(draft.tentative ? { tentative: true } : {}),
   };
 }
 
@@ -201,6 +217,7 @@ export function changedPatch(draft: Draft, stored: Template, hidden: ReadonlySet
   if (draft.bookedFor !== undefined && draft.bookedFor !== stored.booked_for) patch.booked_for = draft.bookedFor;
   if (draft.confirm) patch.status = 'confirmed';
   if (draft.overrideRules) patch.override_rules = true;
+  if (draft.tentative !== (stored.tentative === true)) patch.tentative = draft.tentative;
   return patch;
 }
 

@@ -271,3 +271,12 @@ def test_a_wholly_away_day_peaks_at_its_capacity() -> None:
     [found] = measure(loads(office(), away=[load(day(0, 0), day(1, 0), "5")], capacity="5"), days(0, 0))
     assert found.state is State.AWAY
     assert found.peak == 5
+
+
+def test_a_tentative_load_counts_in_booked_and_in_its_own_share() -> None:
+    """M8 part F plan decision 9: `tentative` is the part of `booked` that tentative bookings use."""
+    maybe = Load(day(0), day(5), Decimal(40), tentative=True)
+    [monday] = measure(loads(office(), booked=[load(day(0), day(5), "60"), maybe]), days(0, 0))
+    assert (monday.booked, monday.tentative, monday.ratio) == (8, Fraction(16, 5), 1)
+    [firm] = measure(loads(office(), booked=[load(day(0), day(5), "60")]), days(0, 0))
+    assert firm.tentative == 0

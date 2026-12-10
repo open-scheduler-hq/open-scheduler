@@ -100,6 +100,51 @@
   border-inline-start-color: var(--os-overdue-color, light-dark(#c62828, #ef5350));
 }
 
+/* A tentative booking (M8 spec §7.1): stripes the other way from a request's, and a dashed edge; a tentative request
+   shows both stripes. */
+.b-sch-event-wrap.os-tentative .b-sch-event,
+.b-sch-event.os-tentative {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+    transparent 6px 12px
+  );
+  outline: 1px dashed var(--os-tentative-edge, light-dark(rgb(0 0 0 / 45%), rgb(255 255 255 / 60%)));
+  outline-offset: -1px;
+}
+
+.b-sch-event-wrap.os-pending.os-tentative .b-sch-event,
+.b-sch-event.os-pending.os-tentative {
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      var(--os-pending-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+      transparent 6px 12px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+      transparent 6px 12px
+    );
+}
+
+/* The list's row of a tentative booking, and its mark beside the status. */
+.b-grid-row.os-tentative {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--os-tentative-row-stripe, light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 6%))) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+.os-tentative-mark {
+  margin-inline-start: 0.25rem;
+  padding-inline: 0.25rem;
+  border: 1px dashed currentColor;
+  border-radius: 2px;
+  font-size: 0.85em;
+}
+
 .os-overdue-tail {
   position: absolute;
   inset-block: 6px;
@@ -314,6 +359,8 @@
   font-size: 10px;
   line-height: 1;
   white-space: nowrap;
+  /* Its own stack, so the tentative band can go under the text yet above the cell's colour (review M2). */
+  isolation: isolate;
 }
 
 .os-u-calm {
@@ -327,6 +374,16 @@
 .os-u-over {
   background: var(--os-utilization-over, light-dark(#c62828, #d32f2f));
   color: var(--os-utilization-over-text-color, #fff);
+}
+
+/* A cell's tentative part (M8 spec §7.1): a lighter band at its bottom, its height the share of booked. */
+.os-u-tentative {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  background: var(--os-utilization-tentative, light-dark(rgb(255 255 255 / 55%), rgb(0 0 0 / 40%)));
+  pointer-events: none;
+  z-index: -1;
 }
 
 .os-u-away {

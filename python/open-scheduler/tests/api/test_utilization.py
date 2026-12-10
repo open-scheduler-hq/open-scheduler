@@ -112,6 +112,7 @@ def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: T
         "booked": 9.6,
         "ratio": 1.2,
         "peak": 120,
+        "tentative": 0,
     }
     assert values(by_day, t.bob)[3] == {
         "state": "away",
@@ -120,10 +121,19 @@ def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: T
         "booked": 0,
         "ratio": None,
         "peak": 150,
+        "tentative": 0,
     }
 
     [week] = values(read(client, t.workspace, step="week"), t.bob)
-    assert week == {"state": "working", "present": 24, "available": 24, "booked": 12, "ratio": 0.5, "peak": 150}
+    assert week == {
+        "state": "working",
+        "present": 24,
+        "available": 24,
+        "booked": 12,
+        "ratio": 0.5,
+        "peak": 150,
+        "tentative": 0,
+    }
     entry = next(e for e in by_day["resources"] if e["resource_id"] == t.bob)
     assert (entry["capacity"], entry["capacity_unit"]) == (100, "%")
 
@@ -179,7 +189,15 @@ def test_away_at_partial_load_halves_what_is_available(client: TestClient) -> No
     book(client, t.vacation, t.bob, berlin(11), berlin(12), 50)
     book(client, t.allocation, t.bob, berlin(11), berlin(12), 25)
     [monday, *_] = values(read(client, t.workspace), t.bob)
-    assert monday == {"state": "working", "present": 8, "available": 4, "booked": 2, "ratio": 0.5, "peak": 75}
+    assert monday == {
+        "state": "working",
+        "present": 8,
+        "available": 4,
+        "booked": 2,
+        "ratio": 0.5,
+        "peak": 75,
+        "tentative": 0,
+    }
 
 
 def test_a_booking_across_the_window_counts_its_part_inside(client: TestClient) -> None:
@@ -253,3 +271,45 @@ def test_peak_is_the_most_units_out_at_once(client: TestClient) -> None:
     answer = read(client, workspace, **{"from": berlin(14), "to": berlin(21), "step": "day"})
     peaks = [value["peak"] for value in values(answer, laptops)]
     assert peaks == [0, 2, None, None, 0, 0, 0]  # Thursday 14 January 2027 to Wednesday 20
+
+
+def test_tentative_load_is_its_own_share_only_in_the_workspace_read(client: TestClient) -> None:
+    """M8 part F plan decision 9: Alice's tentative allocation here is a lighter share of `booked`; her tentative
+    one in Support, and a tentative one of a private type, count as firm load, so the share tells nothing of them."""
+    t = team(client)
+    maybe = create(
+        client,
+        "/booking-types",
+        {"workspace_id": t.workspace, "name": "Maybe", "on_conflict": "warn", "tentative": True},
+    )["id"]
+    hidden = create(
+        client,
+        "/booking-types",
+        {"workspace_id": t.workspace, "name": "Hidden", "on_conflict": "warn", "tentative": True, "privacy": "private"},
+    )["id"]
+    there = create(
+        client,
+        "/booking-types",
+        {"workspace_id": t.other, "name": "Pitch", "on_conflict": "warn", "tentative": True},
+    )["id"]
+
+    def tentative(kind: str, start: str, end: str, amount: float) -> None:
+        body = {
+            "booking_type_id": kind,
+            "start": start,
+            "end": end,
+            "resources": [{"resource_id": t.alice, "amount": amount}],
+            "tentative": True,
+        }
+        create(client, "/bookings", body)
+
+    book(client, t.allocation, t.alice, berlin(11), berlin(12), 50)  # Monday, firm
+    tentative(maybe, berlin(11), berlin(12), 25)  # Monday
+    tentative(there, berlin(12), berlin(13), 50)  # Tuesday, in Support
+    tentative(hidden, berlin(13), berlin(14), 50)  # Wednesday, private
+    monday, tuesday, wednesday, *_ = values(read(client, t.workspace), t.alice)
+    assert (monday["booked"], monday["tentative"]) == (6, 2)
+    assert (tuesday["booked"], tuesday["tentative"]) == (4, 0)
+    assert (wednesday["booked"], wednesday["tentative"]) == (4, 0)
+    _, support_tuesday, *_ = values(read(client, t.other), t.alice)
+    assert (support_tuesday["booked"], support_tuesday["tentative"]) == (4, 4)

@@ -51,3 +51,37 @@
     transparent 4px 8px
   );
 }
+
+/* A tentative booking (M8 spec §7.1): stripes the other way, and a dashed edge; a tentative request shows both. */
+.b-cal-event-wrap.os-tentative .b-cal-event {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+    transparent 6px 12px
+  );
+  outline: 1px dashed var(--os-tentative-edge, light-dark(rgb(0 0 0 / 45%), rgb(255 255 255 / 60%)));
+  outline-offset: -1px;
+}
+
+.b-cal-event-wrap.os-pending.os-tentative .b-cal-event {
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      var(--os-pending-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+      transparent 6px 12px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      var(--os-tentative-stripe, light-dark(rgb(255 255 255 / 45%), rgb(0 0 0 / 35%))) 0 6px,
+      transparent 6px 12px
+    );
+}
+
+/* A tentative loan that's overdue keeps the red stripes: late matters more. */
+.b-cal-event-wrap.os-overdue.os-tentative .b-cal-event {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--os-overdue-stripe, light-dark(rgb(198 40 40 / 35%), rgb(239 83 80 / 40%))) 0 4px,
+    transparent 4px 8px
+  );
+}

@@ -934,6 +934,7 @@ export class OsCalendar extends HTMLElement {
     const kept = cleanFilter({
       text: filter.text,
       mine: filter.mine,
+      hideTentative: filter.hideTentative,
       ...(fields.length > 0 ? { fields: Object.fromEntries(fields) } : {}),
       ...(bookingTypes.length > 0 ? { bookingTypes } : {}),
     });
@@ -1039,6 +1040,7 @@ export class OsCalendar extends HTMLElement {
       bookedForId: (record.get('bookedFor') as string | null | undefined) ?? null,
       createdById: (record.get('createdBy') as string | null | undefined) ?? null,
       resourceIds: [...on],
+      tentative: record.get('tentative') === true,
     });
   }
 

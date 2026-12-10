@@ -9,7 +9,6 @@ from sqlalchemy import Column, String, event, inspect
 from sqlalchemy.engine import Engine
 
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys
-from open_scheduler.storage.migrate import schema_diff
 
 from .migration_helpers import old_table, to_revision
 
@@ -33,7 +32,6 @@ def m8d_engine(empty_engine: Engine) -> Engine:
 
 def test_upgrade_adds_the_files_table(m8d_engine: Engine) -> None:
     to_revision(m8d_engine, "0017")
-    assert schema_diff(m8d_engine) == []
     columns = {column["name"] for column in inspect(m8d_engine).get_columns("os_file")}
     assert {"tenant_id", "id", "content_type", "size", "width", "height", "sha256", "created_by"} <= columns
     with m8d_engine.connect() as connection:

@@ -1,6 +1,7 @@
 """Utilization's properties (M5 spec §13.4), on random small calendars in zones with clock changes, with random away
 and booked loads."""
 
+import dataclasses
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -134,3 +135,23 @@ def test_peak_is_the_brute_force_max_and_bounds_the_average(
     assert found.peak is not None
     if found.present:
         assert found.booked / found.present * Fraction(loads.capacity) <= found.peak
+
+
+@settings(max_examples=300, deadline=None)
+@given(cases(), st.data())
+def test_the_tentative_share_is_part_of_booked(
+    case: tuple[ResourceLoads, datetime, datetime, ZoneInfo], data: st.DataObject
+) -> None:
+    """M8 part F plan decision 9: `0 ≤ tentative ≤ booked` in every bucket, with away loads around; marking every
+    booked load tentative makes it all of `booked`, and none makes it 0."""
+    loads, start, end, _ = case
+    flags = [data.draw(st.booleans()) for _ in loads.booked]
+    flagged = [dataclasses.replace(load, tentative=flag) for load, flag in zip(loads.booked, flags, strict=True)]
+    marked = dataclasses.replace(loads, booked=flagged)
+    cut = start + QUARTER * data.draw(st.integers(1, (end - start) // QUARTER - 1))
+    for found in measure(marked, [(start, cut), (cut, end)]):
+        assert 0 <= found.tentative <= found.booked
+    every = dataclasses.replace(loads, booked=[dataclasses.replace(load, tentative=True) for load in loads.booked])
+    [all_of_it] = measure(every, [(start, end)])
+    [none_of_it] = measure(loads, [(start, end)])
+    assert all_of_it.tentative == all_of_it.booked and none_of_it.tentative == 0

@@ -22,6 +22,8 @@ export interface TipRecord {
   description: unknown;
   /** The stage a request waits at (M8 spec §3.5). */
   approvalStage: unknown;
+  /** Not yet firm (M8 spec §7.1). */
+  tentative?: unknown;
 }
 
 export interface TipDeps {
@@ -46,7 +48,15 @@ export function bookingTooltip(record: TipRecord, deps: TipDeps): string {
   const stage = typeof record.approvalStage === 'string' ? record.approvalStage : null;
   const status = typeof record.status === 'string' ? record.status : null;
   const waiting = waitingFor({ status, approval_stage: stage }, deps.typeOf?.(record.bookingTypeId));
-  lines.push(...markerLines(record.status, record.seriesId, (code) => t(code), encode, waitingText(waiting, t)));
+  const marks = markerLines(
+    record.status,
+    record.seriesId,
+    (code) => t(code),
+    encode,
+    waitingText(waiting, t),
+    record.tentative,
+  );
+  lines.push(...marks);
   if (record.startDate instanceof Date && record.endDate instanceof Date) {
     const text = deps.dayBased(record.bookingTypeId)
       ? daysText(record.startDate, record.endDate, deps.locale)
@@ -97,5 +107,6 @@ export function tipRecord(record: {
     endDate: record.endDate,
     description: record.get('description'),
     approvalStage: record.get('approvalStage'),
+    tentative: record.get('tentative'),
   };
 }

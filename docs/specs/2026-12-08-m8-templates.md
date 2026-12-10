@@ -836,12 +836,16 @@ request.
 - The utilization read gives each cell's `tentative` share apart, and the strip draws it lighter.
 
 **Changes.** Changing `tentative` is a change like any other, with events and history. It never needs approval by
-itself.
+itself. (**Amended in part F**: its history is the `booking.updated` event with `changed: ["tentative"]`; the status
+history records approval steps and handovers only, as for any other field. It keeps the approval stage, and is
+allowed while a loan is out.)
 
 ### 7.2 Categories and archived types
 
 - **Categories.** A booking type gains `category`, a short label of at most 100 characters. The filter panel and the
   legend group types by it, so a client's projects sit together. Types without a category come last, under "Other".
+  (**Amended in part F**: the legend is the filter panel's type list, which shows each type's color; there's no
+  separate legend element.)
 - **Archiving.** A booking type gains `archived`, which `workspace.admin` sets.
   - An archived type can't be chosen for new bookings (`booking_type.archived`).
   - It's hidden from the form and, by default, from the filter.

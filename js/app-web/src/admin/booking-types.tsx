@@ -8,7 +8,7 @@
  * actions everything is off.
  */
 import type { ApiClient, FieldDef } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { BookingTypeIn, BookingTypeOut, BookingTypePatch } from '../api/types';
@@ -21,6 +21,7 @@ import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { ApprovalStagesEditor, sameStages, stagesOf } from './approval-stages';
+import { BudgetSection } from './budget';
 import { FieldDefsEditor, fieldDefsOf, sameFieldDefs, useFieldTypes } from './field-defs';
 import { AdminList, focusAfterRow, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
@@ -54,6 +55,10 @@ interface Values {
   field_defs: FieldDef[];
   /** Who checks its bookings out and back in (M8 spec §5.1). */
   handover: Handover;
+  /** Staffing (M8 spec §7): whether its bookings may be tentative, its category, whether it's archived. */
+  tentative: boolean;
+  category: string | null;
+  archived: boolean;
 }
 
 const HANDOVERS = ['none', 'staff', 'self'] as const;
@@ -79,6 +84,9 @@ function valuesOf(data: FormData, stored: BookingTypeOut | null): Values {
     private_label: textOf(data, 'private_label'),
     field_defs: fieldDefsOf(data, 'field_defs', stored?.field_defs ?? []),
     handover: one('handover', HANDOVERS, 'none'),
+    tentative: data.get('tentative') !== null,
+    category: textOf(data, 'category') || null,
+    archived: data.get('archived') !== null,
   };
 }
 
@@ -97,7 +105,7 @@ export function bookingTypeBody(
 ): BookingTypeIn | BookingTypePatch {
   const values = valuesOf(data, stored);
   if (!stored) {
-    const { minute_step, private_label, handover, ...rest } = values;
+    const { minute_step, private_label, handover, tentative, category, archived, ...rest } = values;
     const rules = rulesOf(data, 'rules', [], null, known);
     const approval_stages = stagesOf(data, 'approval_stages', []);
     return {
@@ -108,6 +116,9 @@ export function bookingTypeBody(
       ...(rules.length > 0 ? { rules } : {}),
       ...(approval_stages.length > 0 ? { approval_stages } : {}),
       ...(handover !== 'none' ? { handover } : {}),
+      ...(tentative ? { tentative } : {}),
+      ...(category !== null ? { category } : {}),
+      ...(archived ? { archived } : {}),
     };
   }
   const changes: BookingTypePatch = {};
@@ -128,6 +139,9 @@ export function bookingTypeBody(
   }
   if (!sameFieldDefs(values.field_defs, stored.field_defs)) changes.field_defs = values.field_defs;
   if (values.handover !== (stored.handover ?? 'none')) changes.handover = values.handover;
+  if (values.tentative !== (stored.tentative ?? false)) changes.tentative = values.tentative;
+  if (values.category !== (stored.category ?? null)) changes.category = values.category;
+  if (values.archived !== (stored.archived ?? false)) changes.archived = values.archived;
   if (rulesTouched(data, 'rules', stored.rules.length)) {
     const rules = rulesOf(data, 'rules', stored.rules, stored.id, known);
     if (!sameRules(rules, stored.rules)) changes.rules = rules;
@@ -183,6 +197,11 @@ function TypeFields(props: {
   const { type, disabled } = props;
   const [granularity, setGranularity] = useState<string>(type?.granularity ?? 'any');
   const [privacy, setPrivacy] = useState<string>(type?.privacy ?? 'public');
+  const categoriesId = useId();
+  // The workspace's categories, offered as typed (M8 spec §7.2): one spelling each, sorted.
+  const categories = [...new Set(props.types.map((item) => item.category).filter((value) => !!value))].sort((a, b) =>
+    String(a).localeCompare(String(b)),
+  );
   return (
     <>
       <Field
@@ -212,6 +231,35 @@ function TypeFields(props: {
         label={t('app.bookingTypes.approval')}
         hint={t('app.bookingTypes.approvalHint')}
         defaultChecked={type?.approval === 'required'}
+        disabled={disabled}
+      />
+      <CheckboxField
+        name="tentative"
+        label={t('app.bookingTypes.tentative')}
+        hint={t('app.bookingTypes.tentativeHint')}
+        defaultChecked={type?.tentative === true}
+        disabled={disabled}
+      />
+      <Field
+        name="category"
+        label={t('app.bookingTypes.category')}
+        hint={t('app.bookingTypes.categoryHint')}
+        autoComplete="off"
+        maxLength={100}
+        list={categoriesId}
+        defaultValue={type?.category ?? ''}
+        disabled={disabled}
+      />
+      <datalist id={categoriesId}>
+        {categories.map((category) => (
+          <option key={category} value={String(category)} />
+        ))}
+      </datalist>
+      <CheckboxField
+        name="archived"
+        label={t('app.bookingTypes.archived')}
+        hint={t('app.bookingTypes.archivedHint')}
+        defaultChecked={type?.archived === true}
         disabled={disabled}
       />
       <Field
@@ -396,7 +444,10 @@ export function BookingTypesPage() {
           <AdminList<BookingTypeOut>
             caption={t('app.workspaceAdmin.bookingTypes')}
             empty={t('app.bookingTypes.none')}
-            rows={(read.data?.items ?? []).filter((type) => !removed.has(type.id))}
+            rows={(read.data?.items ?? [])
+              .filter((type) => !removed.has(type.id))
+              // Archived types last (part F plan decision 15), each group in the read's order.
+              .sort((a, b) => Number(a.archived === true) - Number(b.archived === true))}
             rowKey={(type) => type.id}
             columns={[
               {
@@ -406,6 +457,7 @@ export function BookingTypesPage() {
                   <span className="type-name">
                     <span className="swatch" aria-hidden="true" style={{ backgroundColor: type.color }} />
                     <Link to={`${base}/booking-types/${type.id}`}>{type.name}</Link>
+                    {type.archived === true && <span className="tag">{t('app.bookingTypes.archivedBadge')}</span>}
                   </span>
                 ),
               },
@@ -423,6 +475,11 @@ export function BookingTypesPage() {
                 key: 'private',
                 label: t('app.bookingTypes.private'),
                 cell: (type) => yesNo(type.privacy === 'private'),
+              },
+              {
+                key: 'category',
+                label: t('app.bookingTypes.category'),
+                cell: (type) => type.category ?? '',
               },
             ]}
             actions={(type) => (
@@ -576,6 +633,7 @@ export function BookingTypePage() {
             <TypeFields type={type} disabled={!admin} types={types.data.items} />
           </Form>
         )}
+        {type && admin && <BudgetSection type={type} base={base} disabled={!admin} />}
       </Loaded>
     </Page>
   );

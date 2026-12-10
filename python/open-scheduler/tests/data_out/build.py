@@ -48,6 +48,7 @@ def week(client: TestClient, *, zone: str | None = None) -> Week:
         {
             "workspace_id": lab_.workspace,
             "name": "Allocation",
+            "tentative": True,
             "field_defs": [
                 text("project", "Project"),
                 {"key": "hours", "label": "Planned hours", "type": "number"},
@@ -78,6 +79,7 @@ def week(client: TestClient, *, zone: str | None = None) -> Week:
             "end": at(15),
             "resources": [{"resource_id": lab_.resource}, {"resource_id": camera["id"], "amount": 1}],
             "fields": {"project": "P-1", "hours": 7.5, "phase": "a", "note": "secret"},
+            "tentative": True,
         },
     )
     return Week(lab_, camera["id"], allocation_type, early, allocation)

@@ -85,3 +85,15 @@ describe('bookingTooltip', () => {
     expect(lines.slice(-2)).toEqual(['<i>one</i>', 'two']);
   });
 });
+
+describe('a tentative booking’s tooltip (M8 part F plan decision 10)', () => {
+  it('says it isn’t firm yet', () => {
+    const lines = bookingTooltip(tip({ tentative: true }), deps()).split('<br>');
+    expect(lines[1]).toBe('<em>[ui.tentative]</em>');
+    const firm = bookingTooltip(tip(), deps()).split('<br>');
+    expect(firm).not.toContain('<em>[ui.tentative]</em>');
+    expect(bookingTooltip(tip({ tentative: true }), deps({ t: (code) => createTranslator('de').t(code) }))).toContain(
+      'Vorläufig',
+    );
+  });
+});

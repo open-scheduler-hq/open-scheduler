@@ -1,14 +1,16 @@
 /**
  * The filter's panel under the Filter button (M5 spec §8.2): a search box, a list of values per resource field with
- * "None", the booking types with their colors, "Only mine" and "Clear". A non-modal popover: every change applies at
- * once; Escape closes it and gives focus back to the button, a click outside closes it.
+ * "None", the booking types with their colors (under their categories when they have any, M8 spec §7.2), "Show
+ * archived types" when some are, "Only mine", "Hide tentative" where types take tentative bookings, and "Clear". A
+ * non-modal popover: every change applies at once; Escape closes it and gives focus back to the button, a click
+ * outside closes it.
  */
 import type { BookingType, Filter, FilterField } from '@open-scheduler/core';
 import type { Translate } from './controls';
 
 export interface FilterChoices {
   readonly fields: readonly FilterField[];
-  readonly types: readonly Pick<BookingType, 'id' | 'name' | 'color'>[];
+  readonly types: readonly Pick<BookingType, 'id' | 'name' | 'color' | 'category' | 'archived' | 'tentative'>[];
 }
 
 let panels = 0;
@@ -19,6 +21,13 @@ export class FilterPanel {
   #panel: HTMLElement | undefined;
   #anchor: HTMLElement | undefined;
   #choices: FilterChoices = { fields: [], types: [] };
+  /** "Show archived types" (part F plan decision 12): a setting of the panel, not part of the filter. */
+  #showArchived = false;
+  /**
+   * The archived types the filter leaves out: offered, unticked, whatever the setting, so they can be ticked again.
+   * Every other archived type counts as ticked (review I1).
+   */
+  #left: ReadonlySet<string> = new Set();
   readonly #id = `os-filter-${++panels}`;
 
   constructor(onChange: (filter: Filter) => void, t: Translate) {
@@ -52,10 +61,13 @@ export class FilterPanel {
       if ((event.target as HTMLInputElement).type === 'search') this.#report();
     });
     panel.addEventListener('change', (event) => {
-      if ((event.target as HTMLInputElement).type === 'checkbox') this.#report();
+      const input = event.target as HTMLInputElement;
+      if (input.name === 'filter-archived') this.#offerArchived(input.checked);
+      else if (input.type === 'checkbox') this.#report();
     });
+    this.#left = this.#leftOut(filter);
     this.#panel = panel;
-    this.#build(panel);
+    this.#build(panel, filter);
     this.sync(filter);
     anchor.after(panel);
     anchor.setAttribute('aria-expanded', 'true');
@@ -77,6 +89,13 @@ export class FilterPanel {
   sync(filter: Filter): void {
     const panel = this.#panel;
     if (!panel) return;
+    const left = this.#leftOut(filter);
+    if (!sameSet(left, this.#left)) {
+      // Another set of archived types to offer: the type boxes change.
+      this.#left = left;
+      panel.replaceChildren();
+      this.#build(panel, filter);
+    }
     const text = panel.querySelector<HTMLInputElement>('[name="filter-text"]');
     if (text) text.value = filter.text ?? '';
     for (const field of this.#choices.fields) {
@@ -88,13 +107,43 @@ export class FilterPanel {
     }
     const mine = panel.querySelector<HTMLInputElement>('[name="filter-mine"]');
     if (mine) mine.checked = filter.mine === true;
+    const tentative = panel.querySelector<HTMLInputElement>('[name="filter-tentative"]');
+    if (tentative) tentative.checked = filter.hideTentative === true;
+  }
+
+  /** The archived types `filter` leaves out of its `bookingTypes`. */
+  #leftOut(filter: Filter): ReadonlySet<string> {
+    const kept = filter.bookingTypes;
+    if (kept === undefined) return new Set();
+    return new Set(
+      this.#choices.types.filter((type) => type.archived === true && !kept.includes(type.id)).map((type) => type.id),
+    );
+  }
+
+  /** The types the panel offers: all but the archived, unless shown or left out by the filter. */
+  #offered(): FilterChoices['types'] {
+    return this.#choices.types.filter(
+      (type) => type.archived !== true || this.#showArchived || this.#left.has(type.id),
+    );
+  }
+
+  /** Shows or hides the archived types, keeping the filter as it is. */
+  #offerArchived(on: boolean): void {
+    const panel = this.#panel;
+    if (!panel) return;
+    const filter = this.#read();
+    this.#showArchived = on;
+    this.#left = this.#leftOut(filter);
+    panel.replaceChildren();
+    this.#build(panel, filter);
+    this.sync(filter);
   }
 
   #inputs(name: string): HTMLInputElement[] {
     return [...(this.#panel?.querySelectorAll<HTMLInputElement>(`[name="${name}"]`) ?? [])];
   }
 
-  #build(panel: HTMLElement): void {
+  #build(panel: HTMLElement, filter: Filter = {}): void {
     const document = panel.ownerDocument;
     const t = this.#t;
     const text = document.createElement('input');
@@ -136,15 +185,24 @@ export class FilterPanel {
         ]),
       );
     }
-    if (this.#choices.types.length > 0) {
-      panel.append(
-        group(
-          t('ui.filter.types'),
-          this.#choices.types.map((type) => box('filter-type', type.id, type.name, type.color)),
-        ),
-      );
+    const offered = this.#offered();
+    if (offered.length > 0) {
+      const typeBox = (type: FilterChoices['types'][number]) => box('filter-type', type.id, type.name, type.color);
+      const rows = offered.some((type) => type.category)
+        ? this.#categories(offered, typeBox, group)
+        : offered.map(typeBox);
+      panel.append(group(t('ui.filter.types'), rows));
+    }
+    if (this.#choices.types.some((type) => type.archived === true)) {
+      const archived = box('filter-archived', 'true', t('ui.filter.archived'));
+      const input = archived.querySelector('input');
+      if (input) input.checked = this.#showArchived;
+      panel.append(archived);
     }
     panel.append(box('filter-mine', 'true', t('ui.filter.mine')));
+    if (filter.hideTentative === true || this.#choices.types.some((type) => type.tentative === true)) {
+      panel.append(box('filter-tentative', 'true', t('ui.filter.hideTentative')));
+    }
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.name = 'filter-clear';
@@ -155,6 +213,29 @@ export class FilterPanel {
       this.#onChange({});
     });
     panel.append(clear);
+  }
+
+  /**
+   * The types under a heading per category, as typed (M8 spec §7.2), sorted by the locale's collation; types without
+   * one under "Other", last.
+   */
+  #categories(
+    types: FilterChoices['types'],
+    typeBox: (type: FilterChoices['types'][number]) => HTMLElement,
+    group: (legend: string, rows: HTMLElement[]) => HTMLFieldSetElement,
+  ): HTMLElement[] {
+    const by = new Map<string, FilterChoices['types'][number][]>();
+    const other: FilterChoices['types'][number][] = [];
+    for (const type of types) {
+      if (type.category) by.set(type.category, [...(by.get(type.category) ?? []), type]);
+      else other.push(type);
+    }
+    const sets = [...by.keys()]
+      .sort((a, b) => a.localeCompare(b))
+      .map((category) => group(category, (by.get(category) ?? []).map(typeBox)));
+    if (other.length > 0) sets.push(group(this.#t('ui.filter.other'), other.map(typeBox)));
+    for (const set of sets) set.classList.add('os-filter-category');
+    return sets;
   }
 
   /** The filter the panel's controls show. */
@@ -171,12 +252,17 @@ export class FilterPanel {
     }
     const types = this.#inputs('filter-type');
     const kept = types.filter((input) => input.checked).map((input) => input.value);
+    // Types the panel doesn't offer count as ticked (part F plan decision 12): unticking one never hides them.
+    const offered = new Set(types.map((input) => input.value));
+    const unoffered = this.#choices.types.filter((type) => !offered.has(type.id)).map((type) => type.id);
     const mine = panel.querySelector<HTMLInputElement>('[name="filter-mine"]')?.checked === true;
+    const tentative = panel.querySelector<HTMLInputElement>('[name="filter-tentative"]')?.checked === true;
     return {
       ...(text === '' ? {} : { text }),
       ...(Object.keys(fields).length > 0 ? { fields } : {}),
-      ...(kept.length < types.length ? { bookingTypes: kept } : {}),
+      ...(kept.length < types.length ? { bookingTypes: [...kept, ...unoffered] } : {}),
       ...(mine ? { mine: true } : {}),
+      ...(tentative ? { hideTentative: true } : {}),
     };
   }
 
@@ -198,4 +284,8 @@ export class FilterPanel {
     if ((this.#panel && path.includes(this.#panel)) || (this.#anchor && path.includes(this.#anchor))) return;
     this.close();
   };
+}
+
+function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every((item) => b.has(item));
 }

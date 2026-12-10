@@ -209,3 +209,30 @@ def test_a_sample_or_period_wholly_in_the_spring_gap_is_left_out_with_a_warning(
     with pytest.raises(ValidationFailed) as caught:
         apply(at(saturday), backwards)
     assert [i.code for i in caught.value.issues] == ["booking.end_before_start"]
+
+
+def test_a_tentative_sample_applies_and_one_of_an_archived_type_fails_the_apply(
+    at: Callable[[datetime], SchedulerSession], db: Database
+) -> None:
+    """M8 part F plan decision 8a: a sample of an archived type, or a tentative one of a type without `tentative`, is
+    invalid like any other invalid sample: the apply fails at it."""
+    document = rooms(sample("maybe", "soft", 3, "09:00", "10:00", tentative=True))
+    document["booking_types"][2]["tentative"] = True
+    made = apply(at(FRIDAY_NOON), document)
+    s = at(FRIDAY_NOON)
+    assert s.bookings.get(made.refs["maybe"]).tentative is True
+    before = bookings_in(db)
+    off = rooms(sample("maybe", "soft", 3, "09:00", "10:00", tentative=True))
+    with pytest.raises(ValidationFailed) as caught:
+        apply(at(FRIDAY_NOON), off)
+    assert [(".".join(map(str, i.path)), i.code) for i in caught.value.issues] == [
+        ("template.bookings.0.tentative", "booking.tentative_off")
+    ]
+    closed = rooms(sample("closed", "soft", 3, "09:00", "10:00"))
+    closed["booking_types"][2]["archived"] = True
+    with pytest.raises(ValidationFailed) as caught:
+        apply(at(FRIDAY_NOON), closed)
+    assert [(".".join(map(str, i.path)), i.code) for i in caught.value.issues] == [
+        ("template.bookings.0.type", "booking_type.archived")
+    ]
+    assert bookings_in(db) == before

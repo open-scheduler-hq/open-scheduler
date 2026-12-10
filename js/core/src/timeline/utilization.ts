@@ -71,14 +71,17 @@ export function groupUtilization(members: readonly (readonly UtilizationValue[])
     });
     const working = values.filter((value) => value.state === 'working');
     if (working.length > 0) {
-      const sum = (key: 'present' | 'available' | 'booked') => working.reduce((total, value) => total + value[key], 0);
+      const sum = (key: 'present' | 'available' | 'booked' | 'tentative') =>
+        working.reduce((total, value) => total + (value[key] ?? 0), 0);
       const available = sum('available');
+      const tentative = sum('tentative');
       return {
         state: 'working',
         present: sum('present'),
         available,
         booked: sum('booked'),
         ratio: available > 0 ? sum('booked') / available : null,
+        ...(tentative > 0 ? { tentative } : {}),
       };
     }
     const state = values.some((value) => value.state === 'away') ? 'away' : 'off';
@@ -125,19 +128,30 @@ export function utilizationText(
   const { name } = subject;
   if (value.state === 'away' || value.ratio === null) return translator.t('ui.utilization.away', { name, period });
   const percent = utilizationPercent(translator.locale, value.ratio);
+  // The tentative part, on the same footing as the ratio (M8 spec §7.1): "…, of which 25% tentative".
+  const tentative = value.tentative ?? 0;
+  const held = (text: string) =>
+    tentative > 0 && value.available > 0
+      ? translator.t('ui.utilization.tentative', {
+          text,
+          percent: utilizationPercent(translator.locale, tentative / value.available),
+        })
+      : text;
   if (subject.capacity === undefined || value.present <= 0) {
-    return translator.t('ui.utilization.group', { name, period, percent });
+    return held(translator.t('ui.utilization.group', { name, period, percent }));
   }
   const amount = new Intl.NumberFormat(translator.locale, { maximumFractionDigits: 1 });
   const per = (hours: number) => amount.format((hours / value.present) * (subject.capacity ?? 0));
-  return translator.t('ui.utilization.cell', {
-    name,
-    period,
-    booked: per(value.booked),
-    available: per(value.available),
-    unit: subject.unit ?? '',
-    percent,
-  });
+  return held(
+    translator.t('ui.utilization.cell', {
+      name,
+      period,
+      booked: per(value.booked),
+      available: per(value.available),
+      unit: subject.unit ?? '',
+      percent,
+    }),
+  );
 }
 
 /** What a strip's cells say (M8 spec §5.2): nothing (`off`), the share booked (`percent`) or the units left (`left`). */

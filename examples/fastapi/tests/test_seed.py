@@ -716,3 +716,14 @@ def test_main_keeps_the_pictures_next_to_the_database(tmp_path: Path) -> None:
     assert files_for(db).directory == tmp_path / "demo.db.files"
     assert len(list((tmp_path / "demo.db.files").rglob("*"))) > 0
     assert main(["--db", str(db), "--today", "2026-12-16", "--fresh"]) == 0  # starts over, the pictures too
+
+
+def test_projects_shows_a_tentative_allocation(scheduler: Scheduler, report: SeedReport) -> None:
+    """M8 part F plan decision 14: Projects' Allocation may be tentative and is filed under a category; the website
+    redesign is only pencilled in. Nothing else changes, so the counts and the utilization stay."""
+    projects = report.workspaces["Projects"].id
+    with open_session(scheduler) as s:
+        [allocation] = s.booking_types.list(workspace_id=projects).items
+    assert (allocation.tentative, allocation.category, allocation.archived) == (True, "Client work", False)
+    tentative = {key for key, booking in report.bookings.items() if booking.tentative}
+    assert tentative == {"chris_redesign"}

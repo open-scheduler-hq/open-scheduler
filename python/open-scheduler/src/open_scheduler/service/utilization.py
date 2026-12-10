@@ -64,6 +64,9 @@ def build_utilization(
                 Booking.start_at,
                 Booking.end_at,
                 BookingType.blocks,
+                Booking.tentative,
+                Booking.workspace_id,
+                BookingType.privacy,
             )
             .join(Booking, Booking.id == BookingResource.booking_id)
             .join(BookingType, BookingType.id == Booking.booking_type_id)
@@ -77,8 +80,11 @@ def build_utilization(
         )
         away: dict[uuid.UUID, list[Load]] = defaultdict(list)
         booked: dict[uuid.UUID, list[Load]] = defaultdict(list)
-        for resource_id, amount, begin, finish, blocks in rows:
-            load = Load(begin, finish, resources[resource_id].capacity if amount is None else amount)
+        for resource_id, amount, begin, finish, blocks, tentative, where, privacy in rows:
+            # Tentative only for this workspace's bookings of a type that isn't private: elsewhere it's firm load, so
+            # the share tells nothing of other workspaces or private bookings (part F plan decision 9).
+            shown = tentative and where == workspace_id and privacy != "private"
+            load = Load(begin, finish, resources[resource_id].capacity if amount is None else amount, shown)
             (away if blocks == Blocks.EVERYWHERE.value else booked)[resource_id].append(load)
 
         uses = {id: resource_calendar_id(resources[id]) for id in order}
@@ -122,6 +128,7 @@ def _value(found: Measure) -> UtilizationValueOut:
         booked=_rounded(found.booked),
         ratio=None if ratio is None else _rounded(ratio),
         peak=None if found.peak is None else _rounded(found.peak),
+        tentative=_rounded(found.tentative),
     )
 
 

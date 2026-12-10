@@ -58,6 +58,7 @@ BOOKING_KEYS = (
     "series_id",
     "created_at",
     "updated_at",
+    "tentative",  # M8 spec §7.1: last, so the earlier columns keep their places
 )
 RESOURCE_KEYS = (
     "resource_id",
@@ -338,6 +339,7 @@ def bookings_export(
             str(booking.series_id) if booking.series_id is not None else None,
             booking.created_at.astimezone(zone),
             booking.updated_at.astimezone(zone),
+            booking.tentative,
             *_field_cells(booking.fields, kind, columns, options),
         ]
 

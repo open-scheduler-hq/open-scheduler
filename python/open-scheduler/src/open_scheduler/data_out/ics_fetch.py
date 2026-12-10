@@ -224,7 +224,7 @@ class _Workspace:
             sequence=booking.version,
             start=start,
             end=end,
-            status="TENTATIVE" if booking.status == "requested" else "CONFIRMED",
+            status="TENTATIVE" if booking.status == "requested" or booking.tentative else "CONFIRMED",
             summary=self._text.busy,
         )
         if not self._feed.details:
