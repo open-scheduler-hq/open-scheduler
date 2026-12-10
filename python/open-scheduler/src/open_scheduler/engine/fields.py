@@ -9,6 +9,7 @@ definition and value stay, and `kept_values` keeps its value through writes.
 import json
 import math
 import re
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -31,6 +32,7 @@ __all__ = [
     "FieldOption",
     "FieldType",
     "Issue",
+    "is_file_id",
     "is_principal",
     "json_object_check",
     "kept_values",
@@ -62,6 +64,7 @@ class FieldType(StrEnum):
     DATE = "date"
     SELECT = "select"
     PRINCIPALS = "principals"  # users and groups, by the host's ids (M8 spec §2.1)
+    IMAGE = "image"  # a picture: the id of one of the tenant's files, on resource types only (M8 spec §6.1)
 
 
 CORE_TYPES: Final = frozenset(t.value for t in FieldType)
@@ -225,6 +228,9 @@ def validate_field_defs(
         if definition.multiple and definition.type != FieldType.SELECT:
             multiple = ("field_defs", index, "multiple")
             issues.append(Issue("value.invalid", multiple, {"reason": "multiple_only_for_select"}))
+        if definition.type == FieldType.IMAGE and definition.required:
+            # a resource can't be made before its picture is uploaded, and a picture may go (part E decision 12)
+            issues.append(Issue("field.image_required", ("field_defs", index, "required"), {"key": definition.key}))
         if definition not in stored:
             issues.extend(_type_issues(definition, active, index))
     return issues
@@ -292,6 +298,9 @@ def _check_value(definition: FieldDef, value: object) -> Issue | None:
                 return Issue("field.invalid_option", path, {"options": options})
         case FieldType.PRINCIPALS:
             return _check_principals(path, value)
+        case FieldType.IMAGE:
+            if not is_file_id(value):
+                return Issue("field.invalid_type", path, {"expected": "image"})
         case _:  # a plugin's type: its check decides
             pass
     return None
@@ -307,6 +316,18 @@ def _check_select_list(path: tuple[str | int, ...], value: object, options: list
     if len(set(values)) != len(values):
         return Issue("value.invalid", path, {"reason": "duplicate"})
     return None
+
+
+def is_file_id(value: object) -> bool:
+    """Whether `value` is an `image` field's value: a file's id, a UUID as text. Whether the tenant has that file is
+    the service's check (`field.file_not_found`)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def is_principal(value: object) -> bool:

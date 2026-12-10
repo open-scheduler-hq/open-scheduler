@@ -25,6 +25,7 @@ from .context import (
     raise_issues,
 )
 from .convert import resource_type_out
+from .files import require_store_for
 
 __all__ = ["ResourceTypes"]
 
@@ -50,6 +51,7 @@ class ResourceTypes:
     def create(self, data: ResourceTypeIn) -> ResourceTypeOut:
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
+            require_store_for(self._ctx, (), data.field_defs)
             issues = validate_field_defs(data.field_defs, self._ctx.plugins.field_types)
             if data.calendar_id is not None:
                 lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
@@ -80,6 +82,7 @@ class ResourceTypes:
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
                 stored = field_defs(resource_type.field_defs)
+                require_store_for(self._ctx, stored, patch.field_defs)
                 issues.extend(validate_field_defs(patch.field_defs, self._ctx.plugins.field_types, stored))
                 held = partial(_resources_hold, s, resource_type.id)
                 issues.extend(field_shape_issues(stored, patch.field_defs, holds_values=held, allow_principals=True))

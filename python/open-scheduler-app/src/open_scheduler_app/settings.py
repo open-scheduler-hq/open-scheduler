@@ -66,6 +66,7 @@ _MIN_KEY_BYTES: Final = 32
 _MIN_SETUP_CODE: Final = 16
 _CROCKFORD: Final = re.compile(r"[0-9A-HJKMNP-TV-Z]+")  # Crockford's base32: no I, L, O or U
 _DATABASE_FILE: Final = "open-scheduler.db"
+_FILES_DIR: Final = "files"  # pictures, under the data directory unless OPEN_SCHEDULER_FILES_DIR says
 
 
 @dataclass(frozen=True)
@@ -262,6 +263,11 @@ def read_app_settings(environ: Mapping[str, str]) -> tuple[AppSettings, list[str
     data_dir = Path(read.text("DATA_DIR") or "data").expanduser().resolve()
     if not environ.get(env.DATABASE_URL_DEFAULT):
         engine_environ[env.DATABASE_URL_DEFAULT] = f"sqlite:///{data_dir / _DATABASE_FILE}"
+    # Pictures (M8 part E): the engine keeps none unless told; the app keeps them in its data directory.
+    if not environ.get(PREFIX + "FILES"):
+        engine_environ[PREFIX + "FILES"] = "local"
+    if not environ.get(PREFIX + "FILES_DIR"):
+        engine_environ[PREFIX + "FILES_DIR"] = str(data_dir / _FILES_DIR)
     engine = None
     try:
         engine, engine_warnings = read_settings(engine_environ, own_hooks=True)

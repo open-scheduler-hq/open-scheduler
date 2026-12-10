@@ -185,6 +185,22 @@ describe('a workspace', () => {
   });
 });
 
+describe('?book= (M8 part E plan, decision 23)', () => {
+  it('opens the new-booking dialog with the resource picked, and closing it drops ?book= from the address', async () => {
+    const app = renderApp('/o/a/w/w-1?book=r-1', api());
+    const dialog = (await screen.findByRole('dialog', { name: 'New booking' })) as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    await waitFor(() => expect(props('form')).toMatchObject({ workspace: 'w-1', resources: ['r-1'] }));
+    fire('form', 'onClose', {});
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(app.location()).not.toContain('book='));
+    expect(app.how()).toBe('REPLACE');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    await waitFor(() => expect(props('form').resources).toBeUndefined());
+  });
+});
+
 describe('balances (M8 plan decision 30)', () => {
   const QUOTA = { id: 'q-1', workspace_id: 'w-1', name: 'Annual leave', booking_type_ids: ['bt'] };
 

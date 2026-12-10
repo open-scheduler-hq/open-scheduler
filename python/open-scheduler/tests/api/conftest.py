@@ -1,10 +1,12 @@
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from open_scheduler.api import create_app
+from open_scheduler.files import LocalFiles
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.storage import Database
 
@@ -41,7 +43,8 @@ def hooks() -> HeaderHooks:
 
 
 @pytest.fixture
-def client(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
-    app = create_app(db, hooks, load_entry_points=False, run_jobs=False)  # tests run jobs with run_due_jobs()
+def client(db: Database, hooks: HeaderHooks, tmp_path: Path) -> Iterator[TestClient]:
+    files = LocalFiles(tmp_path / "files")  # pictures (M8 spec §6.1), for `image` fields and the files routes
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False, files=files)  # tests run jobs: run_due_jobs()
     with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c

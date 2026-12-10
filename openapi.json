@@ -3770,6 +3770,57 @@
         "title": "FieldScope",
         "description": "A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of\nthis `select` (single or multiple) or `text` field."
       },
+      "FileOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "title": "Content Type"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "content_type",
+          "size",
+          "sha256",
+          "width",
+          "height",
+          "created_at"
+        ],
+        "title": "FileOut",
+        "description": "A picture (M8 spec §6.1): its type, size and hash as its bytes said. `GET /v1/files/{id}` serves the bytes."
+      },
       "GroupOut": {
         "properties": {
           "id": {
@@ -10830,7 +10881,7 @@
           "workspaces"
         ],
         "summary": "List Workspaces",
-        "description": "The workspaces the user may view. `include=actions` adds `actions`: for each workspace of the page, what the\nhost's hook allows the user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each\nwrite is still checked.",
+        "description": "The workspaces the user may view; with `resource_id`, those whose tree has the resource (a resource's page,\nM8 spec §10). `include=actions` adds `actions`: for each workspace of the page, what the host's hook allows the\nuser there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each write is still\nchecked.",
         "operationId": "list_workspaces",
         "parameters": [
           {
@@ -10882,6 +10933,25 @@
               ],
               "title": "External Id"
             }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only those with this resource: a workspace whose tree has it, a booking that books it.",
+              "title": "Resource Id"
+            },
+            "description": "Only those with this resource: a workspace whose tree has it, a booking that books it."
           },
           {
             "name": "include",
@@ -14366,7 +14436,7 @@
           "bookings"
         ],
         "summary": "List Bookings",
-        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.\n\nAcross workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they\nmay approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches\nevery workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as\nthe caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`\nalso names who checked each out and took it back.",
+        "description": "A workspace's bookings that overlap `[from, to)` (at most 400 days), those with `external_id`, those with one\nof `status`, or the occurrences of the series `series_id`: at least one of the four, and all of those given apply.\nEvery status by default. `include=allowed` adds `allowed`: for each booking of the page, what the host's hook\nallows the user with it, as the timeline says; `include=users` adds `users`: the names of the page's creators and\npeople booked for, from the host's `get_user`.\n\nAcross workspaces (M7 spec §3.5): `mine` keeps the caller's own bookings, `approvable` the requested ones they\nmay approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches\nevery workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as\nthe caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`\nalso names who checked each out and took it back. `resource_id` keeps the resource's bookings, and without\n`workspace_id` searches every workspace the caller may view (a resource's page, M8 spec §10); it needs a window\nor another windowless filter.",
         "operationId": "list_bookings",
         "parameters": [
           {
@@ -14525,6 +14595,25 @@
               "title": "Overdue"
             },
             "description": "Only the bookings checked out, not returned and past their end (M8 spec §5.1), across all dates."
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only those with this resource: a workspace whose tree has it, a booking that books it.",
+              "title": "Resource Id"
+            },
+            "description": "Only those with this resource: a workspace whose tree has it, a booking that books it."
           },
           {
             "name": "limit",
@@ -21371,6 +21460,258 @@
           },
           "422": {
             "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/files": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Upload File",
+        "description": "Keep a picture, sent as the raw body (PNG, JPEG or WebP, told by its bytes; at most the server's\n`max_file_bytes`, 5 MiB unless the host says otherwise). `tenant.admin`, checked before the body is read. 415\n`files.content_type` for a type other than the three or `application/octet-stream`; 422 `files.not_an_image`,\n`files.dimensions`; 413 `files.too_large`; 429 `files.too_many`; 501 `files.unsupported` when the server keeps no\nfiles; 503 `files.store_failed`.",
+        "operationId": "upload_file",
+        "requestBody": {
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-raw-body": true
+      }
+    },
+    "/v1/files/{file_id}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Read File",
+        "description": "A picture's bytes, for any user of the tenant, as its own type with `X-Content-Type-Options: nosniff`,\n`Content-Security-Policy: sandbox` and an `ETag`; 404 `files.not_found`; 501 `files.unsupported`.",
+        "operationId": "read_file",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture, with `nosniff` and a sandbox.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: `If-None-Match` names the file's `ETag`."
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {

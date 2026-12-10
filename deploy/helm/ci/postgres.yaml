@@ -8,3 +8,7 @@ database:
   url: postgresql+psycopg://open_scheduler:ci-only@db.example.com:5432/open_scheduler
 worker:
   enabled: true
+# Pictures on a ReadWriteMany claim every pod mounts.
+files:
+  persistence:
+    existingClaim: scheduler-pictures

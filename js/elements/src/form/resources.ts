@@ -3,6 +3,7 @@
  * name. Pure, so it's tested without a browser.
  */
 import type { BookingType, Resource, Timeline, TreeNode } from '@open-scheduler/core';
+import { resourcePicture } from '../views/resource-tooltip';
 
 export interface PickerItem {
   /** The resource's id, or the group node's. */
@@ -13,6 +14,8 @@ export interface PickerItem {
   readonly depth: number;
   /** The ids of the items above it, nearest last. */
   readonly path: readonly string[];
+  /** A resource's first picture, a file id (M8 part E): its thumbnail shows before the name. */
+  readonly image?: string;
 }
 
 function byPosition(a: TreeNode, b: TreeNode): number {
@@ -20,7 +23,10 @@ function byPosition(a: TreeNode, b: TreeNode): number {
 }
 
 /** The tree in order, as the timeline shows it: a node whose resource isn't in the read is left out with what's under it. */
-export function pickerItems(read: Pick<Timeline, 'nodes' | 'resources'>): PickerItem[] {
+export function pickerItems(
+  read: Pick<Timeline, 'nodes' | 'resources'> & Partial<Pick<Timeline, 'resource_types'>>,
+): PickerItem[] {
+  const types = read.resource_types ?? [];
   const resources = new Map(read.resources.map((resource) => [resource.id, resource]));
   const children = new Map<string | null, TreeNode[]>();
   for (const node of read.nodes) {
@@ -37,7 +43,15 @@ export function pickerItems(read: Pick<Timeline, 'nodes' | 'resources'>): Picker
       } else {
         const resource = resources.get(node.resource_id);
         if (!resource) continue;
-        item = { id: resource.id, kind: 'resource', name: resource.name, depth: path.length, path };
+        const image = resourcePicture(resource, types);
+        item = {
+          id: resource.id,
+          kind: 'resource',
+          name: resource.name,
+          depth: path.length,
+          path,
+          ...(image ? { image } : {}),
+        };
       }
       items.push(item);
       walk(node.id, [...path, item.id]);

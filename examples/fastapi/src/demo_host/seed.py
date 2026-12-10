@@ -48,6 +48,7 @@ them, the whole sample moves on a week.
 """
 
 import argparse
+import shutil
 import sys
 import uuid
 from collections.abc import Sequence
@@ -113,6 +114,7 @@ from open_scheduler.storage import migrate
 from pydantic import ValidationError
 
 from .hooks import TENANT_ID, USERS
+from .pictures import files_for, microscope_png
 from .plugin import MEETING_ROOMS, plugin
 
 __all__ = ["AlreadySeeded", "SeedReport", "main", "seed"]
@@ -169,7 +171,8 @@ def seed(scheduler: Scheduler, *, today: date, inbox_url: str | None = None) -> 
         if s.workspaces.list(limit=1).items:
             raise AlreadySeeded("the database already has workspaces")
         demo = "demo" in {active.name for active in s.plugins()}
-        sample = _Seed(s, monday=today - timedelta(days=today.weekday()), plugin=demo)
+        monday = today - timedelta(days=today.weekday())
+        sample = _Seed(s, monday=monday, plugin=demo, pictures=scheduler.files is not None)
         report = sample.run()
     if demo:
         rooms = meeting_rooms(scheduler, today)
@@ -215,6 +218,7 @@ class _Seed:
     s: SchedulerSession
     monday: date
     plugin: bool = True  # the demo plugin is active
+    pictures: bool = False  # the scheduler keeps files: devices get a picture field, Microscope 1 a picture
     calendars: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     resources: dict[str, uuid.UUID] = field(default_factory=dict[str, uuid.UUID])
     workspaces: dict[str, WorkspaceOut] = field(default_factory=dict[str, WorkspaceOut])
@@ -407,7 +411,10 @@ class _Seed:
                 capacity_unit="units",
                 default_capacity=Decimal(1),
                 calendar_id=self.calendars["Lab hours"],
-                field_defs=[FieldDef(key="serial_number", label="Serial number", type=FieldType.TEXT)],
+                field_defs=[
+                    FieldDef(key="serial_number", label="Serial number", type=FieldType.TEXT),
+                    *([FieldDef(key="photo", label="Photo", type=FieldType.IMAGE)] if self.pictures else []),
+                ],
             )
         )
         self.resource(
@@ -424,7 +431,10 @@ class _Seed:
         )
         # An open role, for grouping and filtering by department (M5 spec §8, §9): no department, no user.
         self.resource(person, "Designer (open)", fields={"role": "Designer"})
-        self.resource(device, "Microscope 1", fields={"serial_number": "MS-1001"})
+        scope = {"serial_number": "MS-1001"}
+        if self.pictures:
+            scope["photo"] = str(self.s.files.create(microscope_png()).id)
+        self.resource(device, "Microscope 1", fields=scope)
         self.resource(device, "Microscope 2", fields={"serial_number": "MS-1002"})
         self.resource(device, "Laptops", capacity=Decimal(10), description="A pool of 10 identical laptops.")
         self.resource(device, "Loaner laptops", capacity=Decimal(5), description="5 laptops to borrow.")
@@ -727,9 +737,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     path = Path(args.db)
+    files = files_for(path)
     if args.fresh:
         path.unlink(missing_ok=True)
-    scheduler = Scheduler(f"sqlite:///{path.resolve()}", plugins=[plugin])
+        shutil.rmtree(files.directory, ignore_errors=True)
+        files = files_for(path)  # the folder again, empty
+    scheduler = Scheduler(f"sqlite:///{path.resolve()}", plugins=[plugin], files=files)
     try:
         migrate(scheduler.db.engine, plugins=[plugin])
         report = seed(scheduler, today=args.today or date.today(), inbox_url=args.inbox_url)

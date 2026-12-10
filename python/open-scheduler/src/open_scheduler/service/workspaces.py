@@ -41,15 +41,20 @@ class Workspaces:
         limit: int = 100,
         cursor: str | None = None,
         external_id: str | None = None,
+        resource_id: uuid.UUID | None = None,
         include_actions: bool = False,
     ) -> WorkspacePage:
-        """The workspaces the user may view (`workspace.view`); with `include_actions`, what the hook allows the user
-        in each, as hints for a UI (M5 spec §3.2)."""
+        """The workspaces the user may view (`workspace.view`); with `resource_id`, only those whose tree has the
+        resource (none for another tenant's); with `include_actions`, what the hook allows the user in each, as
+        hints for a UI (M5 spec §3.2)."""
         check_filters(external_id=external_id)
         with self._ctx.read() as s:
             base = select(Workspace)
             if external_id is not None:
                 base = base.where(Workspace.external_id == external_id)
+            if resource_id is not None:
+                trees = select(WorkspaceNode.workspace_id).where(WorkspaceNode.resource_id == resource_id)
+                base = base.where(Workspace.id.in_(trees))
             page = paginate(
                 s,
                 base,

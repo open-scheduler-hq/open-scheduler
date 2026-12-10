@@ -28,6 +28,7 @@ from open_scheduler.server import (
     PublicUrl,
     ReadinessProbe,
     cors_middleware,
+    files_limit,
     prepare_database,
     readiness,
     worker_lifespan,
@@ -54,6 +55,7 @@ NAMES = {
     "ReadinessProbe",
     "StrictCors",
     "cors_middleware",
+    "files_limit",
     "prepare_database",
     "readiness",
     "worker_lifespan",
@@ -88,6 +90,23 @@ def test_a_body_over_the_limit_is_413() -> None:
     response = client.post("/echo", content=b"x" * 11)
     assert response.status_code == 413
     assert response.json()["code"] == "request.too_large"
+
+
+def test_the_files_route_gets_its_own_limit_and_nothing_else_does() -> None:
+    """Part E plan decision 8: the override replaces the general limit on `POST …/v1/files` only, never on a plugin's
+    route that ends the same way, and answers with its own code."""
+    paths = ("/v1/files", "/v1/plugins/x/v1/files", "/v1/resources")
+    app = Starlette(routes=[Route(path, echo, methods=["POST", "GET"]) for path in paths])
+    client = TestClient(BodyLimit(app, limit=10, overrides=[files_limit(20)]))
+    assert client.post("/v1/files", content=b"x" * 20).json()["size"] == 20
+    refused = client.post("/v1/files", content=b"x" * 21)
+    assert (refused.status_code, refused.json()["code"]) == (413, "files.too_large")
+    assert refused.json()["params"] == {"limit": 20}
+    streamed = client.post("/v1/files", content=iter([b"x" * 15, b"x" * 15]))
+    assert (streamed.status_code, streamed.json()["code"]) == (413, "files.too_large")
+    for path in paths[1:]:
+        other = client.post(path, content=b"x" * 15)
+        assert (other.status_code, other.json()["code"]) == (413, "request.too_large")
 
 
 def test_the_public_url_gives_the_scheme_host_and_root_path() -> None:

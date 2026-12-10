@@ -1,0 +1,172 @@
+/**
+ * "Print QR codes" (`/o/:org/admin/workspaces/:ws/qr`; M8 spec §6.2, part E plan, decision 26): a code per resource of
+ * the workspace's tree, or of a group of it, each with its name and the address it holds, laid out for A4 or Letter.
+ *
+ * The codes come from `GET /api/app/v1/qr-sheet.svg` through the app's client (an `<img>` would send no organization
+ * header). The answer is read, never put into the page as markup: each `<symbol>` gives its title, its `viewBox`, its
+ * path and its `data-link`, and the page draws them itself. The paper size is a class on the sheet picking a named
+ * `@page` rule in the stylesheet (an inline `<style>` is blocked by `style-src 'self'`); print hides the app's chrome.
+ * When the codes hold a loopback address, the page warns that a phone can't open them.
+ */
+import { useId, useState } from 'react';
+import { unwrap } from '../api/problems';
+import type { NodeOut } from '../api/types';
+import { useApi } from '../api/use-api';
+import { useI18n } from '../i18n/provider';
+import { useClients } from '../session/session';
+import { Loaded } from '../ui/loaded';
+import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
+
+export const PAPERS = ['a4', 'letter'] as const;
+type Paper = (typeof PAPERS)[number];
+
+export interface Code {
+  resource: string;
+  name: string;
+  link: string;
+  viewBox: string;
+  path: string;
+}
+
+/** The sheet's codes, from its `<symbol>` elements alone; anything else in the answer is left out. */
+export function readCodes(svg: string): Code[] {
+  const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const codes: Code[] = [];
+  for (const symbol of document.querySelectorAll('symbol')) {
+    const id = symbol.getAttribute('id') ?? '';
+    if (!id.startsWith('qr-')) continue;
+    codes.push({
+      resource: id.slice(3),
+      name: symbol.querySelector('title')?.textContent ?? '',
+      link: symbol.getAttribute('data-link') ?? '',
+      viewBox: symbol.getAttribute('viewBox') ?? '0 0 0 0',
+      path: symbol.querySelector('path')?.getAttribute('d') ?? '',
+    });
+  }
+  return codes;
+}
+
+/** Whether a phone could open the address: not `localhost`, nor a loopback address. */
+export function isLoopback(link: string): boolean {
+  let host: string;
+  try {
+    host = new URL(link).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+/** The groups of the tree (its label nodes), each named with its ancestors, in tree order. */
+function groupsOf(nodes: readonly NodeOut[]): { id: string; name: string }[] {
+  const children = new Map<string | null, NodeOut[]>();
+  for (const node of nodes) {
+    const siblings = children.get(node.parent_id ?? null) ?? [];
+    siblings.push(node);
+    children.set(node.parent_id ?? null, siblings);
+  }
+  for (const siblings of children.values()) siblings.sort((a, b) => a.position - b.position);
+  const found: { id: string; name: string }[] = [];
+  const walk = (parent: string | null, path: string[]) => {
+    for (const node of children.get(parent) ?? []) {
+      if (node.label === null || node.label === undefined) continue;
+      const names = [...path, node.label];
+      found.push({ id: node.id, name: names.join(' › ') });
+      walk(node.id, names);
+    }
+  };
+  walk(null, []);
+  return found;
+}
+
+function QrCode(props: { code: Code }) {
+  const { code } = props;
+  return (
+    <figure className="qr-code">
+      <svg viewBox={code.viewBox} role="img" aria-label={code.name}>
+        <rect width="100%" height="100%" fill="#fff" />
+        <path d={code.path} fill="#000" />
+      </svg>
+      <figcaption>
+        <span className="qr-name">{code.name}</span>
+        <span className="qr-link">{code.link}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+export function QrSheetPage() {
+  const { t } = useI18n();
+  const { workspace } = useWorkspaceAdmin();
+  const { app, library } = useClients();
+  const [node, setNode] = useState('');
+  const [paper, setPaper] = useState<Paper>('a4');
+  const partId = useId();
+  const paperId = useId();
+  const nodes = useApi(
+    (signal) =>
+      unwrap(
+        library.GET('/v1/workspaces/{workspace_id}/nodes', {
+          params: { path: { workspace_id: workspace.id } },
+          signal,
+        }),
+      ),
+    [library, workspace.id],
+  );
+  const codes = useApi(
+    async (signal) => {
+      const text = await unwrap(
+        app.GET('/v1/qr-sheet.svg', {
+          params: { query: { workspace: workspace.id, ...(node ? { node } : {}) } },
+          parseAs: 'text',
+          signal,
+        }),
+      );
+      return readCodes(text as unknown as string);
+    },
+    [app, workspace.id, node],
+  );
+  const groups = groupsOf(nodes.data ?? []);
+  const loopback = codes.data?.some((code) => isLoopback(code.link)) ?? false;
+  return (
+    <WorkspaceSection label="app.workspaceAdmin.qr">
+      <div className="qr-controls">
+        <p className="qr-intro">{t('app.qr.intro')}</p>
+        <label htmlFor={partId}>{t('app.qr.part')}</label>
+        <select id={partId} value={node} onChange={(event) => setNode(event.target.value)}>
+          <option value="">{t('app.qr.wholeTree')}</option>
+          {groups.map((group) => (
+            <option key={group.id} value={group.id}>
+              {group.name}
+            </option>
+          ))}
+        </select>
+        <label htmlFor={paperId}>{t('app.qr.paper')}</label>
+        <select id={paperId} value={paper} onChange={(event) => setPaper(event.target.value as Paper)}>
+          {PAPERS.map((size) => (
+            <option key={size} value={size}>
+              {t(`app.qr.paper.${size}`)}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="button primary" onClick={() => window.print()}>
+          {t('app.qr.print')}
+        </button>
+        {loopback && (
+          <p className="qr-warning" role="alert">
+            {t('app.qr.loopback')}
+          </p>
+        )}
+      </div>
+      <Loaded loading={codes.loading} problem={codes.problem} reload={codes.reload}>
+        <div className={`qr-sheet paper-${paper}`}>
+          {codes.data?.length === 0 ? (
+            <p>{t('app.qr.none')}</p>
+          ) : (
+            codes.data?.map((code) => <QrCode key={code.resource} code={code} />)
+          )}
+        </div>
+      </Loaded>
+    </WorkspaceSection>
+  );
+}

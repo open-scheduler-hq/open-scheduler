@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from open_scheduler.server.settings import PREFIX
 from open_scheduler.storage import Database
 
+from .errors import StartError
 from .settings import AppSettings
 from .storage import SettingRow, writing
 
@@ -50,7 +51,7 @@ _MIN_KEY: Final = 32
 _SETTING: Final = "secret_key"
 
 
-class SecretError(Exception):
+class SecretError(StartError):
     """A key that can't be used, or a sealed value that can't be opened. The message never holds a key."""
 
 

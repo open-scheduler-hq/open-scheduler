@@ -1,5 +1,6 @@
 /** What a booking or a series is, in one block: the type, the person, the resources, when, the workspace, the fields. */
 import type { Booking, Series } from '@open-scheduler/core';
+import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { dayIn, When } from '../ui/when';
@@ -10,6 +11,11 @@ import { ruleInWords } from './rule';
 export function workspaceLink(organization: string, workspace: string, start: string, zone: string): string {
   const query = new URLSearchParams({ view: 'timeline', date: dayIn(start, zone) });
   return `/o/${encodeURIComponent(organization)}/w/${encodeURIComponent(workspace)}?${query}`;
+}
+
+/** A resource's page: its permalink, which its QR code holds (M8 part E plan, decision 23). */
+export function resourceLink(organization: string, resource: string): string {
+  return `/o/${encodeURIComponent(organization)}/r/${encodeURIComponent(resource)}`;
 }
 
 /** The fields with a label, as `Label: value`. */
@@ -29,9 +35,10 @@ export function Described(props: { item: Booking | Series; names: Names; organiz
   const { t, translator, zone } = useI18n();
   const { item, names, organization } = props;
   const person = names.user(item.booked_for ?? item.created_by);
-  const resources = item.resources.map(
-    (allocation) => names.resource(allocation.resource_id) ?? t('app.names.unknown'),
-  );
+  const resources = item.resources.map((allocation) => ({
+    id: allocation.resource_id,
+    name: names.resource(allocation.resource_id) ?? t('app.names.unknown'),
+  }));
   const workspace = names.workspace(item.workspace_id) ?? t('app.names.unknown');
   const details = [...fieldLines(item, names), ...(item.description ? [item.description] : [])];
   return (
@@ -45,7 +52,14 @@ export function Described(props: { item: Booking | Series; names: Names; organiz
       <dt>{t('app.booking.type')}</dt>
       <dd>{names.bookingType(item.booking_type_id)?.name ?? t('app.names.unknown')}</dd>
       <dt>{t('app.booking.resources')}</dt>
-      <dd>{resources.join(', ')}</dd>
+      <dd>
+        {resources.map((resource, index) => (
+          <Fragment key={resource.id}>
+            {index > 0 && ', '}
+            <Link to={resourceLink(organization, resource.id)}>{resource.name}</Link>
+          </Fragment>
+        ))}
+      </dd>
       <dt>{t('app.booking.when')}</dt>
       <dd>
         <When start={item.start} end={item.end} />

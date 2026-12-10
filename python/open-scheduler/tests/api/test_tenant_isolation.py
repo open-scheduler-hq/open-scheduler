@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from open_scheduler.permissions import PERMISSIONS
 
+from ..pictures import png
 from .build import at, book, call, create, error_items, lab, problem
 
 SERIES = {"start": at(11), "end": at(12), "rule": "FREQ=DAILY;COUNT=2"}
@@ -44,6 +45,7 @@ class Seed:
     feed: str
     notice: str
     substitute: str
+    file: str
 
 
 def seed(client: TestClient) -> Seed:
@@ -139,6 +141,7 @@ def seed(client: TestClient) -> Seed:
     # Alice's row names Bob, as globex's Bob is called too: his rows there must still be none.
     away = {"substitute_id": "bob", "workspace_id": workspace, "start": "2026-12-01", "end": "2026-12-31"}
     substitute = create(client, "/approval-substitutes", away)["id"]
+    file = client.post("/v1/files", content=png(), headers={"Content-Type": "image/png"}).json()["id"]
     return Seed(
         workspace,
         resource_type,
@@ -159,6 +162,7 @@ def seed(client: TestClient) -> Seed:
         feed,
         seed_notice(client, booking),
         substitute,
+        file,
     )
 
 
@@ -194,6 +198,7 @@ def snapshot(client: TestClient, a: Seed) -> dict[str, Any]:
     window = {"from": at(0), "to": at(23)}
     return {
         "workspaces": get("/workspaces", include="actions"),
+        "file": client.get(f"/v1/files/{a.file}").content,
         "workspace": get(f"/workspaces/{a.workspace}"),
         "resource_types": get("/resource-types"),
         "resources": get("/resources"),
@@ -299,6 +304,19 @@ def _(b: TestClient, a: Seed) -> None:
 def _(b: TestClient, a: Seed) -> None:
     # Queued for the caller's tenant only: the job is b's, and a's rows are untouched (test_carry_over_api.py).
     assert b.post("/v1/schedules/quotas.carry_over/run").status_code == 202
+
+
+@check("POST", "/files")
+def _(b: TestClient, a: Seed) -> None:
+    # Kept for b, under b's own key: a's file is untouched, and b's id reads nowhere else (test_files_api.py).
+    made = b.post("/v1/files", content=png(), headers={"Content-Type": "image/png"})
+    assert made.status_code == 201, made.text
+    assert b.get(f"/v1/files/{made.json()['id']}").status_code == 200
+
+
+@check("GET", "/files/{file_id}")
+def _(b: TestClient, a: Seed) -> None:
+    problem(b.get(f"/v1/files/{a.file}"), 404, "files.not_found")
 
 
 @check("GET", "/principals")

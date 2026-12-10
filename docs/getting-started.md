@@ -848,6 +848,70 @@ print(out.checked_out_by, out.overdue)  # alice False
 print(back.returned_by, back.end < lent.end)  # alice True
 ```
 
+### Files and pictures
+
+A resource type's field of type `image` holds a picture: its value is the id of a file uploaded before. The timeline's
+tooltip, the booking form's resource list and the app's resource page show it. Only resource types take `image`
+fields (a booking type's answers 422 `field.type_not_allowed`), and an `image` field can't be `required`.
+
+- **The store.** Pass `files=` to `Scheduler()` and `create_app()`: `LocalFiles(directory)`, one folder per tenant,
+  or `S3Files(...)` for any S3-compatible store (AWS, MinIO, Garage, Ceph). The engine reads `OPEN_SCHEDULER_FILES`
+  (`off`, the default; `local` with `OPEN_SCHEDULER_FILES_DIR`; `s3` with `OPEN_SCHEDULER_S3_BUCKET` and its
+  endpoint, region, prefix and keys). Without a store, uploads and reads answer 501 `files.unsupported`, and adding an
+  `image` field to a type answers 501 too.
+- **`POST /v1/files`** takes the picture's bytes as the body, `Content-Type` `image/png`, `image/jpeg` or
+  `image/webp`, at most `max_file_bytes` (5 MiB by default; 413 `files.too_large`), for holders of `tenant.admin`. The
+  server tells the type by the bytes, never by the header or a name: an SVG, or an HTML file named `.png`, is refused
+  (415 `files.content_type`, 422 `files.not_an_image`), and so is a picture over 8,192 pixels a side or 40 megapixels
+  (`files.dimensions`). It answers the file's id, type, size, hash, width and height.
+- **`GET /v1/files/{id}`** serves the bytes to anyone in the tenant, with `Content-Security-Policy: sandbox`,
+  `nosniff` and a private cache of a day. A browser's `<img>` can't send a bearer token: `ImageCache` in
+  `@open-scheduler/core` fetches each picture once with the API client and hands out a `blob:` URL, so a page's
+  content security policy needs `img-src blob:`.
+- **Cleanup.** A file no resource names is kept a day, for the form that uploaded it, then removed by the
+  `files.cleanup` schedule, hourly; at most a number of such files a day per tenant (`files.too_many`, 429). Setting a
+  resource's field to a file id that isn't there answers 422 `field.file_not_found`.
+
+```python
+import struct
+import zlib
+from pathlib import Path
+
+from open_scheduler.errors import SchedulerError
+from open_scheduler.files import LocalFiles
+
+
+def one_pixel_png() -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    return b"\x89PNG\r\n\x1a\n" + header + chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff")) + chunk(b"IEND", b"")
+
+
+scheduler.files = LocalFiles(Path("pictures"))  # usually Scheduler(..., files=LocalFiles(...))
+
+with scheduler.session(tenant_id="default", user=alice) as s:
+    camera = s.resource_types.create(
+        ResourceTypeIn(name="Camera", field_defs=[FieldDef(key="photo", label="Photo", type="image")])
+    )
+    picture = s.files.create(one_pixel_png())  # what POST /v1/files does with the request's body
+    lens = s.resources.create(ResourceIn(resource_type_id=camera.id, name="Camera 1", fields={"photo": str(picture.id)}))
+    try:
+        s.files.create(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    except SchedulerError as error:
+        refused = error.code
+
+print(picture.content_type, picture.width, picture.height)  # image/png 1 1
+print(lens.fields["photo"] == str(picture.id), refused)  # True files.not_an_image
+```
+
+**A resource's page and QR codes** are the app's (self-hosting: "Pictures and QR codes"): `/o/<organization>/r/<id>`
+shows a resource's picture, fields, loan and next two weeks, and the admin's "Print QR codes" lays out a code per
+resource of a workspace's tree, each holding that page's address. A host builds its own the same way: the library's
+`GET /v1/workspaces?resource_id=` and `GET /v1/bookings?resource_id=` find the workspaces and the bookings of one
+resource.
+
 ## 7. Series
 
 A series is a booking that repeats: a booking's fields plus a `rule`, a subset of an RFC 5545 `RRULE`.

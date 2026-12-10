@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ..engine.fields import Issue, validate_values
+from ..engine.fields import FieldType, Issue, is_file_id, validate_values
 from ..engine.localtime import zone
 from ..errors import AssignmentExists, Conflict, ExternalIdTaken, NotFound, RuleRejected, UserIdTaken, ValidationFailed
 from ..schemas import (
@@ -164,6 +164,7 @@ def _allocations_back(path: Path_, bare: frozenset[int]) -> Path_:
 
 
 TIME_SKIPPED = "template.time_skipped"  # a warning: an item wholly in an hour the clocks skip, left out
+IMAGE_DROPPED = "template.image_dropped"  # a warning: a picture the tenant hasn't, left off its resource
 
 
 def _relative_spec(value: object) -> Mapping[str, object] | None:
@@ -306,8 +307,33 @@ class Loader:
             with self._at(path, back):
                 return self._session.resource_types.create(resource_type).id
         resource, back = self._made(ResourceIn, section, raw, path)
+        resource = self._without_missing_pictures(resource, path)
         with self._at(path, back):
             return self._session.resources.create(resource).id
+
+    def _without_missing_pictures(self, resource: ResourceIn, path: Path_) -> ResourceIn:
+        """A template from another server names files this tenant hasn't: the resource is made without those
+        pictures, each with a `template.image_dropped` warning at its value (part E plan decision 14)."""
+        try:
+            kind = self._session.resource_types.get(resource.resource_type_id)
+        except NotFound:
+            return resource  # the resource's own write tells
+        fields = dict(resource.fields)
+        for definition in kind.field_defs:
+            value = fields.get(definition.key)
+            if definition.type != FieldType.IMAGE or not is_file_id(value):
+                continue
+            if not self._session.files.exists(uuid.UUID(str(value))):
+                del fields[definition.key]
+                self._warnings.append(
+                    TemplateWarningOut(
+                        path=[*path, "fields", definition.key],
+                        code=IMAGE_DROPPED,
+                        params={"id": str(value)},
+                        left_out=False,
+                    )
+                )
+        return resource if fields == resource.fields else resource.model_copy(update={"fields": fields})
 
     def _tree(self) -> None:
         """The workspace's tree, depth first in the document's order, each node after its parent and its siblings

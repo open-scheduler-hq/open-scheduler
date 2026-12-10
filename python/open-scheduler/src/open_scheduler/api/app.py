@@ -24,10 +24,12 @@ from sqlalchemy import Engine
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .. import __version__
+from ..files import FileStore
 from ..hooks import AllowAll, BindScheduler, Hooks, UserDirectory, UserLookup
 from ..service import Scheduler
 from ..service.delivery import DEFAULT_TIMEOUT
 from ..service.events import DEFAULT_RETENTION
+from ..service.files import DEFAULT_MAX_FILE_BYTES, MAX_FILE_BYTES
 from ..service.notices import DEFAULT_NOTICE_RETENTION
 from ..service.stream import DEFAULT_MAX_AGE
 from ..storage import Database
@@ -38,6 +40,7 @@ from .routes.bridges import bridges as bridges_router
 from .routes.calendars import calendars
 from .routes.catalogue import resource_types, resources, workspaces
 from .routes.events import events
+from .routes.files import files as files_router
 from .routes.holidays import holidays
 from .routes.me import me
 from .routes.notices import notices
@@ -78,6 +81,8 @@ def create_app(
     notice_retention: timedelta = DEFAULT_NOTICE_RETENTION,
     schedules: bool = True,
     locale: str = "en",
+    files: FileStore | None = None,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
 ) -> FastAPI:
     """Build the API for one database. `plugins` adds plugin objects in code; `load_entry_points=False` turns off
     the discovery of installed plugins; `disabled_plugins` names plugins to switch off, built-in ones included (M4 spec
@@ -95,7 +100,14 @@ def create_app(
     `UserDirectory`, a warning says roles given to groups or everyone reach no one by notice.
 
     Hooks with `bind_scheduler` (`hooks.BindScheduler`) are bound to the scheduler here, once its plugins are loaded;
-    what that raises, `create_app` raises (M6 spec §2.7)."""
+    what that raises, `create_app` raises (M6 spec §2.7).
+
+    `files`: where pictures are kept (M8 spec §6.1: `LocalFiles`, `S3Files` or the host's own `FileStore`); without
+    one, the files routes answer 501 and `image` fields are refused. `max_file_bytes`: the most `POST /v1/files` takes,
+    1 byte to 20 MiB (`ValueError` otherwise); a host with a general body limit gives that route this one instead
+    (`server.blocks.BodyLimit`'s `overrides`)."""
+    if not 1 <= max_file_bytes <= MAX_FILE_BYTES:
+        raise ValueError(f"max_file_bytes must be 1 to {MAX_FILE_BYTES} bytes")
     if not isinstance(hooks, Hooks):  # pyright: ignore[reportUnnecessaryIsInstance] - untyped hosts
         raise TypeError("hooks must implement get_tenant_id, get_current_user and authorize")
     scheduler = Scheduler(
@@ -112,7 +124,9 @@ def create_app(
         notice_retention=notice_retention,
         schedules=schedules,
         locale=locale,
+        files=files,
     )
+    scheduler.max_file_bytes = max_file_bytes
     _say_about_notices(hooks)
     if isinstance(hooks, BindScheduler):  # M6 spec §2.7: once the plugins are known, before serving
         hooks.bind_scheduler(scheduler)
@@ -158,6 +172,7 @@ def create_app(
         events,
         webhooks,
         notices,
+        files_router,
         plugins_router,  # `plugins` is the parameter
         plugin_ui,  # before the plugins' own routes: none can stand in for /plugins/<name>/ui.js
         templates,

@@ -2449,3 +2449,15 @@ class NoticesReadIn(_In):
 
     ids: list[uuid.UUID] = Field(default_factory=list[uuid.UUID], max_length=1000)
     all: bool = False
+
+
+class FileOut(_Out):
+    """A picture (M8 spec §6.1): its type, size and hash as its bytes said. `GET /v1/files/{id}` serves the bytes."""
+
+    id: uuid.UUID
+    content_type: Literal["image/png", "image/jpeg", "image/webp"]
+    size: int
+    sha256: str
+    width: int
+    height: int
+    created_at: datetime

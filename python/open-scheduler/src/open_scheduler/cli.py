@@ -46,6 +46,7 @@ from .env import Retention as _Retention
 from .env import Timeout as _Timeout
 
 if TYPE_CHECKING:
+    from .file_settings import FileSettings
     from .plugins import Plugins
 
 __all__ = [
@@ -502,8 +503,10 @@ def _parser() -> argparse.ArgumentParser:
         "the API: a plugin's jobs run only in a worker that runs the plugin. Its settings come from the "
         f"environment: ${ENV_RETENTION} (default {_DEFAULT_RETENTION}), ${ENV_WEBHOOK_TIMEOUT} (seconds, at most 60; "
         f"default {_DEFAULT_WEBHOOK_TIMEOUT}), ${ENV_ALLOW_PRIVATE} (true or false; default false), "
-        f"${ENV_SCHEDULES} (whether it queues the periodic schedules' jobs; true or false, default true) and "
-        f"${ENV_LOCALE} (the language of the texts jobs write without the host's TenantLocale; default en).",
+        f"${ENV_SCHEDULES} (whether it queues the periodic schedules' jobs; true or false, default true), "
+        f"${ENV_LOCALE} (the language of the texts jobs write without the host's TenantLocale; default en) and "
+        "$OPEN_SCHEDULER_FILES with its settings, as the engine reads them (off, local or s3; default off), so that "
+        "it cleans up the pictures the API keeps.",
     )
     worker.add_argument("--url", help=url_help)
     _plugin_arguments(worker)
@@ -689,12 +692,27 @@ class _WorkerSettings(NamedTuple):
     allow_private: bool
     schedules: bool = True
     locale: str = "en"
+    files: "FileSettings | None" = None
+
+
+def _file_settings(parser: argparse.ArgumentParser) -> "FileSettings":
+    from .file_settings import read_files
+
+    found, problems = read_files(os.environ)
+    if problems:
+        parser.error("; ".join(problems))
+    return found
 
 
 def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
     from .service import Scheduler
     from .storage import Database
 
+    try:  # as the engine and the app keep them (M8 spec §6.1), for `files.cleanup`
+        store = settings.files.store() if settings.files else None
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     database = Database(url)  # SQLite's foreign keys on, as for the API
     try:
         scheduler = Scheduler(
@@ -707,6 +725,7 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             webhooks_allow_private_networks=settings.allow_private,
             schedules=settings.schedules,
             locale=settings.locale,
+            files=store,
         )
         if not _up_to_date(database.engine, scheduler.plugins):
             return 1
@@ -722,6 +741,8 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             notes.append("webhooks may reach private networks")
         if not settings.schedules:
             notes.append("periodic schedules off")
+        if settings.files and settings.files.kind != "off":
+            notes.append(f"files {settings.files.kind}")
         print(f"worker started ({'; '.join(notes)})", flush=True)
         _until_stopped(scheduler.run_worker)
         print("worker stopped", flush=True)
@@ -829,6 +850,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_private=_from_environment(parser, ENV_ALLOW_PRIVATE, "false", _flag),
             schedules=_from_environment(parser, ENV_SCHEDULES, "true", _flag),
             locale=_from_environment(parser, ENV_LOCALE, "en", _locale),
+            files=_file_settings(parser),
         )
         return _worker(url, plugins, settings)
     except PluginError as error:

@@ -1,7 +1,7 @@
 /**
  * A workspace's admin area (`/o/<id>/admin/workspaces/<workspace>/…`; part H2 plan, decisions 1 and 2): a way back to
  * the workspaces, then the workspace's own navigation headed by its name (its settings, tree, booking types, quotas,
- * blocked periods, assignments, data, and its plugins' workspace panels), then the open section. The workspace and
+ * blocked periods, assignments, data, QR codes, and its plugins' workspace panels), then the open section. The workspace and
  * whether the person administers it are read once here, for every section (`useWorkspaceAdmin`). A workspace that's
  * gone, or that the person may not view, says so instead.
  */
@@ -28,6 +28,7 @@ export const WORKSPACE_SECTIONS: readonly { path: string; label: string }[] = [
   { path: 'blocked-periods', label: 'app.workspaceAdmin.blockedPeriods' },
   { path: 'assignments', label: 'app.workspaceAdmin.assignments' },
   { path: 'data', label: 'app.workspaceAdmin.data' },
+  { path: 'qr', label: 'app.workspaceAdmin.qr' },
 ];
 
 export interface WorkspaceAdmin {

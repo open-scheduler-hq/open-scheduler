@@ -4,7 +4,9 @@
  * filter is kept across the views. The elements' refused requests go through the app's connection, which ends the
  * session or moves the page where it should; what it leaves shows in a line under the view. When the workspace has
  * quotas, the person's own balances show above the view, and the new-booking dialog shows the balances of the one
- * resource the form books beside it (M8 plan decision 30). Without a view in the address the page starts at the
+ * resource the form books beside it (M8 plan decision 30). `?book=<resource>` (a resource's page's "Book") opens the
+ * new-booking dialog with that resource picked, and closing it drops `book` from the address (M8 part E plan,
+ * decision 23). Without a view in the address the page starts at the
  * workspace's `views.default`; without a scale the elements start at its `views.range` themselves (part D decision 30).
  */
 import type { Filter, Problem } from '@open-scheduler/core';
@@ -37,7 +39,8 @@ export function WorkspacePage() {
   const [search, setSearch] = useSearchParams();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const bookFor = search.get('book');
+  const [creating, setCreating] = useState(bookFor !== null);
   const [picked, setPicked] = useState<readonly string[]>([]);
   const balances = useWorkspaceBalances(id);
   const booked = balances.quotas && picked.length === 1 ? (picked[0] ?? null) : null;
@@ -65,6 +68,11 @@ export function WorkspacePage() {
   const closeForm = () => {
     setCreating(false);
     setPicked([]);
+    if (bookFor !== null) {
+      const next = new URLSearchParams(search);
+      next.delete('book');
+      setSearch(next, { replace: true });
+    }
   };
   const show = (view: WorkspaceView) => {
     setMessage(null);
@@ -143,6 +151,7 @@ export function WorkspacePage() {
                 timeZone={translator.timeZone}
                 theme="auto"
                 getHeaders={getHeaders}
+                {...(bookFor ? { resources: [bookFor] } : {})}
                 onClose={closeForm}
                 onBookingSaved={closeForm}
                 onDraftChange={(event) => setPicked(event.detail.resources)}

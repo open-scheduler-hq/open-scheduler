@@ -10,7 +10,7 @@ from typing import Final
 
 from sqlalchemy import delete, or_
 
-from .secrets import SecretError
+from .errors import StartError
 from .setup import log_setup_code, setup_required
 from .start import finish_start
 from .state import AppState
@@ -31,7 +31,7 @@ def housekeeping(state: AppState) -> bool:
     if not state.ready:
         try:
             reason = finish_start(state)
-        except SecretError as error:
+        except StartError as error:
             reason = str(error)
         if reason is not None:
             if reason != state.started.refused:

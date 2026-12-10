@@ -18,6 +18,7 @@ import { MembersPage } from '../admin/members';
 import { NewWorkspacePage } from '../admin/new-workspace';
 import { OrganizationPage } from '../admin/organization';
 import { AdminPluginsPage, TenantPanelPage } from '../admin/plugins';
+import { QrSheetPage } from '../admin/qr-sheet';
 import { NewQuotaPage, QuotaPage, QuotasPage } from '../admin/quotas';
 import { NewResourceTypePage, ResourceTypePage, ResourceTypesPage } from '../admin/resource-types';
 import { NewResourcePage, ResourcePage, ResourcesPage } from '../admin/resources';
@@ -40,6 +41,7 @@ import { LinkAccount } from '../pages/link';
 import { MyBookingsPage } from '../pages/my-bookings';
 import { NotFound } from '../pages/not-found';
 import { ResetPassword } from '../pages/reset-password';
+import { ResourcePermalinkPage } from '../pages/resource';
 import { SecondFactor } from '../pages/second-factor';
 import { SeriesPage } from '../pages/series';
 import { Setup } from '../pages/setup';
@@ -122,6 +124,7 @@ export function AppRoutes() {
             <Route path="my" element={<MyBookingsPage />} />
             <Route path="inbox" element={<InboxPage />} />
             <Route path="bookings/:booking" element={<BookingPage />} />
+            <Route path="r/:resource" element={<ResourcePermalinkPage />} />
             <Route path="series/:series" element={<SeriesPage />} />
             <Route path="settings" element={<SettingsLayout />}>
               <Route index element={<Navigate to="notifications" replace />} />
@@ -161,6 +164,7 @@ export function AppRoutes() {
                 />
                 <Route path="assignments" element={<WorkspaceAssignmentsPage />} />
                 <Route path="data" element={<WorkspaceDataPage />} />
+                <Route path="qr" element={<QrSheetPage />} />
                 <Route path="panels/:panel" element={<PerItem param="panel" page={<WorkspacePanelPage />} />} />
                 <Route path="*" element={<NotFound />} />
               </Route>

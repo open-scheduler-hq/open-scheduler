@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from typing import Final
+from typing import Final, NamedTuple
 from urllib.parse import unquote, urlsplit
 
 import anyio.to_thread
@@ -137,18 +137,37 @@ def _declared_length(scope: Scope) -> int | None:
     return None
 
 
+class BodyOverride(NamedTuple):
+    """Another limit for the requests `applies` picks, answered with its own problem `code` (part E plan decision 8)."""
+
+    applies: Callable[[Scope], bool]
+    limit: int
+    code: str = "request.too_large"
+
+
+def _files_upload(scope: Scope) -> bool:
+    path: str = scope.get("path", "").rstrip("/")
+    return scope.get("method") == "POST" and path.endswith("/v1/files") and "/plugins/" not in path
+
+
+def files_limit(limit: int) -> BodyOverride:
+    """`POST …/v1/files`'s own limit, `create_app(max_file_bytes=…)` (M8 spec §6.1); never a plugin's route."""
+    return BodyOverride(_files_upload, limit, "files.too_large")
+
+
 class BodyLimit:
     """At most `limit` bytes of body (M6 part B, decision 5): a `Content-Length` over it answers 413 before the app
     runs; a body that streams past it makes `receive` raise `RequestTooLarge`, and whatever answer the app then
     starts (FastAPI's 400 for a body it couldn't read, a problem, an exception) is replaced by the 413. Nothing is
-    buffered."""
+    buffered. The first of `overrides` that applies to a request replaces the limit for it (`files_limit`)."""
 
-    def __init__(self, app: ASGIApp, limit: int) -> None:
+    def __init__(self, app: ASGIApp, limit: int, overrides: Sequence[BodyOverride] = ()) -> None:
         self.app = app
         self.limit = limit
+        self.overrides = tuple(overrides)
 
-    def _too_large(self) -> Response:
-        error = RequestTooLarge(self.limit)
+    def _too_large(self, limit: int, code: str) -> Response:
+        error = RequestTooLarge(limit, code=code)
         # The rest of the body isn't read: the connection can't carry another request.
         return problem_response(error.status, error.code, error.detail, error.params, headers={"Connection": "close"})
 
@@ -156,9 +175,11 @@ class BodyLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        chosen = next((o for o in self.overrides if o.applies(scope)), None)
+        limit, code = (chosen.limit, chosen.code) if chosen else (self.limit, "request.too_large")
         declared = _declared_length(scope)
-        if declared is not None and declared > self.limit:
-            await self._too_large()(scope, receive, send)
+        if declared is not None and declared > limit:
+            await self._too_large(limit, code)(scope, receive, send)
             return
         received = 0
         tripped = False
@@ -169,9 +190,9 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.limit:
+                if received > limit:
                     tripped = True
-                    raise RequestTooLarge(self.limit)
+                    raise RequestTooLarge(limit, code=code)
             return message
 
         async def guarded(message: Message) -> None:
@@ -188,7 +209,7 @@ class BodyLimit:
             if started or not tripped:
                 raise
         if tripped and not started:
-            await self._too_large()(scope, receive, send)
+            await self._too_large(limit, code)(scope, receive, send)
 
 
 class PublicUrl:

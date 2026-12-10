@@ -171,6 +171,13 @@ log.
   without the other can't be restored.
 - **PgBouncer** in transaction mode breaks the migration's advisory lock and the live updates' `LISTEN`/`NOTIFY`:
   connect the app to PostgreSQL directly, or through PgBouncer in session mode.
+- **Pictures:** `files.kind` is `local` (in `/data/files`), `s3` or `"off"`. With SQLite they're in the data claim.
+  With PostgreSQL every pod must see the same pictures: name a `ReadWriteMany` claim in
+  `files.persistence.existingClaim` (mounted on `/data/files` in every pod), or use `s3` with
+  `OPEN_SCHEDULER_S3_BUCKET` and the rest in `env` and the keys as files from `existingSecret`
+  (`OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/open-scheduler/s3SecretAccessKey`). The chart refuses
+  PostgreSQL with `local` pictures and no shared claim. An ingress has its own body limit: let it pass 5 MiB
+  (ingress-nginx: the annotation `nginx.ingress.kubernetes.io/proxy-body-size: 6m`).
 - Give each web pod at least 512 MiB (`resources`, see [Memory](#memory)).
 
 `values.yaml` describes every value, and the chart's README the rest. `just helm-check` lints and renders the chart,
@@ -180,7 +187,7 @@ validates the manifests and tests each pod's environment, without a cluster.
 
 Every setting is an environment variable. A setting ending in `_FILE` reads its value from a file instead (a Docker
 or Kubernetes secret): `OPEN_SCHEDULER_DATABASE_URL_FILE`, `OPEN_SCHEDULER_SECRET_KEY_FILE`,
-`OPEN_SCHEDULER_SECRET_KEY_OLD_FILE`, `OPEN_SCHEDULER_SETUP_CODE_FILE`. A misspelt name is an error, with the name it
+`OPEN_SCHEDULER_SECRET_KEY_OLD_FILE`, `OPEN_SCHEDULER_SETUP_CODE_FILE`, `OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY_FILE`. A misspelt name is an error, with the name it
 probably meant.
 
 | Setting | Default | What it does |
@@ -196,7 +203,11 @@ probably meant.
 | `OPEN_SCHEDULER_SCHEDULES` | `true` | the jobs process queues the periodic jobs (such as the hourly carry-over of quotas); `false` when you start them yourself with `POST /v1/schedules/{name}/run` |
 | `OPEN_SCHEDULER_LOCALE` | `en` | the language of texts the library writes into data, such as a carry-over's note, for organizations that chose none |
 | `OPEN_SCHEDULER_CORS_ORIGINS` | none | other origins whose pages may call the API with tokens (never with the session cookie) |
-| `OPEN_SCHEDULER_MAX_BODY_BYTES` | `1048576` | the largest request body |
+| `OPEN_SCHEDULER_MAX_BODY_BYTES` | `1048576` | the largest request body, but for an uploaded picture |
+| `OPEN_SCHEDULER_FILES` | `local` | where pictures are kept: `local` (in `OPEN_SCHEDULER_FILES_DIR`), `s3` or `off` (see [Pictures and QR codes](#pictures-and-qr-codes)) |
+| `OPEN_SCHEDULER_FILES_DIR` | `files` in the data folder | the folder for pictures with `local`, made and checked at the start |
+| `OPEN_SCHEDULER_MAX_FILE_BYTES` | `5242880` | the largest picture (5 MiB) |
+| `OPEN_SCHEDULER_S3_BUCKET` | none | with `s3`: the bucket; optionally `OPEN_SCHEDULER_S3_ENDPOINT_URL` (MinIO, Garage, Ceph, …; AWS without it), `OPEN_SCHEDULER_S3_REGION`, `OPEN_SCHEDULER_S3_PREFIX`, and the keys `OPEN_SCHEDULER_S3_ACCESS_KEY_ID` and `OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY` (or `_FILE`; without them `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) |
 | `OPEN_SCHEDULER_LOG_LEVEL` | `info` | the log's level: `debug`, `info`, `warning`, … |
 | `OPEN_SCHEDULER_ACCESS_LOG` | `false` | a log line per request |
 | `OPEN_SCHEDULER_PLUGINS` | none | plugins to load besides the installed ones, as `module:attribute`, comma-separated |
@@ -289,14 +300,17 @@ Behind a load balancer, every process must share:
 - the secret key: `OPEN_SCHEDULER_SECRET_KEY`, or the same data folder.
 - the setup code, until setup is done: `OPEN_SCHEDULER_SETUP_CODE`. Without it each process makes its own code, and
   each start replaces the last one.
+- the pictures: `OPEN_SCHEDULER_FILES=s3`, or a `local` folder every process mounts (see
+  [Pictures and QR codes](#pictures-and-qr-codes)). A folder only one process sees loses the others' uploads.
 
 The jobs can run in the web processes (`RUN_JOBS=true`, the default; they share the work) or in a process of their
 own: `OPEN_SCHEDULER_RUN_JOBS=false` for the web processes, and `open-scheduler app worker` with the same settings. A
 worker also runs the housekeeping (ended sessions and used codes deleted) and never makes a setup code.
 
 The jobs process also runs the periodic schedules: `quotas.carry_over` every hour, which gives every quota that carries
-over its carried days within an hour of a new period, and `bookings.overdue` every 5 minutes, which tells the borrower
-and the staff when a loan that was checked out is past its end. To run them from your own cron instead, set
+over its carried days within an hour of a new period, `bookings.overdue` every 5 minutes, which tells the borrower
+and the staff when a loan that was checked out is past its end, and `files.cleanup` every hour, which removes pictures
+uploaded more than a day ago that no resource shows. To run them from your own cron instead, set
 `OPEN_SCHEDULER_SCHEDULES=false` and call `POST /api/v1/schedules/{name}/run` for each organization, with an
 organization admin's API token (see [API tokens](#api-tokens)) and its `X-Open-Scheduler-Organization` header; it queues
 that organization's job, which the jobs process runs:
@@ -307,6 +321,33 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "X-Open-Scheduler-Organization
 ```
 
 Call `bookings.overdue` the same way, as often as you want an overdue loan noticed; it tells about each loan once.
+
+## Pictures and QR codes
+
+An admin can give a resource type a picture field and upload a PNG, JPEG or WebP picture for each resource, at most
+`OPEN_SCHEDULER_MAX_FILE_BYTES` (5 MiB). The server tells a picture by its bytes: an SVG, or anything else renamed
+`.png`, is refused. Pictures show in the timeline's tooltip, the booking form's resource list and the resource's page.
+
+- **Where they're kept.** By default in `files` in the data folder, so the Docker volume and the backups of the data
+  folder already hold them. `OPEN_SCHEDULER_FILES=s3` keeps them in any S3-compatible bucket instead (AWS S3, MinIO,
+  Garage, Ceph, …); `off` keeps none, and adding a picture field to a type is refused. A folder that
+  can't be made or written stops the start with a message naming `OPEN_SCHEDULER_FILES_DIR`.
+- **Back them up** with the database: a resource names its picture by id, so a database restored without its
+  pictures shows none, and pictures restored without the database are removed within a day.
+- **Cleanup.** A picture no resource shows (an upload whose form was never saved, or one replaced) is removed by the
+  hourly `files.cleanup` job a day after its upload.
+- **Behind a reverse proxy,** let the proxy pass bodies of the picture limit: nginx takes at most 1 MiB by default.
+
+```nginx
+client_max_body_size 6m;
+```
+
+**A resource's page** is `/o/<organization>/r/<resource>`: its picture and fields, who has it if it's lent out (or
+since when it's overdue), the next two weeks in each workspace that has it, and "Book". **"Print QR codes"**, in a
+workspace's admin, prints a code per resource of its tree, or of a group of it, on A4 or Letter. Each code holds the
+resource page's address from `OPEN_SCHEDULER_PUBLIC_URL`, so a sticker keeps working when the resource moves to
+another workspace; scanning it signed out asks to sign in first, then opens the page. Set the public URL before
+printing: with `localhost` the codes open on no phone, and the page warns.
 
 ## Sessions
 

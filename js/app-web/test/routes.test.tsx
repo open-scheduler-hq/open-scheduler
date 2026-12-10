@@ -18,6 +18,11 @@ describe('the routes', () => {
     await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fx%2Fapprovals%3Fy%3D1'));
   });
 
+  it("send a scanned resource's permalink, signed out, to sign in and back (M8 part E plan, decision 27)", async () => {
+    const app = renderApp('/o/x/r/r-1', apiFor(null));
+    await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fx%2Fr%2Fr-1'));
+  });
+
   it('send a signed-in person from the sign-in page to the start page, and that to the current organization', async () => {
     const app = renderApp('/sign-in', apiFor(sessionOut({ current_organization: 'b' })));
     await waitFor(() => expect(app.location()).toBe('/o/b'));

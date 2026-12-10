@@ -31,7 +31,7 @@ from ..hooks import Hooks
 from ..plugins import Plugins
 from ..service import Scheduler
 from ..storage import Database
-from .blocks import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, worker_lifespan
+from .blocks import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, files_limit, worker_lifespan
 from .database import database_problems, prepare_database
 from .settings import PREFIX, EngineSettings
 
@@ -135,9 +135,10 @@ def create_server(
     `read_settings(environ, own_keys=True)`; `plugins`: plugin objects in code, besides those the settings name and the
     installed ones. It neither migrates nor connects: `serve` runs `prepare_database` first.
 
-    Raises `ValueError` naming the setting for what can't work: a plugin that won't load, a role map whose preset or
-    permission doesn't exist; and what `create_app` raises."""
+    Raises `ValueError` naming the setting for what can't work: a files directory that can't be written, a plugin that
+    won't load, a role map whose preset or permission doesn't exist; and what `create_app` raises."""
     given = [*plugins, *_loaded_plugins(settings)]
+    store = settings.files.store()  # a directory that can't be written fails here, before anything opens
     database = Database(settings.database_url)
     try:
         built, roles = _hooks(settings, database, hooks, keys)
@@ -155,6 +156,8 @@ def create_server(
                 webhook_timeout=settings.webhook_timeout.delta,
                 schedules=settings.schedules,
                 locale=settings.locale,
+                files=store,
+                max_file_bytes=settings.files.max_file_bytes,
             )
         except ValueError as error:
             if roles is not None and not roles.bound:
@@ -191,7 +194,8 @@ def create_server(
         middleware.append(Middleware(PublicUrl, url=settings.public_url))
     if settings.cors_origins:  # before the body limit, so that a 413 carries the CORS headers too
         middleware.append(cors_middleware(settings.cors_origins, settings.cors_headers))
-    middleware.append(Middleware(BodyLimit, limit=settings.max_body_bytes))
+    overrides = [files_limit(settings.files.max_file_bytes)]  # spec §6.1: the upload's limit replaces the general one
+    middleware.append(Middleware(BodyLimit, limit=settings.max_body_bytes, overrides=overrides))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncGenerator[None]:

@@ -35,6 +35,7 @@ from .context import (
     raise_issues,
 )
 from .convert import resource_out, resource_type_out
+from .files import canonical_pictures, picture_issues
 from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
 from .visibility import Visibility
@@ -151,6 +152,8 @@ class Resources:
             types = self._ctx.plugins.field_types
             values, issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
             raise_issues([*issues, *validate_values(defs, values, types)])
+            values = canonical_pictures(defs, values)  # stored as one spelling (review I1)
+            raise_issues(picture_issues(s, defs, {}, values))  # M8 spec §6.1
             ensure_external_id_free(s, Resource, data.external_id)
             _ensure_user_free(s, data.user_id)
             resource = Resource(
@@ -199,6 +202,8 @@ class Resources:
                 types = self._ctx.plugins.field_types
                 values, issues = kept_values(defs, types, resource.fields, sent)  # M4 spec §7
                 raise_issues([*issues, *validate_values(defs, values, types)])
+                values = canonical_pictures(defs, values)  # stored as one spelling (review I1)
+                raise_issues(picture_issues(s, defs, resource.fields, values))  # only the pictures that changed
                 changes["fields"] = visible_values(defs, values)
             if "external_id" in changes:
                 ensure_external_id_free(s, Resource, changes["external_id"], resource.id)

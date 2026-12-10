@@ -13,8 +13,10 @@ from ..conftest import FakeClock
 from .test_identify import small_app
 
 CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
-    "font-src 'self' data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+    "default-src 'self'; script-src 'self'; "
+    "style-src 'self' 'sha256-9gFv7K11EhulO6cMT3slV1QM7pzIAh4EtMaoK/cPvtU=' "
+    "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; style-src-attr 'unsafe-inline'; "
+    "font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
     "form-action 'self'"
 )
 

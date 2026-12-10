@@ -24,6 +24,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from open_scheduler.api import create_app, scheduler_of
+from open_scheduler.files import FileStore
 from open_scheduler.hooks import User
 from open_scheduler.service import Scheduler
 from open_scheduler.service.stream import DEFAULT_MAX_AGE
@@ -34,6 +35,7 @@ from starlette.staticfiles import StaticFiles
 
 from .hooks import SESSION_KEY, TENANT_ID, USERS, DemoHooks
 from .inbox import MAX_BODY, Inbox
+from .pictures import files_for
 from .plugin import plugin
 
 __all__ = ["ELEMENTS_DIR", "HOST", "HOST_USER", "INBOX_PATH", "SESSION_COOKIE", "create_host", "main"]
@@ -81,12 +83,14 @@ def create_host(
     stream_max_age: timedelta = DEFAULT_MAX_AGE,
     run_jobs: bool = True,
     inbox_url: str | None = None,
+    files: FileStore | None = None,
 ) -> FastAPI:
     """The demo app, with the demo's plugin. Run the migrations first, with the plugin (`main` does).
     `stream_max_age`: how long a timeline's stream runs before the page loads the timeline again; `run_jobs`: run the
     scheduler's worker, which delivers webhooks and runs the plugin's handler, from the host's start until it stops;
     `inbox_url`: the inbox's own address. The webhooks to it get a new secret now, which the inbox keeps in memory to
-    check deliveries with: the library shows a secret only when it's made."""
+    check deliveries with: the library shows a secret only when it's made. `files`: where pictures are kept (M8
+    part E); without it, the demo has none."""
     hooks = DemoHooks()
     inbox = Inbox()
     if inbox_url is not None:
@@ -99,6 +103,7 @@ def create_host(
         stream_max_age=stream_max_age,
         run_jobs=False,  # the host starts the worker itself, so deliveries don't wait for the API's first request
         webhooks_allow_private_networks=True,  # the inbox is on 127.0.0.1
+        files=files,
     )
     scheduler = scheduler_of(api)
 
@@ -241,7 +246,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Open Scheduler demo: http://{HOST}:{args.port}/ (demo login, not secure)", flush=True)
     print(f"Webhook inbox: {inbox_url}", flush=True)
     host = create_host(
-        url, elements_dir=ELEMENTS_DIR, stream_max_age=timedelta(seconds=args.stream_max_age), inbox_url=inbox_url
+        url,
+        elements_dir=ELEMENTS_DIR,
+        stream_max_age=timedelta(seconds=args.stream_max_age),
+        inbox_url=inbox_url,
+        files=files_for(Path(args.db)),
     )
     uvicorn.run(host, host=HOST, port=args.port, timeout_graceful_shutdown=SHUTDOWN_SECONDS)
     return 0

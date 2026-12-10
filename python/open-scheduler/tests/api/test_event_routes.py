@@ -7,6 +7,7 @@ Each entry prepares what its call needs, then returns the call; only the events 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,10 +16,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from open_scheduler.api import create_app
+from open_scheduler.files import LocalFiles
 from open_scheduler.schemas import EVENT_ACTIONS
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event
 
+from ..pictures import png
 from ..plugins.notes import NOTES
 from .build import at, call, create
 from .conftest import HeaderHooks
@@ -41,9 +44,10 @@ class Seed:
 
 
 @pytest.fixture
-def client(db: Database, hooks: HeaderHooks) -> Iterator[TestClient]:
-    """The API at a fixed "now", before every booking the entries make."""
-    app = create_app(db, hooks, load_entry_points=False, clock=lambda: NOW, run_jobs=False)
+def client(db: Database, hooks: HeaderHooks, tmp_path: Path) -> Iterator[TestClient]:
+    """The API at a fixed "now", before every booking the entries make; with a store for pictures."""
+    files = LocalFiles(tmp_path / "files")
+    app = create_app(db, hooks, load_entry_points=False, clock=lambda: NOW, run_jobs=False, files=files)
     with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c
 
@@ -584,6 +588,19 @@ def _(c: TestClient, a: Seed) -> Act:
 @route("POST", "/schedules/{name}/run")  # no event
 def _(c: TestClient, a: Seed) -> Act:
     return lambda: call(c, "POST", "/schedules/quotas.carry_over/run", status=202)
+
+
+# --- files: a picture isn't a change of the schedule; the field that names it is (M8 spec §6.1) -----------------------
+
+
+@route("POST", "/files")  # no event
+def _(c: TestClient, a: Seed) -> Act:
+    def upload() -> object:
+        answer = c.post("/v1/files", content=png(), headers={"Content-Type": "image/png"})
+        assert answer.status_code == 201, answer.text
+        return answer.json()
+
+    return upload
 
 
 # --- the inbox: marking notices read changes nothing the log records (M7 spec §2.6) ----------------------------------

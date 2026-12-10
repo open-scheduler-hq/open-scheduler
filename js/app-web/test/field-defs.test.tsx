@@ -293,6 +293,18 @@ describe('lists of values (M8 spec §2.1, §2.2)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
     const select = row(1).getByLabelText('Type') as HTMLSelectElement;
     expect([...select.options].map((option) => option.text)).not.toContain('People and groups');
+    expect([...select.options].map((option) => option.text)).not.toContain('Picture');
+  });
+
+  it('offers "Picture" on resource types, without settings (M8 spec §6.1)', async () => {
+    show([], { principals: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const select = row(1).getByLabelText('Type') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'image' } });
+    expect(select.selectedOptions[0]?.text).toBe('Picture');
+    expect(row(1).queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
+    type(row(1).getByLabelText('Label'), 'Photo');
+    expect(await save()).toEqual([{ key: 'photo', label: 'Photo', type: 'image', required: false, private: false }]);
   });
 
   it('sends "Several values" on a choice list only', async () => {

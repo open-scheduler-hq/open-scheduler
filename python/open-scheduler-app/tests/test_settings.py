@@ -369,3 +369,34 @@ def test_the_oidc_start_limit_is_read(tmp_path: Path) -> None:
     assert settings.throttle.oidc_start == Limit(300, timedelta(minutes=10))
     settings, _ = read_app_settings(env(tmp_path, THROTTLE_OIDC="30/5m"))
     assert settings.throttle.oidc_start == Limit(30, timedelta(minutes=5))
+
+
+# --- files (M8 part E) ------------------------------------------------------------------------------------------------
+
+
+def test_pictures_are_kept_in_the_data_directory_by_default(tmp_path: Path) -> None:
+    settings = read_app_settings({"OPEN_SCHEDULER_DATA_DIR": str(tmp_path / "data")})[0]
+    files = settings.engine.files
+    assert (files.kind, files.directory) == ("local", str(tmp_path / "data" / "files"))
+    assert not (tmp_path / "data").exists()  # reading creates nothing
+
+
+def test_pictures_can_go_to_s3_or_nowhere(tmp_path: Path) -> None:
+    environ = {
+        "OPEN_SCHEDULER_DATA_DIR": str(tmp_path),
+        "OPEN_SCHEDULER_FILES": "s3",
+        "OPEN_SCHEDULER_S3_BUCKET": "pictures",
+        "OPEN_SCHEDULER_S3_ENDPOINT_URL": "https://s3.example.test",
+        "OPEN_SCHEDULER_S3_ACCESS_KEY_ID": "id",
+        "OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY": "secret",
+    }
+    files = read_app_settings(environ)[0].engine.files
+    assert (files.kind, files.bucket, files.endpoint_url) == ("s3", "pictures", "https://s3.example.test")
+    off = read_app_settings({"OPEN_SCHEDULER_DATA_DIR": str(tmp_path), "OPEN_SCHEDULER_FILES": "off"})[0]
+    assert off.engine.files.kind == "off"
+
+
+def test_s3_without_a_bucket_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SettingsError) as error:
+        read_app_settings({"OPEN_SCHEDULER_DATA_DIR": str(tmp_path), "OPEN_SCHEDULER_FILES": "s3"})
+    assert any("OPEN_SCHEDULER_S3_BUCKET" in problem for problem in error.value.problems)

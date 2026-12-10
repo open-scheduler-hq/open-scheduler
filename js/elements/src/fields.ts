@@ -10,3 +10,4 @@ export {
   type FieldOptions,
   type FieldSlot,
 } from './form/fields';
+export type { ImageFiles } from './form/image-editor';

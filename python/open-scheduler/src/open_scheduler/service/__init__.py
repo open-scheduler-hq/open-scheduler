@@ -20,6 +20,7 @@ from sqlalchemy import Engine
 
 from ..engine.utilization import Step
 from ..errors import NotFound
+from ..files import FileStore
 from ..hooks import ACTIONS, SYSTEM_USER_ID, Hooks, User, UserRecords, reserved_user_id
 from ..i18n import pick
 from ..plugins import Plugins, Schedule, UiModule
@@ -46,6 +47,7 @@ from .context import RULE_READ_LIMIT, BookingTarget, Context, check_filters, sys
 from .delivery import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from .event_reads import Events
 from .events import DEFAULT_RETENTION, MIN_RETENTION, PruneResult
+from .files import DEFAULT_MAX_FILE_BYTES, UNNAMED_LIMIT, Files
 from .handover import Handover
 from .holders import Principals
 from .inbox import Inbox
@@ -96,6 +98,7 @@ class SchedulerSession:
         self.booking_types = BookingTypes(ctx)
         self.bookings = Bookings(ctx)
         self.handover = Handover(ctx)
+        self.files = Files(ctx)
         self.series = Series(ctx)
         self.blocked_periods = BlockedPeriods(ctx)
         self.quotas = Quotas(ctx)
@@ -314,6 +317,7 @@ class Scheduler:
         notice_retention: timedelta = DEFAULT_NOTICE_RETENTION,
         schedules: bool = True,
         locale: str = "en",
+        files: FileStore | None = None,
     ) -> None:
         """`plugins`: plugin objects in code, besides the built-in and installed ones (`load_entry_points=False`
         skips the installed ones); `disabled_plugins`: names of plugins to switch off, built-in ones included (M4 spec
@@ -327,7 +331,8 @@ class Scheduler:
         (§7.6; demos and tests). `webhook_timeout`: how long a delivery may take, the whole request (§7.5); positive
         and at most a minute, so it ends well inside its job's lease, else `ValueError`. `schedules`: queue the periodic
         schedules' jobs (M8 spec §4.1; False: a host runs them itself, through the route). `locale`: the language of the
-        texts jobs write when the hooks have no `TenantLocale` (M8 plan decision 14)."""
+        texts jobs write when the hooks have no `TenantLocale` (M8 plan decision 14). `files`: where pictures are kept
+        (M8 spec §6.1; None: nowhere, and the files routes answer 501)."""
         if event_retention < MIN_RETENTION:
             raise ValueError("event_retention must be at least one hour")
         if notice_retention < MIN_RETENTION:
@@ -354,6 +359,11 @@ class Scheduler:
         self._worker_lock = threading.Lock()
         self.schedules_on = schedules
         self.locale = locale
+        self.files = files
+        self.max_file_bytes = DEFAULT_MAX_FILE_BYTES
+        """The most `POST /v1/files` takes (`create_app(max_file_bytes=…)`)."""
+        self.unnamed_file_limit = UNNAMED_LIMIT
+        """The most files of a day that no field names, per tenant (part E plan decision 7); tests lower it."""
         self._slots: dict[str, datetime] = {}  # each schedule's last slot this process queued
         self._slots_lock = threading.Lock()
 
@@ -391,6 +401,8 @@ class Scheduler:
             notices=self.notices,
             rule_read_limit=self.rule_read_limit,
             locale=self.locale,
+            files=self.files,
+            unnamed_file_limit=self.unnamed_file_limit,
         )
         yield SchedulerSession(ctx, self.hub)
 

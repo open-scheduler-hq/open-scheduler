@@ -23,6 +23,7 @@ from ..routing import (
     ExternalIdFilter,
     Include,
     Limit,
+    ResourceIdFilter,
     Session,
     UserIdFilter,
     included,
@@ -47,13 +48,21 @@ def list_workspaces(
     limit: Limit = 100,
     cursor: Cursor = None,
     external_id: ExternalIdFilter = None,
+    resource_id: ResourceIdFilter = None,
     include: Include = None,
 ) -> WorkspacePage:
-    """The workspaces the user may view. `include=actions` adds `actions`: for each workspace of the page, what the
-    host's hook allows the user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each
-    write is still checked."""
+    """The workspaces the user may view; with `resource_id`, those whose tree has the resource (a resource's page,
+    M8 spec §10). `include=actions` adds `actions`: for each workspace of the page, what the host's hook allows the
+    user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each write is still
+    checked."""
     asked = included(include, ("actions",))
-    return s.workspaces.list(limit=limit, cursor=cursor, external_id=external_id, include_actions="actions" in asked)
+    return s.workspaces.list(
+        limit=limit,
+        cursor=cursor,
+        external_id=external_id,
+        resource_id=resource_id,
+        include_actions="actions" in asked,
+    )
 
 
 @workspaces.post("/workspaces", status_code=201, responses=problems(409, 415))

@@ -26,6 +26,7 @@ pull from, and add `--set image.repository=registry.example.com/open-scheduler -
 | Web pods | exactly 1, replaced with `Recreate` | `replicaCount`, rolled |
 | Jobs | in the web pod | in the web pods, or in a worker (`worker.enabled`) |
 | Migrations | the web pod, as it starts | the web pods, or a Job before each install and upgrade (`migrations.job`) |
+| Pictures (`files.kind`) | `local`, in the claim's `files` folder | `s3`, or `local` with `files.persistence.existingClaim`: a `ReadWriteMany` claim every pod mounts on `/data/files` |
 
 **PostgreSQL needs an image with its driver.** The published image has none (psycopg is LGPL-3.0, which the project
 never bundles). Build one with `docker build -f deploy/app/Dockerfile --build-arg EXTRAS=postgres -t
@@ -82,6 +83,25 @@ alone, so it refuses `existingSecret` set to its own Secret's name.
 
 `migrations.job` runs before anything the chart makes exists, so it needs both `existingSecret` and
 `database.existingSecret`.
+
+## Pictures
+
+`files.kind` is `local` (the default), `s3` or `"off"`. With PostgreSQL the pods must all see the same pictures, so the
+chart refuses `local` without `files.persistence.existingClaim`. For a bucket, put its name and endpoint in `env` and
+its keys in `existingSecret` as files:
+
+```yaml
+files:
+  kind: s3
+env:
+  OPEN_SCHEDULER_S3_BUCKET: scheduler-pictures
+  OPEN_SCHEDULER_S3_ENDPOINT_URL: https://s3.example.com
+  OPEN_SCHEDULER_S3_ACCESS_KEY_ID_FILE: /run/secrets/open-scheduler/s3AccessKeyId
+  OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/open-scheduler/s3SecretAccessKey
+```
+
+A picture is at most 5 MiB (`OPEN_SCHEDULER_MAX_FILE_BYTES`): let the ingress pass that much, such as ingress-nginx's
+annotation `nginx.ingress.kubernetes.io/proxy-body-size: 6m`.
 
 ## Behind an ingress
 

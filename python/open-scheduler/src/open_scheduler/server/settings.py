@@ -23,6 +23,7 @@ from urllib.parse import parse_qsl, urlsplit
 from ..env import EnvError, Retention, Timeout, database_url, duration, flag, items, retention, secret, value
 from ..env import locale as parse_locale
 from ..env import webhook_timeout as parse_webhook_timeout
+from ..file_settings import FILE_NAMES, FILE_SECRETS, FileSettings, describe_files, read_files
 from ..identity.settings import JwtSettings
 
 __all__ = ["PREFIX", "EngineSettings", "SettingsError", "SettingsRead", "describe", "read_settings"]
@@ -35,8 +36,9 @@ _KEY_VARIABLES: Final = ("JWT_JWKS_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET")
 
 # The engine's settings, without the prefix (spec §3.2, amended with the part B plan). Secrets may also come from
 # `<name>_FILE`.
-_SECRETS: Final = ("DATABASE_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET")
+_SECRETS: Final = ("DATABASE_URL", "JWT_PUBLIC_KEYS", "JWT_SECRET", *FILE_SECRETS)
 _NAMES: Final = (
+    *FILE_NAMES,
     "DATABASE_URL",
     "DATABASE_URL_DEFAULT",
     "HOST",
@@ -160,6 +162,8 @@ class EngineSettings:
     role_map: Mapping[str, str | list[str]] | None = None
     known_users: bool = True
     known_user_max_age: timedelta | None = field(default=timedelta(days=90))
+    files: FileSettings = field(default_factory=FileSettings)
+    """Where pictures are kept (M8 spec §6.1): off unless `OPEN_SCHEDULER_FILES` says otherwise."""
 
     def __repr__(self) -> str:
         return (
@@ -474,7 +478,9 @@ def read_settings(environ: Mapping[str, str], *, own_keys: bool = False, own_hoo
                 "KNOWN_USER_MAX_AGE", lambda t: duration(t, units="d", zero=True) or None, timedelta(days=90)
             ),
         )
-    problems.extend(read.problems)
+    files, file_problems = read_files(environ)
+    options["files"] = files
+    problems.extend(read.problems + file_problems)
     if problems or url is None or (jwt is None and not own_hooks):  # None only with a problem listed
         raise SettingsError(problems)
     return SettingsRead(EngineSettings(database_url=url, jwt=jwt, **options), warnings)
@@ -591,7 +597,11 @@ def _flagged(on: bool) -> str:
 
 def describe(settings: EngineSettings) -> list[tuple[str, str]]:
     """Each setting's variable and its value as `open-scheduler serve --check` prints it, secrets as `***`."""
-    shown = _engine_lines(settings) + (_identity_lines(settings, settings.jwt) if settings.jwt else [])
+    shown = (
+        _engine_lines(settings)
+        + describe_files(settings.files)
+        + (_identity_lines(settings, settings.jwt) if settings.jwt else [])
+    )
     return [(PREFIX + name, text) for name, text in shown]
 
 

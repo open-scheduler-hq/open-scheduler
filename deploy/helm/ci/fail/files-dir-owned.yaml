@@ -1,0 +1,4 @@
+# expect: env: OPEN_SCHEDULER_FILES_DIR is the chart's to set
+publicUrl: https://scheduler.example.com
+env:
+  OPEN_SCHEDULER_FILES_DIR: /elsewhere

@@ -33,7 +33,7 @@ from open_scheduler.api import scheduler_of
 from open_scheduler.api.plugin_routes import PublicRoute
 from open_scheduler.api.problems import problem_response
 from open_scheduler.identity import default_fetch
-from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware
+from open_scheduler.server import BodyLimit, GetOnlyRoute, PublicUrl, ReadinessProbe, cors_middleware, files_limit
 
 from .api import create_app_api
 from .clock import SYSTEM_CLOCK, Clock
@@ -145,6 +145,7 @@ def create_app(
             webhook_timeout=engine.webhook_timeout.delta,
             schedules=engine.schedules,
             locale=engine.locale,
+            max_file_bytes=engine.files.max_file_bytes,  # the store itself is made at the start (`start._files`)
         )
         state = AppState(
             settings=settings,
@@ -197,7 +198,7 @@ def create_app(
     if engine.cors_origins:  # never with credentials: cookies don't cross origins (spec §5.2)
         middleware.append(cors_middleware(engine.cors_origins))
     middleware += [
-        Middleware(BodyLimit, limit=engine.max_body_bytes),
+        Middleware(BodyLimit, limit=engine.max_body_bytes, overrides=[files_limit(engine.files.max_file_bytes)]),
         Middleware(_Ready, state=state, probe=probe),
         Middleware(
             Identify,

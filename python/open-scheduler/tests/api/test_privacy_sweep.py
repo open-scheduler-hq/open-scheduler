@@ -31,6 +31,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -41,6 +42,7 @@ from sqlalchemy import delete
 from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.data_out.ics_plugin import IcsPlugin
+from open_scheduler.files import LocalFiles
 from open_scheduler.hooks import AuthCheck
 from open_scheduler.ids import uuid7
 from open_scheduler.permissions import PERMISSIONS, decide
@@ -48,6 +50,7 @@ from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Job, WebhookAttempt
 
+from ..pictures import png
 from ..service.receivers import Receiver, Resolver
 from .build import at, call, create
 from .conftest import HeaderHooks
@@ -230,7 +233,7 @@ def hooks() -> HeaderHooks:
 
 
 @pytest.fixture
-def client(db: Database, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def client(db: Database, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[TestClient]:
     """The API, delivering to this machine (the receiver); the host of the seed's own webhook never resolves. Its
     calendar feeds may include private data, the most a server lets them hold (M4 spec §12.7)."""
     Resolver(monkeypatch, {"hooks.example.com": []})
@@ -242,6 +245,7 @@ def client(db: Database, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch) ->
         load_entry_points=False,
         run_jobs=False,
         webhooks_allow_private_networks=True,
+        files=LocalFiles(tmp_path / "files"),
     )
     with TestClient(app, headers={"X-User": "alice"}) as c:
         yield c
@@ -403,6 +407,23 @@ def _(frank: TestClient, s: Seed) -> None:
 def _(frank: TestClient, s: Seed) -> None:
     ask(frank, "DELETE", "/users?id=bob", status=403)  # tenant admins only
     ask(auditor(frank), "DELETE", "/users?id=bob", status=404)  # the sweep's hooks forget nobody
+
+
+@probe("POST", "/files")
+def _(frank: TestClient, s: Seed) -> None:
+    answer = frank.post("/v1/files", content=png(), headers={"Content-Type": "image/png"})
+    assert (answer.status_code, answer.json()["code"]) == (403, "forbidden")  # only an admin uploads
+
+
+@probe("GET", "/files/{file_id}")
+def _(frank: TestClient, s: Seed) -> None:
+    """A picture is as readable as the resource that shows it, by every member of the tenant (M8 spec §6.1); an
+    unknown id is a 404, the same as another tenant's."""
+    alice = TestClient(frank.app, headers={"X-User": "alice"})
+    made = alice.post("/v1/files", content=png(), headers={"Content-Type": "image/png"})
+    assert made.status_code == 201, made.text
+    assert frank.get(f"/v1/files/{made.json()['id']}").content == png()
+    assert frank.get(f"/v1/files/{uuid.uuid4()}").status_code == 404
 
 
 @probe("GET", "/principals")

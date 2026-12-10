@@ -23,6 +23,7 @@ from open_scheduler.server.database import prepare_database
 from open_scheduler.server.settings import SettingsError, describe, read_settings
 from open_scheduler.storage import Database
 
+from ..pictures import png
 from .conftest import Keys, P, bearer, engine, pem, settings_of, token
 
 PROBLEM_JSON = "application/problem+json"
@@ -411,3 +412,43 @@ def test_check_server_neither_migrates_nor_serves(minimal: dict[str, str], tmp_p
 
 def test_tokens_from_the_test_key_pair_are_well_formed(keys: Keys) -> None:
     assert token(keys.rsa).count(".") == 2
+
+
+# --- files (M8 spec §6.1; part E plan decisions 8, 9) ---------------------------------------------------------------
+
+
+def test_the_engine_keeps_pictures_past_the_general_body_limit(
+    minimal: dict[str, str], keys: Keys, tmp_path: Path
+) -> None:
+    app = engine(
+        minimal,
+        ROLE_MAP='{"admins": "owner"}',
+        FILES="local",
+        FILES_DIR=str(tmp_path / "files"),
+        MAX_FILE_BYTES=str(2 * 1024 * 1024),
+    )
+    admin = {**bearer(keys.rsa, "alice", "admins"), "Content-Type": "application/octet-stream"}
+    with TestClient(app) as client:
+        kept = client.post("/v1/files", content=png(padding=1536 * 1024), headers=admin)  # past the 1 MiB default
+        refused = client.post("/v1/files", content=png(padding=3 * 1024 * 1024), headers=admin)
+        read = client.get(f"/v1/files/{kept.json()['id']}", headers=bearer(keys.rsa, "bob"))
+        json_body = client.post("/v1/workspaces", content=b"{" + b" " * 1100000 + b"}", headers=admin)
+    assert kept.status_code == 201, kept.text
+    problem(refused, 413, "files.too_large")
+    assert (read.status_code, read.headers["content-type"]) == (200, "image/png")
+    problem(json_body, 413, "request.too_large")
+
+
+def test_files_off_answer_501_and_a_directory_that_cant_be_written_is_a_problem(
+    minimal: dict[str, str], keys: Keys, tmp_path: Path
+) -> None:
+    with TestClient(engine(minimal)) as client:
+        problem(
+            client.get("/v1/files/01a25cad-8269-71d1-a980-ed01256cd389", headers=bearer(keys.rsa)),
+            501,
+            "files.unsupported",
+        )
+    blocked = tmp_path / "a-file"
+    blocked.write_text("")
+    said = check_server(settings_of(minimal, FILES="local", FILES_DIR=str(blocked / "files")))
+    assert len(said) == 1 and said[0].startswith(f"{P}FILES_DIR")

@@ -743,11 +743,16 @@ amends CLAUDE.md §4.1, which listed file storage under the app (§14.7).
 
 **Storage.** A `FileStore` protocol (`put`, `open`, `delete`) has two implementations:
 - `LocalFiles(directory)`;
-- `S3Files(bucket, endpoint_url, region, prefix, credentials)`, for any S3-compatible store, under the `s3` extra
-  (`pip install open-scheduler[s3]`, boto3).
+- `S3Files(bucket, endpoint_url, region, prefix, credentials)`, for any S3-compatible store.
 
-It's set with `create_app(..., files=...)`. Without one, the `image` field type and the file routes are unavailable
-(501 `files.unsupported`).
+**Amended in part E:** `open` returns the bytes (a file is at most 20 MiB). `S3Files` speaks S3's REST API itself (AWS
+Signature V4 over the standard library), so there is no `s3` extra and no boto3: boto3's botocore refuses the
+python-dateutil that `holidays` needs. Its keys come from `credentials`, or from `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`; a host that wants instance roles plugs in its own `FileStore`.
+
+It's set with `create_app(..., files=...)`. Without one, the file routes are unavailable (501 `files.unsupported`),
+and so is adding an `image` field to a type (**amended in part E**: an existing one stays, and its values read as
+they are, so a host can turn files off later).
 
 **Uploading.** `POST /v1/files` takes the image as the raw request body, with its `Content-Type`, for `tenant.admin`,
 who writes resources. A raw body needs no multipart parser.
@@ -755,6 +760,9 @@ who writes resources. A raw body needs no multipart parser.
   parses), not by the name or the header. SVG is refused, since it can carry script.
 - The maximum is 5 MiB by default, a setting of up to 20 MiB. The file routes have their own body limit, which replaces
   the engine's general 1 MiB one (M6) for them.
+- **Amended in part E:** a picture wider or taller than 8,192 px, or over 40 megapixels, is refused (422
+  `files.dimensions`), and so is a tenant's 201st file of a day that no field names (429 `files.too_many`), so an
+  admin can't fill the disk 5 MiB at a time.
 - A `files` table records each file: tenant, id, content type, size, SHA-256, creator and time.
 
 **Serving.** `GET /v1/files/{id}` is for any signed-in user of the tenant (resources are readable by every member, M1).
@@ -770,6 +778,8 @@ the app, in service mode and in UI-only pages alike. The app's content security 
 
 **The field type.**
 - The core field type `image` holds a file id. It's valid on resources and resource types' field definitions only.
+  **Amended in part E:** it can't be `required` (`field.image_required`): a picture is never a condition for a
+  resource to exist, and a template's dropped picture mustn't break it.
 - A value naming no file of the tenant is refused. In a template, such a value is dropped with a warning, so an export
   applies in another tenant without its pictures.
 - The `files.cleanup` schedule deletes a file that no field names a day after its upload, and a file whose field
@@ -779,7 +789,8 @@ the app, in service mode and in UI-only pages alike. The app's content security 
 - `OPEN_SCHEDULER_FILES` is `local` (the default: `<data dir>/files`) or `s3`.
 - `s3` takes `OPEN_SCHEDULER_S3_BUCKET`, `_ENDPOINT_URL`, `_REGION` and `_PREFIX`, with credentials from the usual AWS
   variables or a `_FILE` secret (M7 §4.2).
-- The app's image includes the `s3` extra, and the engine's image takes the same settings.
+- The engine takes the same settings, with `off` as its default (**amended in part E**: the engine has no data
+  directory); `OPEN_SCHEDULER_FILES=off` turns pictures off in the app too. The images need no extra for `s3`.
 - Nothing cloud-specific is required (CLAUDE.md §4.6): local disk is the default.
 
 **On screen.** The elements show an `image` field as a picture in the timeline's resource tooltip, the booking form's
@@ -801,7 +812,9 @@ resource list and the resource page. The admin resource form uploads it.
   moving between workspaces.
 - `GET /api/app/v1/qr.svg?resource=<id>` draws one code with `segno`, already the app's dependency, for a member of the
   organization.
-- `GET /api/app/v1/qr-sheet.svg?workspace=<id>&node=<id>` draws a sheet's codes in one response.
+- `GET /api/app/v1/qr-sheet.svg?workspace=<id>&node=<id>` draws a sheet's codes in one response: an SVG `<symbol>`
+  per resource, in tree order, at most 500 (**amended in part E**: more answers 422 `qr.too_many`; print a part of
+  the tree at a time).
 - Both encode only permalinks, so they aren't a general QR service.
 
 **Scanning without a session** leads to sign-in and back to the page (M7's `next`).
@@ -1027,7 +1040,8 @@ The engine image gains the file settings, schedules and every library feature, s
 - `POST /v1/quotas/{id}/carry-over`;
 - `GET /v1/workspaces/{id}/bridge-days`;
 - `POST /v1/bookings/{id}/check-out` and `/return`;
-- `POST /v1/files` and `GET /v1/files/{id}`.
+- `POST /v1/files` and `GET /v1/files/{id}`;
+- `GET /api/app/v1/qr.svg` and `/qr-sheet.svg` (the app's).
 
 **Changed (additive):**
 - field definitions: `principals`, `image`, `multiple`;
@@ -1043,11 +1057,14 @@ The engine image gains the file settings, schedules and every library feature, s
 - timeline and resources reads: the `groups` map; the resources read's `include=users` (amended in part A);
 - `GET /v1/workspaces/{id}/allowed-resources`, replacing `include=allowed` (amended in part A, §2.5);
 - `GET /v1/principals?principal=…` names principals (amended in part A, §2.1);
+- `GET /v1/workspaces?resource_id=` (the workspaces whose tree has the resource) and `GET /v1/bookings?resource_id=`
+  (with a window or `overdue`), for the resource's page (amended in part E);
 - events: `booking.stage_approved`, `series.stage_approved`, `booking.checked_out`, `booking.returned`,
   `booking.overdue`, `approval_substitute.created` and `.deleted`;
 - facts: `BookingFacts.stage_approver`;
 - permissions: `booking.handover`;
 - jobs: `key`;
+- schedules: `files.cleanup`;
 - the template format's anchored `$relative`.
 
 The template format stays `format: 1`. Its sections are the API's input shapes, so they take the new properties as they

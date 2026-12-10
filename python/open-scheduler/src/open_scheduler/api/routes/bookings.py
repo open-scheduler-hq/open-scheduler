@@ -28,6 +28,7 @@ from ..routing import (
     Mine,
     OptionalTimeFrom,
     OptionalTimeTo,
+    ResourceIdFilter,
     Session,
     WorkspaceFilter,
     expected_version,
@@ -76,6 +77,7 @@ def list_bookings(
     mine: Mine = False,
     approvable: Approvable = False,
     overdue: OverdueFilter = False,
+    resource_id: ResourceIdFilter = None,
     limit: Limit = 100,
     cursor: Cursor = None,
     include: Include = None,
@@ -90,7 +92,9 @@ def list_bookings(
     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
     the caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`
-    also names who checked each out and took it back."""
+    also names who checked each out and took it back. `resource_id` keeps the resource's bookings, and without
+    `workspace_id` searches every workspace the caller may view (a resource's page, M8 spec §10); it needs a window
+    or another windowless filter."""
     return s.bookings.list(
         workspace_id,
         start=start,
@@ -101,6 +105,7 @@ def list_bookings(
         mine=mine,
         approvable=approvable,
         overdue=overdue,
+        resource_id=resource_id,
         limit=limit,
         cursor=cursor,
         include=included(include, ("allowed", "users")),

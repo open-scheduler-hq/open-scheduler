@@ -57,6 +57,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if and .Values.existingSecret .Values.database.url (eq .Values.existingSecret (include "open-scheduler.fullname" .)) }}
 {{- fail (printf "existingSecret %s is the Secret the chart makes for database.url, which would then hold only databaseUrl and lose secretKey: copy secretKey into a Secret of your own, or drop database.url and give database.existingSecret" .Values.existingSecret) }}
 {{- end }}
+{{- if and $postgres (eq (include "open-scheduler.filesKind" .) "local") (not .Values.files.persistence.existingClaim) }}
+{{- fail "with PostgreSQL, pictures need a place every pod shares: set files.persistence.existingClaim (a ReadWriteMany claim), or files.kind to s3 or \"off\"" }}
+{{- end }}
 {{- /* The names the chart sets, or the image does; each with the value to use instead. */}}
 {{- $address := "the pod listens on 8080, as its Service and probes expect" }}
 {{- $database := "use database.existingSecret or database.url" }}
@@ -72,7 +75,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   "OPEN_SCHEDULER_SETUP_CODE" $code "OPEN_SCHEDULER_SETUP_CODE_FILE" $code
   "OPEN_SCHEDULER_FORWARDED_ALLOW_IPS" "use forwardedAllowIps"
   "OPEN_SCHEDULER_MIGRATE" "use migrations.job"
-  "OPEN_SCHEDULER_RUN_JOBS" "use worker.enabled" }}
+  "OPEN_SCHEDULER_RUN_JOBS" "use worker.enabled"
+  "OPEN_SCHEDULER_FILES" "use files.kind"
+  "OPEN_SCHEDULER_FILES_DIR" "pictures go in /data/files: use files.persistence.existingClaim" }}
 {{- range $name := keys .Values.env | sortAlpha }}
 {{- with get $owned $name }}
 {{- fail (printf "env: %s is the chart's to set: %s" $name .) }}
@@ -137,6 +142,8 @@ containers:
       - name: OPEN_SCHEDULER_DATABASE_URL_FILE
         value: {{ printf "%s/database-url" $secrets }}
       {{- end }}
+      - name: OPEN_SCHEDULER_FILES
+        value: {{ include "open-scheduler.filesKind" $ | quote }}
       {{- with $.Values.forwardedAllowIps }}
       - name: OPEN_SCHEDULER_FORWARDED_ALLOW_IPS
         value: {{ . | quote }}
@@ -190,6 +197,10 @@ containers:
     volumeMounts:
       - name: data
         mountPath: /data
+      {{- if $.Values.files.persistence.existingClaim }}
+      - name: files
+        mountPath: /data/files
+      {{- end }}
       - name: tmp
         mountPath: /tmp
       - name: secrets
@@ -203,6 +214,11 @@ volumes:
     {{- else }}
     emptyDir: {}
     {{- end }}
+  {{- with $.Values.files.persistence.existingClaim }}
+  - name: files
+    persistentVolumeClaim:
+      claimName: {{ . }}
+  {{- end }}
   - name: tmp
     emptyDir: {}
   - name: secrets
@@ -250,4 +266,9 @@ tolerations:
 affinity:
   {{- toYaml . | nindent 2 }}
 {{- end }}
+{{- end }}
+
+{{/* files.kind as a string: an unquoted `off` in a values file is YAML's false (review I6). */}}
+{{- define "open-scheduler.filesKind" -}}
+{{- if eq (kindOf .Values.files.kind) "bool" }}off{{ else }}{{ .Values.files.kind }}{{ end }}
 {{- end }}

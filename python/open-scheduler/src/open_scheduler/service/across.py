@@ -37,9 +37,11 @@ class Searched:
         return None if self.ids is None else model.workspace_id.in_(list(self.ids))
 
 
-def require_scope(workspace_id: uuid.UUID | None, *, mine: bool, approvable: bool) -> None:
-    """A list without a workspace needs `mine` or `approvable`: 422 `value.invalid` on `workspace_id`."""
-    if workspace_id is None and not mine and not approvable:
+def require_scope(
+    workspace_id: uuid.UUID | None, *, mine: bool, approvable: bool, resource_id: uuid.UUID | None = None
+) -> None:
+    """A list without a workspace needs `mine`, `approvable` or a resource: 422 `value.invalid` on `workspace_id`."""
+    if workspace_id is None and not mine and not approvable and resource_id is None:
         raise ValidationFailed([Issue("value.invalid", ("workspace_id",), {"reason": "missing"})])
 
 

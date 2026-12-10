@@ -1,0 +1,4 @@
+# Pictures off, written as people write it: unquoted `off`, which YAML reads as false (review I6).
+publicUrl: https://scheduler.example.com
+files:
+  kind: off

@@ -12,3 +12,11 @@ worker:
   enabled: true
 migrations:
   job: true
+# Pictures in S3, its keys from the existing Secret.
+files:
+  kind: s3
+env:
+  OPEN_SCHEDULER_S3_BUCKET: scheduler-pictures
+  OPEN_SCHEDULER_S3_ENDPOINT_URL: https://s3.example.com
+  OPEN_SCHEDULER_S3_ACCESS_KEY_ID_FILE: /run/secrets/open-scheduler/s3AccessKeyId
+  OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/open-scheduler/s3SecretAccessKey

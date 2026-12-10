@@ -138,7 +138,8 @@ export function fakeApi(routes: Record<string, Handler> = {}) {
       params: Object.fromEntries(operation.names.map((name, index) => [name, decodeURIComponent(values[index] ?? '')])),
       query: url.searchParams,
       headers: request.headers,
-      body: text ? JSON.parse(text) : undefined,
+      // A JSON body parsed; another (an uploaded picture) as its text.
+      body: text ? (/json/.test(request.headers.get('content-type') ?? 'json') ? JSON.parse(text) : text) : undefined,
     };
     requests.push(fake);
     const handler = table.get(`${operation.method} ${operation.template}`);

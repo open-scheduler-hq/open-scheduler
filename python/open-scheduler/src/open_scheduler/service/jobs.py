@@ -359,7 +359,17 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     db = scheduler.db
     kind = scheduler.kinds.get(job.kind)
     user = SYSTEM_USER if kind is None or kind.plugin is None else User(id=f"plugin:{kind.plugin}")
-    ctx = Context(db, job.tenant_id, user, None, scheduler.plugins, scheduler.clock, notices=scheduler.notices)
+    ctx = Context(
+        db,
+        job.tenant_id,
+        user,
+        None,
+        scheduler.plugins,
+        scheduler.clock,
+        notices=scheduler.notices,
+        files=scheduler.files,
+        unnamed_file_limit=scheduler.unnamed_file_limit,
+    )
     if kind is None:
         _log.error("job %s of tenant %r has an unknown kind %r", job.id, job.tenant_id, job.kind)
         return _failed(db, job, f"unknown job kind {job.kind!r}", ctx.now())

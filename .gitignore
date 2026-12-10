@@ -43,6 +43,7 @@ test-results/
 
 # Local databases and uploads
 *.db
+*.db.files/
 *.sqlite
 *.sqlite3
 data/

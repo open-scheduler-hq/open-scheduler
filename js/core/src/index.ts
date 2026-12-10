@@ -13,6 +13,7 @@ export {
   waitingFor,
   waitingText,
 } from './approval';
+export { type FileOut, ImageCache, type ObjectUrls, uploadImage } from './files';
 export * from './form';
 export {
   canonicalLocale,

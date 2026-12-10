@@ -56,6 +56,19 @@ describe('pickerItems', () => {
   });
 });
 
+describe('pickerItems with pictures (M8 part E plan decision 19)', () => {
+  it('carries the file id of each resource’s first picture, from its type', () => {
+    const photo = '0193a0a0-0000-7000-8000-0000000000f1';
+    const withTypes = {
+      ...read,
+      resources: read.resources.map((one) => (one.id === 'r1' ? { ...one, fields: { photo } } : one)),
+      resource_types: [{ id: 'device', field_defs: [{ key: 'photo', label: 'Photo', type: 'image' }] }],
+    } as unknown as Pick<Timeline, 'nodes' | 'resources' | 'resource_types'>;
+    const images = Object.fromEntries(pickerItems(withTypes).map((item) => [item.id, item.image]));
+    expect(images).toEqual({ g: undefined, r2: undefined, r1: photo, r3: undefined, r4: undefined });
+  });
+});
+
 describe('matching', () => {
   const items = pickerItems(read);
 

@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-__all__ = ["CODES", "AppError"]
+__all__ = ["CODES", "AppError", "StartError"]
 
 # Every code the app answers with, and its English detail (the web app translates by code).
 CODES: Final[Mapping[str, str]] = {
@@ -62,6 +62,8 @@ CODES: Final[Mapping[str, str]] = {
     "password.too_long": "A password has at most 256 characters.",
     "password.too_short": "A password has at least 10 characters.",
     "password.wrong": "The current password is wrong.",
+    "qr.not_found": "There's no such resource, workspace or part of its tree here.",
+    "qr.too_many": "A sheet holds at most {max} codes: print a part of the tree at a time.",
     "reauth.needs_provider": "This account signs in through a provider: confirm it's you there.",
     "reauth.required": "Confirm it's you first: give your password again.",
     "second_factor.expired": "This sign-in waited too long or changed meanwhile: sign in again.",
@@ -103,6 +105,11 @@ CODES: Final[Mapping[str, str]] = {
     "value.required": "This field can't be null.",
     "verification.sign_in_required": "Sign in to this account, then open the link again.",
 }
+
+
+class StartError(Exception):
+    """What keeps the app from starting, whatever the request: a secret key that doesn't fit (`SecretError`), a
+    store for pictures that can't be used. The message says what to change and never holds a secret."""
 
 
 class AppError(Exception):

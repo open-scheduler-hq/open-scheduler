@@ -30,6 +30,8 @@ from open_scheduler.cli import (
     ENV_WEBHOOK_TIMEOUT,
     main,
 )
+from open_scheduler.file_settings import FILE_NAMES
+from open_scheduler.files import LocalFiles
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PERMISSIONS
 from open_scheduler.plugins import queue as queue_job
@@ -303,7 +305,15 @@ def test_events_prune_usage_errors(
     assert complaint in capsys.readouterr().err
 
 
-WORKER_ENV = (ENV_URL, ENV_RETENTION, ENV_ALLOW_PRIVATE, ENV_WEBHOOK_TIMEOUT, ENV_SCHEDULES, ENV_LOCALE)
+WORKER_ENV = (
+    ENV_URL,
+    ENV_RETENTION,
+    ENV_ALLOW_PRIVATE,
+    ENV_WEBHOOK_TIMEOUT,
+    ENV_SCHEDULES,
+    ENV_LOCALE,
+    *(f"OPEN_SCHEDULER_{name}" for name in FILE_NAMES),
+)
 
 
 @pytest.fixture
@@ -349,6 +359,26 @@ def test_worker_runs_a_worker_with_the_settings_of_the_environment(
         (timedelta(days=7), True, timedelta(seconds=2.5), True, "en"),
         (timedelta(days=7), False, timedelta(minutes=1), False, "de"),
     ]
+
+
+def test_the_worker_keeps_files_where_the_engine_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], worker_env: pytest.MonkeyPatch
+) -> None:
+    """Part E plan decision 9: the same settings give the worker the same store, for `files.cleanup`."""
+    url = upgraded(tmp_path, capsys)
+    started: list[Scheduler] = []
+    worker_env.setattr(Scheduler, "run_worker", lambda self, **options: started.append(self))  # pyright: ignore[reportUnknownLambdaType]
+    worker_env.setenv("OPEN_SCHEDULER_FILES", "local")
+    worker_env.setenv("OPEN_SCHEDULER_FILES_DIR", str(tmp_path / "files"))
+    assert main(["worker", "--url", url]) == 0
+    assert "files local" in capsys.readouterr().out
+    assert isinstance(started[0].files, LocalFiles)
+    assert started[0].files.directory == tmp_path / "files"
+    worker_env.setenv("OPEN_SCHEDULER_FILES", "s3")
+    with pytest.raises(SystemExit) as exit_:
+        main(["worker", "--url", url])
+    assert exit_.value.code == 2
+    assert "OPEN_SCHEDULER_S3_BUCKET" in capsys.readouterr().err
 
 
 def test_worker_needs_an_upgraded_database(

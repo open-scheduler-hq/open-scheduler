@@ -148,6 +148,7 @@ describe('a workspace’s own sections (decisions 1 and 2)', () => {
         'Blocked periods',
         'Assignments',
         'Data',
+        'Print QR codes',
         'Demo per workspace',
       ]),
     );

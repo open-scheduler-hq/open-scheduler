@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, Forbidden, NotFound, ValidationFailed
+from ..files import FileStore
 from ..hooks import ACTIONS, AuthCheck, BookingFacts, Hooks, User, UserLookup
 from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
@@ -139,10 +140,14 @@ class Context:
     """Whether this context's writes queue notices (M7 spec §2.2): set by schedulers whose hooks have `get_user`, for
     their sessions and their jobs alike."""
     rule_read_limit: int = RULE_READ_LIMIT
+    """The most rows a rule's read of the workspace gives (M8 spec §2.3)."""
     locale: str = "en"
     """The engine's language (`OPEN_SCHEDULER_LOCALE`) for texts it writes, unless the hooks' `TenantLocale` says
     otherwise (M8 plan decision 14)."""
-    """The most rows a rule's read of the workspace gives (M8 spec §2.3)."""
+    files: FileStore | None = None
+    """Where pictures are kept (M8 spec §6.1); None: the host keeps none, and the files routes answer 501."""
+    unnamed_file_limit: int = 200
+    """The most files of a day that no field names, per tenant (part E plan decision 7); tests lower it."""
     _prepared: dict[str, User | None] = field(default_factory=dict[str, User | None], init=False, compare=False)
     """The users the caller stands in for, as `get_user` answered before an operation (`prepare_stages`): None for
     one the host doesn't know. Never copied by `dataclasses.replace`, which makes a context of another user."""
@@ -549,9 +554,12 @@ def field_defs(stored: Sequence[dict[str, Any]]) -> list[FieldDef]:
 
 
 def _shape(definition: FieldDef) -> str:
-    """The shape of a field's values: a list of principals, a list of options, or one value (M8 spec §2.2)."""
+    """The shape of a field's values: a list of principals, a list of options, a file's id, or one value (M8 spec
+    §2.2, §6.1)."""
     if definition.type == FieldType.PRINCIPALS:
         return "principals"
+    if definition.type == FieldType.IMAGE:
+        return "image"
     return "list" if definition.type == FieldType.SELECT and definition.multiple else "one"
 
 
@@ -562,15 +570,16 @@ def field_shape_issues(
     holds_values: Callable[[Sequence[str]], bool],
     allow_principals: bool,
 ) -> list[Issue]:
-    """What a change of field definitions may not do (M8 spec §2.1, §2.2): a `principals` field where it isn't allowed
-    (`field.type_not_allowed`), and a change of a key's value shape (one value, a list of options, principals) while
+    """What a change of field definitions may not do (M8 spec §2.1, §2.2, §6.1): a `principals` or `image` field where
+    it isn't allowed, which is anywhere but a resource type (`allow_principals`; `field.type_not_allowed`), and a change
+    of a key's value shape (one value, a list of options, principals, a file's id) while
     values are stored under it (`field.shape_change`). A key removed and added back, in the same write or later, is
     compared with what it held: added back as a list while values are stored, it's refused. Other type changes stay
     allowed, so readers tolerate values of the wrong shape."""
     issues: list[Issue] = []
     before = {d.key: d for d in stored}
     for index, definition in enumerate(new):
-        if definition.type == FieldType.PRINCIPALS and not allow_principals:
+        if definition.type in (FieldType.PRINCIPALS, FieldType.IMAGE) and not allow_principals:
             issues.append(Issue("field.type_not_allowed", ("field_defs", index, "type"), {"key": definition.key}))
             continue
         old = before.get(definition.key)

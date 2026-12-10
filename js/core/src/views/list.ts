@@ -366,18 +366,31 @@ function fieldTexts(
   for (const known of read.booking_types)
     for (const def of known.field_defs) if (!defs.has(def.key)) defs.set(def.key, def);
   const texts: Record<string, string> = {};
-  for (const [key, value] of Object.entries(values)) texts[key] = fieldText(defs.get(key), value, locale);
+  for (const [key, value] of Object.entries(values)) texts[key] = fieldValueText(defs.get(key), value, locale);
   return texts;
 }
 
-/** A field's value as its cell shows it: an option's label, a list joined, ✓ for true, a date in the locale. */
-function fieldText(def: FieldDef | undefined, value: unknown, locale: string): string {
+/**
+ * A field's value as its cell shows it: an option's label, a list joined, ✓ for true, a date in the locale; users and
+ * groups by the names given (`kind:id`), those unknown left out; nothing for a picture, which is drawn instead (M8
+ * part E).
+ */
+export function fieldValueText(
+  def: FieldDef | undefined,
+  value: unknown,
+  locale: string,
+  names: ReadonlyMap<string, string> = new Map(),
+): string {
   if (Array.isArray(value))
     return value
-      .map((item) => fieldText(def, item, locale))
+      .map((item) => fieldValueText(def, item, locale, names))
       .filter((text) => text !== '')
       .join(', ');
-  if (value === null || value === undefined) return '';
+  if (value === null || value === undefined || def?.type === 'image') return '';
+  if (def?.type === 'principals' && typeof value === 'object') {
+    const { kind, id } = value as { kind?: unknown; id?: unknown };
+    return names.get(`${String(kind)}:${String(id)}`) ?? '';
+  }
   if (typeof value === 'boolean') return value ? '✓' : '';
   if (def?.type === 'select') {
     const option = (def.options ?? []).find((known) => known.value === value);

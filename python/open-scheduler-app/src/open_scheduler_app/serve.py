@@ -22,8 +22,8 @@ from open_scheduler.server.serve import GRACE_S
 
 from . import __version__
 from .app import create_app
+from .errors import StartError
 from .housekeeping import Housekeeper, housekeeping
-from .secrets import SecretError
 from .settings import AppSettings
 from .start import finish_start, missing_database, start
 from .state import AppState, app_state
@@ -104,7 +104,7 @@ def serve(settings: AppSettings) -> int:
         except DatabaseNotReady as error:
             _error(error.reason)
             return 1
-        except SecretError as error:
+        except StartError as error:
             _error(str(error))
             return 1
         except KeyboardInterrupt:
@@ -161,7 +161,7 @@ def worker(settings: AppSettings) -> int:
     try:
         try:
             reason = finish_start(state, setup=False)
-        except SecretError as error:
+        except StartError as error:
             _error(str(error))
             return 1
         if reason is not None:

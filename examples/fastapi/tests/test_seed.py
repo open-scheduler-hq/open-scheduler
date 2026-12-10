@@ -8,6 +8,7 @@ from typing import TypeAlias
 import pytest
 from open_scheduler.engine.utilization import Step
 from open_scheduler.errors import Conflict, Forbidden, ValidationFailed
+from open_scheduler.files import LocalFiles
 from open_scheduler.permissions import PRESETS
 from open_scheduler.schemas import (
     AllocationIn,
@@ -26,6 +27,7 @@ from open_scheduler.storage.models import Event, Job
 from sqlalchemy import select
 
 from demo_host.hooks import TENANT_ID, USERS, DemoHooks
+from demo_host.pictures import files_for
 from demo_host.plugin import plugin
 from demo_host.seed import AlreadySeeded, SeedReport, main, seed
 
@@ -685,3 +687,32 @@ def test_loans_hand_over_and_one_is_overdue_by_the_clock(scheduler: Scheduler, r
     now = scheduler.clock()
     assert overdue.checked_out_at is not None and overdue.returned_at is None and overdue.end < now
     assert (ready.checked_out_at, ready.start <= now < ready.end) == (None, True)
+
+
+def test_with_a_store_microscope_1_has_a_picture(database_url: str, tmp_path: Path) -> None:
+    """M8 part E: the device type has a `photo` field, and Microscope 1 a PNG the seed draws."""
+    store = LocalFiles(tmp_path / "files")
+    scheduler = Scheduler(database_url, plugins=[plugin], load_entry_points=False, files=store)
+    seed(scheduler, today=TODAY)
+    with open_session(scheduler) as s:
+        device = next(t for t in s.resource_types.list().items if t.name == "Device")
+        assert [(d.key, d.type) for d in device.field_defs] == [("serial_number", "text"), ("photo", "image")]
+        scopes = {r.name: r for r in s.resources.list(limit=100).items if r.resource_type_id == device.id}
+        made = s.files.get(uuid.UUID(scopes["Microscope 1"].fields["photo"]))
+        assert made.content_type == "image/png" and made.width > 1
+        assert "photo" not in scopes["Microscope 2"].fields
+    scheduler.db.engine.dispose()
+
+
+def test_without_a_store_the_devices_have_no_picture_field(report: SeedReport, scheduler: Scheduler) -> None:
+    with open_session(scheduler) as s:
+        device = next(t for t in s.resource_types.list().items if t.name == "Device")
+        assert [d.key for d in device.field_defs] == ["serial_number"]
+
+
+def test_main_keeps_the_pictures_next_to_the_database(tmp_path: Path) -> None:
+    db = tmp_path / "demo.db"
+    assert main(["--db", str(db), "--today", "2026-12-16"]) == 0
+    assert files_for(db).directory == tmp_path / "demo.db.files"
+    assert len(list((tmp_path / "demo.db.files").rglob("*"))) > 0
+    assert main(["--db", str(db), "--today", "2026-12-16", "--fresh"]) == 0  # starts over, the pictures too

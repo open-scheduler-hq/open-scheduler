@@ -71,6 +71,7 @@ export default defineConfig({
         /approval-stages\.spec\.ts/,
         /quotas-over-time\.spec\.ts/,
         /handover\.spec\.ts/,
+        /pictures\.spec\.ts/,
       ],
       use: { ...desktop, locale: 'de-DE' },
     },

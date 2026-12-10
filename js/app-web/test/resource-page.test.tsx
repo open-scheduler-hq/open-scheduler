@@ -1,0 +1,194 @@
+import { screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type FakeRequest, json, refused } from './fake-api';
+import { apiFor, renderApp, sessionOut } from './render';
+
+const DAY = 24 * 60 * 60 * 1000;
+const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+
+const MICROSCOPE = {
+  id: 'r-1',
+  name: 'Microscope 1',
+  resource_type_id: 'rt-1',
+  capacity: 1,
+  fields: { serial: 'MS-1001', photo: 'f-1' },
+};
+const DEVICE = {
+  id: 'rt-1',
+  name: 'Device',
+  field_defs: [
+    { key: 'photo', label: 'Photo', type: 'image' },
+    { key: 'serial', label: 'Serial number', type: 'text' },
+  ],
+};
+const LAB = { id: 'w-1', name: 'Lab A', time_zone: 'Europe/Berlin', metadata: {} };
+
+function loan(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'b-1',
+    workspace_id: 'w-1',
+    booking_type_id: 't-1',
+    start: at(-1),
+    end: at(2),
+    resources: [{ resource_id: 'r-1', amount: 1 }],
+    fields: {},
+    status: 'confirmed',
+    version: 1,
+    created_by: 'u-bob',
+    booked_for: null,
+    handover: 'checked_out',
+    checked_out_at: at(-1),
+    checked_out_by: 'u-bob',
+    returned_at: null,
+    returned_by: null,
+    overdue: false,
+    ...overrides,
+  };
+}
+
+function timeline(bookings: unknown[], busy: unknown[] = []) {
+  return {
+    workspace: LAB,
+    nodes: [],
+    resources: [MICROSCOPE],
+    resource_types: [DEVICE],
+    booking_types: [{ id: 't-1', name: 'Loan', workspace_id: 'w-1' }],
+    bookings,
+    private_bookings: [],
+    others: [],
+    other_booking_types: [],
+    other_workspaces: [],
+    busy,
+    non_working: [],
+    blocked_periods: [],
+  };
+}
+
+const BOB = { id: 'u-bob', display_name: 'Bob' };
+
+function api(routes: Parameters<typeof apiFor>[2] = {}) {
+  return apiFor(sessionOut(), undefined, {
+    'GET /api/v1/notices/count': () => json({ unread: 0 }),
+    'GET /api/v1/resources/{resource_id}': () => json(MICROSCOPE),
+    'GET /api/v1/resource-types/{resource_type_id}': () => json(DEVICE),
+    'GET /api/v1/files/{file_id}': () =>
+      new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }),
+    'GET /api/v1/workspaces': () => json({ items: [LAB], next_cursor: null, actions: { 'w-1': ['book'] } }),
+    'GET /api/v1/workspaces/{workspace_id}/timeline': () =>
+      json(timeline([loan()], [{ resource_id: 'r-1', start: at(4), end: at(5), load: 1 }])),
+    'GET /api/v1/bookings': (request) =>
+      json({
+        items: request.query.get('overdue') === 'true' ? [] : [loan()],
+        next_cursor: null,
+        users: [BOB],
+      }),
+    ...routes,
+  });
+}
+
+beforeEach(() => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:microscope');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("a resource's page (M8 part E plan, decision 23)", () => {
+  it('shows its picture and its fields', async () => {
+    renderApp('/o/a/r/r-1', api());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Microscope 1' })).toBeTruthy();
+    const picture = (await screen.findByRole('img', { name: 'Microscope 1' })) as HTMLImageElement;
+    expect(picture.src).toBe('blob:microscope');
+    expect(screen.getByText('Serial number')).toBeTruthy();
+    expect(screen.getByText('MS-1001')).toBeTruthy();
+    expect(screen.queryByText('Photo')).toBeNull(); // the picture is its own
+  });
+
+  it('shows its picture under StrictMode, as main.tsx renders the app (review I4)', async () => {
+    renderApp('/o/a/r/r-1', api(), { strict: true });
+    const picture = (await screen.findByRole('img', { name: 'Microscope 1' })) as HTMLImageElement;
+    expect(picture.src).toBe('blob:microscope');
+  });
+
+  it("says who has a loan that's out", async () => {
+    renderApp('/o/a/r/r-1', api());
+    expect((await screen.findByText(/^Out with Bob since/)).textContent).toMatch(/, due /);
+  });
+
+  it('says since when a loan is overdue, finding one that ended before the agenda', async () => {
+    let asked: FakeRequest | null = null;
+    renderApp(
+      '/o/a/r/r-1',
+      api({
+        'GET /api/v1/bookings': (request) => {
+          if (request.query.get('overdue') === 'true') {
+            asked = request;
+            return json({
+              items: [loan({ start: at(-10), end: at(-7), overdue: true })],
+              next_cursor: null,
+              users: [BOB],
+            });
+          }
+          return json({ items: [], next_cursor: null, users: [] });
+        },
+      }),
+    );
+    expect(await screen.findByText(/^Overdue since .*, out with Bob$/)).toBeTruthy();
+    const query = (asked as FakeRequest | null)?.query;
+    expect(query?.get('resource_id')).toBe('r-1');
+    expect(query?.get('include')).toBe('users');
+  });
+
+  it("shows each workspace's next 14 days, with busy blocks, and Book opens its form for the resource", async () => {
+    const app = api();
+    renderApp('/o/a/r/r-1', app);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Lab A' })).toBeTruthy();
+    expect(await screen.findByText('Loan')).toBeTruthy();
+    expect(screen.getByText('Busy')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Book in Lab A' }).getAttribute('href')).toBe('/o/a/w/w-1?book=r-1');
+    const workspaces = app.requests.filter((request) => request.path === '/api/v1/workspaces');
+    const own = workspaces.find((request) => request.query.get('resource_id') === 'r-1');
+    expect(own?.query.get('include')).toBe('actions'); // else no `actions`, and no "Book" (the e2e found it)
+    const read = app.requests.find((request) => request.path === '/api/v1/workspaces/w-1/timeline');
+    const from = Date.parse(read?.query.get('from') ?? '');
+    const to = Date.parse(read?.query.get('to') ?? '');
+    expect(Math.round((to - from) / DAY)).toBe(14);
+  });
+
+  it("says so when a workspace's bookings or the loans can't be read, never that it's free (review I5)", async () => {
+    renderApp(
+      '/o/a/r/r-1',
+      api({
+        'GET /api/v1/workspaces/{workspace_id}/timeline': () => refused(503, 'unavailable'),
+        'GET /api/v1/bookings': () => refused(503, 'unavailable'),
+      }),
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Lab A' });
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.map((alert) => alert.textContent)).toEqual([
+      "Whether it's lent out couldn't be read. Reload the page to try again.",
+      "This workspace's bookings couldn't be read. Reload the page to try again.",
+    ]);
+    expect(screen.queryByText('Nothing booked in the next 14 days.')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Book in Lab A' })).toBeTruthy(); // the list's actions still say so
+  });
+
+  it('offers no Book where the person may not book', async () => {
+    renderApp(
+      '/o/a/r/r-1',
+      api({ 'GET /api/v1/workspaces': () => json({ items: [LAB], next_cursor: null, actions: { 'w-1': [] } }) }),
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Lab A' });
+    await waitFor(() => expect(screen.queryByText('Loan')).toBeTruthy());
+    expect(screen.queryByRole('link', { name: 'Book in Lab A' })).toBeNull();
+  });
+
+  it('says so when no workspace the person sees has it', async () => {
+    renderApp('/o/a/r/r-1', api({ 'GET /api/v1/workspaces': () => json({ items: [], next_cursor: null }) }));
+    expect(await screen.findByText('No workspace you can see has this resource.')).toBeTruthy();
+  });
+
+  it("is the not-found page for a resource that isn't there", async () => {
+    renderApp('/o/a/r/r-9', api({ 'GET /api/v1/resources/{resource_id}': () => refused(404, 'not_found') }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+  });
+});

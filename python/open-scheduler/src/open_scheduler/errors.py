@@ -165,8 +165,8 @@ class RequestTooLarge(SchedulerError):
     status = 413
     default_code = "request.too_large"
 
-    def __init__(self, limit: int) -> None:
-        super().__init__(f"the request body is larger than {limit} bytes", params={"limit": limit})
+    def __init__(self, limit: int, *, code: str | None = None) -> None:
+        super().__init__(f"the request body is larger than {limit} bytes", code=code, params={"limit": limit})
 
 
 class Unsupported(SchedulerError):
@@ -175,6 +175,21 @@ class Unsupported(SchedulerError):
 
     status = 501
     default_code = "unsupported"
+
+
+class TooManyRequests(SchedulerError):
+    """Too many of something at once, such as pictures no resource names yet (M8 spec §6.1): try again later."""
+
+    status = 429
+    default_code = "too_many_requests"
+
+
+class Unprocessable(SchedulerError):
+    """A body the server understood but won't keep, with its own code (`files.not_an_image`, `files.dimensions`):
+    a 422 that has no field to point at, unlike `ValidationFailed`."""
+
+    status = 422
+    default_code = "unprocessable"
 
 
 class UnsupportedMediaType(SchedulerError):

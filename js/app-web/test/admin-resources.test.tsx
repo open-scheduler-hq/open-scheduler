@@ -5,7 +5,7 @@
  */
 import { createRegistry, type FieldDef, type FieldEditorContribution } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   adminApi,
   calendarOut,
@@ -242,6 +242,44 @@ describe('the resources', () => {
     await screen.findByText('Saved.');
     expect(patches(fake, 'r-scope')).toEqual([{ name: 'Microscope A' }]);
   });
+
+  it.each([
+    ['', false],
+    [', under StrictMode as main.tsx renders it (review I4)', true],
+  ])(
+    'uploads a picture for an image field and saves its file id (M8 part E plan, decision 20)%s',
+    async (_, strict) => {
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:picture');
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+      const withPhoto = TYPES.map((type) =>
+        type.id === 'rt-device'
+          ? { ...type, field_defs: [...DEVICE_DEFS, { key: 'photo', label: 'Photo', type: 'image' }] }
+          : type,
+      );
+      const fake = api({
+        'GET /api/v1/resource-types': () => page(withPhoto),
+        'POST /api/v1/files': () =>
+          json({ id: 'f-9', content_type: 'image/png', size: 4, created_at: '2026-12-10T09:00:00Z' }, 201),
+        'GET /api/v1/files/{file_id}': () =>
+          new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }),
+        'PATCH /api/v1/resources/{resource_id}': (request) => json({ ...RESOURCES[1], ...(request.body as object) }),
+      });
+      renderApp('/o/a/admin/resources/r-scope', fake, { plugins: plugins(), strict });
+      const input = (await screen.findByLabelText('Choose a picture')) as HTMLInputElement;
+      const file = new File([new Uint8Array([137, 80, 78, 71])], 'scope.png', { type: 'image/png' });
+      fireEvent.change(input, { target: { files: [file] } });
+      await waitFor(() => expect(sent(fake.requests, 'POST', '/api/v1/files')).toHaveLength(1));
+      expect(sent(fake.requests, 'POST', '/api/v1/files')[0]?.headers.get('content-type')).toBe('image/png');
+      await waitFor(() =>
+        expect(document.querySelector<HTMLImageElement>('.os-image-field img')?.getAttribute('src')).toBe(
+          'blob:picture',
+        ),
+      );
+      await save();
+      await screen.findByText('Saved.');
+      expect((patches(fake, 'r-scope')[0] as { fields: Record<string, unknown> }).fields.photo).toBe('f-9');
+    },
+  );
 
   it('sends every value of every kind when one changed, a disabled plugin’s unchanged (Review Focus 1)', async () => {
     const fake = api({

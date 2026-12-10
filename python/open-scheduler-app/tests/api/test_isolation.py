@@ -617,6 +617,40 @@ def _link(two: Two) -> None:
     assert two.world.call("POST", "/api/app/v1/invitations/inspect", {"code": two.invitation}).status_code == 200
 
 
+# --- QR codes (M8 part E): Globex's resources and workspaces are the same 404 as none --------------------------------
+
+
+def _globex_lab(two: Two) -> tuple[str, str]:
+    """A resource of Globex in its workspace's tree, made by Bob: (the resource's id, the workspace's id)."""
+
+    def made(path: str, body: dict[str, Any]) -> str:
+        answer = two.world.call("POST", f"/api/v1{path}", body, session=two.bobs, organization=two.globex)
+        assert answer.status_code == 201, answer.text
+        return answer.json()["id"]
+
+    workspace = next(
+        w["id"]
+        for w in two.world.call("GET", "/api/v1/workspaces", session=two.bobs, organization=two.globex).json()["items"]
+    )
+    resource = made("/resources", {"resource_type_id": made("/resource-types", {"name": "Device"}), "name": "Scope"})
+    made(f"/workspaces/{workspace}/nodes", {"resource_id": resource})
+    return resource, workspace
+
+
+@probe("GET", "/v1/qr.svg")
+def _qr(two: Two) -> None:
+    resource, _ = _globex_lab(two)
+    assert two.call("GET", f"/v1/qr.svg?resource={resource}").json()["code"] == "qr.not_found"
+    assert two.call("GET", f"/v1/qr.svg?resource={resource}", header=True).status_code in (403, 404)
+
+
+@probe("GET", "/v1/qr-sheet.svg")
+def _qr_sheet(two: Two) -> None:
+    _, workspace = _globex_lab(two)
+    assert two.call("GET", f"/v1/qr-sheet.svg?workspace={workspace}").json()["code"] == "qr.not_found"
+    assert two.call("GET", f"/v1/qr-sheet.svg?workspace={workspace}", header=True).status_code in (403, 404)
+
+
 # --- the instance admin's (part D): every organization by design, nothing for anyone without the flag ----------------
 
 

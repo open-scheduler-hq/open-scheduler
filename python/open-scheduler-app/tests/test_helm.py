@@ -25,8 +25,19 @@ STAND_INS = {
     "setupCode": "ABCDEFGH23456789JKMN",
     "databaseUrl": "postgresql+psycopg://open_scheduler:s3cret@db.invalid:5432/open_scheduler",
     "smtpPassword": "mail-password",
+    "s3AccessKeyId": "AKIAEXAMPLE",
+    "s3SecretAccessKey": "s3-secret-key",
 }
-SECRET_ENV = ("SECRET_KEY", "SECRET_KEY_OLD", "SETUP_CODE", "DATABASE_URL", "SMTP_PASSWORD", "OIDC_PROVIDERS")
+SECRET_ENV = (
+    "SECRET_KEY",
+    "SECRET_KEY_OLD",
+    "SETUP_CODE",
+    "DATABASE_URL",
+    "SMTP_PASSWORD",
+    "OIDC_PROVIDERS",
+    "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY",
+)
 PODS = ("Deployment", "Job")
 
 
@@ -156,7 +167,7 @@ def test_every_pod_is_hardened_and_gets_no_service_links(name: str) -> None:
             "capabilities": {"drop": ["ALL"]},
         }
         mounts = {mount["mountPath"]: mount for mount in container(workload)["volumeMounts"]}
-        assert set(mounts) == {"/data", "/tmp", SECRETS_DIR}
+        assert set(mounts) - {"/data/files"} == {"/data", "/tmp", SECRETS_DIR}
         assert mounts[SECRETS_DIR]["readOnly"] is True
         volumes = {volume["name"]: volume for volume in spec["volumes"]}
         assert volumes[mounts["/tmp"]["name"]] == {"name": mounts["/tmp"]["name"], "emptyDir": {}}
@@ -234,7 +245,9 @@ def test_the_ingress_has_tls_and_its_proxy_is_trusted() -> None:
 
 # What the existing Secrets in ci/ hold, by name: the keys the chart's README documents, and the database's.
 EXISTING = {
-    "scheduler-secrets": {key: STAND_INS[key] for key in ("secretKey", "setupCode", "smtpPassword")},
+    "scheduler-secrets": {
+        key: STAND_INS[key] for key in ("secretKey", "setupCode", "smtpPassword", "s3AccessKeyId", "s3SecretAccessKey")
+    },
     "scheduler-database": {"url": STAND_INS["databaseUrl"]},
 }
 
@@ -282,3 +295,36 @@ def test_each_pod_s_environment_is_one_the_app_accepts(name: str, tmp_path: Path
                 environ[key] = str(folder / file)
         settings, _ = read_app_settings(environ)  # SettingsError names every problem
         assert settings.public_url == "https://scheduler.example.com", workload["metadata"]["name"]
+
+
+# --- pictures (M8 part E) ---------------------------------------------------------------------------------------------
+
+
+def test_with_sqlite_pictures_go_in_the_data_volume() -> None:
+    for workload in workloads(rendered("sqlite")):
+        assert env(workload)["OPEN_SCHEDULER_FILES"] == "local"
+        assert "/data/files" not in {mount["mountPath"] for mount in container(workload)["volumeMounts"]}
+
+
+def test_with_postgresql_every_pod_mounts_the_shared_claim_for_pictures() -> None:
+    documents = rendered("postgres")
+    for workload in workloads(documents):
+        assert env(workload)["OPEN_SCHEDULER_FILES"] == "local"
+        mounts = {mount["mountPath"]: mount["name"] for mount in container(workload)["volumeMounts"]}
+        volume = next(volume for volume in pod(workload)["volumes"] if volume["name"] == mounts["/data/files"])
+        assert volume["persistentVolumeClaim"] == {"claimName": "scheduler-pictures"}
+    assert len(workloads(documents)) == 2  # the web pods and the worker
+
+
+def test_pictures_in_s3_take_their_keys_as_files() -> None:
+    for workload in workloads(rendered("postgres-job")):
+        given = env(workload)
+        assert given["OPEN_SCHEDULER_FILES"] == "s3"
+        assert given["OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY_FILE"] == f"{SECRETS_DIR}/s3SecretAccessKey"
+        assert "/data/files" not in {mount["mountPath"] for mount in container(workload)["volumeMounts"]}
+
+
+def test_pictures_off_unquoted_is_off() -> None:
+    """Review I6: `kind: off` in a values file is YAML's false; the chart reads it as `off`, as `--set` gives it."""
+    for workload in workloads(rendered("files-off")):
+        assert env(workload)["OPEN_SCHEDULER_FILES"] == "off"

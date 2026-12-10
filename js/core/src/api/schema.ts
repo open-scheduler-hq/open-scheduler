@@ -84,9 +84,10 @@ export interface paths {
         };
         /**
          * List Workspaces
-         * @description The workspaces the user may view. `include=actions` adds `actions`: for each workspace of the page, what the
-         *     host's hook allows the user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each
-         *     write is still checked.
+         * @description The workspaces the user may view; with `resource_id`, those whose tree has the resource (a resource's page,
+         *     M8 spec §10). `include=actions` adds `actions`: for each workspace of the page, what the host's hook allows the
+         *     user there (`book`, `book_others`, `approve`, `override`, `admin`), as hints for a UI; each write is still
+         *     checked.
          */
         get: operations["list_workspaces"];
         put?: never;
@@ -498,7 +499,9 @@ export interface paths {
          *     may approve (windowless, like `status`). Without `workspace_id`, one of the two is needed: the list searches
          *     every workspace the caller may view, or approve in; `mine` then needs `from`/`to` or `status`. Each booking is as
          *     the caller may see it. `overdue` keeps the loans out past their end, windowless (M8 spec §5.1); `include=users`
-         *     also names who checked each out and took it back.
+         *     also names who checked each out and took it back. `resource_id` keeps the resource's bookings, and without
+         *     `workspace_id` searches every workspace the caller may view (a resource's page, M8 spec §10); it needs a window
+         *     or another windowless filter.
          */
         get: operations["list_bookings"];
         put?: never;
@@ -1472,6 +1475,51 @@ export interface paths {
          * @description Mark the caller's notices `ids` read, or `all` of them. Others' and unknown ids are ignored.
          */
         post: operations["read_notices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload File
+         * @description Keep a picture, sent as the raw body (PNG, JPEG or WebP, told by its bytes; at most the server's
+         *     `max_file_bytes`, 5 MiB unless the host says otherwise). `tenant.admin`, checked before the body is read. 415
+         *     `files.content_type` for a type other than the three or `application/octet-stream`; 422 `files.not_an_image`,
+         *     `files.dimensions`; 413 `files.too_large`; 429 `files.too_many`; 501 `files.unsupported` when the server keeps no
+         *     files; 503 `files.store_failed`.
+         */
+        post: operations["upload_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read File
+         * @description A picture's bytes, for any user of the tenant, as its own type with `X-Content-Type-Options: nosniff`,
+         *     `Content-Security-Policy: sandbox` and an `ETag`; 404 `files.not_found`; 501 `files.unsupported`.
+         */
+        get: operations["read_file"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3230,6 +3278,35 @@ export interface components {
         FieldScope: {
             /** Field */
             field: string;
+        };
+        /**
+         * FileOut
+         * @description A picture (M8 spec §6.1): its type, size and hash as its bytes said. `GET /v1/files/{id}` serves the bytes.
+         */
+        FileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Content Type
+             * @enum {string}
+             */
+            content_type: "image/png" | "image/jpeg" | "image/webp";
+            /** Size */
+            size: number;
+            /** Sha256 */
+            sha256: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /**
          * GroupOut
@@ -6044,6 +6121,8 @@ export interface operations {
                 /** @description `next_cursor` of the previous page. */
                 cursor?: string | null;
                 external_id?: string | null;
+                /** @description Only those with this resource: a workspace whose tree has it, a booking that books it. */
+                resource_id?: string | null;
                 /** @description What to add to the page, comma-separated (M5 spec §3.2, §12.4). */
                 include?: string | null;
             };
@@ -8615,6 +8694,8 @@ export interface operations {
                 approvable?: boolean;
                 /** @description Only the bookings checked out, not returned and past their end (M8 spec §5.1), across all dates. */
                 overdue?: boolean;
+                /** @description Only those with this resource: a workspace whose tree has it, a booking that books it. */
+                resource_id?: string | null;
                 /** @description Page size (1–1000). */
                 limit?: number;
                 /** @description `next_cursor` of the previous page. */
@@ -13289,6 +13370,199 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upload_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture, with `nosniff` and a sandbox. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Not modified: `If-None-Match` names the file's `ETag`. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

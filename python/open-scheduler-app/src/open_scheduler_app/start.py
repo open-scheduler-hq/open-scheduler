@@ -17,8 +17,9 @@ from open_scheduler.server import ReadinessProbe, prepare_database, readiness
 from open_scheduler.server.settings import PREFIX
 from open_scheduler.storage import Database
 
+from .errors import StartError
 from .oidc.registry import shadowed_warnings
-from .secrets import SecretBox, SecretError, check_fingerprint, load_secret_key
+from .secrets import SecretBox, check_fingerprint, load_secret_key
 from .settings import AppSettings
 from .setup import log_setup_code, prepare_setup
 from .state import AppState
@@ -132,6 +133,7 @@ def _finish(state: AppState, *, create: bool, setup: bool = True) -> list[str]:
         if state.started.box is not None:
             return []
         box = _box(state.settings, create=create)
+        _files(state)
         warning = check_fingerprint(state.database, box)
         code = prepare_setup(state.database, state.settings, state.clock) if setup else None
         state.started.box = box
@@ -146,10 +148,22 @@ def _finish(state: AppState, *, create: bool, setup: bool = True) -> list[str]:
     return [*([warning] if warning is not None else []), *shadowed]
 
 
+def _files(state: AppState) -> None:
+    """The store for pictures, made at the start, not by `create_app`, which makes nothing (M8 part E): a local
+    directory is made and checked here. `StartError` naming the setting when it can't be used."""
+    if state.scheduler.files is not None:
+        return
+    try:
+        state.scheduler.files = state.settings.engine.files.store()
+    except ValueError as error:
+        raise StartError(f"pictures can't be kept: {error}") from error
+
+
 def finish_start(state: AppState, *, checked: bool = False, setup: bool = True) -> str | None:
     """Finish the start once the database is ready (`checked`: the caller saw it is): None when the app started,
     else why not. Never makes the key: `app migrate` does. `setup` False (`app worker`): no setup code is made, which
-    would replace the one the serving process logged. Raises `SecretError` for a key that doesn't fit."""
+    would replace the one the serving process logged. Raises `StartError` for a key that doesn't fit, or a store for
+    pictures that can't be used."""
     if state.ready:
         return None
     if not checked:
@@ -169,7 +183,7 @@ async def ensure_started(state: AppState, probe: ReadinessProbe) -> str | None:
     if reason is None:
         try:
             reason = await anyio.to_thread.run_sync(lambda: finish_start(state, checked=True))
-        except SecretError as error:
+        except StartError as error:
             reason = str(error)
     if reason is not None and reason != state.started.refused:
         state.started.refused = reason

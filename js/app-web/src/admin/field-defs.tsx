@@ -25,15 +25,17 @@ export interface FieldTypeOption {
   group?: string;
 }
 
-const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals'] as const;
+const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals', 'image'] as const;
+/** The types the library takes on resource types only (M8 spec §2.1, §6.1). */
+const RESOURCE_ONLY: readonly string[] = ['principals', 'image'];
 
 function isCore(type: string): boolean {
   return (CORE_TYPES as readonly string[]).includes(type);
 }
 
 /**
- * The core types by name, then each active plugin's `field_types` under the plugin's name; `principals` only with
- * `principalsAllowed` (resource types).
+ * The core types by name, then each active plugin's `field_types` under the plugin's name; `principals` and `image`
+ * only with `principalsAllowed` (resource types).
  */
 export function useFieldTypes(options: { principalsAllowed?: boolean } = {}): {
   types: readonly FieldTypeOption[];
@@ -43,7 +45,7 @@ export function useFieldTypes(options: { principalsAllowed?: boolean } = {}): {
   const { library } = useClients();
   const { t } = useI18n();
   const plugins = useApi<PluginOut[]>((signal) => unwrap(library.GET('/v1/plugins', { signal })), [library]);
-  const core = CORE_TYPES.filter((type) => type !== 'principals' || options.principalsAllowed).map((type) => ({
+  const core = CORE_TYPES.filter((type) => !RESOURCE_ONLY.includes(type) || options.principalsAllowed).map((type) => ({
     value: type,
     label: t(`app.fieldType.${type}`),
   }));

@@ -72,6 +72,9 @@ export default defineConfig({
         OPEN_SCHEDULER_JWT_LEEWAY: '0s',
         OPEN_SCHEDULER_ROLE_MAP: '{"scheduler-admins": "owner", "*": "member"}',
         OPEN_SCHEDULER_CORS_ORIGINS: page,
+        // pictures (M8 part E): kept in the temp folder
+        OPEN_SCHEDULER_FILES: 'local',
+        OPEN_SCHEDULER_FILES_DIR: join(folder, 'files'),
       },
       url: `${engine}/readyz`,
       reuseExistingServer: false,

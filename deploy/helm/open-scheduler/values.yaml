@@ -55,6 +55,16 @@ persistence:
     - ReadWriteOnce
   existingClaim: ""
 
+# Pictures of resources (image fields). local: in /data/files, so with SQLite in the volume above; with PostgreSQL the
+# pods need a claim they all share (ReadWriteMany), named in persistence.existingClaim and mounted on /data/files in
+# every pod. s3: any S3-compatible store; give OPEN_SCHEDULER_S3_BUCKET and the rest in `env`, and the keys as files
+# from existingSecret (OPEN_SCHEDULER_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/open-scheduler/s3SecretAccessKey). "off"
+# (quoted or not): no pictures.
+files:
+  kind: local
+  persistence:
+    existingClaim: ""
+
 ingress:
   enabled: false
   className: ""

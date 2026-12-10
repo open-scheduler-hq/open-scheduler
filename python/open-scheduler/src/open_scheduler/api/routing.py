@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import Callable, Coroutine, Iterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.routing import APIRoute
@@ -31,6 +31,7 @@ __all__ = [
     "Mine",
     "OptionalTimeFrom",
     "OptionalTimeTo",
+    "ResourceIdFilter",
     "Session",
     "TimeFrom",
     "TimeTo",
@@ -105,9 +106,24 @@ async def _challenge(hooks: Hooks, request: Request) -> dict[str, str]:
     return {"WWW-Authenticate": value}
 
 
+RAW_BODY: Final = "x-raw-body"
+"""In a route's `openapi_extra`: its body isn't JSON, and the route reads it itself (`POST /v1/files`)."""
+
+
+def if_none_match(request: Request, etag: str) -> bool:
+    """Whether `If-None-Match` names the tag, compared weakly (RFC 9110 §13.1.2), or is `*`."""
+    for value in request.headers.getlist("if-none-match"):
+        for tag in value.split(","):
+            tag = tag.strip()
+            if tag == "*" or tag.removeprefix("W/") == etag.removeprefix("W/"):
+                return True
+    return False
+
+
 class SchedulerRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
+        raw = bool((self.openapi_extra or {}).get(RAW_BODY))
 
         async def run(request: Request) -> Response:
             hooks = _hooks(scheduler_of(request))
@@ -120,7 +136,7 @@ class SchedulerRoute(APIRoute):
                 raise Unauthenticated("this user id is reserved for the library", headers=headers)
             request.state.open_scheduler_user = user
             request.state.open_scheduler_tenant = await run_in_threadpool(hooks.get_tenant_id, request)
-            if request.method in _BODY_METHODS:
+            if request.method in _BODY_METHODS and not raw:
                 await _require_json(request)
             return await handler(request)
 
@@ -183,6 +199,10 @@ def included(value: str | None, known: tuple[str, ...]) -> set[str]:
 
 
 UserIdFilter = Annotated[str | None, Query(min_length=1, max_length=255)]
+ResourceIdFilter = Annotated[
+    uuid.UUID | None,
+    Query(description="Only those with this resource: a workspace whose tree has it, a booking that books it."),
+]
 TimeFrom = Annotated[UtcDateTime, Query(alias="from", description="Window start, with an offset (e.g. `Z`).")]
 TimeTo = Annotated[UtcDateTime, Query(alias="to", description="Window end (exclusive), at most 400 days after `from`.")]
 OptionalTimeFrom = Annotated[UtcDateTime | None, Query(alias="from", description="Window start, with an offset.")]

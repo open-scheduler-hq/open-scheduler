@@ -53,6 +53,21 @@
         "existingClaim": { "type": "string" }
       }
     },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "local, s3 or off; an unquoted off (YAML's false) is off",
+          "enum": ["local", "s3", "off", false]
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "existingClaim": { "type": "string" } }
+        }
+      }
+    },
     "ingress": {
       "type": "object",
       "additionalProperties": false,

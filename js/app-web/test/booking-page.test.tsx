@@ -51,6 +51,12 @@ describe("a booking's page", () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
   });
 
+  it('links each resource to its page (M8 part E plan, decision 23)', async () => {
+    renderApp('/o/a/bookings/b-1', api());
+    const link = await screen.findByRole('link', { name: 'Alice' });
+    expect(link.getAttribute('href')).toBe('/o/a/r/r-1');
+  });
+
   it('approves it with its version', async () => {
     let seen: FakeRequest | null = null;
     renderApp(

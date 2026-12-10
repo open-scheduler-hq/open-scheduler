@@ -731,3 +731,19 @@ class WebhookAttempt(Record, Base):
     response: Mapped[str] = mapped_column(Text, default="")
     succeeded: Mapped[bool] = mapped_column(Boolean, default=False)
     private: Mapped[bool] = mapped_column(Boolean, default=False)  # the message held private data (`include_private`)
+
+
+class File(Record, Base):
+    """A picture (M8 spec §6.1): its bytes are in the host's `FileStore` under `file_key(tenant, id)`, its type and
+    size are what its bytes said (`engine.images`). Never changed once made; `files.cleanup` removes it when no
+    resource's `image` field has named it for a day."""
+
+    __tablename__ = "os_file"
+    __table_args__ = (*_keys(main=False), Index("ix_os_file_created", "tenant_id", "created_at"))
+
+    content_type: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int] = mapped_column(Integer)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)

@@ -127,3 +127,42 @@ test('the page shows the lab, edits it, follows it live, and keeps following pas
 
   expect(await page.evaluate(() => (globalThis as unknown as { osErrors: string[] }).osErrors)).toEqual([]);
 });
+
+/** A 1 × 1 PNG. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('a device’s picture shows in its tooltip, fetched with the page’s bearer token (part E, Review Focus 4)', async ({
+  page,
+  request,
+}) => {
+  type Type = { id: string; field_defs: object[] };
+  const types = await api<{ items: (Type & { name: string })[] }>(request, 'alice', 'GET', 'resource-types');
+  const device = types.items.find((type) => type.name === 'Device');
+  if (!device) throw new Error('no resource type "Device"');
+  if (!device.field_defs.some((def) => (def as { key: string }).key === 'photo')) {
+    await api(request, 'alice', 'PATCH', `resource-types/${device.id}`, {
+      field_defs: [...device.field_defs, { key: 'photo', label: 'Photo', type: 'image' }],
+    });
+  }
+  const uploaded = await request.post(`${ENGINE}/v1/files`, {
+    headers: { Authorization: `Bearer ${await token(request, 'alice')}`, 'Content-Type': 'image/png' },
+    data: PNG,
+  });
+  expect(uploaded.status(), await uploaded.text()).toBe(201);
+  const file = (await uploaded.json()) as { id: string };
+  const at = await lab(request);
+  await api(request, 'alice', 'PATCH', `resources/${at.device('Microscope 1')}`, { fields: { photo: file.id } });
+
+  await page.goto('/?user=bob');
+  const rows = page.locator('os-timeline .b-grid-sub-grid-locked .b-grid-row');
+  await expect(rows.filter({ hasText: 'Microscope 1' })).toHaveCount(1);
+  const fetched = page.waitForRequest((sent) => sent.url() === `${ENGINE}/v1/files/${file.id}`);
+  await rows.filter({ hasText: 'Microscope 1' }).locator('.b-tree-cell').hover();
+  const picture = page.locator('.os-resource-tooltip img.os-resource-tip-picture');
+  await expect(picture).toHaveAttribute('src', /^blob:/);
+  expect((await (await fetched).allHeaders()).authorization).toMatch(/^Bearer /);
+  expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+});

@@ -604,6 +604,61 @@
   content: ":";
 }
 
+/* A resource's tooltip (M8 spec §6.1): its name, its picture at most 160 × 120, its fields. */
+.os-resource-tip-name {
+  font-weight: 600;
+}
+
+.os-resource-tip-picture {
+  display: block;
+  max-width: 160px;
+  max-height: 120px;
+  margin: 6px 0;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.os-resource-tip-fields {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 4px 0 0;
+}
+
+.os-resource-tip-fields dt {
+  font-weight: 600;
+}
+
+.os-resource-tip-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A resource's thumbnail before its name in the booking form's list. */
+.os-picker-thumb {
+  width: 24px;
+  height: 24px;
+  margin-inline-end: 6px;
+  border-radius: 3px;
+  object-fit: cover;
+  vertical-align: middle;
+}
+
+/* The image field's editor: the preview, the file input and "Remove". */
+.os-image-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.os-image-field img {
+  max-width: 160px;
+  max-height: 120px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
 /* <os-list> (M5 spec §12): the inbox's note above the rows, the type's color, the status icon. */
 .os-note {
   margin: 0;

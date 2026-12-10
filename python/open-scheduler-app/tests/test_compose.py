@@ -18,7 +18,15 @@ GUIDE = REPO / "docs" / "self-hosting.md"
 NAME = re.compile(r"\bOPEN_SCHEDULER_[A-Z0-9_]+\b")
 ASSIGNED = re.compile(r"^#? ?(OPEN_SCHEDULER_[A-Z0-9_]+)=(.*)$", re.MULTILINE)
 IMAGE_SETS = {f"OPEN_SCHEDULER_{name}" for name in ("HOST", "PORT", "DATA_DIR", "DATABASE_URL_DEFAULT")}
-SECRETS = ("SECRET_KEY", "SECRET_KEY_OLD", "SETUP_CODE", "SMTP_PASSWORD", "DATABASE_URL", "OIDC_PROVIDERS")
+SECRETS = (
+    "SECRET_KEY",
+    "SECRET_KEY_OLD",
+    "SETUP_CODE",
+    "SMTP_PASSWORD",
+    "DATABASE_URL",
+    "OIDC_PROVIDERS",
+    "S3_SECRET_ACCESS_KEY",
+)
 
 
 def load(name: str) -> dict[str, Any]:

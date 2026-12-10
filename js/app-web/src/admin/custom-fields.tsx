@@ -8,10 +8,11 @@
  * Changing the definitions builds the editors again, keeping the values of the keys both have. A `principals` field
  * finds and names people and groups through the library's `GET /v1/principals` (M8 spec §2.1).
  */
-import { type FieldDef, principalSource } from '@open-scheduler/core';
+import { type FieldDef, principalSource, uploadImage } from '@open-scheduler/core';
 import { buildField, type FieldSlot } from '@open-scheduler/elements/fields';
 import { type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
@@ -58,6 +59,12 @@ export function CustomFields(props: {
   const { translator, tag, t } = useI18n();
   const { library } = useClients();
   const principals = useMemo(() => principalSource(library), [library]);
+  // An image field's pictures (M8 spec §6.1): fetched through the app's client, revoked when the form goes.
+  const picture = useImages(library);
+  const files = useMemo(
+    () => ({ url: picture, upload: (blob: Blob) => uploadImage(library, blob) }),
+    [picture, library],
+  );
   const { errors } = useFormState();
   const id = useId();
   const slots = useRef<Map<string, FieldSlot>>(new Map());
@@ -99,6 +106,7 @@ export function CustomFields(props: {
           context,
           document,
           principals,
+          files,
         }),
       );
     }
@@ -113,7 +121,7 @@ export function CustomFields(props: {
     slots.current = next;
     setBuilt([...next.values()]);
     setUnfit(misfits);
-  }, [usable, defsKey, registry, server, translator, tag, readOnly, principals]);
+  }, [usable, defsKey, registry, server, translator, tag, readOnly, principals, files]);
 
   useEffect(
     () => () => {

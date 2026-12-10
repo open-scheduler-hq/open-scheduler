@@ -16,6 +16,7 @@ import {
   type Edge,
   type FieldEditor,
   type Granularity,
+  ImageCache,
   loadServerPlugins,
   messageLanguage,
   NO_SERVER_PLUGINS,
@@ -50,6 +51,7 @@ import { FORM_ATTRIBUTES, type FormDraft, formInit, parseFormLocale, readFormIni
 import { RepeatSection } from './repeat-section';
 import { amountShown, matching, type PickerItem, pickerItems, refusalText } from './resources';
 import own from './styles.css?inline';
+import { Thumbnails } from './thumbs';
 
 /** A view's read and controller, so a form opened from it needn't read again (spec §4.1, §6). */
 export interface FormContext {
@@ -451,6 +453,9 @@ function dateEditor(readOnly: boolean, document: Document, weekStart: number): F
 
 /** The form's controls, bound to its model. */
 class FormView {
+  /** The resource list's pictures (part E plan decision 19), fetched as rows show; revoked on destroy. */
+  #images: ImageCache | undefined;
+  #thumbs: Thumbnails | undefined;
   readonly #model: FormModel;
   readonly #translator: Translator;
   #days: { readonly zone: string; readonly translator: Translator } | undefined;
@@ -519,6 +524,8 @@ class FormView {
     this.#document = frame.ownerDocument;
     const t = (code: string) => translator.t(code);
     this.#items = pickerItems(model.timeline);
+    this.#images = new ImageCache(model.controller.client);
+    this.#thumbs = new Thumbnails(this.#images);
 
     const head = this.#el('div', 'osf-head');
     this.#swatch = this.#el('span', 'osf-swatch');
@@ -723,6 +730,7 @@ class FormView {
     refused.hidden = true;
     this.#refusals.set(item.id, refused);
     label.append(box, name, refused);
+    if (item.image) this.#thumbs?.add(label, item.image);
     return label;
   }
 
@@ -1179,6 +1187,8 @@ class FormView {
   }
 
   destroy(): void {
+    this.#thumbs?.dispose();
+    this.#images?.dispose();
     this.#repeat.destroy();
     for (const row of this.#rows) this.#destroyRow(row);
     this.#rows = [];

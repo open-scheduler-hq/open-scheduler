@@ -29,7 +29,7 @@
  * or none) with Expand all and Collapse all, and the Filter. The `filter` and `groupBy` properties set them, and
  * `os-view-change` and `os-filter-change` tell the page what the user changed.
  */
-import { type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
+import { type MenuItemEntry, type Model, StringHelper, Tooltip } from '@bryntum/core-community';
 // Grid registers its tree column and tree feature when these modules load, and Scheduler's entry doesn't import them.
 import '@bryntum/grid-community/lib/Grid/column/TreeColumn.js';
 import '@bryntum/grid-community/lib/Grid/feature/Tree.js';
@@ -68,6 +68,7 @@ import {
   groupLeft,
   groupUtilization,
   type HandoverAction,
+  ImageCache,
   isEmptyFilter,
   isZone,
   knownGrouping,
@@ -140,6 +141,7 @@ import { bookingTooltip, recordWaiting, tipRecord } from './views/booking-toolti
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
+import { resourcePicture, resourceTooltipHtml } from './views/resource-tooltip';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 import { followViews } from './views-follow';
 
@@ -248,6 +250,10 @@ export class OsTimeline extends HTMLElement {
   #getHeaders: HeaderSource | undefined;
   #controller: TimelineController | undefined;
   #scheduler: Scheduler | undefined;
+  /** The tree column's tooltip of a resource (part E plan decision 18); destroyed with the scheduler. */
+  #resourceTip: Tooltip | undefined;
+  /** The pictures the tooltip shows, as `blob:` URLs fetched with the element's client; revoked on teardown. */
+  #images: ImageCache | undefined;
   /** The window the stores hold, and the latest range Bryntum showed. */
   #loaded: Range | undefined;
   #visible: Range | undefined;
@@ -546,6 +552,10 @@ export class OsTimeline extends HTMLElement {
     clearInterval(this.#clock);
     this.#clock = undefined;
     this.#messages.clear();
+    this.#resourceTip?.destroy();
+    this.#resourceTip = undefined;
+    this.#images?.dispose();
+    this.#images = undefined;
     this.#scheduler?.destroy();
     this.#scheduler = undefined;
     this.#loaded = undefined;
@@ -623,6 +633,8 @@ export class OsTimeline extends HTMLElement {
         workspaceId: options.workspaceId,
         timeZone: options.timeZone,
       });
+      this.#images?.dispose();
+      this.#images = new ImageCache(client);
       this.#loaded = undefined;
       void this.#plugins.load(options.locale);
     } else if (before?.locale !== options.locale) {
@@ -642,6 +654,7 @@ export class OsTimeline extends HTMLElement {
       this.#view = options.view;
       const visible = visibleRange(options.view, options.date, this.#weekStart());
       this.#scheduler = this.#createScheduler(options.view, visible);
+      this.#resourceTip = this.#createResourceTip(this.#scheduler);
       this.#visible = visible;
     } else if (moved) {
       this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()));
@@ -732,6 +745,34 @@ export class OsTimeline extends HTMLElement {
     scheduler.eventStore.forEach((record: Model) => {
       if (isBusy(record)) record.set('name', this.#t('ui.busy'));
       else if (record.get('kind') === 'private') record.set('name', privateName(record.get('label'), this.#words));
+    });
+  }
+
+  /**
+   * A resource row's tooltip on the tree column (part E plan decision 18): its name, first picture and fields, after
+   * a 500 ms hover; none for a group row. Its picture comes through the element's client, never an `<img>` URL.
+   */
+  #createResourceTip(scheduler: Scheduler): Tooltip {
+    return new Tooltip({
+      forElement: scheduler.element,
+      forSelector: '.b-tree-cell',
+      hoverDelay: 500,
+      hideDelay: 100,
+      showOnHover: true,
+      cls: 'os-resource-tooltip',
+      maxWidth: 320,
+      getHtml: async ({ activeTarget }) => {
+        const record = scheduler.getRecordFromElement(activeTarget) as Model | undefined;
+        const resourceId = record?.get('resourceId') as string | null | undefined;
+        const read = this.#controller?.timeline;
+        const resource = resourceId ? read?.resources.find((r) => r.id === resourceId) : undefined;
+        if (!read || !resource) return '';
+        const types = read.resource_types ?? [];
+        const picture = resourcePicture(resource, types);
+        const url = picture && this.#images ? await this.#images.url(picture) : null;
+        const deps = { locale: this.#options?.locale ?? 'en', encode: StringHelper.encodeHtml };
+        return resourceTooltipHtml(resource, types, deps, url);
+      },
     });
   }
 

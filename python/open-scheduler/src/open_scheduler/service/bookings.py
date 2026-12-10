@@ -29,7 +29,7 @@ from ..schemas import (
     HistoryPage,
     WarningOut,
 )
-from ..storage.models import Booking, BookingStatusChange, BookingType, Quota, Resource, Workspace
+from ..storage.models import Booking, BookingResource, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
 from . import access, events, stages
 from . import booking_steps as steps
@@ -472,6 +472,7 @@ class Bookings:
         mine: bool = False,
         approvable: bool = False,
         overdue: bool = False,
+        resource_id: uuid.UUID | None = None,
         limit: int = 100,
         cursor: str | None = None,
         include: Collection[str] = (),
@@ -485,10 +486,11 @@ class Bookings:
         row), `approvable` the requested ones they may approve, as the approve endpoint decides. Without
         `workspace_id`, one of them is needed, and the list searches every workspace the user may view (`mine`) or
         approve in (`approvable`); `mine` alone then needs a window or `statuses`. `overdue` keeps the bookings checked
-        out, not returned and past their end, across all dates (M8 spec §5.1). Each booking is as the user may see
-        it."""
+        out, not returned and past their end, across all dates (M8 spec §5.1). `resource_id` keeps the bookings of
+        the resource, and is a scope of its own: without `workspace_id`, every workspace the user may view (a
+        resource's page, M8 spec §10). Each booking is as the user may see it."""
         check_filters(external_id=external_id)
-        require_scope(workspace_id, mine=mine, approvable=approvable)
+        require_scope(workspace_id, mine=mine, approvable=approvable, resource_id=resource_id)
         known = {status.value for status in BookingStatus}
         if statuses is not None and any(status not in known for status in statuses):
             raise ValidationFailed([Issue("value.invalid", ("status",), {"allowed": sorted(known)})])
@@ -514,6 +516,9 @@ class Bookings:
                 base = base.where(Booking.status.in_(list(statuses)))
             if series_id is not None:
                 base = base.where(Booking.series_id == series_id)
+            if resource_id is not None:
+                booked = select(BookingResource.booking_id).where(BookingResource.resource_id == resource_id)
+                base = base.where(Booking.id.in_(booked))
             if mine:
                 base = base.where(mine_clause(s, Booking, self._ctx.user.id))
             if approvable:
