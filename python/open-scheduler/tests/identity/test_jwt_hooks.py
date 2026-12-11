@@ -25,6 +25,8 @@ from open_scheduler.hooks import (
     AuthCheck,
     BindScheduler,
     Challenge,
+    Credential,
+    CredentialHook,
     CredentialsExpiry,
     User,
     UserBatchLookup,
@@ -325,3 +327,12 @@ def test_a_hosts_own_key_ring_needs_no_key_setting(keys: Keys) -> None:
     assert hooks.get_current_user(request(f"Bearer {jwt.encode(claims, b'x' * 32, algorithm='HS256')}")) is None
     with pytest.raises(ValueError, match="custom_keys=True needs a key ring"):
         JwtHooks(custom)
+
+
+def test_the_credential_is_a_bearer_token_only_when_one_was_checked(keys: Keys) -> None:
+    """M9 part D plan, decision 5: the MCP route takes bearer credentials only."""
+    hooks = JwtHooks(settings(tenant="acme"), keys=Counting(keys))
+    assert isinstance(hooks, CredentialHook)
+    assert hooks.request_credential(request(f"Bearer {token(keys)}")) == Credential("bearer", read_only=False)
+    assert hooks.request_credential(request()) == Credential("other")
+    assert hooks.request_credential(request("Bearer a.b.c")) == Credential("other")

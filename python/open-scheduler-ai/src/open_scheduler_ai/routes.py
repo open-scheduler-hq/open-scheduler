@@ -10,8 +10,10 @@ from open_scheduler.plugins import Public, Session, router
 
 from .booking.routes import booking_routes
 from .calls import models_of, try_settings
+from .mcp.routes import mcp_routes
 from .models import SETTING_KEY
 from .plugin import AiPlugin, ai_plugin
+from .proposal_routes import proposal_routes
 from .providers.base import ProviderSettings
 from .settings import (
     OrganizationChange,
@@ -32,6 +34,8 @@ __all__ = ["Status", "signed_in"]
 signed_in = router()
 signed_in.include_router(setup_routes)
 signed_in.include_router(booking_routes)
+signed_in.include_router(proposal_routes)
+signed_in.include_router(mcp_routes)
 ADMIN: Final = "tenant.admin"
 # Any installed provider (M9 spec §2.1: another package may add one); the settings check it against those installed.
 Kind = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]

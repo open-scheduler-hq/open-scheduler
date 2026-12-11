@@ -22,6 +22,9 @@ def test_it_holds_the_plugins_routes_and_no_key_field_to_read() -> None:
         "/v1/plugins/ai/setup",
         "/v1/plugins/ai/setup/{setup_id}",
         "/v1/plugins/ai/bookings/propose",
+        "/v1/plugins/ai/proposals",
+        "/v1/plugins/ai/proposals/{proposal_id}",
+        "/v1/plugins/ai/mcp",
     }
     assert "key" not in document["components"]["schemas"]["OrganizationSettings"]["properties"]
     assert "key" in document["components"]["schemas"]["OrganizationSettingsIn"]["properties"]

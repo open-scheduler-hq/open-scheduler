@@ -9,9 +9,9 @@ vacation planning, equipment booking, project staffing and more, or embed in you
 > The library v1 (M1–M6) is complete, and so is the app built on it: accounts, sign-in (passwords, any OIDC provider,
 > a second factor), email, its web app and admin screens, in one container, with Docker Compose or Helm (see
 > [Self-hosting](docs/self-hosting.md)). So are the three templates, vacation and absence, equipment booking and
-> project staffing, offered right after setup with sample data (see [Templates](docs/templates.md)). AI is under way:
-> its providers and settings are in, and so are setting a workspace up from a description and booking from a
-> sentence (see [AI](docs/ai.md)); free time and the MCP server come next.
+> project staffing, offered right after setup with sample data (see [Templates](docs/templates.md)). So is the optional
+> AI, with your own key: setting a workspace up from a description, booking from a sentence, and an MCP server through
+> which a person's assistant reads their schedule and proposes bookings they save themselves (see [AI](docs/ai.md)).
 > Star or watch the repo to follow along. The technical design is in [`CLAUDE.md`](./CLAUDE.md) and the plan in the [roadmap](docs/roadmap.md).
 
 ## Quick start

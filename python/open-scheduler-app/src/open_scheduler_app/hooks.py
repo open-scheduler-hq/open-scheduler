@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from open_scheduler.hooks import AuthCheck, FoundPrincipal, User
+from open_scheduler.hooks import AuthCheck, Credential, FoundPrincipal, User
 from open_scheduler.permissions import decide
 from open_scheduler.storage import Database
 
@@ -91,6 +91,15 @@ class AppHooks:
     def credentials_expire_at(self, request: Request) -> datetime | None:
         caller = caller_of(request)
         return caller.token_ends_at if caller.token_id is not None else caller.session_ends_at
+
+    def request_credential(self, request: Request) -> Credential:
+        """`bearer` for an API token, with its read-only flag; `cookie` for a session (M9 part D plan, decision 5)."""
+        caller = caller_of(request)
+        if caller.token_id is not None:
+            return Credential("bearer", read_only=caller.read_only)
+        if caller.session_id is not None:
+            return Credential("cookie")
+        return Credential("other")
 
     # --- lookups ------------------------------------------------------------------------------------------------------
 

@@ -36,6 +36,7 @@ from ..service.stream import DEFAULT_MAX_AGE
 from ..storage import Database
 from .plugin_routes import check_routes, include_plugin
 from .problems import Problem, install_problem_handlers
+from .routes.availability import availability
 from .routes.bookings import bookings
 from .routes.bridges import bridges as bridges_router
 from .routes.calendars import calendars
@@ -177,6 +178,7 @@ def create_app(
         series,
         timeline,
         utilization,
+        availability,
         quotas,
         quota_grants,
         quota_allowances,

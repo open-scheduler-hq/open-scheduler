@@ -6,6 +6,8 @@ import type { Booking, BookingAction, User } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
+import type { AiProposalSummary } from '../api/types';
+import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { decideBooking } from '../reads/decide';
@@ -16,6 +18,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { When, windowFromToday } from '../ui/when';
+import { useDiscard } from './proposal';
 
 export const MY_WINDOW_DAYS = 400;
 export const MY_PAGE = 100;
@@ -63,6 +66,7 @@ export function MyBookingsPage() {
   const items = paged.items ?? [];
   return (
     <Page title={t('app.my.title')}>
+      <Proposals organization={org} />
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {items.length === 0 ? (
           <p>{t('app.my.none')}</p>
@@ -126,5 +130,52 @@ function BookingRow(props: { row: Row; organization: string }) {
         </p>
       )}
     </li>
+  );
+}
+
+/**
+ * An assistant's open proposals (M9 part D, decision 14), when there are any: each one's summary, "Open" (its
+ * workspace's page, which shows it) and "Discard". Nothing without the AI plugin.
+ */
+function Proposals(props: { organization: string }) {
+  const { t } = useI18n();
+  const { ai } = useClients();
+  const discard = useDiscard();
+  const read = useApi(
+    async (signal) => {
+      const answer = await ai.GET('/v1/plugins/ai/proposals', { signal });
+      return answer.data?.items ?? [];
+    },
+    [ai],
+  );
+  const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
+  const items = (read.data ?? []).filter((item: AiProposalSummary) => !dropped.has(item.id));
+  if (items.length === 0) return null;
+  const org = encodeURIComponent(props.organization);
+  const drop = async (id: string) => {
+    setDropped((before) => new Set([...before, id]));
+    await discard(id);
+  };
+  return (
+    <section className="proposals" aria-labelledby="proposals-title">
+      <h2 id="proposals-title">{t('app.proposals.title', { count: items.length })}</h2>
+      <p className="hint">{t('app.proposals.note')}</p>
+      <ul className="booking-list">
+        {items.map((item) => (
+          <li key={item.id} className="proposal-row">
+            <span className="proposal-summary">{item.summary}</span>
+            <Link
+              to={`/o/${org}/w/${encodeURIComponent(item.workspace_id)}?proposal=${encodeURIComponent(item.id)}`}
+              className="button"
+            >
+              {t('app.proposals.open')}
+            </Link>
+            <button type="button" className="button" onClick={() => void drop(item.id)}>
+              {t('app.proposal.discard')}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -4,8 +4,9 @@ in which organization, before any route runs, and enforces what no route may for
 - a write authenticated by the session cookie carries the session's `X-CSRF-Token`, on every path;
 - a bearer token is judged alone, before any cookie (part D plan, decisions 11 and 12): an invalid one is 401
   `token.invalid`; a valid one is its user in its organization, needs no CSRF token or origin, is refused every
-  unsafe method when read-only (403 `token.read_only`), every route of the app's API but `TOKEN_ROUTES` (403
-  `token.session_required`), and any other organization (403 `token.other_organization`);
+  unsafe method when read-only (403 `token.read_only`) but `MCP_READ_ONLY_POSTS` (M9 spec §5.2), every route of the
+  app's API but `TOKEN_ROUTES` (403 `token.session_required`), and any other organization (403
+  `token.other_organization`);
 - a write to the app's API without a session (sign-in, setup, …) comes from the app's own origin;
 - a caller names an organization they're a member of in `X-Open-Scheduler-Organization`, and a cookie write to the
   library's API, or to the app's `/organization` routes (part D plan, decision 15), names one; a reader without it
@@ -44,7 +45,7 @@ from ..second_factor import has_second_factor
 from ..sessions import cookie_name, end_session, ended, lookup, seen
 from ..settings import AppSettings
 from ..storage import MembershipRow, OrganizationRow, SessionRow, UserRow, reading, writing
-from ..tokens import TOKEN_ROUTES, find_token, token_used
+from ..tokens import MCP_READ_ONLY_POSTS, TOKEN_ROUTES, find_token, token_used
 
 __all__ = ["ORGANIZATION_HEADER", "Caller", "Identify", "caller_of", "remember_caller"]
 
@@ -204,7 +205,7 @@ class Identify:
         if caller is None:
             await self._refuse(scope, receive, send, 401, "token.invalid", {"WWW-Authenticate": "Bearer"})
             return
-        if caller.read_only and method not in _SAFE:
+        if caller.read_only and method not in _SAFE and (method, scope["path"]) not in MCP_READ_ONLY_POSTS:
             await self._refuse(scope, receive, send, 403, "token.read_only")
             return
         if scope["path"].startswith("/api/app/") and (method, scope["path"]) not in TOKEN_ROUTES:

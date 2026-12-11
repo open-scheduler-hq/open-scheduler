@@ -87,3 +87,35 @@ def test_the_page_says_how_booking_from_a_sentence_works() -> None:
         "`just ai-smoke booking`",
     ):
         assert words in text, words
+
+
+def test_the_page_says_how_to_connect_an_assistant() -> None:
+    """M9 spec §5.5; part D plan, Task 8: the switch, the token kinds, the bearer header, a `curl` test, that OAuth
+    clients can't connect yet, what the assistant sees and who receives it, the tools and the proposals."""
+    from open_scheduler_ai.mcp.routes import PER_MINUTE
+    from open_scheduler_ai.mcp.tools import TOOLS
+    from open_scheduler_ai.proposals import KEPT
+
+    raw = PAGE.read_text(encoding="utf-8")
+    assert "\n## Connecting an assistant (MCP)\n" in raw
+    section = raw[raw.index("## Connecting an assistant (MCP)") :]
+    section = " ".join(section[: section.index("\n## ", 3)].split())
+    for words in (
+        "Let members connect their assistants (MCP server)",
+        "read-only token",
+        "Authorization: Bearer",
+        "curl",
+        "OAuth",
+        "can't connect yet",
+        "private",
+        "assistant's provider",
+        f"{PER_MINUTE} tool calls a minute",
+        f"{KEPT.days} days",
+        "`ai.mcp_off`",
+        "`ai.mcp_bearer_only`",
+        "`ai.mcp_read_only`",
+        "/api/v1/plugins/ai/mcp",
+    ):
+        assert words in section, words
+    for tool in TOOLS:
+        assert f"`{tool.name}`" in section, tool.name

@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from .types import Blocks, BookingSpec, OnConflict
 
-__all__ = ["Overflow", "check_capacity", "oversized_allocations"]
+__all__ = ["Overflow", "check_capacity", "counts_in", "oversized_allocations", "pools"]
 
 _SHARED = "shared"
 
@@ -53,12 +53,22 @@ def _counts_in(booking: BookingSpec, pool: str) -> bool:
 
 
 def _checked_pools(candidate: BookingSpec) -> list[str]:
-    own = _workspace_pool(candidate.workspace_id)
-    if candidate.blocks == Blocks.SHARED:
+    return pools(candidate.blocks, candidate.workspace_id)
+
+
+def pools(blocks: Blocks, workspace_id: str) -> list[str]:
+    """The pools a booking that `blocks` so, in workspace `workspace_id`, is checked in (free time, M9 part D)."""
+    own = _workspace_pool(workspace_id)
+    if blocks == Blocks.SHARED:
         return [_SHARED]
-    if candidate.blocks == Blocks.WORKSPACE:
+    if blocks == Blocks.WORKSPACE:
         return [own]
     return [_SHARED, own]
+
+
+def counts_in(booking: BookingSpec, pool: str) -> bool:
+    """Whether `booking` counts in `pool` (one of `pools`)."""
+    return _counts_in(booking, pool)
 
 
 def _overlaps(booking: BookingSpec, start: datetime, end: datetime) -> bool:

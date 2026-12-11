@@ -49,7 +49,13 @@ function previous(day: string): string {
  * The line above the form: whole days and halves in the workspace's zone, the end as the last day; times in the
  * person's zone; "repeats" for a rule.
  */
-export function draftLine(answer: AiProposeOut, t: Translate, tag: string, workspaceZone: string, shownZone: string) {
+export function draftLine(
+  answer: Pick<AiProposeOut, 'draft' | 'labels'>,
+  t: Translate,
+  tag: string,
+  workspaceZone: string,
+  shownZone: string,
+) {
   const { draft, labels } = answer;
   if (!draft || !labels) return '';
   const who = Object.values(labels.resources).join(', ') || t('app.bookIt.nobody');

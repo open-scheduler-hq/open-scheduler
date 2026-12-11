@@ -858,6 +858,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/availability/free": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Free Time
+         * @description Slots of `[from, to)` (at most 62 days) in which every resource is free (M9 spec §5.1): inside its working time
+         *     for timed bookings, outside the workspace's blocked periods, with `amount` left under its capacity counting the
+         *     bookings of every workspace, and, with `booking_type_id`, where the type's grid, duration, notice, overlap and
+         *     working-time rules find nothing. At most 50 slots, on the `step` grid in the workspace's zone. When the type's
+         *     `allowed_users` rule refuses the caller a resource, it's listed in `refused` and no slot is offered. Concurrent
+         *     rules, plugins' rules, quotas and approval aren't checked: a booking's dry run reports them. Says nothing about who
+         *     holds a resource or why. Needs `workspace.view`.
+         */
+        get: operations["get_free_time"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/quotas": {
         parameters: {
             query?: never;
@@ -3381,6 +3407,37 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * FreeSlotOut
+         * @description A slot in which every resource asked is free, times with the workspace's offset.
+         */
+        FreeSlotOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Resources */
+            resources: string[];
+        };
+        /**
+         * FreeTimeOut
+         * @description The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's
+         *     `allowed_users` rule refuses the caller; with any, no slot is offered. Nothing about who holds a resource or why.
+         */
+        FreeTimeOut: {
+            /** Slots */
+            slots: components["schemas"]["FreeSlotOut"][];
+            /** Cut */
+            cut: boolean;
+            /** Refused */
+            refused: string[];
         };
         /**
          * GroupOut
@@ -10586,6 +10643,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UtilizationOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_free_time: {
+        parameters: {
+            query: {
+                workspace_id: string;
+                /** @description The resources, 1–20, all in the workspace's tree. */
+                resource_id: string[];
+                /** @description Window start, with an offset (e.g. `Z`). */
+                from: string;
+                /** @description Window end (exclusive), at most 400 days after `from`. */
+                to: string;
+                /** @description The slot's length, an ISO 8601 duration (`PT2H`, `P1D`). */
+                length: string;
+                booking_type_id?: string | null;
+                /** @description What each resource must have left; default: the type's. */
+                amount?: number | string | null;
+                /** @description Where slots start: whole minutes, `PT30M` by default. */
+                step?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeTimeOut"];
                 };
             };
             /** @description Unauthorized */

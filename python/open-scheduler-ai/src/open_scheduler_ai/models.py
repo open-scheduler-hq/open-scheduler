@@ -5,6 +5,8 @@
 - `osp_ai_setting`: an organization's settings, one row per tenant, under the tenant filter.
 - `osp_ai_setup`: an AI workspace setup (M9 spec §3, §2.8): the person's description and the turns' answers, under the
   tenant filter; pruned a day after it ends (part B plan, decision 13).
+- `osp_ai_proposal`: what an assistant proposed over MCP (M9 spec §5.4; part D plan, decision 7), the person's own,
+  under the tenant filter; gone after seven days.
 - `osp_ai_throttle`, `osp_ai_usage`: counters, one row per tenant and key, written with an upsert in transactions of
   their own (so a failed call is still counted); every statement names the tenant.
 
@@ -26,6 +28,7 @@ __all__ = [
     "INSTANCE_KEY",
     "SETTING_KEY",
     "AiInstance",
+    "AiProposal",
     "AiSetting",
     "AiSetup",
     "AiThrottle",
@@ -102,6 +105,22 @@ class AiSetup(Record, Base):
     input_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     output_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class AiProposal(Record, Base):
+    """A booking or a cancellation an assistant proposed for a person (`user_id`), which only they can open, save or
+    discard. `kind`: `booking` (`draft`: the draft, its instants in UTC, with `labels`) or `cancel` (`draft`:
+    `{booking_id}`). `check`: the check when it was proposed; reads run it again. Gone at `expires_at`."""
+
+    __tablename__ = "osp_ai_proposal"
+    __table_args__ = (Index("ix_osp_ai_proposal_tenant_id_user_id_created_at", "tenant_id", "user_id", "created_at"),)
+
+    user_id: Mapped[str] = mapped_column(String(255))
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    kind: Mapped[str] = mapped_column(String(8))
+    draft: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    check: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 class AiThrottle(SystemTable, Base):

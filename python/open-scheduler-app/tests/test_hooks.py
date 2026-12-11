@@ -13,6 +13,8 @@ from starlette.requests import Request
 from open_scheduler.hooks import (
     AuthCheck,
     Challenge,
+    Credential,
+    CredentialHook,
     CredentialsExpiry,
     Hooks,
     User,
@@ -68,7 +70,7 @@ def make_group(database: Database, organization_id: uuid.UUID, name: str, *membe
 
 def test_the_hooks_are_every_protocol_the_app_answers(database: Database) -> None:
     hooks = AppHooks(database)
-    for protocol in (Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry):
+    for protocol in (Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, CredentialHook):
         assert isinstance(hooks, protocol), protocol
 
 
@@ -130,6 +132,19 @@ def test_the_challenge_follows_the_credentials_given(database: Database) -> None
     hooks = AppHooks(database)
     assert hooks.challenge(request_for(Caller(), {"Authorization": "Bearer abc"})) == "Bearer"
     assert hooks.challenge(request_for(Caller())) is None
+
+
+def test_the_credential_is_the_callers(database: Database) -> None:
+    """M9 part D plan, decision 5: a token's request is `bearer` with its read-only flag; a session's is `cookie`."""
+    hooks = AppHooks(database)
+    user = uuid.uuid4()
+    token = Caller(user_id=user, token_id=uuid.uuid4(), read_only=True, bearer=True)
+    assert hooks.request_credential(request_for(token)) == Credential("bearer", read_only=True)
+    writer = Caller(user_id=user, token_id=uuid.uuid4(), bearer=True)
+    assert hooks.request_credential(request_for(writer)) == Credential("bearer", read_only=False)
+    session = Caller(user_id=user, session_id=uuid.uuid4())
+    assert hooks.request_credential(request_for(session)) == Credential("cookie")
+    assert hooks.request_credential(request_for(Caller())) == Credential("other")
 
 
 def test_authorize_is_the_librarys_model(database: Database) -> None:

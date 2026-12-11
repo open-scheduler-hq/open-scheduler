@@ -39,6 +39,7 @@ from ..storage import Database, OSSession
 from . import carry_over as carry_over  # registers its job kinds and schedule, as delivery does
 from . import events, holders, jobs, notices
 from . import overdue as overdue  # the same: the `bookings.overdue` schedule (M8 spec §5.1)
+from .availability import Availability
 from .blocked_periods import BlockedPeriods
 from .booking_types import BookingTypes
 from .bookings import Bookings
@@ -92,6 +93,7 @@ class SchedulerSession:
         self._hub = hub
         self.workspaces = Workspaces(ctx)
         self.bridges = Bridges(ctx)
+        self.availability = Availability(ctx)
         self.resource_types = ResourceTypes(ctx)
         self.resources = Resources(ctx)
         self.calendars = Calendars(ctx)

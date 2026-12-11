@@ -3937,6 +3937,67 @@
         "title": "FileOut",
         "description": "A picture (M8 spec §6.1): its type, size and hash as its bytes said. `GET /v1/files/{id}` serves the bytes."
       },
+      "FreeSlotOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "resources": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Resources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "resources"
+        ],
+        "title": "FreeSlotOut",
+        "description": "A slot in which every resource asked is free, times with the workspace's offset."
+      },
+      "FreeTimeOut": {
+        "properties": {
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/FreeSlotOut"
+            },
+            "type": "array",
+            "title": "Slots"
+          },
+          "cut": {
+            "type": "boolean",
+            "title": "Cut"
+          },
+          "refused": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Refused"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slots",
+          "cut",
+          "refused"
+        ],
+        "title": "FreeTimeOut",
+        "description": "The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's\n`allowed_users` rule refuses the caller; with any, no slot is offered. Nothing about who holds a resource or why."
+      },
       "GroupOut": {
         "properties": {
           "id": {
@@ -17716,6 +17777,188 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UtilizationOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/availability/free": {
+      "get": {
+        "tags": [
+          "availability"
+        ],
+        "summary": "Get Free Time",
+        "description": "Slots of `[from, to)` (at most 62 days) in which every resource is free (M9 spec §5.1): inside its working time\nfor timed bookings, outside the workspace's blocked periods, with `amount` left under its capacity counting the\nbookings of every workspace, and, with `booking_type_id`, where the type's grid, duration, notice, overlap and\nworking-time rules find nothing. At most 50 slots, on the `step` grid in the workspace's zone. When the type's\n`allowed_users` rule refuses the caller a resource, it's listed in `refused` and no slot is offered. Concurrent\nrules, plugins' rules, quotas and approval aren't checked: a booking's dry run reports them. Says nothing about who\nholds a resource or why. Needs `workspace.view`.",
+        "operationId": "get_free_time",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "The resources, 1–20, all in the workspace's tree.",
+              "title": "Resource Id"
+            },
+            "description": "The resources, 1–20, all in the workspace's tree."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window start, with an offset (e.g. `Z`).",
+              "title": "From"
+            },
+            "description": "Window start, with an offset (e.g. `Z`)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window end (exclusive), at most 400 days after `from`.",
+              "title": "To"
+            },
+            "description": "Window end (exclusive), at most 400 days after `from`."
+          },
+          {
+            "name": "length",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The slot's length, an ISO 8601 duration (`PT2H`, `P1D`).",
+              "title": "Length"
+            },
+            "description": "The slot's length, an ISO 8601 duration (`PT2H`, `P1D`)."
+          },
+          {
+            "name": "booking_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Booking Type Id"
+            }
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What each resource must have left; default: the type's.",
+              "title": "Amount"
+            },
+            "description": "What each resource must have left; default: the type's."
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where slots start: whole minutes, `PT30M` by default.",
+              "title": "Step"
+            },
+            "description": "Where slots start: whole minutes, `PT30M` by default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeTimeOut"
                 }
               }
             }

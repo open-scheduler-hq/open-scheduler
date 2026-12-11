@@ -51,9 +51,10 @@ def test_counters_count_every_request_at_once(db: Database) -> None:
 
 
 def _window(env: object) -> object:
+    from open_scheduler_ai.limits import WINDOW
     from open_scheduler_ai.limits import _window as window  # pyright: ignore[reportPrivateUsage]
 
-    return window(env.scheduler.clock())  # type: ignore[attr-defined]
+    return window(env.scheduler.clock(), WINDOW)  # type: ignore[attr-defined]
 
 
 def test_an_organizations_first_settings_at_once_make_one_row(db: Database) -> None:

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.files import FileStore
-from open_scheduler.hooks import AuthCheck, User
+from open_scheduler.hooks import AuthCheck, Credential, User
 from open_scheduler.permissions import decide
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
@@ -40,6 +40,13 @@ class Hooks:
     def get_current_user(self, request: Request) -> User | None:
         user = request.headers.get("X-User")
         return User(id=user, display_name=user.title()) if user else None
+
+    def request_credential(self, request: Request) -> Credential:
+        """From `X-Credential`: `bearer` (the default: MCP's tests act as tokens), `bearer-ro` or `cookie`."""
+        given = request.headers.get("X-Credential", "bearer")
+        if given == "cookie":
+            return Credential("cookie")
+        return Credential("bearer", read_only=given == "bearer-ro")
 
     def authorize(self, check: AuthCheck) -> bool:
         if check.action in self.denied:
@@ -90,11 +97,12 @@ def client_for(
     factory: Callable[[ProviderSettings], Provider] | None = None,
     plugins: Sequence[object] = (),
     files: FileStore | None = None,
+    hooks: Hooks | None = None,
 ) -> Generator[Env]:
     made = Made(fake or FakeProvider(replies=[{"ok": True}]), [])
     ai = AiPlugin(environ=dict(environ or {}), factory=factory or made.factory)
     clock = Clock()
-    hooks = Hooks()
+    hooks = hooks or Hooks()
     app = create_app(
         db,
         hooks,

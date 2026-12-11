@@ -23,7 +23,7 @@ from .context import BookingContext, booking_context
 from .draft import Draft, ModelQuestion, Unclear, make_draft
 from .prompt import booking_request
 
-__all__ = ["ChoiceOut", "DraftOut", "LabelsOut", "ProposeIn", "ProposeOut", "booking_routes"]
+__all__ = ["ChoiceOut", "DraftOut", "LabelsOut", "ProposeIn", "ProposeOut", "booking_routes", "draft_out"]
 
 booking_routes = router()
 
@@ -89,7 +89,7 @@ def _unclear(reason: str, locale: str) -> Unprocessable:
     )
 
 
-def _draft_out(draft: Draft, context: BookingContext) -> tuple[DraftOut, LabelsOut]:
+def draft_out(draft: Draft, context: BookingContext) -> tuple[DraftOut, LabelsOut]:
     zone = ZoneInfo(context.workspace.time_zone)
     kind = context.type(draft.booking_type_id)
     assert kind is not None  # make_draft chose it from the context
@@ -140,7 +140,7 @@ def propose_booking(body: ProposeIn, session: Session, scheduler: Public) -> Pro
     if isinstance(result, ModelQuestion):
         choices = [ChoiceOut(label=c.label, text=c.text) for c in result.choices]
         return ProposeOut(draft=None, labels=None, check=None, question=result.text, choices=choices, usage=usage)
-    draft, labels = _draft_out(result, context)
+    draft, labels = draft_out(result, context)
     return ProposeOut(
         draft=draft, labels=labels, check=check_draft(session, result), question=None, choices=[], usage=usage
     )

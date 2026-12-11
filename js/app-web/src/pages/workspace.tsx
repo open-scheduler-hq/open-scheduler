@@ -14,8 +14,8 @@
 import type { Filter, Problem } from '@open-scheduler/core';
 import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
-import { useCallback, useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import type { AiProposeOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -27,6 +27,7 @@ import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { BookIt, draftLine } from './book-it';
 import { NotFound } from './not-found';
+import { CancelProposal, useDiscard, useProposal } from './proposal';
 import { browserStorage, readRememberedView, rememberView } from './remembered-view';
 import { useWorkspaceBalances } from './workspace-balances';
 import { useWorkspaceToday } from './workspace-today';
@@ -39,7 +40,8 @@ type ViewChanged = CustomEvent<{ view: string; date: string }>;
 
 export function WorkspacePage() {
   const { t, tag, translator } = useI18n();
-  const { workspace: id = '' } = useParams();
+  const { workspace: id = '', org = '' } = useParams();
+  const navigate = useNavigate();
   const { library, ai, connection } = useClients();
   const { session } = useSession();
   const user = session?.user.id ?? '';
@@ -50,7 +52,13 @@ export function WorkspacePage() {
   const bookFor = search.get('book');
   const [creating, setCreating] = useState(bookFor !== null);
   const [picked, setPicked] = useState<readonly string[]>([]);
-  const [proposal, setProposal] = useState<AiProposeOut | null>(null);
+  const [proposal, setProposal] = useState<Pick<AiProposeOut, 'draft' | 'labels'> | null>(null);
+  // An assistant's proposal the address names (M9 part D, decision 14), and the one the open form came from.
+  const proposalId = search.get('proposal');
+  const asked = useProposal(proposalId);
+  const [fromAssistant, setFromAssistant] = useState<string | null>(null);
+  const opened = useRef<string | null>(null); // shown once: the address drops `proposal` a render after it closes
+  const discard = useDiscard();
   // "Describe it" shows when the organization's AI books (M9 part C, decision 12); absent without the plugin.
   const aiStatus = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
   const bookingAi = aiStatus.data?.booking === true;
@@ -65,13 +73,13 @@ export function WorkspacePage() {
   const offered = offeredViews(views?.host?.today === true);
   const remembered = readRememberedView(browserStorage(), user, id, offered);
   const url = readWorkspaceUrl(search, narrow, views?.default ?? null, offered, remembered);
-  const asked = search.get('view');
+  const askedView = search.get('view');
   const today = useWorkspaceToday(state.data?.time_zone ?? null);
 
   // A view the address names is the one shown last: remembered, as one the switch shows (decision 18).
   useEffect(() => {
-    if (state.data && asked === url.view) rememberView(browserStorage(), user, id, url.view);
-  }, [state.data, asked, url.view, user, id]);
+    if (state.data && askedView === url.view) rememberView(browserStorage(), user, id, url.view);
+  }, [state.data, askedView, url.view, user, id]);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -87,16 +95,48 @@ export function WorkspacePage() {
     if (url.view === 'list' || (view === url.scale && date === url.date)) return;
     setSearch(writeWorkspaceUrl({ ...url, scale: view, date }), { replace: true });
   };
-  const closeForm = () => {
+  /** Drops `book` and `proposal` from the address, those it has. */
+  const dropParameters = () => {
+    if (bookFor === null && proposalId === null) return;
+    const next = new URLSearchParams(search);
+    next.delete('book');
+    next.delete('proposal');
+    setSearch(next, { replace: true });
+  };
+  /** Closes the form; `done` also ends the assistant's proposal it came from (saved, or closed with its Close). */
+  const closeForm = (done: boolean) => {
+    if (done && fromAssistant) void discard(fromAssistant);
     setCreating(false);
     setProposal(null);
+    setFromAssistant(null);
     setPicked([]);
-    if (bookFor !== null) {
-      const next = new URLSearchParams(search);
-      next.delete('book');
-      setSearch(next, { replace: true });
-    }
+    dropParameters();
   };
+
+  // A proposal opens where it belongs: its own workspace's page, the booking form with its draft (decision 14).
+  const found = asked.data;
+  useEffect(() => {
+    if (!found || !proposalId) return;
+    if (found.workspace_id !== id) {
+      const where = `/o/${encodeURIComponent(org)}/w/${encodeURIComponent(found.workspace_id)}`;
+      navigate(`${where}?proposal=${encodeURIComponent(proposalId)}`, { replace: true });
+      return;
+    }
+    if (found.kind !== 'booking' || !found.draft || opened.current === found.id) return;
+    opened.current = found.id;
+    setProposal({ draft: found.draft, labels: found.labels });
+    setFromAssistant(found.id);
+    setCreating(true);
+  }, [found, proposalId, id, org, navigate]);
+  const gone = proposalId !== null && asked.problem?.status === 404;
+  useEffect(() => {
+    if (!gone) return;
+    setMessage(t('app.proposal.gone'));
+    const next = new URLSearchParams(search);
+    next.delete('proposal');
+    setSearch(next, { replace: true });
+  }, [gone, t, search, setSearch]);
+  const cancelling = found?.kind === 'cancel' && found.workspace_id === id && proposalId === found.id ? found : null;
   const show = (view: WorkspaceView) => {
     setMessage(null);
     setSearch(writeWorkspaceUrl({ ...url, view }), { replace: false });
@@ -147,6 +187,7 @@ export function WorkspacePage() {
             onDraft={(answer) => {
               if (creating) return; // the person opened the form meanwhile: their form stays as it is (review M9C I3)
               setProposal(answer);
+              setFromAssistant(null);
               setCreating(true);
             }}
           />
@@ -175,9 +216,10 @@ export function WorkspacePage() {
         {creating && (
           <Dialog
             title={t('app.workspace.newBooking')}
-            onClose={closeForm}
+            onClose={() => closeForm(false)}
             className={booked ? 'booking-dialog with-balances' : 'booking-dialog'}
           >
+            {fromAssistant && <p className="proposal-intro">{t('app.proposal.intro')}</p>}
             {proposal && workspace && (
               <p className="book-it-line">
                 {draftLine(proposal, t, tag, workspace.time_zone, translator.timeZone ?? workspace.time_zone)}
@@ -193,8 +235,9 @@ export function WorkspacePage() {
                 getHeaders={getHeaders}
                 {...(bookFor && !proposal ? { resources: [bookFor] } : {})}
                 {...(proposal?.draft ? { draft: proposal.draft } : {})}
-                onClose={closeForm}
-                onBookingSaved={closeForm}
+                onClose={() => closeForm(true)}
+                onBookingSaved={() => closeForm(true)}
+                onSeriesSaved={() => closeForm(true)}
                 onDraftChange={(event) => setPicked(event.detail.resources)}
                 onError={refused}
               />
@@ -212,6 +255,17 @@ export function WorkspacePage() {
               )}
             </div>
           </Dialog>
+        )}
+        {cancelling && (
+          <CancelProposal
+            key={cancelling.id}
+            proposal={cancelling}
+            onClose={dropParameters}
+            onDone={(text) => {
+              dropParameters();
+              setMessage(text);
+            }}
+          />
         )}
       </Loaded>
     </Page>

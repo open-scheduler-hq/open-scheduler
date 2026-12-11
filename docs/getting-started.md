@@ -456,6 +456,20 @@ raises `ReadLimitExceeded`; a kind that doesn't catch it gets the finding `rule.
 does. In a very big workspace, keep such rules on very long bookings to warnings. A `RuleCheck` made without a view
 (your own unit test) has `read` None, and the two built-in kinds above answer `rule.unavailable`.
 
+### Free time
+
+`GET /v1/availability/free` finds when resources are free together: `workspace_id`, one `resource_id` or more (up to
+20, all in the workspace's tree), `from` and `to` (at most 62 days apart), `length` (ISO 8601, such as `PT2H` or
+`P1D`), and optionally `booking_type_id` (its grid, notice, duration and working-time rules apply too), `amount` (what
+each resource must have left: by default the type's default amount, or 1 without a type) and `step` (where slots
+start; the type's grid by default). A slot lies inside each resource's working time, unless the type has a
+working-time rule of its own, which then decides as it does for a booking (a day-long loan may start and end in
+opening hours), or books whole or half days. The answer's `slots` hold at most 50 starts with their ends, earliest
+first; `cut` says there were more. A resource the type's allowed-users rule keeps the person from booking is named in
+`refused`, and then there are no slots. Bookings of other workspaces count, as they do when booking; quotas and
+approval don't, so a slot can still be refused when it's booked. It needs `workspace.view`. In Python, `session.availability.free(workspace_id,
+resource_ids, start=…, end=…, length="PT2H")` answers the same.
+
 ## 6. Approvals and quotas
 
 A booking type with `approval: "required"` takes new bookings as `requested`. A request counts against capacity and
@@ -1743,6 +1757,12 @@ Raise the errors in `open_scheduler.errors` (`NotFound`, `Forbidden`, `Validatio
 in your namespace. `public_router()` makes
 routes without a user, a tenant or any of your hooks, for what a request proves by itself, such as a secret in its
 URL. They take `Public`, and read with `scheduler.system_read()`, which has no tenant.
+
+**How a request signed in.** A host's hooks may have `request_credential`, which answers a request with
+`Credential(kind, read_only)`, from `open_scheduler.hooks`: `kind` is `bearer` (an API token or a checked JWT),
+`cookie` (a browser's session) or `other`. A plugin route reads it with `credential_of(request)`, from
+`open_scheduler.plugins`, which answers None when the host doesn't say. The AI plugin's MCP route takes only `bearer`,
+so a page a person has open can't be made to call it; the JWT adapter answers `bearer` for the tokens it checked.
 
 **Permissions and actions.** A `Permission` names the presets that include it; `owner` includes every permission.
 Roles accept the active plugins' permissions, and `GET /v1/roles/permissions` lists them with the core's. Preset roles

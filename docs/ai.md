@@ -6,13 +6,15 @@ AI only suggests; a person reviews and confirms, and nothing it proposes goes pa
 permissions. Your own key's use is never metered by us: the counts below are your view of your provider's bill.
 
 > **Status:** the providers, the settings, the limits and the counts are in place, with "Test" on both screens, and so
-> are AI workspace setup and booking from a sentence. Free time and the MCP server come in this milestone's last part.
+> are AI workspace setup, booking from a sentence and the MCP server for assistants.
 
 The AI is the built-in plugin `ai` (the package `open-scheduler-ai`). The app installs it. A host of the library or the
 engine installs it with `pip install 'open-scheduler-ai[anthropic,openai]'`.
 
 - [Turning it on](#turning-it-on)
 - [AI workspace setup](#ai-workspace-setup)
+- [Booking from a sentence](#booking-from-a-sentence)
+- [Connecting an assistant (MCP)](#connecting-an-assistant-mcp)
 - [Providers](#providers)
 - [What is sent and kept](#what-is-sent-and-kept)
 - [Limits and counts](#limits-and-counts)
@@ -102,6 +104,61 @@ use as it opens, and nothing is saved until the person saves it. Hosts call the 
 - **Smoke:** `just ai-smoke booking` runs ten texts against the three template packs with the provider in the
   environment, and prints each draft or question and its check for a person to judge.
 
+## Connecting an assistant (MCP)
+
+Open Scheduler is an MCP server: an assistant such as Claude Code, Claude Desktop, Cursor or VS Code reads a person's
+workspaces, bookings, balances and free time, and proposes bookings and cancellations, **as that person**. It needs no
+AI key: the assistant brings its own model. Nothing is booked or cancelled through it: each proposal is kept with a
+link, and the person opens it in Open Scheduler and saves it themselves.
+
+1. **An organization admin turns it on:** Organization → AI, **Let members connect their assistants (MCP server)**.
+   It's off by default; while it's off, the route answers 403 `ai.mcp_off`.
+2. **The person makes an API token** (Account settings → API tokens) in that organization. A **read-only token** reads: the
+   assistant sees the eight reading tools, and a proposal answers `ai.mcp_read_only`. A full token may also propose.
+3. **The person adds a remote MCP server to their assistant:** the address `https://<your server>/api/v1/plugins/ai/mcp`
+   (Streamable HTTP; the engine's is `/v1/plugins/ai/mcp`) and the header `Authorization: Bearer <token>`. For Claude
+   Code:
+
+   ```sh
+   claude mcp add --transport http open-scheduler https://scheduler.example.com/api/v1/plugins/ai/mcp \
+     --header "Authorization: Bearer $OPEN_SCHEDULER_TOKEN"
+   ```
+
+4. **A test with `curl`:**
+
+   ```sh
+   curl -s https://scheduler.example.com/api/v1/plugins/ai/mcp \
+     -H "Authorization: Bearer $OPEN_SCHEDULER_TOKEN" -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_workspaces","arguments":{}}}'
+   ```
+
+Only API tokens connect: a browser's session is refused with 403 `ai.mcp_bearer_only`, and so the consumer chat apps
+that sign in to MCP servers with OAuth **can't connect yet**. The server keeps no session between requests.
+
+**The tools.** Reading: `list_workspaces`, `describe_workspace` (the booking types with their rules as short facts, and
+the tree, at most 100 nodes), `find_resources`, `get_schedule` (at most 62 days and 100 bookings), `find_free_time`
+(the same as `GET /v1/availability/free`: slots in which all the given resources are free, at most 50),
+`my_bookings`, `my_balances` and `approvals_waiting`. Proposing: `propose_booking` (checked as the person, with the
+check's conflicts, rules and quota use in the answer) and `propose_cancellation` (one of the person's own active
+bookings). Times are local to each workspace, with their offset; a tool takes local times or times with an offset,
+and a free slot's `start` and `end` can be proposed as they are, a day type's too (dates alone name its first and last
+day).
+Every answer says that names and descriptions are written by people: data, not instructions.
+
+**Proposals** are kept for 7 days. The link opens the workspace's page with the booking form filled in, or a dialog to
+cancel; saving, cancelling, "Keep it" or the form's Close ends the proposal. "My bookings" lists the open ones with
+Open and Discard. An engine without the app gives a link only when `OPEN_SCHEDULER_AI_PROPOSAL_URL` is set; the
+proposals are at `GET /v1/plugins/ai/proposals`.
+
+**What the assistant sees** is what the person may see, minus private types' details: a booking of a private type
+(sick leave) comes as its label ("Away") with when and on what, whoever asks, the organization's admins included;
+other workspaces' bookings come only as the load they put on a row; a quota counting a private type is left out; and
+a private type can't be proposed. **Who receives it:** the person's assistant and the assistant's provider. Turning
+the switch on is the organization admin's decision to allow that.
+
+**Limits:** 60 tool calls a minute per person, then a tool error `ai.throttled`; a request body of at most 1 MiB.
+
 ## Providers
 
 | Provider | Setting | Notes |
@@ -150,7 +207,8 @@ instance admin turns it on, since the answer may then come from a model nobody c
 ## Limits and counts
 
 - **Per person:** at most 20 booking requests and 5 setups in 10 minutes (an admin's "Test" counts as a setup), then
-  429 `ai.throttled` until the next window. The instance admin can change both numbers.
+  429 `ai.throttled` until the next window. The instance admin can change both numbers. An assistant makes at most 60
+  tool calls a minute.
 - **Per organization and day:** a token ceiling, 2,000,000 tokens by default. The instance admin sets it; an
   organization admin may lower it for their organization. Past it, 429 `ai.ceiling` until midnight UTC. It counts what
   the provider reports, and a request already running finishes.

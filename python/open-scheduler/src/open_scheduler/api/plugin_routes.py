@@ -9,19 +9,32 @@ At startup, `check_routes` walks both routers, nested ones included, so that a r
 served open by mistake.
 """
 
+import logging
 from collections.abc import Iterator
-from typing import Annotated, get_args
+from typing import Annotated, cast, get_args
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.routing import BaseRoute, Mount, WebSocketRoute
 
+from ..hooks import Credential, CredentialHook
 from ..plugins.declarations import PluginError, PluginRoutes
 from ..service import Scheduler
-from .routing import SchedulerRoute, Session, problems, scheduler_of
+from .routing import SchedulerRoute, Session, hooks_of, problems, scheduler_of
 
-__all__ = ["Public", "PublicRoute", "Session", "check_routes", "include_plugin", "public_router", "router"]
+__all__ = [
+    "Public",
+    "PublicRoute",
+    "Session",
+    "check_routes",
+    "credential_of",
+    "include_plugin",
+    "public_router",
+    "router",
+]
+
+_log = logging.getLogger("open_scheduler.api")
 
 
 UI_MODULE_PATH = "/ui.js"
@@ -48,6 +61,24 @@ def _scheduler(request: Request) -> Scheduler:
 
 Public = Annotated[Scheduler, Depends(_scheduler)]
 """The scheduler, for a public route's handler: `scheduler.system_read()` reads the plugin's system tables."""
+
+
+def credential_of(request: Request) -> Credential | None:
+    """What a signed-in route's request was signed in with (M9 spec §5.2), from the hooks' optional
+    `request_credential`; None without it. A hook that fails, or answers something else, is the host's bug: logged,
+    and taken as None, which a route reads as "not known"."""
+    hooks = hooks_of(request)
+    if not isinstance(hooks, CredentialHook):
+        return None
+    try:
+        answer = cast(object, hooks.request_credential(request))  # what a host gives, which may be wrong
+    except Exception:
+        _log.exception("the host's request_credential() failed; the credential is taken as unknown")
+        return None
+    if not isinstance(answer, Credential):
+        _log.error("the host's request_credential() answered %.100r, not a Credential; taken as unknown", answer)
+        return None
+    return answer
 
 
 _SESSION = get_args(Session)[1].dependency  # what `Session` depends on: the signed-in route's user and tenant

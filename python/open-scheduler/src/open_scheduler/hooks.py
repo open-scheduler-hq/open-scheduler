@@ -20,6 +20,8 @@ __all__ = [
     "BindScheduler",
     "BookingFacts",
     "Challenge",
+    "Credential",
+    "CredentialHook",
     "CredentialsExpiry",
     "FoundPrincipal",
     "Hooks",
@@ -190,6 +192,24 @@ class CredentialsExpiry(Protocol):
     datetime, or None when they don't expire. A live stream opened with them ends then, so it can't outlive them."""
 
     def credentials_expire_at(self, request: Request) -> datetime | None: ...
+
+
+@dataclass(frozen=True)
+class Credential:
+    """What a request was signed in with (M9 spec §5.2): `bearer`, a token in the `Authorization` header, read-only
+    or not; `cookie`, a browser session; `other`, anything else (or none)."""
+
+    kind: Literal["bearer", "cookie", "other"]
+    read_only: bool = False
+
+
+@runtime_checkable
+class CredentialHook(Protocol):
+    """An optional host method (M9 spec §5.2): what the request was signed in with. Plugins ask it through
+    `open_scheduler.plugins.credential_of`; the AI plugin's MCP route takes bearer tokens only, and a read-only one
+    only for reading. (Named `request_credential`, not `credential`: protocol checks match by name.)"""
+
+    def request_credential(self, request: Request) -> Credential: ...
 
 
 @runtime_checkable

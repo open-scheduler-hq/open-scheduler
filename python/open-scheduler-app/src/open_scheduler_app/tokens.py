@@ -24,6 +24,7 @@ from .storage import ApiTokenRow, MembershipRow, UserRow, writing
 
 __all__ = [
     "MAX_TOKENS",
+    "MCP_READ_ONLY_POSTS",
     "PREFIX",
     "TOKEN_ROUTES",
     "USED_EVERY",
@@ -40,6 +41,10 @@ MAX_TOKENS: Final = 100
 USED_EVERY: Final = timedelta(minutes=1)
 TOKEN_ROUTES: Final = frozenset({("GET", "/api/app/v1/me"), ("GET", "/api/app/v1/organization/people")})
 """The app's routes a token reaches (decision 12): the account it is, and the organization's directory of people."""
+
+MCP_READ_ONLY_POSTS: Final = frozenset({("POST", "/api/v1/plugins/ai/mcp")})
+"""The one unsafe request a read-only token may make (M9 spec §5.2; part D plan, decision 6): MCP's reads are POSTs.
+The route itself offers such a token only the tools that read, and refuses the others."""
 
 _SHAPE: Final = re.compile(r"osat_[A-Za-z0-9_-]{43}")
 

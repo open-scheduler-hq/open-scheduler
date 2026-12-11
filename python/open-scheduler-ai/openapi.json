@@ -288,6 +288,297 @@
         }
       }
     },
+    "/v1/plugins/ai/proposals": {
+      "get": {
+        "tags": [
+          "plugin:ai"
+        ],
+        "summary": "Get Proposals",
+        "description": "The caller's open proposals, newest first, each with a one-line summary; at most 50.",
+        "operationId": "ai_get_proposals",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/ai/proposals/{proposal_id}": {
+      "get": {
+        "tags": [
+          "plugin:ai"
+        ],
+        "summary": "Get Proposal",
+        "description": "The caller's own proposal, its draft checked as them now (or, to cancel, the booking as they see it now, null\nonce it isn't active). 404 `ai.proposal_not_found` for anyone else's, once it's older than seven days, and once\nthe caller no longer sees its workspace (it's deleted then).",
+        "operationId": "ai_get_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:ai"
+        ],
+        "summary": "Delete Proposal",
+        "description": "Discards the caller's own proposal: saved, declined, or no longer wanted.",
+        "operationId": "ai_delete_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/ai/mcp": {
+      "post": {
+        "tags": [
+          "plugin:ai"
+        ],
+        "summary": "Mcp",
+        "description": "The MCP server (spec §5): `initialize`, `ping`, `tools/list` and `tools/call`, as the token's person. Speaks\nprotocol versions 2025-03-26 to 2025-11-25, without sessions. 403 `ai.mcp_bearer_only` for anything but an API\ntoken in `Authorization`, 403 `ai.mcp_off` unless the organization turned MCP on, both as JSON-RPC errors.",
+        "operationId": "ai_mcp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ai.mcp_bearer_only` or `ai.mcp_off`, as a JSON-RPC error whose `data` is the problem.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification or a response object: accepted, no body."
+          },
+          "400": {
+            "description": "A body that isn't one JSON-RPC object: -32700 or -32600.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-raw-body": true
+      }
+    },
     "/v1/plugins/ai/status": {
       "get": {
         "tags": [
@@ -1043,6 +1334,24 @@
         ],
         "title": "MonthUseOut"
       },
+      "NamedOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NamedOut"
+      },
       "OccurrenceIssue": {
         "properties": {
           "code": {
@@ -1500,6 +1809,171 @@
         "title": "ProblemItem",
         "type": "object"
       },
+      "ProposalOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "booking",
+              "cancel"
+            ],
+            "title": "Kind"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabelsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "booking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/open_scheduler_ai__mcp__shapes__PrivateBookingOut"
+              },
+              {
+                "$ref": "#/components/schemas/ShownBookingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "workspace_id",
+          "created_at",
+          "expires_at",
+          "link",
+          "draft",
+          "labels",
+          "check",
+          "booking"
+        ],
+        "title": "ProposalOut",
+        "description": "A proposal: for `booking`, the draft (times with the workspace's offset), its labels and its check run now;\nfor `cancel`, the booking as the person sees it now, null once it's gone or no longer active. `link`: where the\nperson opens it, or null when the host gives none."
+      },
+      "ProposalSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "booking",
+              "cancel"
+            ],
+            "title": "Kind"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "workspace_id",
+          "created_at",
+          "expires_at",
+          "summary"
+        ],
+        "title": "ProposalSummary"
+      },
+      "ProposalsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ProposalsOut",
+        "description": "The person's open proposals, newest first."
+      },
       "ProposeIn": {
         "properties": {
           "workspace_id": {
@@ -1772,6 +2246,78 @@
         "title": "SetupOut",
         "description": "A setup's state and, once done, the checked `template`, its `summary` (the model's, plain text) and the dry\nrun's `warnings`; once failed, the last check's `errors` and `template_draft`, the last answer's template. `usage`:\nevery turn's tokens."
       },
+      "ShownBookingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "booking_type_id": {
+            "type": "string",
+            "title": "Booking Type Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/NamedOut"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "tentative": {
+            "type": "boolean",
+            "title": "Tentative"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "private": {
+            "type": "boolean",
+            "const": false,
+            "title": "Private",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "booking_type_id",
+          "label",
+          "start",
+          "end",
+          "resources",
+          "status",
+          "tentative",
+          "description"
+        ],
+        "title": "ShownBookingOut",
+        "description": "A booking as the person may see it: its type's name as `label`, and its description."
+      },
       "Status": {
         "properties": {
           "setup": {
@@ -1987,6 +2533,56 @@
         ],
         "title": "UsageOut",
         "description": "What a booking uses of a quota for one subject in one period (`period_start`/`period_end` None for a quota\nwithout periods)."
+      },
+      "open_scheduler_ai__mcp__shapes__PrivateBookingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/NamedOut"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "private": {
+            "type": "boolean",
+            "const": true,
+            "title": "Private",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "start",
+          "end",
+          "resources",
+          "label",
+          "status"
+        ],
+        "title": "PrivateBookingOut",
+        "description": "A booking of a private type: when and on what, nothing of why."
       },
       "open_scheduler_ai__routes__UsageOut": {
         "properties": {

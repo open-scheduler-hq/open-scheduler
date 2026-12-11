@@ -41,6 +41,9 @@ class AiHost(Protocol):
         create an organization, so a stranger can't spend the instance admin's key. Asked at every use."""
         ...
 
+    # Optional (M9 part D plan, decision 13): `proposal_link(tenant_id, workspace_id, proposal_id) -> str | None`,
+    # where the person opens a proposal in the host's app. Without it, `OPEN_SCHEDULER_AI_PROPOSAL_URL` is filled in.
+
 
 class AiPlugin:
     OPEN_SCHEDULER_NAME = NAME
@@ -99,13 +102,13 @@ class AiPlugin:
 
     @hookimpl
     def purge_user(self, context: PurgeContext, user_id: str) -> int:
-        """The person's throttle counts go, their name on the organization's settings, and their setups (M9 spec
-        §2.8)."""
+        """The person's throttle counts go, their name on the organization's settings, their setups and their
+        proposals (M9 spec §2.8)."""
         from typing import Any
 
         from sqlalchemy import CursorResult, delete, update
 
-        from .models import AiSetting, AiSetup, AiThrottle
+        from .models import AiProposal, AiSetting, AiSetup, AiThrottle
 
         s = context.session
         mine = AiThrottle.tenant_id == context.tenant_id, AiThrottle.user_id == user_id
@@ -123,19 +126,26 @@ class AiPlugin:
             .where(AiSetup.tenant_id == context.tenant_id, AiSetup.user_id == user_id)
             .execution_options(synchronize_session=False)
         )
-        return gone.rowcount + named.rowcount + setups.rowcount
+        proposals: CursorResult[Any] = s.execute(  # pyright: ignore[reportAssignmentType]
+            delete(AiProposal)
+            .where(AiProposal.tenant_id == context.tenant_id, AiProposal.user_id == user_id)
+            .execution_options(synchronize_session=False)
+        )
+        return gone.rowcount + named.rowcount + setups.rowcount + proposals.rowcount
 
     @hookimpl
     def job_kinds(self) -> list[JobKind]:
+        from .proposals import proposals_prune
         from .setup.turns import setup_prune, setup_turn
 
-        return [setup_turn, setup_prune]
+        return [setup_turn, setup_prune, proposals_prune]
 
     @hookimpl
     def schedules(self) -> list[Schedule]:
+        from .proposals import prune_schedule as proposals_schedule
         from .setup.turns import prune_schedule
 
-        return [prune_schedule]
+        return [prune_schedule, proposals_schedule]
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:

@@ -23,7 +23,7 @@ from open_scheduler_app.org_settings import OrganizationSettings
 from open_scheduler_app.sessions import SessionStarted, start_session
 from open_scheduler_app.settings import AppSettings, read_app_settings
 from open_scheduler_app.storage import ApiTokenRow, MembershipRow, SessionRow, UserRow, reading, writing
-from open_scheduler_app.tokens import create_token
+from open_scheduler_app.tokens import MCP_READ_ONLY_POSTS, create_token
 from open_scheduler_app.web import Caller, Identify, SecurityHeaders, caller_of
 
 from ..conftest import FakeClock, Secrets
@@ -72,6 +72,8 @@ def small_app(settings: AppSettings, database: Database, clock: FakeClock) -> St
         Route("/api/v1/things", echo, methods=METHODS),
         Route("/api/v1/plugins/notes/ui.js", module),
         Route("/api/v1/plugins/notes/public", echo, methods=["POST"]),
+        Route("/api/v1/plugins/ai/mcp", echo, methods=METHODS),
+        Route("/api/v1/plugins/ai/mcpx", echo, methods=METHODS),
         Route("/elsewhere", echo, methods=METHODS),
         Route("/healthz", echo),
         WebSocketRoute("/api/app/v1/socket", socket),
@@ -381,6 +383,18 @@ def test_a_read_only_token_reads_only(world: World, path: str) -> None:
     assert problem(world.call("POST", path, headers=overridden)) == (403, "token.read_only")
     for method in ("HEAD", "OPTIONS"):
         assert world.call(method, "/api/v1/things", headers=header).status_code in (200, 405)
+
+
+def test_a_read_only_token_may_post_to_the_mcp_route_alone(world: World) -> None:
+    """M9 spec §5.2; part D plan, decision 6: MCP's reads are POSTs; the route itself refuses the tools that write."""
+    assert frozenset({("POST", "/api/v1/plugins/ai/mcp")}) == MCP_READ_ONLY_POSTS
+    header = token_of(world, read_only=True)
+    passed = world.call("POST", "/api/v1/plugins/ai/mcp", headers=header)
+    assert passed.status_code == 200 and passed.json()["read_only"] is True
+    for method in ("PUT", "PATCH", "DELETE"):
+        assert problem(world.call(method, "/api/v1/plugins/ai/mcp", headers=header)) == (403, "token.read_only")
+    for path in ("/api/v1/plugins/ai/mcpx", "/api/v1/plugins/ai/mcp/", "/api/v1/things", "/api/v1/plugins/AI/mcp"):
+        assert problem(world.call("POST", path, headers=header)) == (403, "token.read_only"), path
 
 
 def test_a_header_naming_another_organization(world: World) -> None:

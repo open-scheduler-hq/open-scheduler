@@ -87,6 +87,8 @@ __all__ = [
     "FieldDef",
     "FieldOption",
     "FieldScope",
+    "FreeSlotOut",
+    "FreeTimeOut",
     "GroupOut",
     "HolidayCountryDetail",
     "HolidayCountryOut",
@@ -2095,6 +2097,26 @@ class UtilizationOut(_Out):
     time_zone: str
     buckets: list[UtilizationBucketOut]
     resources: list[ResourceUtilizationOut]
+
+
+# --- free time (M9 spec §5.1) -----------------------------------------------------------------------------------------
+
+
+class FreeSlotOut(_Out):
+    """A slot in which every resource asked is free, times with the workspace's offset."""
+
+    start: datetime
+    end: datetime
+    resources: list[uuid.UUID]
+
+
+class FreeTimeOut(_Out):
+    """The free slots, in time order, at most 50 (`cut` when there were more). `refused`: resources the type's
+    `allowed_users` rule refuses the caller; with any, no slot is offered. Nothing about who holds a resource or why."""
+
+    slots: list[FreeSlotOut]
+    cut: bool
+    refused: list[uuid.UUID]
 
 
 # --- live updates (M3 spec §6.2) --------------------------------------------------------------------------------------

@@ -26,6 +26,18 @@ _EN: Final = {
     "ai.setup_failed": "The AI couldn't write a template this time; try again, or describe it differently.",
     "ai.setup_not_found": "This setup doesn't exist, or it expired.",
     "ai.booking_unclear": "The AI's answer couldn't become a booking; try saying it differently.",
+    "ai.proposal_not_found": "This proposal is gone: saved, discarded or older than seven days.",
+    "ai.mcp_off": (
+        "Assistants (MCP) aren't on for this organization; an administrator can turn them on in the AI settings."
+    ),
+    "ai.mcp_bearer_only": "Assistants connect with an API token in the Authorization header, not a browser session.",
+    "ai.mcp_read_only": "This token can only read: create a token that may write to propose bookings.",
+    "ai.proposal_private": "Bookings of this type can't be proposed by an assistant: book it in Open Scheduler.",
+    "ai.proposal_not_own": "Only the person's own bookings can be proposed for cancellation.",
+    "ai.proposal_unclear": (
+        "These arguments can't be a booking here ({reason}): take the ids from describe_workspace and give times as "
+        "2026-12-23 or 2026-12-23T09:00."
+    ),
     "ai.booking_unclear_unknown_id": (
         "The AI's answer named something you can't book here; say which type and what to book, as listed."
     ),
@@ -65,6 +77,25 @@ _DE: Final = {
     ),
     "ai.setup_not_found": "Diese Einrichtung gibt es nicht, oder sie ist abgelaufen.",
     "ai.booking_unclear": "Die KI-Antwort ergab keine Buchung; versuchen Sie es anders zu formulieren.",
+    "ai.proposal_not_found": "Dieser Vorschlag ist nicht mehr da: gespeichert, verworfen oder älter als sieben Tage.",
+    "ai.mcp_off": (
+        "Assistenten (MCP) sind für diese Organisation nicht eingeschaltet; eine Administratorin oder ein "
+        "Administrator kann sie in den KI-Einstellungen einschalten."
+    ),
+    "ai.mcp_bearer_only": (
+        "Assistenten verbinden sich mit einem API-Token im Authorization-Header, nicht mit einer Browsersitzung."
+    ),
+    "ai.mcp_read_only": (
+        "Dieses Token kann nur lesen: Erstellen Sie ein Token mit Schreibrecht, um Buchungen vorzuschlagen."
+    ),
+    "ai.proposal_private": (
+        "Buchungen dieser Art kann ein Assistent nicht vorschlagen: Buchen Sie sie in Open Scheduler."
+    ),
+    "ai.proposal_not_own": "Nur eigene Buchungen können zur Stornierung vorgeschlagen werden.",
+    "ai.proposal_unclear": (
+        "Diese Angaben ergeben hier keine Buchung ({reason}): Nehmen Sie die IDs aus describe_workspace und geben Sie "
+        "Zeiten als 2026-12-23 oder 2026-12-23T09:00 an."
+    ),
     "ai.booking_unclear_unknown_id": (
         "Die KI-Antwort nannte etwas, das Sie hier nicht buchen können; nennen Sie Art und Gegenstand wie aufgeführt."
     ),

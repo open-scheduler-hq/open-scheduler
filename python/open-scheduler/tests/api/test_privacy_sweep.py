@@ -480,6 +480,16 @@ def _(frank: TestClient, s: Seed) -> None:
         assert item.keys() == {"take", "off", "holidays"}
 
 
+@probe("GET", "/availability/free")
+def _(frank: TestClient, s: Seed) -> None:
+    query = {**TIMELINE, "workspace_id": s.clinic, "resource_id": [s.bob, s.locum], "length": "PT1H"}
+    found = ask(frank, "GET", "/availability/free", status=200, params=query)
+    assert found.keys() == {"slots", "cut", "refused"}  # only times: no booking, type or reason (M9 spec §5.1)
+    for slot in found["slots"]:
+        assert slot.keys() == {"start", "end", "resources"}
+    ask(frank, "GET", "/availability/free", status=200, params={**query, "booking_type_id": s.sick})
+
+
 @probe("GET", "/workspaces/{workspace_id}/utilization")
 def _(frank: TestClient, s: Seed) -> None:
     found = ask(frank, "GET", f"/workspaces/{s.clinic}/utilization", status=200, params=TIMELINE)

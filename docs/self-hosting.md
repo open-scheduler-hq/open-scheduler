@@ -670,6 +670,11 @@ secret key](#the-secret-key)). Requests to the provider go out through `HTTPS_PR
 providers' own variables (`ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, …) are not read. Each organization's admins choose
 on **Organization → AI** whether to use the instance's key, their own, or none.
 
+Members' assistants connect through the MCP server at `/api/v1/plugins/ai/mcp` once an organization's admin turns it
+on (**Let members connect their assistants**), with an API token and no AI key; behind a reverse proxy, that path
+needs nothing of its own (plain `POST`s, no streaming). An assistant's proposals link to the workspace's page under
+`OPEN_SCHEDULER_PUBLIC_URL`. See [Connecting an assistant](ai.md#connecting-an-assistant-mcp).
+
 ## Notification preferences
 
 Each member chooses, per organization, how they hear about each kind of notice: `GET`/`PUT

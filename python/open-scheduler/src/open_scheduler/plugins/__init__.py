@@ -37,7 +37,8 @@ from .read import ReadLimitExceeded, ReadNode, ReadResource, ReadResourceType, W
 from .spec import BookingCheck, Finding, RuleCheck, RuleViolation, hookimpl
 
 if TYPE_CHECKING:
-    from ..api.plugin_routes import Public, Session, public_router, router
+    from ..api.plugin_routes import Public, Session, credential_of, public_router, router
+    from ..api.routing import RAW_BODY
     from ..service.jobs import GiveUp, Retry, Running
     from ..service.plugin_jobs import queue
     from ..service.tree import tree_order
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ENTRY_POINT_GROUP",
+    "RAW_BODY",
     "RESERVED",
     "Action",
     "ActivePlugin",
@@ -84,6 +86,7 @@ __all__ = [
     "Template",
     "UiModule",
     "WorkspaceRead",
+    "credential_of",
     "hookimpl",
     "private_block_id",
     "public_router",
@@ -95,9 +98,11 @@ __all__ = [
 _LAZY: dict[str, str] = {
     "GiveUp": "open_scheduler.service.jobs",
     "Public": "open_scheduler.api.plugin_routes",
+    "RAW_BODY": "open_scheduler.api.routing",
     "Retry": "open_scheduler.service.jobs",
     "Running": "open_scheduler.service.jobs",
     "Session": "open_scheduler.api.plugin_routes",
+    "credential_of": "open_scheduler.api.plugin_routes",
     "private_block_id": "open_scheduler.service.visibility",
     "public_router": "open_scheduler.api.plugin_routes",
     "queue": "open_scheduler.service.plugin_jobs",

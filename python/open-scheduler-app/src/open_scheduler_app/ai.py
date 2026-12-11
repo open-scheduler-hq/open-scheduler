@@ -2,11 +2,14 @@
 the instance's key is shared by default, and the plugin itself when it's on."""
 
 from typing import Literal
+from urllib.parse import quote
 
 from open_scheduler_ai import AiPlugin, ai_plugin
 
 from .errors import AppError
+from .hooks import INSTANCE_TENANT
 from .instance import instance
+from .paths import landing
 from .state import AppState
 from .storage import reading
 
@@ -23,6 +26,14 @@ class AppAiHost:
     def share_default(self) -> Literal["all", "none"]:
         with reading(self.state.database) as s:
             return "none" if instance(s).organization_creation == "everyone" else "all"
+
+    def proposal_link(self, tenant_id: str, workspace_id: str, proposal_id: str) -> str | None:
+        """Where an assistant's proposal opens (part D plan, decision 13): its workspace's page, which reads
+        `?proposal=`; None outside an organization."""
+        if tenant_id == INSTANCE_TENANT:
+            return None
+        path = f"/o/{quote(tenant_id, safe='')}/w/{quote(workspace_id, safe='')}"
+        return landing(self.state.settings.public_url, path, proposal=proposal_id)
 
 
 def attach_ai(state: AppState) -> None:

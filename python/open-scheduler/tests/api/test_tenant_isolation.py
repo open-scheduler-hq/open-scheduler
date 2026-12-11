@@ -592,6 +592,22 @@ def _(b: TestClient, a: Seed) -> None:
     assert [value["booked"] for value in view["resources"][0]["values"]] == [0]
 
 
+@check("GET", "/availability/free")
+def _(b: TestClient, a: Seed) -> None:
+    window = {"from": at(0), "to": at(23), "length": "PT1H"}
+    not_found(b.get("/v1/availability/free", params={**window, "workspace_id": a.workspace, "resource_id": a.resource}))
+    own = lab(b, "Globex")  # the other tenant's resource isn't in its tree, and its type isn't the workspace's
+    query = {**window, "workspace_id": own.workspace}
+    assert error_items(b.get("/v1/availability/free", params={**query, "resource_id": a.resource})) == [
+        ("value.invalid", ["resource_id", 0])
+    ]
+    assert error_items(
+        b.get("/v1/availability/free", params={**query, "resource_id": own.resource, "booking_type_id": a.booking_type})
+    ) == [("reference.not_found", ["booking_type_id"])]
+    view = b.get("/v1/availability/free", params={**query, "resource_id": own.resource}).json()
+    assert view["slots"] and view["refused"] == []  # acme's bookings on its own resource never touch globex's
+
+
 @check("GET", "/workspaces/{workspace_id}/timeline")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get(f"/v1/workspaces/{a.workspace}/timeline", params={"from": at(0), "to": at(23)}))

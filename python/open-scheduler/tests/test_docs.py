@@ -700,3 +700,19 @@ def test_the_guide_has_the_describe_it_recipe_and_the_drafts_repeat() -> None:
     assert "`rule`" in row and "`tentative`" in row
     assert "```html\n<!-- recipe: describe-it -->\n" in text
     assert "form.draft = answer.draft" in text
+
+
+def test_the_guide_tells_hosts_about_free_time_and_the_credential_hook() -> None:
+    """M9 part D, Tasks 2 and 3: `GET /v1/availability/free` and `Availability.free`; the `request_credential` hook
+    a plugin reads through `credential_of`."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    for words in (
+        "`GET /v1/availability/free`",
+        "`session.availability.free(",
+        "`cut`",
+        "`refused`",
+        "`request_credential`",
+        "`Credential(kind, read_only)`",
+        "`credential_of(request)`",
+    ):
+        assert words in guide, words

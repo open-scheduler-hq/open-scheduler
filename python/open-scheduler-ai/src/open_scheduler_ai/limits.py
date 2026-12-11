@@ -1,4 +1,5 @@
-"""Limits (M9 spec §2.6): requests per person, feature and ten minutes, and tokens per organization and day.
+"""Limits (M9 spec §2.6): requests per person, feature and window (ten minutes; a minute for MCP's tool calls), and
+tokens per organization and day.
 
 The throttle is counted before the call, in its own transaction, so a failed call still counts; the ceiling is read
 from the use counts (`usage.py`), so a running request finishes and the next one is refused."""
@@ -14,17 +15,18 @@ from open_scheduler.service import Scheduler
 
 from .models import AiThrottle, AiUsage
 
-__all__ = ["WINDOW", "check_limits", "tokens_today"]
+__all__ = ["WINDOW", "check_limits", "check_throttle", "tokens_today"]
 
 WINDOW: Final = timedelta(minutes=10)
 _THROTTLE = cast("Table", AiThrottle.__table__)
 _USAGE = cast("Table", AiUsage.__table__)
 
 
-def _window(now: datetime) -> datetime:
+def _window(now: datetime, size: timedelta) -> datetime:
+    """The start of the window `now` is in: windows of `size` (which divides a day) from midnight UTC."""
     at = now.astimezone(UTC)
-    minutes = at.minute - at.minute % 10
-    return at.replace(minute=minutes, second=0, microsecond=0)
+    midnight = at.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight + (at - midnight) // size * size
 
 
 def tokens_today(scheduler: Scheduler, tenant_id: str) -> int:
@@ -52,10 +54,18 @@ def check_limits(
         raise TooManyRequests(
             "the organization used today's AI allowance", code="ai.ceiling", headers={"Retry-After": str(wait)}
         )
-    if throttle is None:
-        return
+    if throttle is not None:
+        check_throttle(scheduler, tenant_id, user_id, feature, throttle, WINDOW)
+
+
+def check_throttle(
+    scheduler: Scheduler, tenant_id: str, user_id: str, feature: str, limit: int, size: timedelta
+) -> None:
+    """Count this request against the person's `limit` for `feature` in the current window of `size` (part D plan,
+    decision 15), and raise 429 `ai.throttled`, with `Retry-After`, when it passes the limit; it's counted either
+    way, in a transaction of its own."""
     now = scheduler.clock()
-    window = _window(now)
+    window = _window(now, size)
     db = scheduler.db
     dialect = postgresql if db.dialect_name == "postgresql" else sqlite
     insert = dialect.insert(_THROTTLE).values(
@@ -75,8 +85,8 @@ def check_limits(
                 _THROTTLE.c.window_start < window,
             )
         )
-    if count > throttle:
-        wait = max(1, int((window + WINDOW - now).total_seconds()))
+    if count > limit:
+        wait = max(1, int((window + size - now).total_seconds()))
         raise TooManyRequests(
             "too many AI requests in a short time", code="ai.throttled", headers={"Retry-After": str(wait)}
         )

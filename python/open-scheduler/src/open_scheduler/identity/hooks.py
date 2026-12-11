@@ -14,6 +14,7 @@
 - `authorize`: `permissions.decide()` over the check's permissions, plus the role map's when there is one, which
   `bind_scheduler` binds when `create_app` calls it.
 - `credentials_expire_at`: the token's `exp` plus the leeway, when a live stream ends (§2.8).
+- `request_credential`: `bearer` for a token that passed, `other` otherwise (M9 spec §5.2).
 - With `users`, every accepted token records its user, and the hooks have `get_user`, `get_users` and `forget_user`
   (calendar feeds, names in reads, `DELETE /v1/users`); without, they have none of them."""
 
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Final
 from starlette.requests import Request
 
 from ..errors import Unauthenticated
-from ..hooks import AuthCheck, User
+from ..hooks import AuthCheck, Credential, User
 from ..permissions import decide
 from .keys import DiscoveredKeys, JwksKeys, KeyRing, SecretKey, StaticKeys
 from .roles import RoleMap
@@ -131,6 +132,11 @@ class JwtHooks:
         if isinstance(found, Refusal):
             return f'{REALM}, error="invalid_token", error_description="{found.reason}"'
         return REALM
+
+    def request_credential(self, request: Request) -> Credential:
+        """`bearer` for a token that passed, `other` otherwise (M9 part D plan, decision 5). The engine has no
+        read-only tokens: a token's scopes are the host's to map, through its roles."""
+        return Credential("bearer") if isinstance(self._checked(request), Checked) else Credential("other")
 
     def credentials_expire_at(self, request: Request) -> datetime | None:
         """When the request's token stops passing: its `exp` plus the leeway (M6 spec §2.8)."""

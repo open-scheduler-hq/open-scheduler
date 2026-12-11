@@ -72,6 +72,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/ai/proposals': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Proposals
+     * @description The caller's open proposals, newest first, each with a one-line summary; at most 50.
+     */
+    get: operations['ai_get_proposals'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/ai/proposals/{proposal_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Proposal
+     * @description The caller's own proposal, its draft checked as them now (or, to cancel, the booking as they see it now, null
+     *     once it isn't active). 404 `ai.proposal_not_found` for anyone else's, once it's older than seven days, and once
+     *     the caller no longer sees its workspace (it's deleted then).
+     */
+    get: operations['ai_get_proposal'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Proposal
+     * @description Discards the caller's own proposal: saved, declined, or no longer wanted.
+     */
+    delete: operations['ai_delete_proposal'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/ai/mcp': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mcp
+     * @description The MCP server (spec §5): `initialize`, `ping`, `tools/list` and `tools/call`, as the token's person. Speaks
+     *     protocol versions 2025-03-26 to 2025-11-25, without sessions. 403 `ai.mcp_bearer_only` for anything but an API
+     *     token in `Authorization`, 403 `ai.mcp_off` unless the organization turned MCP on, both as JSON-RPC errors.
+     */
+    post: operations['ai_mcp'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/ai/status': {
     parameters: {
       query?: never;
@@ -301,6 +369,13 @@ export interface components {
       /** Errors */
       errors: number;
     };
+    /** NamedOut */
+    NamedOut: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+    };
     /** OccurrenceIssue */
     OccurrenceIssue: {
       /** Code */
@@ -476,6 +551,87 @@ export interface components {
        */
       overridable?: boolean;
     };
+    /**
+     * ProposalOut
+     * @description A proposal: for `booking`, the draft (times with the workspace's offset), its labels and its check run now;
+     *     for `cancel`, the booking as the person sees it now, null once it's gone or no longer active. `link`: where the
+     *     person opens it, or null when the host gives none.
+     */
+    ProposalOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'booking' | 'cancel';
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Link */
+      link: string | null;
+      draft: components['schemas']['DraftOut'] | null;
+      labels: components['schemas']['LabelsOut'] | null;
+      check: components['schemas']['CheckOut'] | null;
+      /** Booking */
+      booking:
+        | components['schemas']['open_scheduler_ai__mcp__shapes__PrivateBookingOut']
+        | components['schemas']['ShownBookingOut']
+        | null;
+    };
+    /** ProposalSummary */
+    ProposalSummary: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'booking' | 'cancel';
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Summary */
+      summary: string;
+    };
+    /**
+     * ProposalsOut
+     * @description The person's open proposals, newest first.
+     */
+    ProposalsOut: {
+      /** Items */
+      items: components['schemas']['ProposalSummary'][];
+    };
     /** ProposeIn */
     ProposeIn: {
       /**
@@ -595,6 +751,42 @@ export interface components {
       usage: components['schemas']['TokenUsage'];
     };
     /**
+     * ShownBookingOut
+     * @description A booking as the person may see it: its type's name as `label`, and its description.
+     */
+    ShownBookingOut: {
+      /** Id */
+      id: string;
+      /** Booking Type Id */
+      booking_type_id: string;
+      /** Label */
+      label: string;
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Resources */
+      resources: components['schemas']['NamedOut'][];
+      /** Status */
+      status: string;
+      /** Tentative */
+      tentative: boolean;
+      /** Description */
+      description: string | null;
+      /**
+       * Private
+       * @default false
+       * @constant
+       */
+      private?: false;
+    };
+    /**
      * Status
      * @description Which AI features work for the caller's organization; nothing about the key or the provider.
      */
@@ -667,6 +859,36 @@ export interface components {
       amount: number;
       /** Remaining */
       remaining: number;
+    };
+    /**
+     * PrivateBookingOut
+     * @description A booking of a private type: when and on what, nothing of why.
+     */
+    open_scheduler_ai__mcp__shapes__PrivateBookingOut: {
+      /** Id */
+      id: string;
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Resources */
+      resources: components['schemas']['NamedOut'][];
+      /** Label */
+      label: string;
+      /** Status */
+      status: string;
+      /**
+       * Private
+       * @default true
+       * @constant
+       */
+      private?: true;
     };
     /** UsageOut */
     open_scheduler_ai__routes__UsageOut: {
@@ -894,6 +1116,260 @@ export interface operations {
         };
         content: {
           'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_get_proposals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProposalsOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_get_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProposalOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_delete_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  ai_mcp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description The JSON-RPC response. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description A notification or a response object: accepted, no body. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description A body that isn't one JSON-RPC object: -32700 or -32600. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description `ai.mcp_bearer_only` or `ai.mcp_off`, as a JSON-RPC error whose `data` is the problem. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            [key: string]: unknown;
+          };
         };
       };
       /** @description Not Found */

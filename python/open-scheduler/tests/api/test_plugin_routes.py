@@ -2,7 +2,7 @@
 a tenant or a hook; under `/v1/plugins/<name>/`, tagged and named in the document; checked at startup."""
 
 from collections.abc import Callable, Iterator
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, WebSocket
@@ -13,9 +13,18 @@ from starlette.responses import PlainTextResponse
 
 from open_scheduler.api import create_app
 from open_scheduler.api.routing import SchedulerRoute
-from open_scheduler.hooks import AuthCheck, BookingFacts, User
+from open_scheduler.hooks import AuthCheck, BookingFacts, Credential, CredentialHook, User
 from open_scheduler.permissions import decide
-from open_scheduler.plugins import PluginError, PluginRoutes, Session, hookimpl, public_router, router
+from open_scheduler.plugins import (
+    RAW_BODY,
+    PluginError,
+    PluginRoutes,
+    Session,
+    credential_of,
+    hookimpl,
+    public_router,
+    router,
+)
 from open_scheduler.storage import Database
 
 from ..plugins.notes import NOTES
@@ -391,3 +400,56 @@ def test_the_core_answers_before_a_plugin(db: Database, hooks: HeaderHooks) -> N
         create(alice, "/workspaces", {"name": "Lab"})
         assert len(call(alice, "GET", "/workspaces", status=200)["items"]) == 1
         assert call(alice, "GET", "/plugins/bad/workspaces", status=200) == {}
+
+
+# --- the caller's credential (M9 spec §5.2; part D plan, decision 5) --------------------------------------------------
+
+
+class CredentialHooks(HeaderHooks):
+    """`HeaderHooks` with `request_credential`: from `X-Credential` (`bearer`, `bearer-ro`, `cookie`), or raising for
+    `broken`."""
+
+    def request_credential(self, request: Request) -> Credential:
+        given = request.headers.get("X-Credential", "other")
+        if given == "broken":
+            raise RuntimeError("the host's bug")
+        if given == "bearer-ro":
+            return Credential("bearer", read_only=True)
+        return Credential(cast(Any, given))
+
+
+def credential_app(db: Database, hooks: object) -> FastAPI:
+    routes = router()
+
+    @routes.get("/credential")
+    def credential(request: Request, s: Session) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
+        found = credential_of(request)
+        return {"found": None if found is None else {"kind": found.kind, "read_only": found.read_only}}
+
+    return app_with(db, hooks, serving(PluginRoutes(router=routes), "creds"))
+
+
+def test_a_plugin_route_reads_the_callers_credential(db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    assert isinstance(CredentialHooks(), CredentialHook)
+    with TestClient(credential_app(db, CredentialHooks()), headers={"X-User": "alice"}) as alice:
+
+        def found(credential: str) -> Any:
+            return call(alice, "GET", "/plugins/creds/credential", status=200, headers={"X-Credential": credential})
+
+        assert found("bearer") == {"found": {"kind": "bearer", "read_only": False}}
+        assert found("bearer-ro") == {"found": {"kind": "bearer", "read_only": True}}
+        assert found("cookie") == {"found": {"kind": "cookie", "read_only": False}}
+        assert found("broken") == {"found": None}  # the host's bug: logged, and taken as no answer
+    assert "request_credential" in caplog.text
+
+
+def test_hooks_without_request_credential_give_none(db: Database, hooks: HeaderHooks) -> None:
+    assert not isinstance(hooks, CredentialHook)
+    with TestClient(credential_app(db, hooks), headers={"X-User": "alice"}) as alice:
+        assert call(alice, "GET", "/plugins/creds/credential", status=200) == {"found": None}
+
+
+def test_raw_body_comes_from_the_plugin_api() -> None:
+    from open_scheduler.api.routing import RAW_BODY as CORE
+
+    assert RAW_BODY == CORE

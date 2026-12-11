@@ -87,6 +87,14 @@ def test_past_200_the_own_resource_then_name_matches_are_kept(db: Database) -> N
         assert len(got.resources) == MAX_RESOURCES
         assert got.resources[0].name == "Microscope 237"
         assert got.shortened == 250 + 6 - MAX_RESOURCES
+        last = {r.name: r.id for r in got.resources}
+        assert "Microscope 250" not in last  # ranked out by the text alone
+        workspace_id = uuid.UUID(workspace)
+        named = w.env.client.get("/v1/resources", params={"limit": 1000}).json()["items"]
+        wanted = next(r["id"] for r in named if r["name"] == "Microscope 250")
+        with w.env.scheduler.session("acme", User(id=ADMIN)) as session:
+            kept = booking_context(session, workspace_id, "Microscope 237", private_types=False, now=NOW, keep=[wanted])
+        assert kept.resources[0].id == wanted and len(kept.resources) == MAX_RESOURCES  # a tool names it (part D)
 
 
 def test_today_is_the_workspaces_with_its_weekday_and_time(db: Database) -> None:

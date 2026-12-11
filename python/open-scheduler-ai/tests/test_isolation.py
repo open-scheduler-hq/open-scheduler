@@ -2,14 +2,17 @@
 `globex`, with an admin of its own, sees and changes nothing of it. Runs on SQLite and, when set, PostgreSQL."""
 
 import json
+import uuid
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from open_scheduler.storage import Database
+from open_scheduler_ai.models import AiProposal
 from open_scheduler_ai.testing import FakeProvider
 
-from .helpers import ANTHROPIC_KEY, Env, call, client_for, own_key
+from .helpers import ADMIN, ANTHROPIC_KEY, Env, call, client_for, own_key
 
 GLOBEX = {"X-Tenant": "globex"}
 Probe = Callable[[Env, str], None]
@@ -90,6 +93,53 @@ def _(env: Env, setup_id: str) -> None:
     body = {"workspace_id": workspace, "text": "tomorrow"}
     found = call(env.client, "POST", "/bookings/propose", body, status=404, headers=GLOBEX)
     assert found["code"] == "not_found" and len(env.made.fake.requests) == calls
+
+
+def acme_proposal(env: Env) -> str:
+    """A proposal of acme's admin, written straight to the table (the MCP tools store them)."""
+    now = env.clock()
+    with env.scheduler.db.session("acme") as s, s.begin():
+        row = AiProposal(
+            id=uuid.uuid4(),
+            tenant_id="acme",
+            user_id=ADMIN,
+            workspace_id=uuid.uuid4(),
+            kind="cancel",
+            draft={"booking_id": str(uuid.uuid4()), "summary": "Acme's"},
+            check=None,
+            expires_at=now + timedelta(days=7),
+            created_at=now,
+            updated_at=now,
+        )
+        s.add(row)
+        return str(row.id)
+
+
+@probe("get", "/v1/plugins/ai/proposals")
+def _(env: Env, setup_id: str) -> None:
+    acme_proposal(env)
+    assert call(env.client, "GET", "/proposals", status=200, headers=GLOBEX) == {"items": []}
+
+
+@probe("get", "/v1/plugins/ai/proposals/{proposal_id}")
+def _(env: Env, setup_id: str) -> None:
+    found = call(env.client, "GET", f"/proposals/{acme_proposal(env)}", status=404, headers=GLOBEX)
+    assert found["code"] == "ai.proposal_not_found"
+
+
+@probe("delete", "/v1/plugins/ai/proposals/{proposal_id}")
+def _(env: Env, setup_id: str) -> None:
+    proposal = acme_proposal(env)
+    call(env.client, "DELETE", f"/proposals/{proposal}", status=404, headers=GLOBEX)
+    assert proposal in {item["id"] for item in call(env.client, "GET", "/proposals", status=200)["items"]}
+
+
+@probe("post", "/v1/plugins/ai/mcp")
+def _(env: Env, setup_id: str) -> None:
+    """acme turned MCP on; globex didn't: its tokens get `ai.mcp_off`, whatever acme's settings."""
+    call(env.client, "PUT", "/settings", own_key(mcp=True), status=200)
+    response = env.client.post("/v1/plugins/ai/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=GLOBEX)
+    assert response.status_code == 403 and response.json()["error"]["data"]["code"] == "ai.mcp_off"
 
 
 def test_every_route_keeps_to_its_tenant(db: Database) -> None:

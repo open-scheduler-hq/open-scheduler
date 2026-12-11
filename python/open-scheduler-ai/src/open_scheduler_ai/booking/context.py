@@ -4,6 +4,7 @@ in one read, and never with a transaction open across the provider call."""
 
 import re
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
@@ -73,10 +74,17 @@ def _ranked(resources: list[BookableResource], text: str) -> list[BookableResour
 
 
 def booking_context(
-    session: SchedulerSession, workspace_id: uuid.UUID, text: str, *, private_types: bool, now: datetime
+    session: SchedulerSession,
+    workspace_id: uuid.UUID,
+    text: str,
+    *,
+    private_types: bool,
+    now: datetime,
+    keep: Collection[str] = (),
 ) -> BookingContext:
     """What the person may book in the workspace, as decision 2 reads it. `Forbidden` without `workspace.book`;
-    `NotFound` for a workspace the tenant hasn't."""
+    `NotFound` for a workspace the tenant hasn't. Past 200 resources, those in `keep` stay first (part D: a tool
+    names its resources)."""
     with session.read():
         workspace = session.workspaces.get(workspace_id)
         session.authorize("workspace.book", workspace)
@@ -121,7 +129,9 @@ def booking_context(
         )
     shortened = max(0, len(bookable) - MAX_RESOURCES)
     if shortened:
-        bookable = _ranked(bookable, text)[:MAX_RESOURCES]
+        kept = [r for r in bookable if r.id in keep]
+        rest = [r for r in _ranked(bookable, text) if r.id not in keep]
+        bookable = (kept + rest)[: max(MAX_RESOURCES, len(kept))]
     own = next((r.id for r in bookable if r.yours), None)
     zone = ZoneInfo(read.workspace.time_zone)
     return BookingContext(

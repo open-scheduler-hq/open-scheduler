@@ -75,3 +75,6 @@ export type BlockedPeriodOut = Library['BlockedPeriodOut'];
 export type BlockedPeriodIn = Library['BlockedPeriodIn'];
 export type BlockedPeriodPatch = Library['BlockedPeriodPatch'];
 export type AiProposeOut = Ai['ProposeOut'];
+// An assistant's proposals (M9 part D).
+export type AiProposalOut = Ai['ProposalOut'];
+export type AiProposalSummary = Ai['ProposalSummary'];

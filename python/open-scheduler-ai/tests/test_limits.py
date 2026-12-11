@@ -1,13 +1,14 @@
 """Limits, counts and the log line (M9 spec §2.6–2.8; plan Task 5)."""
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from open_scheduler.errors import TooManyRequests
 from open_scheduler.storage import Database
 from open_scheduler_ai.calls import call as ai_call
+from open_scheduler_ai.limits import check_throttle
 from open_scheduler_ai.providers import Completion, Message, ProviderError, Usage
 from open_scheduler_ai.settings import InstanceChange, effective, update_instance
 from open_scheduler_ai.testing import FakeProvider
@@ -148,3 +149,17 @@ def test_the_log_line_holds_no_text_and_no_key(db: Database, caplog: pytest.LogC
     assert "duration_ms=" in lines[0] and "code=ai.key_refused" in lines[1]
     every = caplog.text
     assert SECRET_TEXT not in every and ANTHROPIC_KEY not in every
+
+
+def test_a_one_minute_throttle_rolls_over_at_the_minute(db: Database) -> None:
+    """Part D plan, decision 15: MCP's throttle counts per minute, its window starting on the minute."""
+    with client_for(db) as env:
+        env.clock.at = env.clock.at.replace(second=50)
+        for _ in range(3):
+            check_throttle(env.scheduler, "acme", "bob", "mcp", 3, timedelta(minutes=1))
+        with pytest.raises(TooManyRequests) as raised:
+            check_throttle(env.scheduler, "acme", "bob", "mcp", 3, timedelta(minutes=1))
+        assert raised.value.code == "ai.throttled" and raised.value.headers["Retry-After"] == "10"
+        check_throttle(env.scheduler, "acme", "bob", "booking", 3, timedelta(minutes=1))  # per feature
+        env.clock.move(seconds=10)  # the next minute
+        check_throttle(env.scheduler, "acme", "bob", "mcp", 3, timedelta(minutes=1))
