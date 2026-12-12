@@ -14,7 +14,8 @@ test.use({ locale: 'de-DE', viewport: { width: 360, height: 740 }, hasTouch: tru
 test('the calendar feeds panel reads apart, fits a phone, and keeps the keyboard in place', async ({ page }) => {
   const seed = readSeed();
   const alice = await signedIn(PEOPLE.alice);
-  const name = 'Mein Kalender mit einem ziemlich langen Namen';
+  // Named by browser and try: they share one installation.
+  const name = `Mein Kalender mit einem ziemlich langen Namen ${test.info().project.name} ${test.info().retry + 1}`;
   await alice.library('POST', '/plugins/ics/feeds', { name }, seed.organization);
 
   await signIn(

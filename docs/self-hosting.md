@@ -372,7 +372,8 @@ for changes to Python or to the other JS packages.
 
 `just e2e-app` runs the web app's end-to-end tests (`js/e2e/tests-app`): it builds the web app, serves it with
 `app serve` on a free port and a fresh SQLite database, with a test identity provider and SMTP server
-(`python/open-scheduler-app/tests/e2e_servers.py`), and drives Chromium on a desktop, in German and on a phone.
+(`python/open-scheduler-app/tests/e2e_servers.py`), and drives Chromium on a desktop, in German and on a phone, and
+WebKit as an iPhone.
 
 ## Several processes
 

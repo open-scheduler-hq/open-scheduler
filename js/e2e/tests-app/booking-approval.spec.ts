@@ -10,7 +10,7 @@ import { type Language, textsOf } from './texts';
 import { barOf, drawDays, treeRows } from './timeline';
 
 /** Each project books its own week, since Alice's row is the same in every workspace. */
-const WEEKS: Record<string, number> = { chromium: 2, german: 3, phone: 4 };
+const WEEKS: Record<string, number> = { chromium: 2, german: 3, phone: 4, 'mobile-safari': 5 };
 
 /** The notice's title, which the server writes (open_scheduler/notices/texts.py). */
 const APPROVED_NOTICE: Record<Language, string> = {
@@ -35,7 +35,7 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   const project = info.project.name;
   const language: Language = locale?.startsWith('de') ? 'de' : 'en';
   const t = textsOf(language);
-  const phone = project === 'phone';
+  const phone = isMobile;
   const seed = readSeed();
   const org = seed.organization;
   const aliceApi = await signedIn(PEOPLE.alice);

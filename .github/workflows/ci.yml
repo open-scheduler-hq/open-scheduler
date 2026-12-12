@@ -218,7 +218,7 @@ jobs:
         run: pnpm build
 
   e2e:
-    name: End to end · Chromium
+    name: End to end · Chromium, and touch and phones in WebKit
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -241,7 +241,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd examples/fastapi && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium)
+          (cd js/e2e && pnpm exec playwright install --with-deps chromium webkit)
       - name: Build <os-timeline>
         working-directory: js
         run: pnpm build
@@ -259,7 +259,7 @@ jobs:
           retention-days: 7
 
   app-e2e:
-    name: App · end to end in Chromium (desktop, German, phone)
+    name: App · end to end in Chromium (desktop, German, phone) and WebKit (phone)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -285,7 +285,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd python && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium)
+          (cd js/e2e && pnpm exec playwright install --with-deps chromium webkit)
       - name: Build the web app
         run: just app-web
       - name: The app's wheel carries the web app

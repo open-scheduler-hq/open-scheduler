@@ -40,7 +40,15 @@ async function shown(page: Page, item: Booking, resource: string): Promise<Locat
   return bar;
 }
 
-/** A finger on the screen, through the browser's own touch events. */
+/**
+ * Skips a test that holds or drags with a finger outside Chromium. Playwright's WebKit has a tap and nothing to keep a
+ * finger down with, and touch events made by a script aren't the browser's own, so they'd prove nothing about Safari.
+ */
+function needsFinger(browserName: string): void {
+  test.skip(browserName !== 'chromium', 'Playwright can hold a finger down only in Chromium (CDP)');
+}
+
+/** A finger on the screen, through the browser's own touch events (Chromium only: `needsFinger`). */
 class Finger {
   private constructor(private readonly session: CDPSession) {}
 
@@ -125,14 +133,20 @@ test('done-when 18: a tap on an empty spot opens nothing and draws nothing', asy
 
 test('done-when 18: holding a bar opens the booking menu, which stays open after the finger lifts', async ({
   page,
+  browserName,
 }) => {
+  needsFinger(browserName);
   await open(page, THIS_WEEK);
   const imaging = await booking(page, 'Lab equipment', 'Cell imaging');
   const { x, y } = await spot(await shown(page, imaging, 'Microscope 1'));
   await holdForMenu(page, 'os-timeline', x, y);
 });
 
-test('done-when 18: a short hold, then a move of a day, drags the bar and saves the move', async ({ page }) => {
+test('done-when 18: a short hold, then a move of a day, drags the bar and saves the move', async ({
+  page,
+  browserName,
+}) => {
+  needsFinger(browserName);
   await open(page, THIS_WEEK);
   const lapse = await booking(page, 'Lab equipment', 'Live-cell time lapse'); // Microscope 2, an afternoon
   const from = await spot(await shown(page, lapse, 'Microscope 2'));
@@ -169,7 +183,11 @@ test('done-when 18: in the calendar, a tap on an entry opens its booking in the 
   await expect(formField(form, 'description')).toHaveValue('Cell imaging');
 });
 
-test('done-when 18: in the calendar, holding an entry opens the booking menu, which stays open', async ({ page }) => {
+test('done-when 18: in the calendar, holding an entry opens the booking menu, which stays open', async ({
+  page,
+  browserName,
+}) => {
+  needsFinger(browserName);
   await openPage(page, '/demo/calendar', 'locale=en&view=day&date=2026-12-15', 'Alice', 'os-calendar');
   const imaging = await booking(page, 'Lab equipment', 'Cell imaging');
   const entry = page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${imaging.id}"]`).first();
@@ -193,7 +211,11 @@ test('done-when 18: in the list, a tap on a row opens its booking in the sheet',
   await expect(formField(form, 'description')).toHaveValue('Cell imaging');
 });
 
-test('done-when 18: in the list, holding a row opens the booking menu, which stays open', async ({ page }) => {
+test('done-when 18: in the list, holding a row opens the booking menu, which stays open', async ({
+  page,
+  browserName,
+}) => {
+  needsFinger(browserName);
   await openPage(page, '/demo/list', 'locale=en', 'Alice', 'os-list');
   const lab = await workspaceId(page, 'Lab equipment');
   await page.goto(`/demo/list?workspace=${lab}&locale=en&from=2026-12-14&to=2026-12-27`);

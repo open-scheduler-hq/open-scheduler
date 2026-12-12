@@ -36,6 +36,12 @@ async function stillFits(page: Page, what: string, width: number): Promise<void>
   expect(found.scrolled, `${what} at ${width}px: ${found.out.join(', ')}`).toBeLessThanOrEqual(width);
 }
 
+/** What tells this run's names from another browser's and an earlier try's: they share one installation. */
+function runName(width: number): string {
+  const { project, retry } = test.info();
+  return `${width} ${project.name === 'mobile-safari' ? 'S' : 'C'}${retry + 1}`;
+}
+
 test.use({ locale: 'de-DE' });
 
 for (const viewport of [
@@ -47,14 +53,13 @@ for (const viewport of [
 
     test('every admin section, page and form fits, in German', async ({ page }) => {
       test.slow();
-      const retry = test.info().retry;
       const seed = readSeed();
       const organization = seed.organization;
       const alice = await signedIn(PEOPLE.alice);
       const group = await alice.app<{ id: string; name: string }>(
         'POST',
         '/organization/groups',
-        { name: `Telefon ${viewport.width} ${retry + 1}` },
+        { name: `Telefon ${runName(viewport.width)}` },
         organization,
       );
       await alice.app('PUT', `/organization/groups/${group.id}/members`, { user_ids: [seed.bob] }, organization);
@@ -147,7 +152,7 @@ for (const viewport of [
 
     test('every scheduling and integration section, page and form fits, in German', async ({ page }) => {
       test.slow();
-      const run = `${viewport.width} ${test.info().retry + 1}`;
+      const run = runName(viewport.width);
       const organization = readSeed().organization;
       const alice = await signedIn(PEOPLE.alice);
       const width = viewport.width;
@@ -286,7 +291,7 @@ for (const viewport of [
 
     test('a workspace’s sections, pages and forms fit, in German', async ({ page }) => {
       test.slow();
-      const run = `${viewport.width} ${test.info().retry + 1}`;
+      const run = runName(viewport.width);
       const organization = readSeed().organization;
       const alice = await signedIn(PEOPLE.alice);
       const width = viewport.width;

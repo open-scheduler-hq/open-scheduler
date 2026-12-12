@@ -24,7 +24,7 @@ You need [uv](https://docs.astral.sh/uv/), Node 24 or newer, [pnpm](https://pnpm
 [just](https://just.systems/):
 
 ```sh
-just setup   # Python and JS dependencies, and the Chromium that the end-to-end tests drive
+just setup   # Python and JS dependencies, and the Chromium and WebKit that the end-to-end tests drive
 just demo    # sample data on http://127.0.0.1:8000
 ```
 
@@ -4097,7 +4097,7 @@ in [its spec](specs/2026-12-05-m6-service-mode.md), and M7's in [its spec](specs
 | `just test` | the Python tests on SQLite, the demo host's tests and the JS unit tests (the time-zone ones under four process zones) |
 | `just test-pg` | the Python tests on SQLite and on a throwaway PostgreSQL in Docker |
 | `just test-lowest` | the Python tests on SQLite with the lowest versions the packages allow, in a throwaway copy |
-| `just e2e` | the end-to-end tests in Chromium |
+| `just e2e` | the end-to-end tests in Chromium, and those for touch and phones in WebKit too |
 | `just gen-client` | regenerate `openapi.json` and the TypeScript types |
 | `just demo` | the demo on <http://127.0.0.1:8000> |
 | `just react-demo` | the React example on <http://127.0.0.1:5173>, against `just demo` |

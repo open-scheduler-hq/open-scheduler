@@ -7,7 +7,8 @@
  * part in every sign-in through it. The `setup` project sets the installation up through its screen and seeds the
  * people (Alice, the owner; Bob); `chromium` runs every spec, `german` the main flow, the fields and rules across
  * resources (M8 part A), approval in stages (part B), quotas over time (part C), handover (part D) and the template
- * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack. The support servers' AI
+ * packs (part G, on their German workspaces), `phone` the main flow and the vacation pack, `mobile-safari` the main flow
+ * and the phone-sized screens in WebKit, as an iPhone. The support servers' AI
  * stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -89,6 +90,12 @@ export default defineConfig({
         isMobile: true,
         locale: 'en-US',
       },
+    },
+    {
+      name: 'mobile-safari',
+      dependencies: ['setup'],
+      testMatch: [MAIN_FLOW, /admin-phone\.spec\.ts/, /feeds-panel\.spec\.ts/],
+      use: { ...devices['iPhone 15'], locale: 'en-US' },
     },
   ],
   webServer: [

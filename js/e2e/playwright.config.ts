@@ -1,5 +1,6 @@
 /**
- * End-to-end tests: <os-timeline> in the FastAPI demo host (examples/fastapi), in Chromium (spec §8).
+ * End-to-end tests: <os-timeline> in the FastAPI demo host (examples/fastapi), in Chromium (spec §8), and its touch and
+ * phone tests also in WebKit as an iPhone (the `mobile-safari` project).
  *
  * The web server loads the sample data into a fresh SQLite file, around a fixed day, and serves it on a free port.
  * The sample's workspaces keep Berlin time, which the timeline shows; server and browser run in UTC (one test runs the
@@ -75,6 +76,13 @@ export default defineConfig({
       name: 'restart',
       testMatch: /restart\.spec\.ts$/,
       use: { ...browser, baseURL: `http://127.0.0.1:${restartPort}` },
+    },
+    {
+      // The touch tests and the phone-sized pages only: the other tests of phone.spec.ts narrow an element on a wide page.
+      name: 'mobile-safari',
+      testMatch: /(touch|phone)\.spec\.ts$/,
+      grep: /touch\.spec\.ts|a phone-sized page/,
+      use: devices['iPhone 15'],
     },
   ],
   webServer: [

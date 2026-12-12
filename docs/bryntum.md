@@ -563,6 +563,10 @@ tree row would change the tree that drops and filters work on). It uses only wha
   strip 2 px above the row's bottom stays clear of it. **Setting it to `null` keeps the old value**
   (`changeResourceMargin` falls back to it): to turn the strip off, set `{ start: 10, end: 10 }`, which gives the bars
   back their height.
+- **Screen readers.** A cell is `role="img"` with an `aria-label`, inside Bryntum's `gridcell`. Chromium's
+  accessibility tree (`Accessibility.getFullAXTree`) has every drawn cell as an image, not ignored, and the grid cell's
+  own name is those names in a row. A name is made for each cell at each repaint, so it uses a cached percent format
+  and the period's name made once per answer.
 - **The hover.** The layer takes no pointer events, so the schedule tooltip's `getText` still runs over the strip,
   with the time-axis cell as the event's target, and over group rows. Because the tip's content is made again only
   when the rounded date or the resource changes, it can't tell the strip's band from the rest of the row: with the
@@ -605,6 +609,11 @@ tree row would change the tree that drops and filters work on). It uses only wha
 
   Calendar's `eventClick` (its `domEvent`) and Grid's `cellClick` (its `event`) say `pointerType: 'touch'` the same
   way, so the timeline, the calendar and the list open a booking on a tap, as on a double click.
+  In Playwright's WebKit (27.2, as an iPhone) the click after a tap says `pointerType: 'mouse'`, though its
+  `pointerdown` says `touch`, so a tap opened nothing. Bryntum hands its listeners a proxy that reads through to the
+  browser's event, so `watchTaps` (`touch.ts`) pins `pointerType` to the click in a capture listener on the shadow root,
+  when a finger's `pointerdown` came before it. Not checked on a real iPhone. The holds aren't tested in WebKit:
+  Playwright can only tap there.
   The synthesized `contextmenu` isn't `composed`: it never reaches the page's `document`, so listen inside the shadow
   root. Bryntum sets its touch listeners on every document root (the shadow root and the page). A probe right after
   other touches once saw neither the menu nor the drag, and a fresh page saw both: tests start each gesture on a quiet

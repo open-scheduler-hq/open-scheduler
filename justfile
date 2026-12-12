@@ -11,7 +11,7 @@ setup:
     cd examples/django && uv sync
     cd examples/flask && uv sync
     cd js && pnpm install
-    cd js/e2e && pnpm exec playwright install chromium
+    cd js/e2e && pnpm exec playwright install chromium webkit
 
 # Lint, format check and type check everything.
 lint:
@@ -150,7 +150,7 @@ app:
 app-web:
     cd js && pnpm --filter @open-scheduler/app-web... build
 
-# Run the end-to-end tests: <os-timeline> in the demo host, in Chromium, on fresh sample data.
+# Run the end-to-end tests: <os-timeline> in the demo host, in Chromium (touch and phones in WebKit too), on fresh data.
 e2e *ARGS: build
     cd js/e2e && pnpm exec playwright test {{ARGS}}
 
@@ -172,7 +172,7 @@ e2e-ui-only *ARGS: build
 
 # The app is served by `open-scheduler app serve` on a free port and a fresh SQLite data folder, with a test identity
 # provider and SMTP server (python/open-scheduler-app/tests/e2e_servers.py; js/e2e/playwright.app.config.ts).
-# Run the app's end-to-end tests: the web app, built first, in Chromium on a desktop, in German and on a phone.
+# Run the app's end-to-end tests: the web app, built first, in Chromium on a desktop, in German and on a phone, and in WebKit.
 e2e-app *ARGS: app-web
     cd js/e2e && pnpm exec playwright test -c playwright.app.config.ts {{ARGS}}
 
