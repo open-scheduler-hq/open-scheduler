@@ -166,6 +166,8 @@ const FILTER_ID = 'os-filter';
 const YEAR_RESOLUTION: Resolution = { unit: 'day', increment: 1 };
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+/** How often a move to a period scrolls before it leaves the view where it is (`#scrollTo`). */
+const SCROLL_TRIES = 8;
 /**
  * The bars' margins in a row (Bryntum's `resourceMargin`): with the utilization strip on, bars end 18 px above the row's
  * bottom and the 14 px strip sits in that band (M5 spec §14). `null` would keep the old value (docs/bryntum.md).
@@ -1185,17 +1187,23 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Scrolls to `start`, and once more if that landed elsewhere: leaving the year turns infinite scroll on, and Bryntum
-   * then shifts its time axis over the next frames, so a scroll worked out before a shift can end a month early.
+   * Scrolls to `start`, again while that lands elsewhere: leaving the year turns infinite scroll on, and Bryntum then
+   * shifts its time axis over the next frames. A scroll worked out before a shift can end a month early, and one asked
+   * for during a shift may not move at all, so where it landed counts only once it stayed for a frame.
    */
   async #scrollTo(start: Date): Promise<void> {
     const scheduler = this.#scheduler;
     const move = ++this.#move;
-    await scheduler?.scrollToDate(start, { block: 'start' });
-    if (!scheduler || move !== this.#move || this.#scheduler !== scheduler) return; // moved on, or torn down
-    const shown = scheduler.visibleDateRange as { startDate: Date } | undefined;
-    if (!shown || Math.abs(shown.startDate.getTime() - start.getTime()) < DAY_MS / 2) return;
-    await scheduler.scrollToDate(start, { block: 'start' });
+    const current = () => move === this.#move && this.#scheduler === scheduler; // not moved on, nor torn down
+    const there = () => {
+      const shown = scheduler?.visibleDateRange as { startDate: Date } | undefined;
+      return !shown || Math.abs(shown.startDate.getTime() - start.getTime()) < DAY_MS / 2;
+    };
+    for (let tries = 0; tries < SCROLL_TRIES && scheduler && current(); tries++) {
+      await scheduler.scrollToDate(start, { block: 'start' });
+      await new Promise((resolve) => setTimeout(resolve, 20)); // about a frame, in a page in the background too
+      if (current() && there()) return;
+    }
   }
 
   /** Now, in the display zone. */

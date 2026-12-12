@@ -252,6 +252,9 @@ test('Month from the year scrolls again when Bryntum’s shifting axis lands it 
       return scroll(to, options);
     };
   });
+  // On a slow machine Bryntum is still shifting when the first scroll ends, and the second one didn't move either.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await control(page, 'view').selectOption('month');
   await page.waitForTimeout(600); // what's on screen says the title, once the scroll ended
   await expect(title(page)).toHaveText('September 2026');
