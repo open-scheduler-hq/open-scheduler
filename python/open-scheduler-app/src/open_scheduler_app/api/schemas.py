@@ -676,7 +676,8 @@ class InstanceAiOut(_Out):
 
 class InstanceAiIn(_In):
     """The instance's AI settings. `key` is write-only: left out, the saved one stays while the provider stays;
-    `remove_key` removes it. What the environment sets still wins when read."""
+    `remove_key` removes it. `share` left out keeps the saved choice; null gives it up for the default, which follows
+    who may create organizations. What the environment sets still wins when read."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 

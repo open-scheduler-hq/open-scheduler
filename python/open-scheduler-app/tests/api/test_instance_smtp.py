@@ -130,19 +130,35 @@ def test_a_password_left_out_stays_and_null_removes_it(admin: Admin, smtp: SmtpS
         assert stored is not None and cast("dict[str, Any]", stored.value)["password"] is None
 
 
-@pytest.mark.parametrize("change", [{"host": "smtp.elsewhere.example"}, {"username": "someone-else"}])
-def test_a_password_left_out_is_needed_again_for_another_host_or_username(
-    admin: Admin, smtp: SmtpServer, change: dict[str, str]
+@pytest.mark.parametrize("change", [{"host": "smtp.elsewhere.example"}, {"port": 2525}, {"username": "someone-else"}])
+def test_a_password_left_out_is_needed_again_for_another_host_port_or_username(
+    admin: Admin, smtp: SmtpServer, change: dict[str, Any]
 ) -> None:
-    """Review of M7 part E, M7: the saved password would go to a new host (a typo, or a hostile one), or be tried for
-    another account: it's kept only while both stay the same, and the settings stay as they were."""
+    """Review of M7 part E, M7: the saved password would go to a new host (a typo, or a hostile one) or to another
+    server on the same host, or be tried for another account: it's kept only while all three stay the same, and the
+    settings stay as they were."""
     admin.ok("PUT", "/instance/smtp", saved(smtp))
     body = saved(smtp, **change)
     del body["password"]
     refused = problem(admin.call("PUT", "/instance/smtp", body), 422, "validation_failed")
     assert [(e["code"], e["path"]) for e in refused["errors"]] == [("value.required", ["body", "password"])]
     found = admin.ok("GET", "/instance/smtp")
-    assert (found["host"], found["username"], found["password_set"]) == ("127.0.0.1", "mailer", True)
+    assert (found["host"], found["port"], found["username"]) == ("127.0.0.1", smtp.port, "mailer")
+    assert found["password_set"] is True
+
+
+def test_a_password_left_out_is_needed_again_when_the_security_moves_the_port(admin: Admin, smtp: SmtpServer) -> None:
+    """The port left out follows the security: from STARTTLS's 587 to TLS's 465, which another server may answer."""
+    body = saved(smtp)
+    del body["port"]
+    assert admin.ok("PUT", "/instance/smtp", body)["port"] == 587
+    del body["password"]
+    assert admin.ok("PUT", "/instance/smtp", body)["password_set"] is True  # the same port: kept
+    refused = problem(admin.call("PUT", "/instance/smtp", {**body, "security": "tls"}), 422, "validation_failed")
+    assert [(e["code"], e["path"]) for e in refused["errors"]] == [("value.required", ["body", "password"])]
+    found = admin.ok("GET", "/instance/smtp")
+    assert (found["security"], found["port"], found["password_set"]) == ("starttls", 587, True)
+    assert admin.ok("PUT", "/instance/smtp", {**body, "security": "tls", "port": 587})["password_set"] is True
 
 
 def test_a_password_left_out_stays_with_the_hosts_name_in_another_case(admin: Admin, smtp: SmtpServer) -> None:

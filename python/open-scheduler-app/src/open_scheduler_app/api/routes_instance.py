@@ -140,10 +140,11 @@ def patch_instance(body: InstancePatchIn, state: State, caller: InstanceWrite) -
     address); `organization_creation: everyone` lets every signed-in user create organizations."""
     _no_nulls(body, ("instance_name", "sign_up", "organization_creation"))
     name = _name(body.instance_name, "instance_name") if body.instance_name is not None else None
-    if body.organization_creation == "instance_admins":
+    closing = body.organization_creation == "instance_admins"
+    if closing:
         with reading(state.database) as s:
-            closing = instance(s).organization_creation == "everyone"
-        if closing:
+            was_open = instance(s).organization_creation == "everyone"
+        if was_open:
             keep_unshared(state, by=str(user_id(caller)))
     with writing(state.database) as s:
         current = instance(s)
@@ -151,6 +152,7 @@ def patch_instance(body: InstancePatchIn, state: State, caller: InstanceWrite) -
             name=name if name is not None else current.name,
             sign_up=body.sign_up == "open" if body.sign_up is not None else current.sign_up,
             organization_creation=body.organization_creation or current.organization_creation,
+            was_open=current.was_open or (closing and current.organization_creation == "everyone"),
         )
         store_instance(s, changed)
     return _instance_out(changed)
@@ -190,10 +192,11 @@ def get_smtp(state: State, caller: InstanceAdmin) -> SmtpOut:
 @instance_routes.put("/instance/smtp")
 def put_smtp(body: SmtpIn, state: State, caller: InstanceWrite) -> SmtpOut:
     """Save the SMTP settings (409 `smtp.environment` while the environment sets them). `port` left out follows
-    `security`; `password` left out keeps the saved one (with a username) while the host and the username stay the
-    same, else it's 422 with `value.required` at `password`: the saved one would go to another server, or be tried for
-    another account. Null removes it. A username with security `none` is refused unless the host is this machine: the
-    password would cross the network in clear."""
+    `security`; `password` left out keeps the saved one (with a username) while the host, the port and the username
+    stay the same, else it's 422 with `value.required` at `password`: the saved one would go to another server, or be
+    tried for another account (a `security` whose usual port is another one, `port` left out, changes the port too).
+    Null removes it. A username with security `none` is refused unless the host is this machine: the password would
+    cross the network in clear."""
     _not_from_the_environment(state)
     port = body.port if body.port is not None else DEFAULT_PORTS[body.security]
     if "password" in body.model_fields_set:
@@ -204,7 +207,7 @@ def put_smtp(body: SmtpIn, state: State, caller: InstanceWrite) -> SmtpOut:
         if (
             current is not None
             and password is not None
-            and (current.host.lower() != body.host.lower() or current.username != body.username)
+            and (current.host.lower(), current.port, current.username) != (body.host.lower(), port, body.username)
         ):
             raise AppError(
                 422, "value.required", errors=[{"code": "value.required", "path": ["body", "password"], "params": {}}]

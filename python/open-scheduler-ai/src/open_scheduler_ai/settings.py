@@ -438,7 +438,8 @@ def _store_organization(
 
 @dataclass(frozen=True)
 class InstanceChange:
-    """A PUT of the instance's settings; `key` None keeps the stored one (while the provider stays)."""
+    """A PUT of the instance's settings; `key` None keeps the stored one (while the provider stays). `share` None
+    gives the choice up for the host's default; `keep_share` keeps the stored one, for a PUT that left it out."""
 
     provider: str | None = None
     model: str | None = None
@@ -448,6 +449,7 @@ class InstanceChange:
     allowed_base_urls: tuple[str, ...] = ()
     features: frozenset[str] = frozenset(FEATURES)
     share: Share | None = None
+    keep_share: bool = False
     ceiling: int | None = None
     throttle_booking: int | None = None
     throttle_setup: int | None = None
@@ -475,6 +477,8 @@ def update_instance(scheduler: Scheduler, ai: AiPlugin, change: InstanceChange, 
     if change.key is not None and scheduler.secrets is None:
         raise unprocessable("the host has no secret key to seal the key with", code="ai.no_secret_key")
     kept = instance_view(scheduler, ai).from_environment & _KEPT_COLUMNS.keys()
+    if change.keep_share:
+        kept |= {"share"}
     for attempt in (1, 2):
         try:
             _store_instance(scheduler, change, base_url, allowed, kept, by=by)
@@ -484,7 +488,8 @@ def update_instance(scheduler: Scheduler, ai: AiPlugin, change: InstanceChange, 
                 raise
 
 
-# The fields the environment may set, and their columns: a save keeps what is stored in them while it does.
+# The fields the environment may set, and their columns: a save keeps what is stored in them while it does (`share`
+# also when the save left it out).
 _KEPT_COLUMNS: Final = {
     "provider": "provider",
     "model": "model",

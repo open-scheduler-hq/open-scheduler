@@ -18,15 +18,16 @@ __all__ = ["AppAiHost", "attach_ai", "keep_unshared", "the_ai"]
 
 
 class AppAiHost:
-    """The instance's key is shared by default only where instance admins alone create organizations, so a stranger
-    can't open one and spend it. Read at every call: a change applies at once."""
+    """The instance's key is shared by default only where instance admins alone create organizations, and always did,
+    so a stranger can't open one and spend it. Read at every call: a change applies at once."""
 
     def __init__(self, state: AppState) -> None:
         self.state = state
 
     def share_default(self) -> Literal["all", "none"]:
         with reading(self.state.database) as s:
-            return "none" if instance(s).organization_creation == "everyone" else "all"
+            found = instance(s)
+            return "none" if found.organization_creation == "everyone" or found.was_open else "all"
 
     def proposal_link(self, tenant_id: str, workspace_id: str, proposal_id: str) -> str | None:
         """Where an assistant's proposal opens (part D plan, decision 13): its workspace's page, which reads
@@ -49,7 +50,8 @@ def attach_ai(state: AppState) -> None:
 def keep_unshared(state: AppState, *, by: str) -> None:
     """Before organization creation closes to instance admins again: the instance's key stays unshared until an
     instance admin chooses, since strangers may have opened organizations while anyone could (the whole-project
-    review, AI-1). A choice already saved, or the environment's, stays."""
+    review, AI-1). A choice already saved, or the environment's, stays. With the plugin switched off there's nothing to
+    save it in: `Instance.was_open` then keeps the default at `none`."""
     try:
         found = ai_plugin(state.scheduler.plugins)
     except LookupError:

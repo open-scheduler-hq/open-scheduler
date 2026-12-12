@@ -78,6 +78,7 @@ def put_ai(body: InstanceAiIn, state: State, caller: InstanceWrite) -> InstanceA
         allowed_base_urls=tuple(body.allowed_base_urls),
         features=frozenset(body.features),
         share=body.share,
+        keep_share="share" not in body.model_fields_set,
         ceiling=body.ceiling,
         throttle_booking=body.throttle_booking,
         throttle_setup=body.throttle_setup,

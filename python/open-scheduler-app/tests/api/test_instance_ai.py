@@ -214,6 +214,52 @@ def test_closing_organization_creation_keeps_a_chosen_share(inst: Inst) -> None:
     assert inst.ok("GET", "/instance/ai")["share_choice"] == "all"
 
 
+def test_closing_organization_creation_while_the_plugin_is_off_keeps_the_key_unshared(
+    monkeypatch: pytest.MonkeyPatch, database: Database, clock: FakeClock, tmp_path: Path, secrets: Secrets
+) -> None:
+    """The plugin's own settings can't be written while it's switched off, so the app remembers: switching it on again
+    doesn't hand the instance's key to the organizations strangers opened."""
+    made = with_ai(monkeypatch)
+    secrets.secret(KEY)
+    data = tmp_path / "data"
+    with make_world(database, clock, data, monkeypatch, secrets) as world:
+        ivan = world.user("ivan@x.example", "Ivan Admin", instance_admin=True)
+        inst = Inst(world, ivan, made)
+        inst.ok("PUT", "/instance/ai", saved())
+        inst.ok("PATCH", "/instance", {"organization_creation": "everyone"})
+    with make_world(database, clock, data, monkeypatch, secrets, DISABLED_PLUGINS="ai") as world:
+        inst = Inst(world, ivan, made)
+        problem(inst.call("GET", "/instance/ai"), 404, "ai.off")
+        inst.ok("PATCH", "/instance", {"organization_creation": "instance_admins"})
+        inst.ok("PATCH", "/instance", {"instance_name": "Ours"})  # another change keeps it
+    with make_world(database, clock, data, monkeypatch, secrets) as world:
+        inst = Inst(world, ivan, made)
+        assert inst.ok("GET", "/instance/ai")["share"] == "none"
+        assert organization_status(inst, "Globex")[1]["booking"] is False
+        inst.ok("PUT", "/instance/ai", saved(key=None, share="all"))  # the instance admin's choice still counts
+        assert organization_status(inst, "Initech")[1]["booking"] is True
+
+
+def test_a_save_that_leaves_the_share_out_keeps_the_choice(inst: Inst) -> None:
+    """A client that saves a new model without naming the share doesn't share the key by it; null gives the choice up
+    for the default."""
+    inst.ok("PUT", "/instance/ai", saved(share="none"))
+    got = inst.ok("PUT", "/instance/ai", saved(key=None, model="claude-sonnet-5-5"))
+    assert (got["model"], got["share"], got["share_choice"]) == ("claude-sonnet-5-5", "none", "none")
+    got = inst.ok("PUT", "/instance/ai", saved(key=None, share=None))
+    assert (got["share"], got["share_choice"]) == ("all", None)
+
+
+def test_giving_the_choice_up_after_closing_doesnt_share_the_key(inst: Inst) -> None:
+    """Once anyone could create organizations, only choosing `all` shares the key: neither a null nor removing the
+    settings does."""
+    inst.ok("PATCH", "/instance", {"organization_creation": "everyone"})
+    inst.ok("PATCH", "/instance", {"organization_creation": "instance_admins"})
+    assert inst.ok("PUT", "/instance/ai", saved(share=None))["share"] == "none"
+    inst.ok("DELETE", "/instance/ai", status=204)
+    assert inst.ok("GET", "/instance/ai")["share"] == "none"
+
+
 def test_the_test_call_uses_the_saved_settings(inst: Inst) -> None:
     inst.ok("PUT", "/instance/ai", saved())
     got = inst.ok("POST", "/instance/ai/test")

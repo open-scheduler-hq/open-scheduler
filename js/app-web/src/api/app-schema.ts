@@ -899,10 +899,11 @@ export interface paths {
         /**
          * Put Smtp
          * @description Save the SMTP settings (409 `smtp.environment` while the environment sets them). `port` left out follows
-         *     `security`; `password` left out keeps the saved one (with a username) while the host and the username stay the
-         *     same, else it's 422 with `value.required` at `password`: the saved one would go to another server, or be tried for
-         *     another account. Null removes it. A username with security `none` is refused unless the host is this machine: the
-         *     password would cross the network in clear.
+         *     `security`; `password` left out keeps the saved one (with a username) while the host, the port and the username
+         *     stay the same, else it's 422 with `value.required` at `password`: the saved one would go to another server, or be
+         *     tried for another account (a `security` whose usual port is another one, `port` left out, changes the port too).
+         *     Null removes it. A username with security `none` is refused unless the host is this machine: the password would
+         *     cross the network in clear.
          */
         put: operations["put_smtp"];
         post?: never;
@@ -1603,7 +1604,8 @@ export interface components {
         /**
          * InstanceAiIn
          * @description The instance's AI settings. `key` is write-only: left out, the saved one stays while the provider stays;
-         *     `remove_key` removes it. What the environment sets still wins when read.
+         *     `remove_key` removes it. `share` left out keeps the saved choice; null gives it up for the default, which follows
+         *     who may create organizations. What the environment sets still wins when read.
          */
         InstanceAiIn: {
             /** Provider */

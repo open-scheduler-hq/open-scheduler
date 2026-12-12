@@ -20,6 +20,9 @@ class Instance:
     name: str = DEFAULT_NAME
     sign_up: bool = False
     organization_creation: OrganizationCreation = "instance_admins"
+    was_open: bool = False
+    """Whether anyone could create organizations before this was closed to instance admins: strangers' may be among
+    them, so the instance's AI key isn't shared by default any more (`ai.AppAiHost`)."""
 
 
 def _object(s: Session, key: str) -> dict[str, object]:
@@ -38,6 +41,7 @@ def instance(s: Session) -> Instance:
         name=name if isinstance(name, str) and name.strip() else DEFAULT_NAME,
         sign_up=sign_up is True,
         organization_creation="everyone" if creation == "everyone" else "instance_admins",
+        was_open=value.get("was_open") is True,
     )
 
 
@@ -48,6 +52,7 @@ def store_instance(s: Session, settings: Instance) -> None:
         "name": settings.name,
         "sign_up": settings.sign_up,
         "organization_creation": settings.organization_creation,
+        "was_open": settings.was_open,
     }
     row = s.get(SettingRow, "instance")
     if row is None:
