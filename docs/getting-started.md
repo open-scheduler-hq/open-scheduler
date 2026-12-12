@@ -1834,7 +1834,13 @@ log's), and a failed attempt is tried again on the webhooks' schedule. Without `
 hear private bookings' events, as webhooks don't. A plugin doesn't hear its own writes, which stops the simplest loop,
 but two plugins can still feed each other, each writing what the other hears: make sure yours don't. A plugin's own
 `JobKind`s run the same way. `queue(s, kind, payload)` queues one inside a `session.write()`, so a write that rolls
-back queues nothing; raising `Retry`, or anything else, fails the attempt, and `GiveUp` fails the job at once.
+back queues nothing; raising `Retry`, or anything else, fails the attempt, and `GiveUp` fails the job at once. A worker
+has four threads for every tenant's jobs, so give a kind whose jobs take long a limit: `lane` runs a tenant's jobs in
+one lane one at a time, and `max_running` lets at most that many of the kind's jobs run at once in the whole instance,
+on every worker together. The others wait, the earliest due next, without using up attempts; a crashed worker's job
+frees its place when its lease of 5 minutes ends. A job's `run` gets a `Running`: use its **`job`** (the tenant, the
+payload, the attempt) and its **`session`** (the services, as `plugin:<name>`). Its `ctx` and `scheduler` are the
+library's internals and may change in any 0.x release.
 
 **Tables.** A plugin keeps its data in tables of its own: models on the library's `Base` with the `Record` mixin, so the
 tenant filter covers them, named `osp_<name>_…`. A table without the filter must say so with the `SystemTable` mixin,

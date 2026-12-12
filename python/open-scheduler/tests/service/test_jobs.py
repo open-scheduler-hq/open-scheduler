@@ -465,3 +465,63 @@ def test_claiming_and_settling_on_sqlite_need_no_returning(scheduler: Scheduler,
         sqlalchemy_event.remove(db.engine, "before_cursor_execute", seen)
     assert statements
     assert not [s for s in statements if "RETURNING" in s.upper()]
+
+
+def claimed(db: Database, now: datetime, *, limit: int = 10, most: int = 2) -> list[jobs.Claimed]:
+    return jobs.claim(db, now, limit=limit, kinds=jobs.KINDS, limits={KIND: most})
+
+
+def test_a_kinds_limit_holds_for_every_tenant_together_and_holds_up_no_other_kind(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`max_running`: at most that many of the kind's jobs run at once, whoever's they are, the earliest due first;
+    those that wait keep their attempts, and take no place in a claim from other kinds' jobs due after them."""
+    monkeypatch.setitem(jobs.KINDS, "test.other", jobs.Kind(recorder))
+    db = scheduler.db
+    for n, tenant in enumerate(("acme", "globex", "initech", "umbrella")):
+        queue(scheduler, tenant, {"n": n}, run_at=T0 - (9 - n) * MINUTE)
+    queue(scheduler, "acme", {"n": 9}, kind="test.other", run_at=T0 - MINUTE)
+    first = claimed(db, T0, limit=3)
+    assert [c.payload["n"] for c in first] == [0, 1, 9]  # 2 and 3 wait; the other kind's goes
+    assert claimed(db, T0) == []
+    waiting = [job for job in stored(db) if job.payload["n"] in (2, 3)]
+    assert [(job.status, job.attempts) for job in waiting] == [("queued", 0)] * 2
+    assert jobs.finish(db, first[0], T0)
+    assert [c.payload["n"] for c in claimed(db, T0)] == [2]  # one place came free: the earliest due takes it
+
+
+def test_a_crashed_workers_job_frees_its_place_when_its_lease_ends(scheduler: Scheduler, recorder: Recorder) -> None:
+    db = scheduler.db
+    for n, tenant in enumerate(("acme", "globex", "initech")):
+        queue(scheduler, tenant, {"n": n}, run_at=T0 - (9 - n) * MINUTE)
+    assert [c.payload["n"] for c in claimed(db, T0)] == [0, 1]  # then their worker dies
+    assert claimed(db, T0 + jobs.LEASE - timedelta(seconds=1)) == []
+    again = claimed(db, T0 + jobs.LEASE)
+    assert [(c.payload["n"], c.attempt) for c in again] == [(0, 2), (1, 2)]  # never more than two, the earliest first
+    assert jobs.fail(db, again[0], "gave up", T0 + jobs.LEASE)
+    assert [(c.payload["n"], c.attempt) for c in claimed(db, T0 + jobs.LEASE)] == [(2, 1)]
+
+
+def test_a_limited_kinds_lanes_still_hold(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One per tenant and two in all: a tenant's second job doesn't take the second place, another tenant's does."""
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, lane=lambda payload: "one"))
+    db = scheduler.db
+    for n, tenant in enumerate(("acme", "acme", "globex", "initech")):
+        queue(scheduler, tenant, {"n": n}, run_at=T0 - (9 - n) * MINUTE)
+    assert [c.payload["n"] for c in claimed(db, T0)] == [0, 2]
+
+
+def test_a_scheduler_claims_with_its_kinds_limits(
+    scheduler: Scheduler, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`Kind.max_running` reaches the claims of `run_due_jobs`, and the worker's."""
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, max_running=1))
+    assert scheduler.job_limits == {KIND: 1}
+    queue(scheduler, "acme", {"n": 0}, run_at=T0 - 2 * MINUTE)
+    queue(scheduler, "globex", {"n": 1}, run_at=T0 - MINUTE)
+    [held] = jobs.claim(scheduler.db, T0, limit=1, kinds={KIND})  # another worker runs the first
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)
+    assert jobs.finish(scheduler.db, held, T0)
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)

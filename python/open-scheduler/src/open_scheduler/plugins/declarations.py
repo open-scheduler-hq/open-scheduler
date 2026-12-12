@@ -179,13 +179,18 @@ class JobKind:
     `running.session`), and returns when it succeeded. Raising `Retry`, or anything else, fails the attempt, and the job
     runs again after `retries[n - 1]` (n: its attempts so far), up to `jitter` of that longer at random; after the last
     wait's attempt, it's `failed`. Raising `GiveUp` fails it at once. `lane`, given a job's payload, names the lane its
-    job runs in (None: none); the library puts `<plugin>:` before it. A tenant's jobs in one lane run one at a time."""
+    job runs in (None: none); the library puts `<plugin>:` before it. A tenant's jobs in one lane run one at a time.
+    `running.ctx` and `running.scheduler` are the library's internals and may change in any 0.x release.
+    `max_running`: at most this many of the kind's jobs run at once in the whole instance, of every tenant and on every
+    worker together (None: no limit); the rest wait, the earliest due next, without using up attempts. Set it on a kind
+    whose jobs take long, so they leave the worker's threads to email and webhooks."""
 
     name: str
     run: "Callable[[Running], None]"
     retries: tuple[timedelta, ...] = ()
     jitter: float = 0.0
     lane: Callable[[dict[str, Any]], str | None] | None = None
+    max_running: int | None = None
 
 
 @dataclass(frozen=True)
@@ -357,7 +362,8 @@ class RenderedTexts:
 @dataclass(frozen=True)
 class Delivery:
     """One notice for one recipient, as a channel delivers it (M7 spec §2.5, §2.6). `level` says what the recipient may
-    see now: `full`, the subject as the API gives it to them; `private`, its private block; `ids`, nothing but ids.
+    see now: `full`, the subject as the API gives it to them; `private`, its private block; `ids`, nothing but ids (a
+    deletion's `texts` still say the type and the dates of what was deleted, to who could see it).
     `subject`, `comment`, the workspace's and actor's names and `texts(locale, time_zone)` are cut to that level;
     `texts` with the time zone None writes times in the workspace's zone, for a recipient without a zone of their own.
     `tenant_id`: the notice's tenant, so a channel can link into it and read the host's own data for it."""

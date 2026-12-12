@@ -16,6 +16,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   must not be copied file by file, and it must be on a local disk ([docs/self-hosting.md](docs/self-hosting.md),
   "SQLite's files"). An engine a host passes in is left as it is.
 
+- **AI setup leaves room for email and webhooks:** at most two of its turns run at once in the whole instance, besides
+  one per organization. Plugins can limit their own job kinds the same way (`JobKind(max_running=...)`).
 - **A deletion's notice says what was deleted**, in the inbox and by email: the type and the dates, to the people who
   could see the booking or series when it was deleted. Of a private type it names the private label only.
 

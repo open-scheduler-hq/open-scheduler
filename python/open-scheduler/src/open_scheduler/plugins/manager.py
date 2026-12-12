@@ -396,6 +396,16 @@ def _check_schedule(plugin: str, declaration: JobKind | EventHandler | Notificat
         )
 
 
+def _check_max_running(plugin: str, declaration: JobKind) -> None:
+    """A job kind's `max_running` is a whole number of one or more, or None: 0 would leave its jobs waiting for ever."""
+    most = cast(object, declaration.max_running)  # what an untyped plugin passed
+    if most is not None and (isinstance(most, bool) or not isinstance(most, int) or most < 1):
+        raise PluginError(
+            f"plugin {plugin!r}: the max_running of {declaration.name!r} must be a whole number of one or more, or "
+            f"None for no limit, not {most!r}"
+        )
+
+
 def _check_events(plugin: str, declaration: EventHandler | NoticeKind) -> None:
     """A handler's or notice kind's events are one or more patterns of the event log, as webhooks take them, checked
     against the core's event kinds (M4 spec §4.2)."""
@@ -619,6 +629,7 @@ class Plugins:
             _check_callable(plugin, job_kind, "run")
             _check_callable(plugin, job_kind, "lane", optional=True)
             _check_schedule(plugin, job_kind)
+            _check_max_running(plugin, job_kind)
         for plugin, handler in self.handler_declarations:
             _check_callable(plugin, handler, "run")
             _check_schedule(plugin, handler)

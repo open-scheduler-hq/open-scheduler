@@ -121,7 +121,9 @@ class Worker:
             return
         scheduler = self._scheduler
         try:
-            claimed = jobs.claim(scheduler.db, scheduler.clock(), limit=free, kinds=scheduler.kinds)
+            claimed = jobs.claim(
+                scheduler.db, scheduler.clock(), limit=free, kinds=scheduler.kinds, limits=scheduler.job_limits
+            )
         except Exception:
             self._trouble("could not claim jobs")
             return

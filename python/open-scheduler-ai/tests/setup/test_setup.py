@@ -300,6 +300,24 @@ def test_a_worker_that_died_mid_turn_fails_the_setup_on_the_next_claim(db: Datab
         assert (found["state"], [e["code"] for e in found["errors"]], requests(env)) == ("failed", ["ai.timeout"], [])
 
 
+def test_two_turns_at_most_run_at_once_whatever_the_organizations(db: Database) -> None:
+    """However many organizations describe a workspace at once, two of the worker's four threads stay free for email
+    and webhooks."""
+    tenants = ("acme", "globex", "initech")
+    with client_for(db, fake=FakeProvider(replies=[answer()] * 3)) as env:
+        for tenant in tenants:
+            call(env.client, "PUT", "/settings", own_key(), status=200, headers={"X-Tenant": tenant})
+        made = {tenant: start(env, headers={"X-Tenant": tenant}) for tenant in tenants}
+        scheduler = env.scheduler
+        held = jobs.claim(scheduler.db, env.clock(), limit=4, kinds={"ai.setup_turn"}, limits=scheduler.job_limits)
+        assert [job.tenant_id for job in held] == ["acme", "globex"]
+        for job in held:
+            jobs.run(scheduler, job)
+        scheduler.run_due_jobs()  # the third had only to wait
+        states = [got(env, made[tenant], headers={"X-Tenant": tenant})["state"] for tenant in tenants]
+        assert states == ["done"] * 3
+
+
 def test_a_setup_is_its_creators_own(db: Database) -> None:
     with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
         ready(env)

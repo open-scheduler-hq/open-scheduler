@@ -10,22 +10,23 @@ is `failed`. Done jobs are deleted after 7 days, failed ones after 30 (`prune`).
 
 Each kind of job registers in `KINDS`: the function that runs one attempt, its retry schedule, and the lane its jobs run
 in, if any. A tenant's jobs in one lane run one at a time, the earliest due first: a webhook's deliveries share a lane,
-so a receiver that doesn't answer holds one of the worker's threads, not all of them. Plugins' kinds belong to the
-scheduler that has the plugin (`Scheduler.kinds`, M4 spec §4.1): a worker claims only the kinds its scheduler knows, so
-a process without a plugin leaves that plugin's jobs to one with it (§4.3).
+so a receiver that doesn't answer holds one of the worker's threads, not all of them. A kind may also limit how many of
+its jobs run at once in all, whoever's they are and whichever workers run them (`max_running`). Plugins' kinds belong to
+the scheduler that has the plugin (`Scheduler.kinds`, M4 spec §4.1): a worker claims only the kinds its scheduler knows,
+so a process without a plugin leaves that plugin's jobs to one with it (§4.3).
 """
 
 import logging
 import random
 import threading
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from sqlalchemy import ColumnElement, and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, Connection, and_, delete, func, or_, select, text, update
 from sqlalchemy.orm import Session, aliased
 
 from ..hooks import SYSTEM_USER_ID, User
@@ -57,6 +58,7 @@ __all__ = [
     "fail",
     "fail_unknown",
     "finish",
+    "limits_of",
     "next_run",
     "prune",
     "queue",
@@ -75,6 +77,7 @@ SYSTEM_USER: Final = User(id=SYSTEM_USER_ID, display_name="Open Scheduler")  # t
 _QUEUED: Final = "open_scheduler.jobs_queued"  # in a write session's `info`: the write queued jobs
 _MAX_ERROR: Final = 2000  # characters of an error kept in `last_error`
 _MAX_LANE: Final = 255  # characters of a lane, as `os_job.lane` holds them
+_LIMITS_LOCK: Final = text("SELECT pg_advisory_xact_lock(hashtext('open_scheduler.job_limits'))")
 
 _log = logging.getLogger(__name__)
 _random = random.Random()
@@ -98,7 +101,10 @@ class Claimed:
 class Running:
     """What a kind's run function gets: the claimed job; a context of the job's tenant, acting as `SYSTEM_USER` (a
     plugin's kind: as `plugin:<name>`) without hooks, so it may see and do everything in that tenant, and nothing in
-    another; and the scheduler, for its settings."""
+    another; and the scheduler, for its settings.
+
+    For plugins, `job` and `session` are the supported part. `ctx` and `scheduler` are internals, for the library's own
+    kinds: they may change in any 0.x release."""
 
     job: Claimed
     ctx: "Context"
@@ -123,13 +129,18 @@ class Kind:
     one lane run one at a time, the earliest due first, so jobs that hang hold one of the worker's threads, not all of
     them. A job that fails comes due again after the lane's jobs due before it.
 
-    `plugin`: the plugin whose kind it is (None: the core's). Its jobs act as `plugin:<name>`."""
+    `plugin`: the plugin whose kind it is (None: the core's). Its jobs act as `plugin:<name>`.
+
+    `max_running`: at most this many of the kind's jobs run at once, of every tenant and on every worker together (None:
+    no limit), so a kind with long jobs leaves threads to the others. The rest stay queued, the earliest due next. A
+    crashed worker's job counts until its lease runs out."""
 
     run: Callable[[Running], None]
     retries: tuple[timedelta, ...] = ()
     jitter: float = 0.0
     lane: Callable[[dict[str, Any]], str | None] | None = None
     plugin: str | None = None
+    max_running: int | None = None
 
 
 KINDS: dict[str, Kind] = {}  # each kind's module registers it
@@ -209,38 +220,76 @@ def _due(job: type[Job], now: datetime) -> ColumnElement[bool]:
     )
 
 
-def _first_in_lane(now: datetime) -> ColumnElement[bool]:
-    """A job without a lane, or one no other job of its tenant's lane is ahead of: running (its lease holds), or due
-    before it. A lane's earliest due job is the only one a claim may take, so claims at the same time, which skip the
-    rows other claims locked, never take two jobs of one lane."""
+def _first_in_lane(now: datetime, job: type[Job]) -> ColumnElement[bool]:
+    """A job (`job`, the table or an alias of it) without a lane, or one no other job of its tenant's lane is ahead of:
+    running (its lease holds), or due before it. A lane's earliest due job is the only one a claim may take, so claims
+    at the same time, which skip the rows other claims locked, never take two jobs of one lane."""
     other = aliased(Job)
     ahead = (
         select(other.id)
         .where(
-            other.tenant_id == Job.tenant_id,
-            other.lane == Job.lane,
+            other.tenant_id == job.tenant_id,
+            other.lane == job.lane,
             other.status.in_(("queued", "running")),  # as `ix_os_job_lane` finds them
-            other.id != Job.id,
+            other.id != job.id,
             or_(
                 and_(other.status == "running", other.locked_until > now),
                 and_(
                     _due(other, now),
-                    or_(other.run_at < Job.run_at, and_(other.run_at == Job.run_at, other.id < Job.id)),
+                    or_(other.run_at < job.run_at, and_(other.run_at == job.run_at, other.id < job.id)),
                 ),
             ),
         )
         .exists()
     )
-    return or_(Job.lane.is_(None), ~ahead)
+    return or_(job.lane.is_(None), ~ahead)
+
+
+def limits_of(kinds: Mapping[str, Kind]) -> dict[str, int]:
+    """The kinds with a `max_running`, for `claim`."""
+    return {name: kind.max_running for name, kind in kinds.items() if kind.max_running is not None}
+
+
+def _within_limits(connection: Connection, now: datetime, limits: Mapping[str, int]) -> ColumnElement[bool]:
+    """A job of a kind without a limit, or one its kind's limit has room for: of each limited kind, as many of the
+    earliest due jobs a claim may take as there are places free, the kind's running jobs whose lease holds taking one
+    each.
+
+    Claims that see a limited kind's due jobs take turns, so two at once never fill the same place: on PostgreSQL they
+    hold an advisory lock until the claim commits (it's taken before any row's, so it deadlocks with nothing); on
+    SQLite claims run one at a time anyway."""
+    waiting = connection.execute(select(Job.kind).where(_due(Job, now), Job.kind.in_(sorted(limits))).distinct())
+    found = sorted(waiting.scalars())
+    if not found:  # whatever is queued meanwhile waits for the next claim
+        return Job.kind.not_in(sorted(limits))
+    if connection.dialect.name == "postgresql":
+        connection.execute(_LIMITS_LOCK)
+    running = select(Job.kind, func.count()).where(Job.kind.in_(found), Job.status == "running", Job.locked_until > now)
+    taken = {kind: count for kind, count in connection.execute(running.group_by(Job.kind))}
+    allowed: list[ColumnElement[bool]] = [Job.kind.not_in(sorted(limits))]
+    for kind in found:
+        free = limits[kind] - taken.get(kind, 0)
+        if free > 0:
+            other = aliased(Job)
+            first = select(other.id).where(other.kind == kind, _due(other, now), _first_in_lane(now, other))
+            allowed.append(Job.id.in_(first.order_by(other.run_at, other.id).limit(free)))
+    return or_(*allowed)
 
 
 def claim(
-    db: Database, now: datetime, *, limit: int, kinds: Collection[str], lease: timedelta = LEASE
+    db: Database,
+    now: datetime,
+    *,
+    limit: int,
+    kinds: Collection[str],
+    limits: Mapping[str, int] | None = None,
+    lease: timedelta = LEASE,
 ) -> list[Claimed]:
     """Claim up to `limit` due jobs of `kinds` (a scheduler's, M4 spec §4.3), of any tenant, the earliest first:
     `queued` ones whose `run_at` has come, and `running` ones whose lease ran out; of a lane, only its earliest due job,
-    while none of its jobs runs. Each becomes `running` with one more attempt, held until `now + lease`. Jobs of other
-    kinds wait for a process that knows them. Claims at the same time never take the same job: on
+    while none of its jobs runs; of a kind in `limits` (`limits_of`), no more than it leaves room for beside those that
+    run. Each becomes `running` with one more attempt, held until `now + lease`; the others keep their attempts. Jobs of
+    other kinds wait for a process that knows them. Claims at the same time never take the same job: on
     PostgreSQL a claim skips the rows another one locked (FOR UPDATE SKIP LOCKED); on SQLite, which has RETURNING only
     since 3.35, claims run one at a time (BEGIN IMMEDIATE), selecting the due jobs, updating them, then reading them
     back."""
@@ -248,11 +297,14 @@ def claim(
     columns = (Job.id, Job.tenant_id, Job.kind, Job.payload, Job.attempts, Job.run_at)
     due = (
         select(Job.id)
-        .where(_due(Job, now), Job.kind.in_(sorted(kinds)), _first_in_lane(now))
+        .where(_due(Job, now), Job.kind.in_(sorted(kinds)), _first_in_lane(now, Job))
         .order_by(Job.run_at, Job.id)
         .limit(limit)
     )
+    limited = {kind: most for kind, most in (limits or {}).items() if kind in kinds}
     with db.system_write() as connection:
+        if limited:
+            due = due.where(_within_limits(connection, now, limited))
         if db.dialect_name == "postgresql":
             locked = due.with_for_update(skip_locked=True).cte("due")
             statement = update(Job).where(Job.id == locked.c.id).values(values).returning(*columns)

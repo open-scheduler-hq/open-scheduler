@@ -47,6 +47,7 @@ def kinds_of(declarations: Iterable[tuple[str, JobKind]]) -> dict[str, jobs.Kind
             jitter=declared.jitter,
             lane=None if declared.lane is None else _in_lane_of(plugin, declared.lane),
             plugin=plugin,
+            max_running=declared.max_running,
         )
         for plugin, declared in declarations
     }

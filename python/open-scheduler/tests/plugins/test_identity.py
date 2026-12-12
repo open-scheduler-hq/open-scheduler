@@ -354,6 +354,19 @@ def test_a_retry_schedule_may_be_a_list_with_waits_of_zero() -> None:
     assert load(plugin("notes", job_kinds=[kind])).names == ["notes"]
 
 
+@pytest.mark.parametrize("most", [0, -1, 1.5, True, "2"])
+def test_a_job_kinds_limit_is_a_whole_number_of_one_or_more(most: object) -> None:
+    """None is no limit; 0 would leave its jobs waiting for ever."""
+    kind = JobKind("notes.x", _run, max_running=most)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(PluginError, match=r"plugin 'notes': the max_running of 'notes\.x'"):
+        load(plugin("notes", job_kinds=[kind]))
+
+
+def test_a_job_kinds_limit_reaches_its_kind() -> None:
+    found = load(plugin("notes", job_kinds=[JobKind("notes.x", _run, max_running=2), JobKind("notes.y", _run)]))
+    assert (found.job_kinds["notes.x"].max_running, found.job_kinds["notes.y"].max_running) == (2, None)
+
+
 HEARING: dict[str, dict[str, object]] = {
     "a kind that doesn't exist": {"events": ("bookings.created",)},
     "an action that doesn't exist": {"events": ("booking.flown",)},

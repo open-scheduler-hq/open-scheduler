@@ -142,3 +142,38 @@ def test_workers_at_once_never_run_two_jobs_of_a_lane_together(
     at_once(*(runner(scheduler) for scheduler in schedulers for _ in range(3)))
     assert overlapped == []
     assert sorted(ran) == list(range(60))
+
+
+def test_workers_at_once_never_run_more_of_a_kind_than_its_limit(
+    db: Database, other: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`max_running` holds across workers in two processes that claim at once, and every job still runs once."""
+    lock = threading.Lock()
+    running = 0
+    most = 0
+    ran: list[int] = []
+
+    def record(job: jobs.Running) -> None:
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.01)  # long enough for the other workers to claim meanwhile
+        with lock:
+            running -= 1
+            ran.append(job.job.payload["n"])
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(record, max_running=2))
+    queue_many(db, 60)
+    schedulers = [Scheduler(database, load_entry_points=False, clock=lambda: T0) for database in (db, other)]
+
+    def runner(scheduler: Scheduler) -> Callable[[], None]:
+        def run() -> None:
+            while len(ran) < 60:  # a worker that finds both places taken looks again
+                scheduler.run_due_jobs()
+
+        return run
+
+    at_once(*(runner(scheduler) for scheduler in schedulers for _ in range(3)))
+    assert 1 <= most <= 2
+    assert sorted(ran) == list(range(60))

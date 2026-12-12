@@ -484,6 +484,12 @@ class Scheduler:
         return ChainMap(self._notice_kinds, self.plugins.job_kinds, jobs.KINDS)
 
     @property
+    def job_limits(self) -> dict[str, int]:
+        """How many jobs of a kind may run at once in all, for the kinds that say so (`JobKind.max_running`). Each
+        claim of its worker and `run_due_jobs` keeps to it, whichever workers run the others."""
+        return jobs.limits_of(self.kinds)
+
+    @property
     def worker_running(self) -> bool:
         """Whether this scheduler's worker runs: started by `start_worker`, `run_worker` or `create_app`'s first
         request, not stopped, and its claiming loop not ended (by `SystemExit`, for one; M4 spec §4.3)."""
@@ -575,7 +581,7 @@ class Scheduler:
         the demo use it; hosts run a worker. Claims are as a worker's, so it can run beside workers."""
         outcomes = Counter[jobs.Outcome]()
         self.queue_schedules(self.clock())
-        while claimed := jobs.claim(self.db, self.clock(), limit=1, kinds=self.kinds):
+        while claimed := jobs.claim(self.db, self.clock(), limit=1, kinds=self.kinds, limits=self.job_limits):
             for job in claimed:
                 outcomes[jobs.run(self, job)] += 1
         return JobsRun(done=outcomes["done"], retried=outcomes["retried"], failed=outcomes["failed"])

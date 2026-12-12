@@ -70,8 +70,10 @@ summary.
   **Download** saves the document, to change and upload through "A template file"; **Try again** keeps the
   description.
 - **It takes a while.** Each turn is a background job with its own deadline (`OPEN_SCHEDULER_AI_TURN_SECONDS`, 180
-  seconds by default), and an organization's setups run one at a time. The page asks every 2 seconds and shows where it
-  is. A hosted model usually answers within a minute; a local model may take minutes a turn.
+  seconds by default). An organization's setups run one at a time, and at most two turns run at once in the whole
+  installation, so email and webhooks go on while many organizations set up; the others wait their turn. The page asks
+  every 2 seconds and shows where it is. A hosted model usually answers within a minute; a local model may take minutes
+  a turn.
 - **What the model needs.** The request is about 28,000 characters (our instructions, the format's guide and an
   example template), and a turn may answer up to 32,000 output tokens, thinking included: choose a model that allows
   32,000 output tokens, and for a local model a context window of 64,000 tokens or more (Ollama's default is far

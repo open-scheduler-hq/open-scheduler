@@ -1,5 +1,6 @@
 """A setup's turns (M9 spec §3.1, §3.3; part B plan, decisions 8–12): each turn is one job of `ai.setup_turn`, in the
-tenant's lane `ai:setup`, so an organization's setups run one at a time.
+tenant's lane `ai:setup`, so an organization's setups run one at a time, and at most `MAX_RUNNING` turns run at once in
+the whole instance.
 
 A turn claims its row with one conditional update (`queued`/`repairing` → `writing` for its turn) and runs only when
 that changed the row; a job that finds the row still `writing` or `checking` on a later attempt belongs to a worker
@@ -29,7 +30,7 @@ from ..settings import effective
 from .checks import Checked, check_answer, error
 from .prompt import MAX_ERRORS, setup_request
 
-__all__ = ["KIND", "PRUNE", "RUNNING", "TURNS", "prune_schedule", "setup_prune", "setup_turn"]
+__all__ = ["KIND", "MAX_RUNNING", "PRUNE", "RUNNING", "TURNS", "prune_schedule", "setup_prune", "setup_turn"]
 
 _log = logging.getLogger("open_scheduler_ai")
 
@@ -41,6 +42,9 @@ MADE_KEPT: Final = timedelta(days=1)
 """How long any setup is kept: one that never ended (its worker gone, say) goes then."""
 TURNS: Final = 3
 """A setup's turns at most: the first and two repairs (spec §3.3)."""
+MAX_RUNNING: Final = 2
+"""How many turns run at once in the whole instance: a turn waits on the provider for up to minutes, and the rest of a
+worker's threads (4) stay with email and webhooks, however many organizations set up at once."""
 RUNNING: Final = frozenset({"queued", "writing", "checking", "repairing"})
 _WAITING: Final = ("queued", "repairing")
 _BUSY: Final = ("writing", "checking")
@@ -196,7 +200,7 @@ def _run(running: Running) -> None:
         turn.fail([error("ai.setup_failed")])
 
 
-setup_turn: Final = JobKind(name=KIND, run=_run, retries=(), lane=lambda payload: "setup")
+setup_turn: Final = JobKind(name=KIND, run=_run, retries=(), lane=lambda payload: "setup", max_running=MAX_RUNNING)
 """Each turn of a setup; a failed attempt isn't run again (the turn itself ends the setup)."""
 
 
