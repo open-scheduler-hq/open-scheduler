@@ -84,6 +84,19 @@ def test_ids_anywhere_an_item_matches_a_record_are_refused(env: Env) -> None:
     ]
 
 
+def test_people_the_model_named_on_resources_are_refused(env: Env) -> None:
+    """Review of M9 part B, M8: a resource's `user_id` or a principals field (a qualified-users list) names people by
+    ids the model made up, and the preview doesn't show them, so the admin would create them unseen."""
+    document = lab()
+    document["resources"][0]["user_id"] = "alice"
+    document["resources"][1]["fields"] = {"qualified": [{"kind": "user", "id": "bob"}]}
+    document["resources"][2]["fields"] = {"qualified": []}  # nobody named: fine
+    assert paths(check(env, {"template": document, "summary": "s"})) == [
+        ("value.invalid", ["template", "resources", 0, "user_id"], "ai_ids"),
+        ("value.invalid", ["template", "resources", 1, "fields", "qualified"], "ai_ids"),
+    ]
+
+
 def test_a_principals_id_is_not_a_records_id(env: Env) -> None:
     document = lab(assignments=[{"preset": "viewer", "principal": {"kind": "group", "id": "lab-staff"}}])
     assert isinstance(check(env, {"template": document, "summary": "s"}), Checked)

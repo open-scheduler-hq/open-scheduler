@@ -270,7 +270,8 @@ def _booking(
 
 
 def list_proposals(session: SchedulerSession, scheduler: Scheduler) -> ProposalsOut:
-    """The person's open proposals, newest first, without checks."""
+    """The person's open proposals, newest first, without checks. Those of a workspace the person no longer sees are
+    left out and deleted, as the single read does (the part D review, M6): their summaries name types and resources."""
     now = scheduler.clock()
     with session.read() as s:
         rows = list(
@@ -280,7 +281,24 @@ def list_proposals(session: SchedulerSession, scheduler: Scheduler) -> Proposals
                 .order_by(AiProposal.created_at.desc(), AiProposal.id.desc())
             )
         )
-        return ProposalsOut(items=[_summary(row) for row in rows])
+        lost = {id for id in {row.workspace_id for row in rows} if not _sees(session, id)}
+        items = [_summary(row) for row in rows if row.workspace_id not in lost]
+    if lost:
+        with session.write() as s:
+            s.execute(
+                delete(AiProposal)
+                .where(AiProposal.user_id == session.user.id, AiProposal.workspace_id.in_(lost))
+                .execution_options(synchronize_session=False)
+            )
+    return ProposalsOut(items=items)
+
+
+def _sees(session: SchedulerSession, workspace_id: uuid.UUID) -> bool:
+    try:
+        session.authorize("workspace.view", session.workspaces.get(workspace_id))
+    except (NotFound, Forbidden):
+        return False
+    return True
 
 
 def _summary(row: AiProposal) -> ProposalSummary:

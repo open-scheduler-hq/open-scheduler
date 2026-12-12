@@ -200,6 +200,23 @@ def test_arguments_and_windows(db: Database) -> None:
         assert bad["params"]["errors"][0]["path"] == ["from"]
 
 
+def test_years_a_calendar_cant_hold_are_a_tool_error(db: Database) -> None:
+    """Review of M9 part D, M1: year 1 or 9999 overflowed into JSON-RPC's internal error, not one to correct."""
+    with mcp_world(db) as w:
+        vacation = w.workspaces["vacation"]["id"]
+        for args in (
+            {"workspace_id": vacation, "from": "9999-12-31T00:00", "to": "9999-12-31T23:59"},
+            {"workspace_id": vacation, "from": "0001-01-01", "to": "0001-01-02"},
+        ):
+            bad = failed(w, "get_schedule", args)
+            assert bad["params"]["errors"][0]["params"]["reason"] == "time", args
+        bad = failed(w, "my_bookings", {"from": "9999-12-31T00:00:00Z"})
+        assert (bad["params"]["errors"][0]["path"], bad["params"]["errors"][0]["params"]["reason"]) == (
+            ["from"],
+            "time",
+        )
+
+
 def test_cancellations_are_proposed_for_ones_own_active_bookings(db: Database) -> None:
     with mcp_world(db) as w:
         anna, ben = w.resources["vacation"]["Anna Schmidt"], w.resources["vacation"]["Ben Okafor"]

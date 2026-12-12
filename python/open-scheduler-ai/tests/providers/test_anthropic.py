@@ -101,6 +101,14 @@ def test_a_429_is_retried_once_when_its_wait_fits_the_deadline() -> None:
     assert error_of(wire).code == "ai.rate_limited" and len(wire.requests) == 1
 
 
+@pytest.mark.parametrize("wait", ["-1", "nan", "inf", "1e400", "soon"])
+def test_a_429_with_a_malformed_retry_after_is_rate_limited_without_a_wait(wait: str) -> None:
+    """Review of M9 part A, #5: a negative wait made the retry's sleep raise (a 500), and nan or inf passed through."""
+    wire = Wire(failed(429, "slow down", **{"retry-after": wait}))
+    error = error_of(wire)
+    assert (error.code, error.retry_after, len(wire.requests)) == ("ai.rate_limited", None, 1)
+
+
 def test_a_server_error_is_not_retried() -> None:
     wire = Wire(failed(500, "overloaded"))
     assert error_of(wire).code == "ai.provider_error" and len(wire.requests) == 1

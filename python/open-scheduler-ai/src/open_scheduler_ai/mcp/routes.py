@@ -98,7 +98,7 @@ async def mcp(request: Request, session: Session, scheduler: Public) -> Response
         return JSONResponse(error(None, INVALID_REQUEST, "Invalid request: the body is too large"), status_code=413)
     try:
         message: object = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):  # nested deeper than Python recurses (part D review, M2)
         return JSONResponse(error(None, PARSE_ERROR, "Parse error: the body isn't JSON"), status_code=400)
     caller = _throttled(session, scheduler, tool_caller(session, scheduler, read_only=credential.read_only))
     answer = await run_in_threadpool(handle, message, caller)

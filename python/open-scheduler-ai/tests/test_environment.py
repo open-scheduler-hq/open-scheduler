@@ -57,6 +57,13 @@ def test_every_variable_reads(tmp_path: Path) -> None:
     assert "k" * 10 not in repr(found)
 
 
+@pytest.mark.parametrize(("given", "features"), [("", None), (",", frozenset[str]())])
+def test_empty_features_are_the_default_and_a_comma_is_none(given: str, features: frozenset[str] | None) -> None:
+    """Review of M9 part A, #14, as docs/ai.md says: an empty value is unset (a `.env` file's `X=`), so every feature
+    stays on; a lone `,` lists none, so every feature is off."""
+    assert read_environment({P + "FEATURES": given}).features == features
+
+
 @pytest.mark.parametrize(
     ("given", "problem"),
     [

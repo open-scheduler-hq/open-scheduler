@@ -6,7 +6,16 @@ from typing import Any, Final
 
 import httpx2
 
-from ._common import Deadline, headers_kept, parse_answer, quiet_sdk_logs, redact, refused_code, with_retry
+from ._common import (
+    Deadline,
+    headers_kept,
+    parse_answer,
+    quiet_sdk_logs,
+    redact,
+    refused_code,
+    retry_after,
+    with_retry,
+)
 from .base import Answer, Completion, ProviderError, ProviderSettings, Usage
 from .transport import Network, deadline_scope, pinned_client
 
@@ -119,16 +128,7 @@ class AnthropicProvider:
         if isinstance(error, (sdk.AuthenticationError, sdk.PermissionDeniedError)):
             return ProviderError("ai.key_refused", detail)
         if isinstance(error, sdk.RateLimitError):
-            return ProviderError("ai.rate_limited", detail, retry_after=_retry_after(error))
+            return ProviderError("ai.rate_limited", detail, retry_after=retry_after(error))
         if isinstance(error, sdk.APIStatusError):
             return ProviderError("ai.provider_error", f"{error.status_code}: {detail}")
         return ProviderError("ai.provider_error", detail)
-
-
-def _retry_after(error: Any) -> float | None:
-    response = getattr(error, "response", None)
-    text = response.headers.get("retry-after") if response is not None else None
-    try:
-        return float(text) if text is not None else None
-    except ValueError:
-        return None

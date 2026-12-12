@@ -91,6 +91,26 @@ def test_what_the_server_cant_read_is_its_question() -> None:
         assert unclear(answer(booking_type=TIMED, start="2027-01-12T09:00", repeat=bad)) == "repeat", bad
 
 
+def test_years_a_calendar_cant_hold_are_unclear_not_a_failure() -> None:
+    """Review of M9 part C: 9999-12-31 overflowed placing the day (a 500); year 1 too."""
+    for start in ("9999-12-31", "0001-01-01", "9999-12-31T23:30", "1899-12-31"):
+        assert unclear(answer(booking_type=DAY, start=start)) == "time", start
+        assert unclear(answer(booking_type=TIMED, start=start)) == "time", start
+    assert unclear(answer(booking_type=TIMED, start="2027-01-12T09:00", repeat=repeat(until="9999-12-31"))) == (
+        "repeat"
+    )
+
+
+def test_seconds_of_zero_and_whole_numbers_written_as_decimals_are_read() -> None:
+    """Review of M9 part C: models often write `T09:00:00` and `1.0`, which were unclear."""
+    seconds = drafted(booking_type=TIMED, start="2027-01-12T09:00:00", end="2027-01-12T10:00:00")
+    assert (seconds.start, seconds.end) == (z("2027-01-12T08:00Z"), z("2027-01-12T09:00Z"))
+    decimals = drafted(booking_type=TIMED, start="2027-01-12T09:00", repeat=repeat(interval=1.0, count=4.0))
+    assert decimals.rule == drafted(booking_type=TIMED, start="2027-01-12T09:00", repeat=repeat(count=4)).rule
+    assert unclear(answer(booking_type=TIMED, start="2027-01-12T09:00:30")) == "time"
+    assert unclear(answer(booking_type=TIMED, start="2027-01-12T09:00", repeat=repeat(interval=1.5))) == "repeat"
+
+
 def test_defaults_for_what_the_answer_leaves_out() -> None:
     mine = drafted(booking_type=HALF, start="2026-12-23")
     assert mine.resources == [{"resource_id": OWN}]

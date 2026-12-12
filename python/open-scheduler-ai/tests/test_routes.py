@@ -56,6 +56,14 @@ def test_the_test_call_with_given_settings_and_the_stored_key(db: Database) -> N
         assert got["code"] == "ai.invalid"
 
 
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_a_test_of_a_keyed_provider_without_a_key_is_refused(db: Database, provider: str) -> None:
+    """Review of M9 part A, #15: without a key typed or stored for it, the test sent an empty key to the provider."""
+    with client_for(db) as env:
+        got = call(env.client, "POST", "/settings/test", {"provider": provider, "model": "m"}, status=422)
+        assert got["code"] == "ai.key_missing" and env.made.settings == []
+
+
 def test_a_failing_test_shows_the_admin_the_providers_message_cut_and_without_the_key(db: Database) -> None:
     message = f"invalid x-api-key {ANTHROPIC_KEY} " + "x" * 400
     fake = FakeProvider(replies=[ProviderError("ai.key_refused", message.replace(ANTHROPIC_KEY, "***"))])

@@ -23,6 +23,7 @@ from .settings import (
     open_key,
     organization_row,
     organization_view,
+    trimmed_key,
     unprocessable,
     update_organization,
 )
@@ -210,10 +211,12 @@ def _tried(ai: AiPlugin, session: Session, scheduler: Public, body: TestIn | Non
     base_url = check_url(body.base_url, allowed) if compatible else None
     if compatible and base_url is None:
         raise unprocessable("an OpenAI-compatible provider needs a base URL from the instance's list")
-    key = body.key.get_secret_value() if body.key is not None else None
+    key = trimmed_key(body.key.get_secret_value() if body.key is not None else None)
     # The stored key fills in for its own endpoint only (the part A review, finding 1).
     if key is None and row is not None and endpoint(row.provider, row.base_url) == endpoint(body.provider, base_url):
         key = open_key(scheduler, row.key_sealed, where=SETTING_KEY, row_id=row.id)
+    if key is None and body.provider in ("anthropic", "openai"):  # else they'd get an empty key (part A review, #15)
+        raise unprocessable("the test needs the key", code="ai.key_missing")
     return ProviderSettings(kind=body.provider, model=body.model, base_url=base_url, key=key)
 
 

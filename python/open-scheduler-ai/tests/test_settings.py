@@ -82,6 +82,21 @@ def test_a_key_is_sealed_and_never_read_back(db: Database) -> None:
         assert got["key_set"] is True and got["key_hint"] is None  # under 20 characters: no hint
 
 
+def test_a_pasted_key_loses_the_spaces_and_line_breaks_around_it(db: Database) -> None:
+    """Review of M9 part A, #15: a key pasted with a trailing newline was stored so, and the provider refused it."""
+    with client_for(db) as env:
+        got = call(env.client, "PUT", "/settings", own_key(key=f"  {ANTHROPIC_KEY}\n"), status=200)
+        assert got["key_hint"] == ANTHROPIC_KEY[-4:]
+        call(env.client, "POST", "/settings/test", status=200)
+        assert env.made.settings[-1].key == ANTHROPIC_KEY
+        typed = InstanceChange(provider="anthropic", model="claude-opus-5-5", key=f"\t{ANTHROPIC_KEY} ")
+        update_instance(env.scheduler, env.ai, typed, by="root")
+        settings = instance_view(env.scheduler, env.ai).provider_settings
+        assert settings is not None and settings.key == ANTHROPIC_KEY
+        refused = call(env.client, "PUT", "/settings", own_key(key="  \n"), status=422)
+        assert refused["code"] == "ai.key_missing"
+
+
 def test_hints() -> None:
     assert hint("x" * 19) is None and hint("x" * 16 + "abcd") == "abcd" and hint(None) is None
 

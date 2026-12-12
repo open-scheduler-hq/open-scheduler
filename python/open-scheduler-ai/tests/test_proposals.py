@@ -139,6 +139,18 @@ def test_losing_the_workspace_loses_the_proposal(db: Database) -> None:
         get(w, stored.id, status=404)
 
 
+def test_losing_the_workspace_takes_the_proposal_off_the_list_too(db: Database) -> None:
+    """Review of M9 part D, M6: the list didn't ask again, so its summaries (type and resource names) stayed for up to
+    seven days after the person lost the workspace."""
+    with world(db) as w:
+        store(w)
+        assert len(listed(w)) == 1
+        w.env.hooks.denied = {"workspace.view"}
+        assert listed(w) == []
+        w.env.hooks.denied = set()
+        assert rows(w) == [] and listed(w) == []
+
+
 def test_a_cancel_proposal_shows_the_booking_while_it_is_active(db: Database) -> None:
     with world(db) as w:
         made, _ = microscope(w)

@@ -81,6 +81,22 @@ def test_a_valid_answer_is_done_with_its_preview_and_nothing_made(db: Database) 
         assert DESCRIPTION in request.messages[0].text and request.stream
 
 
+def test_a_nul_in_the_description_is_refused_and_one_in_the_summary_dropped(db: Database) -> None:
+    """Review of M9 part B, M2: PostgreSQL can't store a NUL in text, so the description's is a 422 (on every
+    database), and the model's summary is stored without one."""
+    reply = {**answer(), "summary": "A\x00 lab."}
+    with client_for(db, fake=FakeProvider(replies=[reply])) as env:
+        ready(env)
+        refused = call(env.client, "POST", "/setup", {"description": "A lab\x00 with microscopes"}, status=422)
+        assert [(e["path"][-1], e["params"].get("reason")) for e in refused["errors"]] == [
+            ("description", "nul_character")
+        ]
+        setup_id = start(env)
+        env.scheduler.run_due_jobs()
+        found = got(env, setup_id)
+        assert (found["state"], found["summary"]) == ("done", "A lab.")
+
+
 def test_a_repair_sends_the_answer_and_its_errors_and_usage_adds_up(db: Database) -> None:
     with client_for(db, fake=FakeProvider(replies=[BAD, BAD, answer()])) as env:
         ready(env)

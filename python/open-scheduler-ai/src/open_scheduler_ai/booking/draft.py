@@ -20,7 +20,8 @@ __all__ = ["Choice", "Draft", "ModelQuestion", "Unclear", "form_rule", "make_dra
 Reason = Literal["unknown_id", "refused", "time", "repeat"]
 
 _DATE: Final = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
-_DATE_TIME: Final = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})")
+_DATE_TIME: Final = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::00)?")  # zero seconds, as models write
+_YEARS: Final = range(1900, 3000)  # placing a day near year 1 or 9999 overflows (review of M9 part C)
 _WEEKDAYS: Final = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 _NOON: Final = 720
 _FIRST_COUNT: Final = 10  # the form's own first count (repeat.ts)
@@ -80,18 +81,26 @@ def _question(answer: Mapping[str, Any]) -> ModelQuestion | None:
 
 
 def _local(value: object) -> tuple[date, time | None] | None:
-    """`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, as a date and maybe a time of day; None for anything else."""
+    """`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:00]`, as a date and maybe a time of day, in the years 1900–2999; None for
+    anything else."""
     if not isinstance(value, str):
         return None
     try:
         if match := _DATE_TIME.fullmatch(value):
             year, month, day, hour, minute = map(int, match.groups())
-            return date(year, month, day), time(hour, minute)
-        if match := _DATE.fullmatch(value):
-            return date(*map(int, match.groups())), None
+            found = date(year, month, day), time(hour, minute)
+        elif match := _DATE.fullmatch(value):
+            found = date(*map(int, match.groups())), None
+        else:
+            return None
     except ValueError:
         return None
-    return None
+    return found if found[0].year in _YEARS else None
+
+
+def _whole(value: object) -> object:
+    """A whole number written as a decimal (`1.0`, which models write) as the int; anything else as it is."""
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 def _days(
@@ -143,10 +152,10 @@ def form_rule(repeat: Mapping[str, Any], start_day: date) -> str | Unclear:
     text; `Unclear("repeat")` for one it can't."""
     unclear = Unclear("repeat")
     freq = repeat.get("freq")
-    interval = repeat.get("interval", 1)
+    interval = _whole(repeat.get("interval", 1))
     if not isinstance(interval, int) or not 1 <= interval <= _MAX_INTERVAL:
         return unclear
-    until, count = repeat.get("until"), repeat.get("count")
+    until, count = repeat.get("until"), _whole(repeat.get("count"))
     if until is not None and count is not None:
         return unclear
     parts: list[str] = []

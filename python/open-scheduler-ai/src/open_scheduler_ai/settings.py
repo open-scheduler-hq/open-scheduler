@@ -3,6 +3,7 @@ organization's choice. `effective` answers what a request of an organization use
 levels for their admins. A key is write-only: no read returns it, only whether one is set and, for a key of 20
 characters or more, its last four (spec §1.4 item 2)."""
 
+import dataclasses
 import logging
 import uuid
 from collections.abc import Iterable
@@ -41,6 +42,7 @@ __all__ = [
     "open_key",
     "organization_row",
     "organization_view",
+    "trimmed_key",
     "unprocessable",
     "update_instance",
     "update_organization",
@@ -341,6 +343,16 @@ def unprocessable(detail: str, code: str = "ai.invalid", **params: object) -> Un
     return Unprocessable(detail, code=code, params=params)
 
 
+def trimmed_key(key: str | None) -> str | None:
+    """A key as typed, without the spaces and line breaks a paste brings along, which the provider would refuse (the
+    part A review, #15); 422 `ai.key_missing` for one that is nothing else."""
+    if key is None:
+        return None
+    if not key.strip():
+        raise unprocessable("the key is empty", code="ai.key_missing")
+    return key.strip()
+
+
 def _check_kind(provider: str | None) -> None:
     """The installed providers: the built-in three and any another package adds (M9 spec §2.1)."""
     installed = kinds()
@@ -365,6 +377,7 @@ def update_organization(
 ) -> None:
     """Stores the organization's settings; 422 for settings that can't work, `ai.no_secret_key` for a key the host
     can't seal, `ai.base_url_not_allowed` for a compatible URL off the instance's list."""
+    change = dataclasses.replace(change, key=trimmed_key(change.key))
     instance = instance_view(scheduler, ai)
     _check_kind(change.provider)
     compatible = change.provider == "openai_compatible"
@@ -443,6 +456,7 @@ class InstanceChange:
 def update_instance(scheduler: Scheduler, ai: AiPlugin, change: InstanceChange, *, by: str) -> None:
     """Stores the instance's settings. What the environment sets still wins when read (`instance_view`), and is kept
     as stored here: a screen leaves those fields out, which must not clear them (the part A review, finding 2)."""
+    change = dataclasses.replace(change, key=trimmed_key(change.key))
     _check_kind(change.provider)
     base_url = check_url(change.base_url, None)
     allowed = tuple(check_url(url, None) or url for url in change.allowed_base_urls)

@@ -96,14 +96,17 @@ def _(env: Env, setup_id: str) -> None:
 
 
 def acme_proposal(env: Env) -> str:
-    """A proposal of acme's admin, written straight to the table (the MCP tools store them)."""
+    """A proposal of acme's admin, written straight to the table (the MCP tools store them), in a workspace the admin
+    sees: the list leaves out (and deletes) those of any other."""
     now = env.clock()
+    made = env.client.post("/v1/workspaces", json={"name": "Acme's"})
+    assert made.status_code == 201, made.text
     with env.scheduler.db.session("acme") as s, s.begin():
         row = AiProposal(
             id=uuid.uuid4(),
             tenant_id="acme",
             user_id=ADMIN,
-            workspace_id=uuid.uuid4(),
+            workspace_id=uuid.UUID(made.json()["id"]),
             kind="cancel",
             draft={"booking_id": str(uuid.uuid4()), "summary": "Acme's"},
             check=None,

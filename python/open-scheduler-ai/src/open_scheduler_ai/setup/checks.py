@@ -3,7 +3,8 @@ first that fails:
 
 1. one JSON object with `template`, an object, and `summary`, a non-empty string (cut to `MAX_SUMMARY`); other keys
    are ignored, and without samples asked for, `bookings` is removed;
-2. no `id` or `external_id` on an item that would match a record of the organization;
+2. no `id` or `external_id` on an item that would match a record of the organization, and no people named on a
+   resource (`user_id`, a principals field), whom the model can only make up and the preview doesn't show;
 3. `describe` in the locale, which checks the document first (`check_document`);
 4. a dry run of applying it, as the person, with the parameters' defaults and the samples as asked.
 
@@ -14,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, cast
 
-from open_scheduler.engine.fields import Issue
+from open_scheduler.engine.fields import Issue, is_principal
 from open_scheduler.errors import Forbidden, SchedulerError, ValidationFailed
 from open_scheduler.schemas import TemplateApplyIn, TemplateDescriptionIn
 from open_scheduler.service import SchedulerSession
@@ -64,6 +65,8 @@ def _shape(data: object) -> tuple[dict[str, Any], str] | Failed:
     elif not isinstance(template, dict):
         errors.append(error("value.invalid", ("template",), reason="dict_type"))
     summary = answer.get("summary")
+    if isinstance(summary, str):
+        summary = summary.replace("\x00", "")  # PostgreSQL can't store a NUL in text (the part B review, M2)
     if summary is not None and not isinstance(summary, str):
         errors.append(error("value.invalid", ("summary",), reason="string_type"))
     elif summary is None or not summary.strip():
@@ -95,6 +98,22 @@ def _record_ids(template: Mapping[str, Any]) -> list[dict[str, Any]]:
                     for key in _RECORD_IDS
                     if key in cast(Mapping[str, object], item)
                 ]
+                if section == "resources":
+                    found += _people(cast(Mapping[str, object], item), ("template", section, index))
+    return found
+
+
+def _people(resource: Mapping[str, object], at: tuple[str | int, ...]) -> list[dict[str, Any]]:
+    """A resource's `user_id` and the principals fields that name someone (the part B review, M8): ids the model made
+    up, which the preview doesn't show, so the admin would create them unseen."""
+    found: list[dict[str, Any]] = []
+    if "user_id" in resource:
+        found.append(error("value.invalid", (*at, "user_id"), reason="ai_ids"))
+    fields = resource.get("fields")
+    if isinstance(fields, Mapping):
+        for key, value in cast(Mapping[str, object], fields).items():
+            if isinstance(value, list) and any(is_principal(item) for item in cast(list[object], value)):
+                found.append(error("value.invalid", (*at, "fields", key), reason="ai_ids"))
     return found
 
 

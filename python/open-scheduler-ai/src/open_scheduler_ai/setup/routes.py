@@ -5,7 +5,8 @@ import uuid
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import Response
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic_core import PydanticCustomError
 from sqlalchemy import delete, select
 
 from open_scheduler.errors import InvalidState, NotFound
@@ -35,6 +36,14 @@ class SetupIn(BaseModel):
     description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
     locale: LocaleTag = "en"
     samples: bool = False
+
+    @field_validator("description")
+    @classmethod
+    def _no_nul(cls, value: str) -> str:
+        """As the core's bodies: PostgreSQL can't store a NUL in text (the part B review, M2)."""
+        if "\x00" in value:
+            raise PydanticCustomError("value.invalid", "text can't contain NUL characters", {"reason": "nul_character"})
+        return value
 
 
 class SetupCreated(BaseModel):

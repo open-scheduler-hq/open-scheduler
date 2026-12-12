@@ -3,14 +3,16 @@ SDKs' own logging kept quiet, and the headers a request may carry."""
 
 import json
 import logging
+import math
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Final, TypeVar, cast
 
 from .base import Answer, Completion, ProviderError, Usage, conforms
 from .transport import Refused
 
-__all__ = ["Deadline", "headers_kept", "parse_answer", "quiet_sdk_logs", "redact", "with_retry"]
+__all__ = ["Deadline", "headers_kept", "parse_answer", "quiet_sdk_logs", "redact", "retry_after", "with_retry"]
 
 T = TypeVar("T")
 COMMON_HEADERS: Final = frozenset(
@@ -95,6 +97,18 @@ def _refused(error: BaseException) -> bool:
     return False
 
 
+def retry_after(error: BaseException) -> float | None:
+    """A 429's `retry-after` in seconds; None when it's absent, or not a number of seconds a wait can use: negative,
+    not finite (`nan`, `inf`, `1e400`) or a date (review of M9 part A, #5: a negative one made the wait raise)."""
+    response = getattr(error, "response", None)
+    text = response.headers.get("retry-after") if response is not None else None
+    try:
+        seconds = float(text) if text is not None else None
+    except ValueError:
+        return None
+    return seconds if seconds is not None and math.isfinite(seconds) and seconds >= 0 else None
+
+
 def refused_code(error: BaseException) -> str | None:
     seen: BaseException | None = error
     while seen is not None:
@@ -104,15 +118,35 @@ def refused_code(error: BaseException) -> str | None:
     return None
 
 
+_FENCE: Final = re.compile(r"```(?:json)?[ \t]*\r?\n?(.*?)```", re.IGNORECASE | re.DOTALL)
+
+
+def _json_texts(text: str) -> Iterator[str]:
+    """Where the answer's JSON may be, in order: all of it; the first fenced block, which some models add anyway
+    (```json or ```JSON); the span from the first `{` to the last `}`, for prose around it (the part B review, M13)."""
+    stripped = text.strip()
+    yield stripped
+    fenced = _FENCE.search(stripped)
+    if fenced is not None:
+        yield fenced.group(1).strip()
+    start, end = stripped.find("{"), stripped.rfind("}")
+    if 0 <= start < end:
+        yield stripped[start : end + 1]
+
+
 def parse_answer(text: str, request: Completion, usage: Usage, model: str) -> Answer:
     """The answer's one JSON object, checked against the request's schema; `ai.bad_answer` otherwise."""
-    stripped = text.strip()
-    if stripped.startswith("```"):  # a fence some models add around JSON anyway
-        stripped = stripped.strip("`").removeprefix("json").strip()
-    try:
-        data: Any = json.loads(stripped)
-    except ValueError:
-        raise ProviderError("ai.bad_answer", "the answer isn't JSON", usage=usage) from None
+    data: Any = None
+    for candidate in _json_texts(text):
+        try:
+            data = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            break
+    else:
+        if data is None:
+            raise ProviderError("ai.bad_answer", "the answer isn't JSON", usage=usage)
     if not isinstance(data, dict):
         raise ProviderError("ai.bad_answer", "the answer isn't a JSON object", usage=usage)
     if request.schema is not None and not conforms(data, request.schema):

@@ -45,7 +45,8 @@ Stored keys are sealed with the host's secret key (the app's own; the engine's `
 shown again: the screens say "set, ends in …" for a key of 20 characters or more. Without a secret key, the engine
 still takes a key from the environment and answers `ai.no_secret_key` to a key sent to it. Rotating the secret key
 with `rotate-secrets` (`open-scheduler app rotate-secrets` in the app, `open-scheduler rotate-secrets` for the engine)
-re-seals the AI keys too.
+re-seals the AI keys too; the app's does so even while the plugin is switched off with
+`OPEN_SCHEDULER_DISABLED_PLUGINS`.
 
 ## AI workspace setup
 
@@ -228,7 +229,7 @@ instance admin turns it on, since the answer may then come from a model nobody c
 | `OPEN_SCHEDULER_AI_BASE_URL` | none | for `openai_compatible`: the endpoint, such as `http://ollama:11434/v1` |
 | `OPEN_SCHEDULER_AI_PRIVATE_NETWORKS` | `false` | `true` lets compatible base URLs reach private addresses |
 | `OPEN_SCHEDULER_AI_ALLOWED_BASE_URLS` | none | compatible base URLs organizations may choose, comma-separated |
-| `OPEN_SCHEDULER_AI_FEATURES` | `setup,booking,mcp` | the features on; leave any out |
+| `OPEN_SCHEDULER_AI_FEATURES` | `setup,booking,mcp` | the features on; leave any out. Empty is unset, so every feature is on: `,` turns them all off |
 | `OPEN_SCHEDULER_AI_SHARE` | follows who creates organizations | `all` or `none`: whether organizations may use the instance's key |
 | `OPEN_SCHEDULER_AI_PROPOSAL_URL` | none | the engine's link for an assistant's proposal, with `{organization}`, `{workspace}` and `{id}` |
 | `OPEN_SCHEDULER_AI_TURN_SECONDS` | `180` | how long one setup turn may take, 30 to 270 seconds |

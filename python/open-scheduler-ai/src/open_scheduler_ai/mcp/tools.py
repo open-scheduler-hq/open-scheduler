@@ -41,6 +41,7 @@ INSTRUCTIONS: Final = (
 )
 MAX_ITEMS: Final = 100
 MAX_WINDOW: Final = timedelta(days=62)
+_YEARS: Final = range(1900, 3000)
 _LOCAL: Final = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?")
 _OFFSET: Final = re.compile(r"(Z|[+-]\d{2}:?\d{2})$")
 
@@ -102,15 +103,17 @@ def _zone(workspace: WorkspaceOut) -> ZoneInfo:
 
 
 def _aware(text: str, zone: ZoneInfo, path: str) -> datetime:
-    """A local date or time in `zone` (`2026-12-23`, `2026-12-23T09:00`), or a time with an offset or `Z`."""
+    """A local date or time in `zone` (`2026-12-23`, `2026-12-23T09:00`), or a time with an offset or `Z`, in the
+    years 1900–2999: near year 1 or 9999, converting or adding a window overflows (the part D review, M1)."""
     try:
         if _OFFSET.search(text):
             found = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            if found.utcoffset() is not None:
+            if found.utcoffset() is not None and found.year in _YEARS:
                 return found
         elif _LOCAL.fullmatch(text):
             found = datetime.fromisoformat(text)
-            return to_utc(found if "T" in text else datetime.combine(found.date(), time()), zone)
+            if found.year in _YEARS:
+                return to_utc(found if "T" in text else datetime.combine(found.date(), time()), zone)
     except ValueError:
         pass
     raise ValidationFailed([Issue("value.invalid", (path,), {"reason": "time"})])

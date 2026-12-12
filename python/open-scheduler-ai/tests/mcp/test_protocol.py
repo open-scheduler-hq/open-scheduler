@@ -100,6 +100,13 @@ def test_the_rest_of_json_rpc(db: Database) -> None:
             assert answer.status_code == 405 and answer.headers["allow"] == "POST"
 
 
+def test_a_body_nested_deeper_than_python_recurses_is_a_parse_error(db: Database) -> None:
+    """Review of M9 part D, M2: about 200,000 `[` (under the 1 MiB cap) raised `RecursionError`, a 500."""
+    with on(db) as env:
+        deep = env.client.post(PATH, content=b"[" * 200_000, headers={"Content-Type": "application/json"})
+        assert deep.status_code == 400 and deep.json()["error"]["code"] == -32700
+
+
 def test_tools_are_listed_and_called_as_the_tokens_person(db: Database) -> None:
     with on(db) as env:
         assert rpc(env, "tools/list", {})["result"] == {"tools": [ECHO]}
