@@ -79,7 +79,7 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   const refusals: [{ name: string; mimeType: string; buffer: Buffer }, string][] = [
     [
       { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
-      t('files.content_type'),
+      t('files.not_an_image'), // a type the server doesn't take goes as bytes, which it reads (review 352)
     ],
     [
       { name: 'page.png', mimeType: 'image/png', buffer: Buffer.from('<!doctype html><title>x</title>') },

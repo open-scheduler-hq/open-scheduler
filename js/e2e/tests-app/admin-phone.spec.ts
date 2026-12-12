@@ -104,8 +104,10 @@ for (const viewport of [
       await fits(page, group.name, width);
       await openSection(page, ORGANIZATION, 'app.admin.roles', t);
       await fits(page, t('app.admin.roles'), width);
-      await page.getByRole('link', { name: member.name, exact: true }).click();
-      await fits(page, member.name, width);
+      // A preset role with its default name shows in the page's language (review I-11).
+      const memberShown = t('app.roles.preset.member');
+      await page.getByRole('link', { name: memberShown, exact: true }).click();
+      await fits(page, memberShown, width);
       await openSection(page, ORGANIZATION, 'app.admin.assignments', t);
       await fits(page, t('app.admin.assignments'), width);
       await page.getByRole('button', { name: t('app.assignments.add'), exact: true }).click();
