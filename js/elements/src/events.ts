@@ -32,13 +32,17 @@ export interface OsTimelineEventMap {
   /**
    * The view, its visible range, the grouping or the utilization strip changed (M5 spec §2.1, §14), not at the first
    * render. `date` is the day the view's period is taken from, as the `date` attribute takes it; `start` and `end` are
-   * the visible range; `utilization` is the strip's mode, `off` while it doesn't show.
+   * that whole period (the day, week, month or year the title names), after a move and after a scroll alike;
+   * `visibleStart` and `visibleEnd` what's on screen, which may be a part of it or reach past it; `utilization` is the
+   * strip's mode, `off` while it doesn't show.
    */
   'os-view-change': {
     view: View;
     date: string;
     start: Date;
     end: Date;
+    visibleStart: Date;
+    visibleEnd: Date;
     groupBy: GroupBy;
     utilization: UtilizationMode;
   };
@@ -109,9 +113,17 @@ export interface OsCalendarEventMap {
   'os-error': OsTimelineEventMap['os-error'];
   /**
    * The view or its range changed (Decision 12), not at the first render: `date` is the calendar's day, as the `date`
-   * attribute takes it; `start` and `end` the instants the range Bryntum shows starts and ends (a month's six weeks).
+   * attribute takes it; `start` and `end` the whole period the title names, as the timeline's are; `visibleStart` and
+   * `visibleEnd` the range the calendar draws (a month's whole weeks).
    */
-  'os-view-change': { view: CalendarView; date: string; start: Date; end: Date };
+  'os-view-change': {
+    view: CalendarView;
+    date: string;
+    start: Date;
+    end: Date;
+    visibleStart: Date;
+    visibleEnd: Date;
+  };
   'os-filter-change': OsTimelineEventMap['os-filter-change'];
   /**
    * The user picked other resources (Decision 4): their ids in the tree's order; none means all. A page that keeps it

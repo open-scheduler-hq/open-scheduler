@@ -116,7 +116,7 @@ import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls, TIMELINE_PARTS } from './controls';
 import { openDialog } from './dialog';
-import { emit } from './events';
+import { emit, type OsTimelineEventMap } from './events';
 import { type FilterChoices, FilterPanel } from './filter-panel';
 import { drawnDraft, type FormRequest } from './form/open';
 import { Narrow } from './narrow';
@@ -1251,14 +1251,17 @@ export class OsTimeline extends HTMLElement {
 
   #reportView(): void {
     const controller = this.#controller;
-    const visible = this.#visible;
     const anchor = this.#anchor();
-    if (!controller || !visible || !anchor || this.#loaded === undefined) return;
-    const detail = {
+    const shown = this.#scheduler?.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
+    if (!controller || !shown || !anchor || this.#loaded === undefined) return;
+    const period = visibleRange(this.#view, anchor, this.#weekStart());
+    const detail: OsTimelineEventMap['os-view-change'] = {
       view: this.#view,
       date: isoDate(anchor),
-      start: controller.fromDisplay(visible.start),
-      end: controller.fromDisplay(visible.end),
+      start: controller.fromDisplay(period.start),
+      end: controller.fromDisplay(period.end),
+      visibleStart: controller.fromDisplay(shown.startDate),
+      visibleEnd: controller.fromDisplay(shown.endDate),
       groupBy: this.#groupBy,
       utilization: this.#utilization,
     };

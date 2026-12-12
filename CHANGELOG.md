@@ -62,6 +62,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   fields. The AI only suggests; a person confirms.
 - **A required yes/no field must be answered:** forms ask with two radio buttons, Yes and No, neither picked at first,
   and No is an answer. A yes/no field that isn't required stays a checkbox.
+- **`os-view-change`** names the whole period the view shows as `start` and `end`, and what's on screen as
+  `visibleStart` and `visibleEnd`, on the timeline and the calendar.
 - English and German throughout. A resource type's capacity unit can have a text per language with a singular
   ("1 seat", "10 Plätze"): `capacity_unit` takes a string or texts by language, and reads give the string and
   `capacity_unit_texts`.

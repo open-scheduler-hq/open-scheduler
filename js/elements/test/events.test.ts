@@ -38,17 +38,30 @@ describe('emit', () => {
     target.addEventListener('os-filter-change', (event) => seen.push((event as CustomEvent).detail));
     const start = new Date('2027-01-11T00:00:00Z');
     const end = new Date('2027-01-18T00:00:00Z');
+    const visibleStart = new Date('2027-01-13T00:00:00Z');
+    const visibleEnd = new Date('2027-01-21T00:00:00Z');
     emit(target, 'os-view-change', {
       view: 'week',
       date: '2027-01-11',
       start,
       end,
+      visibleStart,
+      visibleEnd,
       groupBy: 'department',
       utilization: 'percent',
     });
     emit(target, 'os-filter-change', { filter: { mine: true } });
     expect(seen).toEqual([
-      { view: 'week', date: '2027-01-11', start, end, groupBy: 'department', utilization: 'percent' },
+      {
+        view: 'week',
+        date: '2027-01-11',
+        start,
+        end,
+        visibleStart,
+        visibleEnd,
+        groupBy: 'department',
+        utilization: 'percent',
+      },
       { filter: { mine: true } },
     ]);
   });
@@ -71,7 +84,14 @@ describe('emit', () => {
     target.addEventListener('os-resources-change', (event) => seen.push((event as CustomEvent).detail));
     const start = new Date(2027, 0, 1);
     const end = new Date(2027, 1, 1);
-    const view: OsCalendarEventMap['os-view-change'] = { view: 'agenda', date: '2027-01-12', start, end };
+    const view: OsCalendarEventMap['os-view-change'] = {
+      view: 'agenda',
+      date: '2027-01-12',
+      start,
+      end,
+      visibleStart: start,
+      visibleEnd: end,
+    };
     emit(target, 'os-view-change', view);
     emit(target, 'os-resources-change', { resources: ['r1', 'r2'] });
     expect(seen).toEqual([view, { resources: ['r1', 'r2'] }]);

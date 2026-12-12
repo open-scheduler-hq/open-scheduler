@@ -19,8 +19,11 @@ function title(page: Page): Locator {
 interface ViewChange {
   view: string;
   date: string;
+  /** The whole period, and what of it (and around it) is on screen. */
   start: Date;
   end: Date;
+  visibleStart: Date;
+  visibleEnd: Date;
   groupBy: string;
 }
 
@@ -58,6 +61,7 @@ test('done-when 10: Lab equipment’s day view shows hours; Back, Forward and To
   expect([change?.view, change?.groupBy]).toEqual(['day', 'tree']);
   // Thursday in Berlin, as instants.
   expect(change?.start.toISOString()).toBe('2026-12-16T23:00:00.000Z');
+  expect(change?.end.toISOString()).toBe('2026-12-17T23:00:00.000Z');
   // The demo page follows: a reload comes back to the same day.
   await expect(page).toHaveURL(/view=day&date=2026-12-17/);
 
@@ -102,6 +106,74 @@ test('a page that copies os-view-change into view and date keeps the user where 
   await page.waitForTimeout(600); // a second report would come 200 ms after a move
   expect(await visibleStart()).toBe(scrolled);
   expect(await page.evaluate(() => (window as unknown as { views: unknown[] }).views.length)).toBe(1);
+});
+
+test('os-view-change names the whole period and what is on screen, after a move and after a scroll alike', async ({
+  page,
+}) => {
+  await open(page, 'locale=en&view=month&date=2026-12-16'); // a month is wider than the page
+  await listen(page);
+  const told = async () => {
+    const change = await lastView(page);
+    return change && [change.date, change.start.toISOString(), change.end.toISOString()];
+  };
+  const january = ['2026-12-31T23:00:00.000Z', '2027-01-31T23:00:00.000Z']; // in Berlin
+  await control(page, 'forward').click();
+  await expect.poll(told).toEqual(['2027-01-01', ...january]);
+  const moved = await lastView(page);
+  if (!moved) throw new Error('no os-view-change');
+  expect(moved.visibleStart.toISOString()).toBe(january[0]);
+  expect(moved.visibleEnd.getTime()).toBeGreaterThan(moved.visibleStart.getTime());
+  expect(moved.visibleEnd.getTime()).toBeLessThan(moved.end.getTime()); // the month's end is off screen
+
+  const reads = requestsTo(page.context(), '/timeline');
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 300;
+  });
+  await expect.poll(async () => (await lastView(page))?.date).not.toBe('2027-01-01');
+  const scrolled = await lastView(page);
+  if (!scrolled) throw new Error('no os-view-change');
+  expect([scrolled.start.toISOString(), scrolled.end.toISOString()]).toEqual(january);
+  const days = (later: Date, earlier: Date) => (later.getTime() - earlier.getTime()) / DAY_MS;
+  expect(days(scrolled.visibleStart, moved.visibleStart)).toBeGreaterThan(1);
+  expect(days(scrolled.visibleEnd, scrolled.visibleStart)).toBeCloseTo(days(moved.visibleEnd, moved.visibleStart), 1);
+
+  // Scrolled into the next month, past what was loaded: the bars there are read, and the period is that month.
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 5000;
+  });
+  await expect.poll(async () => reads.sent).toBeGreaterThan(0);
+  await expect.poll(() => reads.open).toBe(0);
+  await expect.poll(async () => (await lastView(page))?.start.getTime() ?? 0).toBeGreaterThan(moved.start.getTime());
+  const later = await lastView(page);
+  if (!later) throw new Error('no os-view-change');
+  const read = reads.urls.at(-1);
+  expect(Date.parse(read?.searchParams.get('from') ?? '')).toBeLessThanOrEqual(later.visibleStart.getTime());
+  expect(Date.parse(read?.searchParams.get('to') ?? '')).toBeGreaterThanOrEqual(later.visibleEnd.getTime());
+});
+
+test('in a narrow year view, the period is the year and the visible range the months on screen', async ({ page }) => {
+  await open(page, 'locale=en&view=year&date=2026-12-16');
+  await page.locator('os-timeline').evaluate((node) => {
+    (node as HTMLElement).style.width = '300px';
+  });
+  const axis = page.locator('os-timeline .b-grid-sub-grid-normal');
+  await expect.poll(() => axis.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(400);
+  await page.waitForTimeout(600); // the first render's report, which is no change, comes 200 ms after the load
+  await listen(page);
+  await axis.evaluate((node) => {
+    node.scrollLeft += 400;
+  });
+  await expect
+    .poll(async () => (await lastView(page))?.visibleStart.getTime() ?? 0)
+    .toBeGreaterThan(Date.parse('2026-02-01T00:00:00Z'));
+  const change = await lastView(page);
+  expect([change?.date, change?.start.toISOString(), change?.end.toISOString()]).toEqual([
+    '2026-01-01',
+    '2025-12-31T23:00:00.000Z',
+    '2026-12-31T23:00:00.000Z',
+  ]);
+  expect(change?.visibleEnd.getTime()).toBeLessThan(Date.parse('2026-12-31T23:00:00Z'));
 });
 
 test('the week and month views move by a week and a month, and the title follows, in either language', async ({

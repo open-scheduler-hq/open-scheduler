@@ -897,11 +897,14 @@ export class OsCalendar extends HTMLElement {
     const visible = this.#visible;
     const date = this.#shownDate();
     if (!controller || !visible || !date || this.#loaded === undefined) return;
+    const period = visibleRange(this.#view, date, this.#weekStart());
     const detail: OsCalendarEventMap['os-view-change'] = {
       view: this.#view,
       date: isoDate(date),
-      start: controller.fromDisplay(visible.start),
-      end: controller.fromDisplay(visible.end),
+      start: controller.fromDisplay(period.start),
+      end: controller.fromDisplay(period.end),
+      visibleStart: controller.fromDisplay(visible.start),
+      visibleEnd: controller.fromDisplay(visible.end),
     };
     const key = JSON.stringify(detail);
     const first = this.#reportedView === undefined && !this.#viewMoved;

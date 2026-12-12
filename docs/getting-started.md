@@ -1184,7 +1184,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-booking-deleted` | `{ id }` |
 | `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
 | `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
-| `os-view-change` | `{ view, date, start, end, groupBy, utilization }`: the user (or the page) moved the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
+| `os-view-change` | `{ view, date, start, end, visibleStart, visibleEnd, groupBy, utilization }`: the user (or the page) moved or scrolled the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 
 ```js
@@ -2831,8 +2831,11 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
   view doesn't: Back and Forward move by a year, so a read never asks for more than its limit of 400 days.
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
   doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
-  `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), the visible range as
-  `start` and `end`, the `groupBy`, and the utilization strip's mode (`off`, `percent` or `left`). The first render isn't a change. Attributes that name the view and the day
+  `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), that whole
+  period as `start` and `end` (the day, week, month or year the title names, after a move and after a scroll alike),
+  what's on screen as `visibleStart` and `visibleEnd`, the `groupBy`, and the utilization strip's mode (`off`,
+  `percent` or `left`). What's on screen may be a part of the period, or reach past it: a page that loads data of its
+  own beside the timeline reads it for that range too. The first render isn't a change. Attributes that name the view and the day
   already shown change nothing, so a page may copy each event back into `view` and `date` without undoing the user's
   scroll. The demo page keeps `view` and `date` in its address this way, so a reload comes back to the same place.
 
@@ -3025,7 +3028,8 @@ they want to book:
   lines. Calendar's own editor, and the Edit and Delete buttons of its tooltip, are off: every change goes through
   the API.
 - **Events:** the timeline's booking events (`os-booking-saved` and the others), `os-filter-change`,
-  `os-view-change` with the `view` among the five, and `os-resources-change` with `resources`, the ids picked (empty
+  `os-view-change` with the `view` among the five, `start` and `end` for the period the title names and `visibleStart`
+  and `visibleEnd` for what the calendar draws (a month's whole weeks), and `os-resources-change` with `resources`, the ids picked (empty
   for all). The element doesn't change its own attributes; the demo's calendar page keeps the view, the date and the
   resources in its address from these events. Another workspace keeps the picked resources it has too, and reports
   the rest gone with `os-resources-change`.
@@ -3063,7 +3067,7 @@ list shows the workspace's zone and reads its days there:
   type's is its last day) and For; Created by, Description and one column per custom field are hidden at first. The
   header's menu has Columns, which shows and hides them.
 - **The window:** Back and Forward move it by its length, and Today to today. Each move dispatches `os-view-change`
-  with `view: 'list'` and the window's `date`, `start` and `end`.
+  with `view: 'list'` and the window's `date`, `start` and `end`; a list has no `visibleStart` or `visibleEnd`.
 - **Rows:** private bookings are rows with their label and times only. Busy blocks and other workspaces' bookings
   aren't listed: they aren't this workspace's bookings.
 - **Sorting and filtering:** a click on a header sorts by its column (by Start at first, or by `sort`). The row of fields under the

@@ -299,6 +299,32 @@ test('done-when 11: drawing opens the form with Microscope 1 and the drawn times
   await expect(entry(page, made.id)).toHaveAttribute('aria-label', /10 AM to 11 AM/);
 });
 
+test('os-view-change names the whole month, and the weeks around it that show', async ({ page }) => {
+  await openPage(page, CALENDAR, LAB_WEEK, 'Alice', 'os-calendar');
+  await listen(page, 'os-view-change');
+  type Change = { view: string; date: string; start: Date; end: Date; visibleStart: Date; visibleEnd: Date };
+  const told = async () => {
+    const change = (await heard<Change>(page, 'os-view-change')).at(-1);
+    return (
+      change && {
+        view: change.view,
+        period: [change.start.toISOString(), change.end.toISOString()],
+        visible: [change.visibleStart.toISOString(), change.visibleEnd.toISOString()],
+      }
+    );
+  };
+  // Berlin's days; an English week starts on Sunday.
+  const april = ['2027-03-31T22:00:00.000Z', '2027-04-30T22:00:00.000Z'];
+  await control(page, 'view').selectOption('month');
+  await expect.poll(told).toMatchObject({ view: 'month', period: april });
+  const shown = (await told())?.visible ?? [];
+  expect(shown[0]).toBe('2027-03-27T23:00:00.000Z'); // Sunday 28 March, the day the clocks change
+  expect(Date.parse(shown[1] ?? '')).toBeGreaterThan(Date.parse(april[1] ?? ''));
+  await control(page, 'view').selectOption('week');
+  const week = ['2027-04-17T22:00:00.000Z', '2027-04-24T22:00:00.000Z'];
+  await expect.poll(told).toEqual({ view: 'week', period: week, visible: week });
+});
+
 test('done-when 11: in a page 500 px wide it starts as the agenda', async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 800 });
   await openPage(page, CALENDAR, 'locale=en', 'Bob', 'os-calendar');
