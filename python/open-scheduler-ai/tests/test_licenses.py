@@ -23,6 +23,7 @@ NOT_INSTALLED_HERE: Final[Mapping[str, str]] = {
     "exceptiongroup": "MIT",
     "backports-asyncio-runner": "PSF-2.0",
     "httpx2-jsfetch": "BSD-3-Clause",  # httpx2's transport under Pyodide (emscripten) only
+    "greenlet": "MIT AND PSF-2.0",  # SQLAlchemy 2.0's, on some platforms (`just test-lowest`); 2.1 asks for none
 }
 
 
