@@ -2834,6 +2834,8 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
   28 December 2026 to 3 January 2027 is "Woche 53, 2026".
 - **Scrolling:** the day, week and month views scroll on without end, and the title follows what's visible. The year
   view doesn't: Back and Forward move by a year, so a read never asks for more than its limit of 400 days.
+- **Leaving the year view** for another opens the period of the day the year was opened around (the month shown before,
+  the page's `date`, or today after "Today"), if it's in the year shown; else today's, or the year's first.
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
   doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
   `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), that whole
@@ -2892,7 +2894,8 @@ resources that isn't private, and "None".
 - **Drops:** a drop onto a resource's row goes to that resource in any grouping, and a drop onto a group row is
   refused, as in the tree.
 - **Expand all and Collapse all** act on the current grouping. Each grouping keeps its own expanded and collapsed
-  groups for as long as the element lives.
+  groups for as long as the element lives. A search or a filter by field opens the collapsed groups that hold what it
+  finds, also when the grouping changes under it.
 - **The `groupBy` property** reads and sets the grouping: `tree`, `none` or a field's key. A key that no field has,
   or a private field's, shows the tree, with one warning in the console. Another grouping takes the rows from the
   last read; it doesn't ask the server again.
