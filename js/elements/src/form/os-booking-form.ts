@@ -32,6 +32,7 @@ import {
   type Timeline,
   TimelineController,
   type Translator,
+  unitLabel,
   waitingText,
   weekStartDay,
 } from '@open-scheduler/core';
@@ -925,7 +926,7 @@ class FormView {
   #syncAmounts(): void {
     const model = this.#model;
     const resources = new Map(model.timeline.resources.map((resource) => [resource.id, resource]));
-    const units = new Map(model.timeline.resource_types.map((type) => [type.id, type.capacity_unit]));
+    const units = new Map(model.timeline.resource_types.map((type) => [type.id, type]));
     const rows = model.draft.resources.flatMap((allocation) => {
       const resource = resources.get(allocation.resourceId);
       return resource && amountShown(resource, model.type) ? [{ allocation, resource }] : [];
@@ -951,7 +952,7 @@ class FormView {
             if (Number.isFinite(value)) model.setAmount(resource.id, value);
           });
           const unit = this.#el('span');
-          unit.textContent = units.get(resource.resource_type_id) ?? '';
+          unit.className = 'osf-unit';
           const fullLabel = this.#el('label');
           const full = this.#el('input');
           full.type = 'checkbox';
@@ -974,6 +975,10 @@ class FormView {
       const amount = row?.querySelector<HTMLInputElement>('input[name="amount"]');
       const full = row?.querySelector<HTMLInputElement>('input[name="full"]');
       if (!amount || !full) continue;
+      const type = units.get(resource.resource_type_id);
+      const unit = row?.querySelector('.osf-unit');
+      const number = allocation.amount ?? resource.capacity;
+      if (unit) unit.textContent = type ? unitLabel(type, this.#translator.locale, number) : '';
       full.checked = allocation.amount === null;
       amount.disabled = model.readOnly || allocation.amount === null;
       if (allocation.amount !== null && amount.valueAsNumber !== allocation.amount && !this.#focused(amount)) {

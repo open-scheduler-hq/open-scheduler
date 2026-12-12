@@ -98,6 +98,7 @@ import {
   type UtilizationMode,
   type UtilizationValue,
   type UtilizationWindow,
+  unitLabel,
   unitsLeft,
   utilizationCells,
   utilizationLeft,
@@ -2129,7 +2130,7 @@ export class OsTimeline extends HTMLElement {
     const period = utilizationPeriod(translator, answer.step, cell.day, this.#weekStart());
     const name = String(found.record.get('name') ?? '');
     const entry = found.entry;
-    const subject = entry ? { name, capacity: entry.capacity, unit: entry.capacity_unit } : { name };
+    const subject = entry ? { name, capacity: entry.capacity, unit: entry } : { name };
     const left =
       this.#utilization === 'left' &&
       entry &&
@@ -2144,7 +2145,7 @@ export class OsTimeline extends HTMLElement {
         period,
         left: amount.format(left),
         capacity: amount.format(entry.capacity),
-        unit: entry.capacity_unit ?? '',
+        unit: unitLabel(entry, translator.locale, entry.capacity),
       });
     }
     return utilizationText(translator, subject, period, cell.value);

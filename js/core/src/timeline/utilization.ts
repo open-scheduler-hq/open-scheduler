@@ -6,6 +6,7 @@ import type { ApiClient } from '../api/client';
 import { networkProblem, ProblemError, problemFromResponse } from '../api/problem';
 import type { Utilization, UtilizationValue } from '../api/types';
 import type { Translator } from '../i18n';
+import { type CapacityUnit, unitLabel } from '../units';
 
 /** The buckets the timeline reads: days, or weeks in the year view. */
 export type UtilizationStep = 'day' | 'week';
@@ -115,12 +116,12 @@ export function utilizationPercent(locale: string, ratio: number): string {
 
 /**
  * The hover text of a cell (spec §14). A resource's names the average load while it's there against what it has, in
- * its unit: "Alice, Wed, Dec 9: 120 of 100 % booked (120%)". A group's (no capacity: its members' units may differ)
- * names the share: "Engineering, week 2: 85% booked". "…: Away" when away; '' when off.
+ * its unit (which agrees with what it has): "Alice, Wed, Dec 9: 120 of 100 % booked (120%)". A group's (no capacity:
+ * its members' units may differ) names the share: "Engineering, week 2: 85% booked". "…: Away" when away; '' when off.
  */
 export function utilizationText(
   translator: Translator,
-  subject: { readonly name: string; readonly capacity?: number; readonly unit?: string },
+  subject: { readonly name: string; readonly capacity?: number; readonly unit?: string | CapacityUnit },
   period: string,
   value: UtilizationValue,
 ): string {
@@ -141,14 +142,15 @@ export function utilizationText(
     return held(translator.t('ui.utilization.group', { name, period, percent }));
   }
   const amount = new Intl.NumberFormat(translator.locale, { maximumFractionDigits: 1 });
-  const per = (hours: number) => amount.format((hours / value.present) * (subject.capacity ?? 0));
+  const share = (hours: number) => Math.round((hours / value.present) * (subject.capacity ?? 0) * 10) / 10;
+  const { unit = '' } = subject;
   return held(
     translator.t('ui.utilization.cell', {
       name,
       period,
-      booked: per(value.booked),
-      available: per(value.available),
-      unit: subject.unit ?? '',
+      booked: amount.format(share(value.booked)),
+      available: amount.format(share(value.available)),
+      unit: typeof unit === 'string' ? unit : unitLabel(unit, translator.locale, share(value.available)),
       percent,
     }),
   );

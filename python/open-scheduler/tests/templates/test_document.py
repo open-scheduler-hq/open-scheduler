@@ -248,6 +248,21 @@ def test_a_capacity_unit_is_localized_text() -> None:
     assert found(wrong) == [("template.resource_types.0.capacity_unit", "localized_text")]
 
 
+def test_a_capacity_unit_may_have_a_singular_in_each_language() -> None:
+    def unit(value: object) -> list[tuple[str, str]]:
+        return found(example(resource_types=[{"ref": "room", "name": "Room", "capacity_unit": value}]))
+
+    assert unit({"en": {"one": "seat", "other": "seats"}, "de": "Plätze"}) == []
+    assert unit({"en": {"other": "seats"}}) == []
+    assert unit({"en": {"one": None, "other": "seats"}}) == []  # as the API takes it, and gives it
+    wrong = [("template.resource_types.0.capacity_unit", "localized_text")]
+    for bad in ({"en": {"one": "seat"}}, {"en": {"other": "seats", "few": "seats"}}, {"en": {"other": 1}}, {}):
+        assert unit(bad) == wrong, bad
+    assert unit({"one": "seat", "other": "seats"}) == wrong  # the languages are missing
+    name = {"en": {"one": "Room", "other": "Rooms"}}  # only a unit is counted
+    assert found(example(name=name)) == [("template.name", "localized_text")]
+
+
 def test_values_metadata_and_settings_are_left_alone() -> None:
     kept = example(
         workspace={"name": "Rooms", "metadata": {"a": {"$ref": "nowhere"}, "name": {"weird": 1}, "$x": 1}},

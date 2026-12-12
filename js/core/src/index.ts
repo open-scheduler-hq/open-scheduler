@@ -167,4 +167,5 @@ export {
   utilizationStep,
   utilizationText,
 } from './timeline/utilization';
+export { type CapacityUnit, unitLabel } from './units';
 export * from './views';

@@ -93,6 +93,27 @@ def test_resource_type_and_resource_crud_with_decimals_as_numbers(client: TestCl
     assert client.delete(f"/v1/resource-types/{device['id']}").status_code == 204
 
 
+def test_a_capacity_unit_by_language_reads_the_same_for_everyone(client: TestClient) -> None:
+    """The API doesn't pick a language: it gives one string and every language's texts, and the UI picks."""
+    unit = {"en": {"one": "seat", "other": "seats"}, "de": "Plätze"}
+    room = create(client, "/resource-types", {"name": "Room", "capacity_unit": unit})
+    texts = {"en": {"one": "seat", "other": "seats"}, "de": {"one": None, "other": "Plätze"}}
+    assert (room["capacity_unit"], room["capacity_unit_texts"]) == ("seats", texts)
+    desk = create(client, "/resources", {"resource_type_id": room["id"], "name": "Room 1"})["id"]
+    workspace = create(client, "/workspaces", {"name": "Rooms"})["id"]
+    create(client, f"/workspaces/{workspace}/nodes", {"resource_id": desk})
+    window = {"from": "2026-12-14T00:00:00Z", "to": "2026-12-15T00:00:00Z"}
+    timeline = call(client, "GET", f"/workspaces/{workspace}/timeline", status=200, params=window)
+    assert timeline["resource_types"] == [room]
+    used = call(client, "GET", f"/workspaces/{workspace}/utilization", status=200, params={**window, "step": "day"})
+    assert [(r["capacity_unit"], r["capacity_unit_texts"]) for r in used["resources"]] == [("seats", texts)]
+    path = f"/resource-types/{room['id']}"
+    wrong = client.patch(f"/v1{path}", json={"capacity_unit": {"de": {"one": "Platz", "other": ""}}})
+    assert error_items(wrong) == [("value.invalid", ["capacity_unit", "de", "other"])]
+    plain = call(client, "PATCH", path, {"capacity_unit": "Sitze"}, status=200)
+    assert (plain["capacity_unit"], plain["capacity_unit_texts"]) == ("Sitze", {})
+
+
 def test_resource_checks(client: TestClient) -> None:
     device = create(
         client,

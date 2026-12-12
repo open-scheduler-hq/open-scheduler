@@ -81,10 +81,11 @@ def booking_context(
     private_types: bool,
     now: datetime,
     keep: Collection[str] = (),
+    locale: str = "en",
 ) -> BookingContext:
     """What the person may book in the workspace, as decision 2 reads it. `Forbidden` without `workspace.book`;
     `NotFound` for a workspace the tenant hasn't. Past 200 resources, those in `keep` stay first (part D: a tool
-    names its resources)."""
+    names its resources). Capacity units are in the language of `locale`, the person's."""
     with session.read():
         workspace = session.workspaces.get(workspace_id)
         session.authorize("workspace.book", workspace)
@@ -122,7 +123,7 @@ def booking_context(
                 name=resource.name,
                 type_name=kind.name if kind else "",
                 capacity=float(resource.capacity) if shown else None,
-                unit=kind.capacity_unit if shown and kind else None,
+                unit=kind.unit_label(locale) if shown and kind else None,
                 yours=resource.user_id == me,
                 not_for=tuple(sorted(not_for)),
             )

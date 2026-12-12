@@ -4927,9 +4927,20 @@ export interface components {
             name: string;
             /**
              * Capacity Unit
-             * @default units
+             * @description What the capacity counts, as people read it: one text for everyone (`seats`), or a text by language, with a label for exactly one where the language has one: `{"en": {"one": "seat", "other": "seats"}, "de": "Plätze"}`.
+             * @default {
+             *       "en": {
+             *         "one": "unit",
+             *         "other": "units"
+             *       },
+             *       "de": {
+             *         "other": "Stück"
+             *       }
+             *     }
              */
-            capacity_unit?: string;
+            capacity_unit?: string | {
+                [key: string]: string | components["schemas"]["UnitText"];
+            };
             /**
              * Default Capacity
              * @default 1
@@ -4957,8 +4968,18 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Capacity Unit */
+            /**
+             * Capacity Unit
+             * @description The capacity unit as one string, whatever the reader's language: the text it was given, or of texts by language the English one, else the first.
+             */
             capacity_unit: string;
+            /**
+             * Capacity Unit Texts
+             * @description The capacity unit by language, for a UI to pick from (the reader's language, then English, then `capacity_unit`); empty when it's one text for everyone.
+             */
+            capacity_unit_texts: {
+                [key: string]: components["schemas"]["UnitTextOut"];
+            };
             /** Default Capacity */
             default_capacity: number;
             /** Field Defs */
@@ -4989,7 +5010,9 @@ export interface components {
             /** Name */
             name?: string | null;
             /** Capacity Unit */
-            capacity_unit?: string | null;
+            capacity_unit?: (string | {
+                [key: string]: string | components["schemas"]["UnitText"];
+            }) | null;
             /** Default Capacity */
             default_capacity?: number | null;
             /** Field Defs */
@@ -5017,8 +5040,18 @@ export interface components {
             resource_id: string;
             /** Capacity */
             capacity: number;
-            /** Capacity Unit */
+            /**
+             * Capacity Unit
+             * @description The capacity unit as one string, whatever the reader's language: the text it was given, or of texts by language the English one, else the first.
+             */
             capacity_unit: string;
+            /**
+             * Capacity Unit Texts
+             * @description The capacity unit by language, for a UI to pick from (the reader's language, then English, then `capacity_unit`); empty when it's one text for everyone.
+             */
+            capacity_unit_texts: {
+                [key: string]: components["schemas"]["UnitTextOut"];
+            };
             /** Values */
             values: components["schemas"]["UtilizationValueOut"][];
         };
@@ -5693,6 +5726,27 @@ export interface components {
             groups?: components["schemas"]["GroupOut"][];
             /** Last Seq */
             last_seq: number;
+        };
+        /**
+         * UnitText
+         * @description A capacity unit in one language: `other`, its label ("units"), and optionally `one`, the label for exactly one
+         *     ("unit").
+         */
+        UnitText: {
+            /** Other */
+            other: string;
+            /** One */
+            one?: string | null;
+        };
+        /**
+         * UnitTextOut
+         * @description A capacity unit in one language: its label, and the label for exactly one (null: the same).
+         */
+        UnitTextOut: {
+            /** Other */
+            other: string;
+            /** One */
+            one?: string | null;
         };
         /**
          * UsageOut
@@ -15691,7 +15745,7 @@ export interface operations {
                 booking_type_id?: string | null;
                 /** @description Only the rows of these resources. */
                 resource_id?: string[] | null;
-                /** @description The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English. */
+                /** @description The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in. */
                 locale?: string;
                 /** @description `labels`: column titles in the language; `keys`: stable keys, for programs. */
                 headers?: "labels" | "keys";
@@ -15771,7 +15825,7 @@ export interface operations {
             query?: {
                 /** @description The workspace whose tree to export, in tree order; without it, the tenant's resources. */
                 workspace_id?: string | null;
-                /** @description The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English. */
+                /** @description The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in. */
                 locale?: string;
                 /** @description `labels`: column titles in the language; `keys`: stable keys, for programs. */
                 headers?: "labels" | "keys";
@@ -15854,7 +15908,7 @@ export interface operations {
                 date?: string | null;
                 /** @description Only these subjects. */
                 subject?: string[] | null;
-                /** @description The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English. */
+                /** @description The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in. */
                 locale?: string;
                 /** @description `labels`: column titles in the language; `keys`: stable keys, for programs. */
                 headers?: "labels" | "keys";

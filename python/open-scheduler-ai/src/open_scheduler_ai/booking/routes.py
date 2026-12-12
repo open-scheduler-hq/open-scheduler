@@ -120,7 +120,12 @@ def propose_booking(body: ProposeIn, session: Session, scheduler: Public) -> Pro
     ai = ai_plugin(scheduler.plugins)
     found = effective(scheduler, ai, session.tenant_id)
     context = booking_context(
-        session, body.workspace_id, body.text, private_types=found.private_types, now=scheduler.clock()
+        session,
+        body.workspace_id,
+        body.text,
+        private_types=found.private_types,
+        now=scheduler.clock(),
+        locale=body.locale,
     )
     if found.provider is None or "booking" not in found.features:
         raise InvalidState("AI booking isn't on for this organization", code="ai.not_configured")

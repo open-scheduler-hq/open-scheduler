@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from open_scheduler.plugins import RuleKind, hookimpl
 from open_scheduler.plugins.manager import Plugins
-from open_scheduler.templates import SECTIONS, is_localized
+from open_scheduler.templates import SECTIONS, is_localized, is_unit
 from open_scheduler_ai.setup import SETUP, format_guide, setup_request
 
 FREE_VALUES = frozenset({"fields", "params", "settings", "host", "metadata"})
@@ -29,7 +29,9 @@ def keys_of(value: object, found: set[str] | None = None) -> set[str]:
             return found
         for key, item in cast(dict[str, object], value).items():
             found.add(key)
-            if key not in FREE_VALUES:
+            if key == "capacity_unit" and is_unit(item):
+                found.update(("one", "other"))  # its languages aren't keys of the format; these are
+            elif key not in FREE_VALUES:
                 keys_of(item, found)
     elif isinstance(value, list):
         for item in cast(list[object], value):

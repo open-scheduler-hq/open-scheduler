@@ -179,6 +179,18 @@ def resources(client: TestClient, **params: Any) -> httpx.Response:
     return client.get("/v1/plugins/csv/resources", params=params)
 
 
+def test_the_unit_is_in_the_files_language_or_as_stored_for_programs(client: TestClient) -> None:
+    unit = {"en": {"one": "seat", "other": "seats"}, "de": {"one": "Platz", "other": "Plätze"}}
+    kind = create(client, "/resource-types", {"name": "Room", "capacity_unit": unit})["id"]
+    create(client, "/resources", {"resource_type_id": kind, "name": "Room 1", "capacity": 10})
+
+    def units(**params: str) -> set[str]:
+        return {row[4] for row in table(resources(client, **params))[1:]}
+
+    assert units(locale="de-AT") == {"Plätze"}
+    assert units(locale="fr") == units(headers="keys", locale="de") == {"seats"}
+
+
 # --- resources -----------------------------------------------------------------------------------------------------
 
 

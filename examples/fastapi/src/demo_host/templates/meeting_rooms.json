@@ -33,7 +33,7 @@
       "ref": "room",
       "external_id": "demo.room",
       "name": {"en": "Room", "de": "Raum"},
-      "capacity_unit": "seats",
+      "capacity_unit": {"en": {"one": "seat", "other": "seats"}, "de": {"one": "Platz", "other": "Plätze"}},
       "calendar": {"$ref": "office_hours"}
     }
   ],

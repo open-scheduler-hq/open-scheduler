@@ -23,11 +23,18 @@ NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 
 
 def context(
-    w: World, pack: str, user: str = ANNA, text: str = "", *, private_types: bool = False, now: datetime = NOW
+    w: World,
+    pack: str,
+    user: str = ANNA,
+    text: str = "",
+    *,
+    private_types: bool = False,
+    now: datetime = NOW,
+    locale: str = "en",
 ) -> Any:
     workspace = uuid.UUID(w.workspaces[pack]["id"])
     with w.env.scheduler.session("acme", User(id=user)) as session:
-        return booking_context(session, workspace, text, private_types=private_types, now=now)
+        return booking_context(session, workspace, text, private_types=private_types, now=now, locale=locale)
 
 
 def test_a_member_sees_the_leave_types_and_no_other_users_person(db: Database) -> None:
@@ -68,6 +75,8 @@ def test_staffing_gives_day_types_with_tentative_and_a_default_amount_and_people
         assert (relaunch.granularity, relaunch.tentative, relaunch.default_amount) == ("day", True, 4)
         anna = next(r for r in got.resources if r.name == "Anna Schmidt")
         assert (anna.capacity, anna.unit) == (8, "h/day")
+        german = context(w, "staffing", user=ADMIN, locale="de-DE")
+        assert next(r for r in german.resources if r.name == "Anna Schmidt").unit == "Std./Tag"
         laptops = next(r for r in context(w, "equipment", user=ADMIN).resources if r.name == "Laptops")
         assert laptops.capacity is not None and laptops.capacity > 1
         scope = next(r for r in context(w, "equipment", user=ADMIN).resources if r.name == "Confocal microscope")

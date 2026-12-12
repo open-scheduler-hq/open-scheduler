@@ -411,7 +411,6 @@ class _Seed:
         device = self.s.resource_types.create(
             ResourceTypeIn(
                 name="Device",
-                capacity_unit="units",
                 default_capacity=Decimal(1),
                 calendar_id=self.calendars["Lab hours"],
                 field_defs=[

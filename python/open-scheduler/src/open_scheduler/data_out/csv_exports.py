@@ -97,12 +97,17 @@ class ExportOptions:
     the file is written, and the zone of its times (None: the workspace's)."""
 
     texts: Mapping[str, str]
+    locale: str
     csv: CsvOptions
     time_zone: str | None
 
     def text(self, key: str, **params: str) -> str:
         """A text in the language, its `{name}` arguments filled in in one pass (the files' texts are plain)."""
         return _ARGUMENT.sub(lambda match: params[match.group(1)], self.texts[key])
+
+    def unit(self, kind: ResourceTypeOut) -> str:
+        """The type's capacity unit in the language, or its one string in a file for programs."""
+        return kind.unit_label(self.locale) if self.csv.labels else kind.capacity_unit
 
     def zone(self, workspace: WorkspaceOut) -> tzinfo:
         return ZoneInfo(self.time_zone or workspace.time_zone)
@@ -333,7 +338,7 @@ def bookings_export(
             resource.name if resource is not None else str(resource_id),
             resource_type.name if resource_type is not None else None,
             plain(amount) if amount is not None else None,
-            resource_type.capacity_unit if resource_type is not None else None,
+            options.unit(resource_type) if resource_type is not None else None,
             records.person(booking.booked_for) if booking.booked_for is not None else None,
             booking.created_by,
             booking.description,
@@ -408,7 +413,7 @@ def resources_export(
                 resource.name,
                 kind.name,
                 plain(resource.capacity),
-                kind.capacity_unit,
+                options.unit(kind),
                 records.calendar_name(calendar_id) if calendar_id is not None else None,
                 resource.user_id,
                 path or None,

@@ -11,6 +11,7 @@ import type { CompiledFilter, FilterBooking } from '../timeline/filter';
 import { treeRows } from '../timeline/grouping';
 import { type HandoverState, handoverState } from '../timeline/handover';
 import type { ResourceRow } from '../timeline/mapping';
+import { unitLabel } from '../units';
 
 /** The read's server limit on a window (spec §12.1: "the timeline read's window limit applies"). */
 export const MAX_LIST_DAYS = 400;
@@ -320,7 +321,8 @@ function rowResources(
     const name = resource?.name ?? allocation.resource_id;
     const amount = allocation.amount;
     if (amount === null || amount === undefined || amount === resource?.capacity) return name;
-    const unit = read.resource_types.find((type) => type.id === resource?.resource_type_id)?.capacity_unit ?? '';
+    const type = read.resource_types.find((known) => known.id === resource?.resource_type_id);
+    const unit = type ? unitLabel(type, locale, amount) : '';
     return `${name} (${number.format(amount)}${unit ? ` ${unit}` : ''})`;
   });
   return { resourceIds: sorted.map((allocation) => allocation.resource_id), resources: names.join(', ') };

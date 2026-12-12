@@ -109,6 +109,8 @@ class ResourceType(MainEntity, Base):
 
     name: Mapped[str] = mapped_column(String(200))
     capacity_unit: Mapped[str] = mapped_column(String(20))
+    # By locale, `{"en": {"one": "unit", "other": "units"}}`; `{}`: `capacity_unit` is the one text for everyone.
+    capacity_unit_texts: Mapped[dict[str, dict[str, str]]] = mapped_column(JSONType, default=dict, server_default="{}")
     default_capacity: Mapped[Decimal] = mapped_column(DecimalType)
     field_defs: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
     calendar_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)

@@ -97,6 +97,7 @@ def test_done_when_14_anna_finds_a_slot_and_proposes_it(db: Database) -> None:
         assert "has at least some working time in it" in leave["rules"]
         found = ok(w, "find_resources", {"workspace_id": equipment, "query": "CONFOCAL"})
         assert [r["id"] for r in found["resources"]] == [scope]
+        assert {r["unit"] for r in found["resources"]} == {"units"}  # an assistant has no language: the one string
         free = ok(
             w,
             "find_free_time",

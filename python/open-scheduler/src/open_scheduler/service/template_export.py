@@ -78,6 +78,20 @@ def _as_input(model: type[BaseModel], read: BaseModel, *, drop: Iterable[str] = 
     return dumped
 
 
+def _unit_input(resource_type: ResourceTypeOut) -> str | dict[str, object]:
+    """A type's capacity unit as its input takes it, the short form where a language has no singular. The text that is
+    its `capacity_unit` stands first: the one everyone without a text of theirs gets, when none is English."""
+    texts = resource_type.capacity_unit_texts
+    if not texts:
+        return resource_type.capacity_unit
+    order = sorted(texts.items(), key=lambda item: item[1].other != resource_type.capacity_unit)
+    return {tag: text.other if text.one is None else {"one": text.one, "other": text.other} for tag, text in order}
+
+
+_DEFAULT_UNIT: Final = {"en": {"one": "unit", "other": "units"}, "de": "Stück"}
+"""`ResourceTypeIn`'s default, as `_unit_input` writes it: left out of an export, as every default is."""
+
+
 def _every(read: Callable[[str | None], Page[T]]) -> list[T]:
     """Every page of a list."""
     items: list[T] = []
@@ -242,8 +256,11 @@ class Exporter:
     def _resource_type(self, resource_type: ResourceTypeOut) -> dict[str, Any]:
         item = {
             **self._named(resource_type.id, shared=True),
-            **_as_input(ResourceTypeIn, resource_type, drop=("calendar_id",)),
+            **_as_input(ResourceTypeIn, resource_type, drop=("calendar_id", "capacity_unit")),
         }
+        unit = _unit_input(resource_type)
+        if unit != _DEFAULT_UNIT:
+            item["capacity_unit"] = unit
         if resource_type.calendar_id is not None:
             item["calendar"] = self._to(resource_type.calendar_id)
         return item

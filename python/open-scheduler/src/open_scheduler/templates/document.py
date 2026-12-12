@@ -19,6 +19,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Final, cast
 
 from ..engine.fields import CustomFieldType, FieldDef, Issue, model_issues, validate_field_defs, validate_values
+from ..engine.texts import TEXT_LOCALE_PATTERN, best_tag
 
 __all__ = [
     "FORMAT",
@@ -33,12 +34,14 @@ __all__ = [
     "SHARED",
     "TEXT_KEYS",
     "TEXT_LOCALE_PATTERN",
+    "UNIT_KEY",
     "Path",
     "Refs",
     "check_document",
     "expected_kind",
     "is_localized",
     "is_substitution",
+    "is_unit",
     "localized",
     "parameter_defaults",
     "parameter_defs",
@@ -83,8 +86,10 @@ KINDS: Final[Mapping[str, str]] = {
 """The kind of item each section holds: what its items' refs name."""
 SHARED: Final = frozenset({"calendars", "resource_types", "resources"})
 """Sections of records the tenant shares (spec §13.2): their items may carry an `id` or `external_id` to match."""
-TEXT_KEYS: Final = frozenset({"name", "label", "description", "private_label", "category", "capacity_unit"})
-"""Where localized text may stand. `capacity_unit` among them: it lands in sentences ("3 of 10 units free")."""
+UNIT_KEY: Final = "capacity_unit"
+TEXT_KEYS: Final = frozenset({"name", "label", "description", "private_label", "category", UNIT_KEY})
+"""Where localized text may stand. `capacity_unit` among them: it lands in sentences ("3 of 10 units free"), so each of
+its languages may have a singular too (`is_unit`), and applying keeps them all instead of picking one."""
 
 _TOP_KEYS: Final = frozenset({"format", "name", "description", "parameters", "workspace", *SECTIONS})
 _VALUE_KEYS: Final = frozenset({"fields", "params", "settings"})
@@ -92,10 +97,6 @@ _NODE_KEYS: Final = frozenset({"ref", "label", "resource", "children"})
 _SUBSTITUTIONS: Final = frozenset({"$ref", "$param", "$relative"})
 _RELATIVE_SECTIONS: Final = frozenset({"blocked_periods", "bookings"})
 _REF: Final = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-TEXT_LOCALE_PATTERN: Final = r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*$"
-"""A locale localized text takes as a key: a language of 2 or 3 letters (`de`, `fil`), then subtags. A longer first
-part would read an object of the document, such as `{"default": …, "range": …}`, as localized text; so an export
-takes only these (review of M4 part E, M5)."""
 _LOCALE: Final = re.compile(TEXT_LOCALE_PATTERN)
 _TIME: Final = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$")
 _ANY: Final = -1  # in a place's pattern: any list index
@@ -150,13 +151,23 @@ def localized(value: object, locale: str) -> object:
     if not is_localized(value):
         return value
     texts = cast(dict[str, str], value)
-    by_tag = {tag.lower().replace("_", "-"): text for tag, text in texts.items()}
-    subtags = locale.lower().replace("_", "-").split("-")
-    for end in range(len(subtags), 0, -1):
-        found = by_tag.get("-".join(subtags[:end]))
-        if found is not None:
-            return found
-    return by_tag.get("en", next(iter(texts.values())))
+    return texts[best_tag(texts, locale) or next(iter(texts))]
+
+
+def is_unit(value: object) -> bool:
+    """A capacity unit by locale: localized text whose values may also be `{"one": …, "other": …}`, `one` optional."""
+    if not isinstance(value, dict):
+        return False
+    items = cast(dict[object, object], value)
+    return is_localized({tag: _unit_label(text) for tag, text in items.items()})
+
+
+def _unit_label(text: object) -> object:
+    if not isinstance(text, dict):
+        return text
+    labels = cast(dict[object, object], text)
+    known = labels.keys() <= {"one", "other"} and isinstance(labels.get("one"), str | None)
+    return labels.get("other") if known else None
 
 
 def expected_kind(section: str, inner: Path) -> str | None:
@@ -456,7 +467,7 @@ class _Checker:
                 continue
             key = inner[-1]
             if isinstance(key, str) and key in TEXT_KEYS and not in_values:
-                if not is_localized(mapping):
+                if not (is_unit(mapping) if key == UNIT_KEY else is_localized(mapping)):
                     self.issues.append(_issue(at, "localized_text"))
                 continue
             stack.extend(

@@ -7,6 +7,7 @@
  * since the API keeps it), calendar (the type's, or one), the person it is, description, and its custom field values.
  * Saving sends only what changed, `fields` whole when a value changed or the type did.
  */
+import { unitLabel } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
@@ -67,7 +68,7 @@ function ResourceForm(props: {
   submit: string;
   onSubmit(values: ResourceValues): Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
   const { resource, types, calendars } = props;
   const [typeId, setTypeId] = useState(resource?.resource_type_id ?? types[0]?.id ?? '');
   const [person, setPerson] = useState<{ id: string; name: string } | null>(
@@ -119,7 +120,7 @@ function ResourceForm(props: {
         label={t('app.resources.capacity')}
         hint={
           type
-            ? t(resource ? 'app.resources.capacityUnit' : 'app.resources.capacityHint', { unit: type.capacity_unit })
+            ? t(resource ? 'app.resources.capacityUnit' : 'app.resources.capacityHint', { unit: unitLabel(type, tag) })
             : undefined
         }
         type="number"
@@ -267,9 +268,9 @@ export function ResourcesPage() {
                 key: 'capacity',
                 label: t('app.resources.capacity'),
                 cell: (resource) => {
-                  const unit = types.find((type) => type.id === resource.resource_type_id)?.capacity_unit;
+                  const type = types.find((known) => known.id === resource.resource_type_id);
                   const amount = number.format(resource.capacity);
-                  return unit ? `${amount} ${unit}` : amount;
+                  return type ? `${amount} ${unitLabel(type, tag, resource.capacity)}` : amount;
                 },
               },
               {

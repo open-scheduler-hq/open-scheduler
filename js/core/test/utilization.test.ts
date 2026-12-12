@@ -115,6 +115,21 @@ describe('utilizationText (M5 spec §14: the hover)', () => {
     );
   });
 
+  it('counts in the reader’s unit, in the singular for one', () => {
+    const unit = {
+      capacity_unit: 'units',
+      capacity_unit_texts: { en: { one: 'unit', other: 'units' }, de: { one: null, other: 'Stück' } },
+    };
+    const laptop = { name: 'Laptop', capacity: 1, unit };
+    expect(utilizationText(en, laptop, 'Wed', working(8, 8, 4))).toBe('Laptop, Wed: 0.5 of 1 unit booked (50%)');
+    expect(utilizationText(en, { ...laptop, capacity: 5 }, 'Wed', working(8, 8, 1.6))).toBe(
+      'Laptop, Wed: 1 of 5 units booked (20%)',
+    );
+    expect(utilizationText(de, laptop, 'Mi.', working(8, 8, 4))).toBe(
+      'Laptop, Mi.: 0,5 von 1 Stück gebucht (50\u00a0%)',
+    );
+  });
+
   it('reads what is left when the person is partly away', () => {
     expect(utilizationText(en, alice, 'Mon, Jan 11', working(8, 4, 2))).toBe(
       'Alice, Mon, Jan 11: 25 of 50 % booked (50%)',

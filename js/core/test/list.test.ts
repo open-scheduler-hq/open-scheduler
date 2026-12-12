@@ -97,6 +97,20 @@ describe('listRows', () => {
     expect(full.resources).toBe('Microscope 2');
   });
 
+  it('says the amount’s unit in the reader’s language, in the singular for one', () => {
+    const data = read();
+    const [type] = data.resource_types;
+    if (!type) throw new Error('no type');
+    type.capacity_unit = 'seats';
+    type.capacity_unit_texts = { en: { one: 'seat', other: 'seats' }, de: { one: 'Platz', other: 'Plätze' } };
+    const said = (amount: number, locale: string) =>
+      bookingRow(data, booking({ resources: [{ resource_id: R2, amount }] }), { ...OPTIONS, locale }).resources;
+    expect(said(1, 'en')).toBe('Microscope 2 (1 seat)');
+    expect(said(2, 'en')).toBe('Microscope 2 (2 seats)');
+    expect(said(1, 'de')).toBe('Microscope 2 (1 Platz)');
+    expect(said(2, 'de')).toBe('Microscope 2 (2 Plätze)');
+  });
+
   it('shows times in the display zone, and a day type’s first and last days in the workspace’s zone', () => {
     const timed = bookingRow(read(), booking(), { ...OPTIONS, zone: 'America/New_York' });
     expect(timed.start).toEqual(new Date(2026, 11, 14, 4, 0));

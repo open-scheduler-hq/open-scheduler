@@ -495,7 +495,7 @@ def _(frank: TestClient, s: Seed) -> None:
     found = ask(frank, "GET", f"/workspaces/{s.clinic}/utilization", status=200, params=TIMELINE)
     assert found.keys() == {"step", "time_zone", "buckets", "resources"}
     for entry in found["resources"]:
-        assert entry.keys() == {"resource_id", "capacity", "capacity_unit", "values"}
+        assert entry.keys() == {"resource_id", "capacity", "capacity_unit", "capacity_unit_texts", "values"}
         for value in entry["values"]:
             # `tentative` counts only this workspace's non-private bookings (M8 part F plan decision 9).
             assert value.keys() == {"state", "present", "available", "booked", "ratio", "peak", "tentative"}

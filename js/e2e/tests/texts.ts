@@ -173,6 +173,8 @@ export async function sampleData(page: Page): Promise<string[]> {
         'fields',
         'value',
         'capacity_unit',
+        'one', // a unit's singular and label, by language
+        'other',
         'created_by',
         'category', // a booking type's (M8 spec §7.2): the filter panel's headings
       ];

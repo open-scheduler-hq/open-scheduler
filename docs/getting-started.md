@@ -370,6 +370,22 @@ hook it answers 501 `principals.unsupported`, and the field editor then shows th
 `@open-scheduler/elements`' editor for the field is a search box with chips; give `buildField` its source with
 `principalSource(client)` from `@open-scheduler/core`.
 
+### Capacity units
+
+A resource type's `capacity_unit` says what its capacity counts, as people read it: "3 of 10 units left". It's one
+text for everyone (`"seats"`, `"%"`), or a text by language, with a label for exactly one where the language has one:
+
+```json
+{"capacity_unit": {"en": {"one": "seat", "other": "seats"}, "de": {"one": "Platz", "other": "Plätze"}}}
+```
+
+Without one, a type counts units (German: Stück). A read gives both forms: `capacity_unit` stays one string whatever
+the reader's language (the text it was given, or of several the English one, else the first), and
+`capacity_unit_texts` has the texts by language, `{}` for one text. Our elements and the app show each person the text
+in their language, else the English one, else `capacity_unit`, and the singular where the language's plural rules ask
+for it; `unitLabel(type, locale, amount)` in `@open-scheduler/core` does the same for your own screens. In a `PATCH`,
+the `capacity_unit` a read gave keeps the languages; any other string replaces them all.
+
 ### Several values
 
 A `select` field with `multiple: true` holds a list of its options' values, without duplicates; a required one needs
@@ -2229,7 +2245,8 @@ below.
 
 Each also takes:
 
-- `locale` (`en`, `de`) for the column titles and texts
+- `locale` (`en`, `de`) for the column titles and texts; a capacity unit is in that language too, if its resource type
+  has it in it, and is always the one `capacity_unit` string with `headers=keys`
 - `headers=labels` (the default: column titles in the language) or `headers=keys` (stable keys, for programs)
 - `delimiter=semicolon`, which German spreadsheets expect (a comma by default)
 - `decimal`: `point`, or `comma`, the default with semicolons, so a German spreadsheet reads `7,5` hours as a number
@@ -2416,7 +2433,9 @@ workspace) and `bookings`. Items name what they point at where the API takes ids
 - `{"$param": "<key>"}`: a parameter's value. `parameters` are field definitions, so values are checked as custom
   fields are, and a missing optional one leaves the property out.
 - **Localized text**, `{"en": "Room", "de": "Raum"}`, for any name, label, description, private label, category or
-  resource type's capacity unit: applying picks the request's `locale`, then English, then the first one given.
+  resource type's capacity unit: applying picks the request's `locale`, then English, then the first one given. A
+  capacity unit keeps all its languages instead, for each reader to see their own, and may have a singular in each
+  ([section 5](#capacity-units)).
 - `{"$relative": {"days": 1, "time": "10:00"}}`, for a time in `bookings` and `blocked_periods`: that time on the day
   `days` after the template is applied, in the workspace's zone (at the first moment the clocks show it).
 
@@ -2465,7 +2484,7 @@ country) adds a `template.shared_kept` warning at the item: change that calendar
 **Exporting.** `GET /v1/workspaces/{id}/template` gives a workspace's setup as a template, for `workspace.admin`: the
 workspace, its booking types, quotas and blocked periods, the tree's groups, and the resource types and calendars its
 resources use. With `resources=true`, the resources and their places in the tree too, with the fields the user may see;
-`locale=de` writes every text as `{"de": …}`. Never bookings, roles, quotas' allowances and grants (those are people's
+`locale=de` writes every text as `{"de": …}` (a capacity unit in several languages keeps them). Never bookings, roles, quotas' allowances and grants (those are people's
 data), or a resource's user. Without resources, a group under a resource's node takes its place, and a blocked period
 on a resource's node is left out. Calendars, resource types and resources keep their `id` and `external_id`, so
 applying the export in the same tenant uses them again; the workspace's own items get refs made from their names, and

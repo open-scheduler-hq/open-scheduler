@@ -10,10 +10,10 @@ import json
 import math
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Generic, Literal, TypeVar, cast
+from typing import Annotated, Any, Final, Generic, Literal, TypeVar, cast
 
 from pydantic import (
     AfterValidator,
@@ -22,7 +22,9 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    PlainValidator,
     StringConstraints,
+    TypeAdapter,
     ValidationInfo,
     WithJsonSchema,
     field_validator,
@@ -32,6 +34,7 @@ from pydantic_core import PydanticCustomError
 from .engine.durations import parse_duration
 from .engine.fields import FieldDef, FieldOption, json_object_check
 from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
+from .engine.texts import TEXT_LOCALE_PATTERN, best_tag
 from .engine.types import Blocks, OnConflict
 
 __all__ = [
@@ -190,6 +193,8 @@ __all__ = [
     "TemplateWarningOut",
     "TimeZoneName",
     "TimelineOut",
+    "UnitText",
+    "UnitTextOut",
     "UsageOut",
     "UserOut",
     "UtcDateTime",
@@ -297,7 +302,7 @@ UserId = Annotated[str, Field(min_length=1, max_length=255)]  # a user as the ho
 Metadata = Annotated[dict[str, Any], AfterValidator(_metadata_size)]
 Fields = dict[str, Any]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
-CapacityUnit = Annotated[str, Field(min_length=1, max_length=20)]
+UnitLabel = Annotated[str, Field(min_length=1, max_length=20)]
 
 
 def _zone_name(value: str) -> str:
@@ -638,9 +643,61 @@ class WorkspacePage(Page[WorkspaceOut]):
 # --- resource types -----------------------------------------------------------------------------------------------
 
 
+class UnitText(_In):
+    """A capacity unit in one language: `other`, its label ("units"), and optionally `one`, the label for exactly one
+    ("unit")."""
+
+    other: UnitLabel
+    one: UnitLabel | None = None
+
+
+def _unit_text(value: Any) -> Any:
+    return {"other": value} if isinstance(value, str) else value
+
+
+_UNIT_LABEL: TypeAdapter[str] = TypeAdapter(UnitLabel)
+_UNIT_TEXTS: TypeAdapter[dict[str, UnitText]] = TypeAdapter(
+    Annotated[
+        dict[
+            Annotated[str, StringConstraints(pattern=TEXT_LOCALE_PATTERN, max_length=35)],
+            Annotated[UnitText, BeforeValidator(_unit_text)],
+        ],
+        Field(min_length=1, max_length=50),
+    ]
+)
+
+
+def _capacity_unit(value: Any) -> str | dict[str, UnitText]:
+    """One string, or texts by locale. Not a union: its errors would name Pydantic's branches, not the body's keys."""
+    return _UNIT_TEXTS.validate_python(value) if isinstance(value, dict) else _UNIT_LABEL.validate_python(value)
+
+
+CapacityUnit = Annotated[
+    str | Mapping[str, str | UnitText],
+    PlainValidator(_capacity_unit, json_schema_input_type=UnitLabel | dict[str, UnitLabel | UnitText]),
+    Field(
+        description="What the capacity counts, as people read it: one text for everyone (`seats`), or a text by "
+        'language, with a label for exactly one where the language has one: `{"en": {"one": "seat", "other": "seats"}, '
+        '"de": "Plätze"}`.'
+    ),
+]
+DEFAULT_UNIT: Final[dict[str, str | UnitText]] = {
+    "en": UnitText(one="unit", other="units"),
+    "de": UnitText(other="Stück"),
+}
+_UNIT_DOC = (
+    "The capacity unit as one string, whatever the reader's language: the text it was given, or of texts by language "
+    "the English one, else the first."
+)
+_UNIT_TEXTS_DOC = (
+    "The capacity unit by language, for a UI to pick from (the reader's language, then English, then "
+    "`capacity_unit`); empty when it's one text for everyone."
+)
+
+
 class ResourceTypeIn(_In):
     name: Name
-    capacity_unit: CapacityUnit = "units"
+    capacity_unit: CapacityUnit = DEFAULT_UNIT
     default_capacity: Amount = Decimal(1)
     field_defs: list[FieldDef] = Field(default_factory=list[FieldDef])
     calendar_id: uuid.UUID | None = None  # the calendar of its resources that have none of their own
@@ -662,10 +719,18 @@ class ResourceTypePatch(_Patch):
     _check = field_validator("name", "capacity_unit", "default_capacity", "field_defs", "metadata")(_refuse_null)
 
 
+class UnitTextOut(_Out):
+    """A capacity unit in one language: its label, and the label for exactly one (null: the same)."""
+
+    other: str
+    one: str | None = None
+
+
 class ResourceTypeOut(_Out):
     id: uuid.UUID
     name: str
-    capacity_unit: str
+    capacity_unit: str = Field(description=_UNIT_DOC)
+    capacity_unit_texts: dict[str, UnitTextOut] = Field(description=_UNIT_TEXTS_DOC)
     default_capacity: Number
     field_defs: list[FieldDef]
     calendar_id: uuid.UUID | None
@@ -674,6 +739,11 @@ class ResourceTypeOut(_Out):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+
+    def unit_label(self, locale: str) -> str:
+        """The capacity unit for a reader of `locale`: in their language, else in English, else `capacity_unit`."""
+        tag = best_tag(self.capacity_unit_texts, locale)
+        return self.capacity_unit if tag is None else self.capacity_unit_texts[tag].other
 
 
 # --- resources ----------------------------------------------------------------------------------------------------
@@ -2088,7 +2158,8 @@ class ResourceUtilizationOut(_Out):
 
     resource_id: uuid.UUID
     capacity: Number
-    capacity_unit: str
+    capacity_unit: str = Field(description=_UNIT_DOC)
+    capacity_unit_texts: dict[str, UnitTextOut] = Field(description=_UNIT_TEXTS_DOC)
     values: list[UtilizationValueOut]
 
 

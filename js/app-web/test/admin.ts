@@ -190,6 +190,7 @@ export function resourceTypeOut(
 ): Schemas['ResourceTypeOut'] {
   return {
     capacity_unit: 'units',
+    capacity_unit_texts: {},
     default_capacity: 1,
     field_defs: [],
     calendar_id: null,

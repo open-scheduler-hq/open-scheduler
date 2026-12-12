@@ -138,7 +138,7 @@ def test_alice_on_two_projects_is_at_120_percent_and_bob_away_two_days(client: T
         "tentative": 0,
     }
     entry = next(e for e in by_day["resources"] if e["resource_id"] == t.bob)
-    assert (entry["capacity"], entry["capacity_unit"]) == (100, "%")
+    assert (entry["capacity"], entry["capacity_unit"], entry["capacity_unit_texts"]) == (100, "%", {})
 
 
 def test_working_time_is_worked_out_once_per_calendar(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

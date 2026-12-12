@@ -18,7 +18,7 @@ from ..schemas import ResourceUtilizationOut, UtilizationBucketOut, UtilizationO
 from ..storage.models import Booking, BookingResource, BookingType, Resource, Workspace, WorkspaceNode
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, check_calendar_window, get_or_404
-from .convert import node_out, workspace_out
+from .convert import node_out, unit_texts_out, workspace_out
 from .tree import tree_order
 
 __all__ = ["build_utilization"]
@@ -106,6 +106,7 @@ def build_utilization(
                     resource_id=id,
                     capacity=resource.capacity,
                     capacity_unit=resource.resource_type.capacity_unit,
+                    capacity_unit_texts=unit_texts_out(resource.resource_type),
                     values=[_value(value) for value in found],
                 )
             )

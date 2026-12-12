@@ -8,6 +8,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   type Booking,
   bar,
+  booking,
   closeWindows,
   formField,
   items,
@@ -103,6 +104,23 @@ test('the strip says how many loaner laptops are left: 3 of 5 on the busy Tuesda
   await showWorkspace(page, 'Loans', LOANS_ROWS);
   await expect(await stripCell(page, 'Loaner laptops', '2026-12-15')).toHaveText('3 of 5');
   await expect(await stripCell(page, 'Loaner laptops', '2026-12-16')).toHaveText('5 of 5');
+});
+
+test('the form counts laptops in the reader’s language: 1 unit, 2 units, 2 Stück', async ({ page }) => {
+  await open(page, THIS_WEEK, 'Alice');
+  await showWorkspace(page, 'Loans', LOANS_ROWS);
+  const trip = await booking(page, 'Loans', 'Field trip');
+  const form = await openForm(page, await bar(page, trip, 'Loaner laptops'));
+  const unit = form.locator('.osf-unit');
+  await expect(formField(form, 'amount')).toHaveValue('1');
+  await expect(unit).toHaveText('unit');
+  await formField(form, 'amount').fill('2');
+  await expect(unit).toHaveText('units');
+
+  await page.goto(`/?${THIS_WEEK.replace('locale=en', 'locale=de')}`); // signed in already
+  await showWorkspace(page, 'Loans', LOANS_ROWS);
+  const german = await openForm(page, await bar(page, trip, 'Loaner laptops'));
+  await expect(german.locator('.osf-unit')).toHaveText('Stück');
 });
 
 test('`utilization="left"` on people falls back to percent, without errors (Review Focus 5)', async ({ page }) => {

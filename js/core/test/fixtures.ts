@@ -84,6 +84,7 @@ export function resourceType(id: string, calendarId: string | null = null): Reso
     id,
     name: 'Device',
     capacity_unit: '%',
+    capacity_unit_texts: {},
     default_capacity: 100,
     field_defs: [],
     calendar_id: calendarId,

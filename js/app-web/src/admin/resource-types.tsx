@@ -1,12 +1,12 @@
 /**
  * The resource types (`/o/<id>/admin/resource-types`; part H1 plan, Task 3): each with its capacity unit, default
  * capacity, calendar and how many custom fields it has, deleted from its row (a type resources still use is kept, and
- * its row says why); a new one (`…/new`) and one's own page (`…/<id>`) share a form: name, capacity unit, default
- * capacity, calendar, description and the custom field definitions. Saving sends only what changed and takes the
- * server's answer as the new start; a type that's gone says so.
+ * its row says why); a new one (`…/new`) and one's own page (`…/<id>`) share a form: name, capacity unit (in English
+ * and German, each with its singular), default capacity, calendar, description and the custom field definitions.
+ * Saving sends only what changed and takes the server's answer as the new start; a type that's gone says so.
  */
-import type { FieldDef } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { type CapacityUnit, type FieldDef, unitLabel } from '@open-scheduler/core';
+import { Fragment, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { CalendarOut, ResourceTypeOut } from '../api/types';
@@ -14,7 +14,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
-import { Field, SelectField, TextAreaField } from '../ui/field';
+import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -46,19 +46,84 @@ function textOf(data: FormData, name: string): string {
   return String(data.get(name) ?? '').trim();
 }
 
+/** The languages a unit has fields for, the app's own; a unit's texts in others are kept as they are. */
+const UNIT_LANGUAGES = ['en', 'de'] as const;
+
+/** What a new type counts, the library's default. */
+const NEW_UNIT: CapacityUnit = {
+  capacity_unit: 'units',
+  capacity_unit_texts: { en: { one: 'unit', other: 'units' }, de: { other: 'Stück' } },
+};
+
+type UnitInput = string | Record<string, string | { one: string; other: string }>;
+
+/** A unit's texts by language; one text for everyone stands in the reader's, where they'd look for it. */
+function unitTexts(unit: CapacityUnit, language: 'en' | 'de'): NonNullable<CapacityUnit['capacity_unit_texts']> {
+  const texts = unit.capacity_unit_texts ?? {};
+  return Object.keys(texts).length > 0 ? texts : { [language]: { other: unit.capacity_unit } };
+}
+
+/** The unit to send: the texts of `read` in the form's languages, and the others `texts` has. */
+function unitInput(
+  texts: NonNullable<CapacityUnit['capacity_unit_texts']>,
+  read: (tag: string, form: 'one' | 'other') => string,
+): UnitInput {
+  const input: Record<string, string | { one: string; other: string }> = {};
+  const add = (tag: string, one: string, other: string) => {
+    if (one || other) input[tag] = one ? { one, other } : other;
+  };
+  for (const tag of UNIT_LANGUAGES) add(tag, read(tag, 'one'), read(tag, 'other'));
+  for (const [tag, text] of Object.entries(texts)) {
+    if (!UNIT_LANGUAGES.some((own) => own === tag)) add(tag, text.one ?? '', text.other);
+  }
+  return Object.keys(input).length > 0 ? input : ''; // none at all: refused as a unit without a text
+}
+
+/** The unit a form sends, and whether it's another than `unit`, which the form started with. */
+function unitOf(data: FormData, unit: CapacityUnit, language: 'en' | 'de'): { input: UnitInput; changed: boolean } {
+  const texts = unitTexts(unit, language);
+  const input = unitInput(texts, (tag, form) => textOf(data, `capacity_unit.${tag}.${form}`));
+  const before = unitInput(texts, (tag, form) => texts[tag]?.[form] ?? '');
+  return { input, changed: JSON.stringify(input) !== JSON.stringify(before) };
+}
+
+function UnitFields(props: { unit: CapacityUnit }) {
+  const { t, language } = useI18n();
+  const texts = unitTexts(props.unit, language);
+  return (
+    <FieldGroup name="capacity_unit" legend={t('app.resourceTypes.unit')} hint={t('app.resourceTypes.unitHint')}>
+      {UNIT_LANGUAGES.map((tag) => (
+        <Fragment key={tag}>
+          <Field
+            name={`capacity_unit.${tag}.other`}
+            label={t(`app.resourceTypes.unit.${tag}`)}
+            autoComplete="off"
+            defaultValue={texts[tag]?.other}
+          />
+          <Field
+            name={`capacity_unit.${tag}.one`}
+            label={t(`app.resourceTypes.unitOne.${tag}`)}
+            autoComplete="off"
+            defaultValue={texts[tag]?.one ?? ''}
+          />
+        </Fragment>
+      ))}
+    </FieldGroup>
+  );
+}
+
 interface TypeValues {
   name: string;
-  capacity_unit: string;
+  capacity_unit: UnitInput;
   default_capacity: number;
   calendar_id: string | null;
   description: string | null;
   field_defs: FieldDef[];
 }
 
-function valuesOf(data: FormData, stored: readonly FieldDef[]): TypeValues {
+function valuesOf(data: FormData, stored: readonly FieldDef[]): Omit<TypeValues, 'capacity_unit'> {
   return {
     name: textOf(data, 'name'),
-    capacity_unit: textOf(data, 'capacity_unit'),
     default_capacity: Number(textOf(data, 'default_capacity')),
     calendar_id: textOf(data, 'calendar_id') || null,
     description: textOf(data, 'description') || null,
@@ -76,14 +141,7 @@ function TypeFields(props: {
   return (
     <>
       <Field name="name" label={t('app.resourceTypes.name')} required autoComplete="off" defaultValue={type?.name} />
-      <Field
-        name="capacity_unit"
-        label={t('app.resourceTypes.unit')}
-        hint={t('app.resourceTypes.unitHint')}
-        required
-        autoComplete="off"
-        defaultValue={type?.capacity_unit ?? t('app.resourceTypes.unitDefault')}
-      />
+      <UnitFields unit={type ?? NEW_UNIT} />
       <Field
         name="default_capacity"
         label={t('app.resourceTypes.capacity')}
@@ -174,7 +232,7 @@ export function ResourceTypesPage() {
                 label: t('app.resourceTypes.name'),
                 cell: (type) => <Link to={`/o/${org}/admin/resource-types/${type.id}`}>{type.name}</Link>,
               },
-              { key: 'unit', label: t('app.resourceTypes.unit'), cell: (type) => type.capacity_unit },
+              { key: 'unit', label: t('app.resourceTypes.unit'), cell: (type) => unitLabel(type, tag) },
               {
                 key: 'capacity',
                 label: t('app.resourceTypes.capacity'),
@@ -213,7 +271,7 @@ export function ResourceTypesPage() {
 }
 
 export function NewResourceTypePage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
@@ -222,7 +280,8 @@ export function NewResourceTypePage() {
   const fieldTypes = useFieldTypes({ principalsAllowed: true });
 
   const create = async (data: FormData) => {
-    const type = await unwrap(library.POST('/v1/resource-types', { body: valuesOf(data, []) }));
+    const body: TypeValues = { ...valuesOf(data, []), capacity_unit: unitOf(data, NEW_UNIT, language).input };
+    const type = await unwrap(library.POST('/v1/resource-types', { body }));
     navigate(`/o/${org}/admin/resource-types/${type.id}`);
   };
 
@@ -241,7 +300,7 @@ export function NewResourceTypePage() {
 }
 
 export function ResourceTypePage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { library } = useClients();
   const { org = '', type: id = '' } = useParams();
   const read = useApi(
@@ -281,7 +340,8 @@ export function ResourceTypePage() {
     const values = valuesOf(data, type.field_defs);
     const changes: Partial<TypeValues> = {};
     if (values.name !== type.name) changes.name = values.name;
-    if (values.capacity_unit !== type.capacity_unit) changes.capacity_unit = values.capacity_unit;
+    const unit = unitOf(data, type, language);
+    if (unit.changed) changes.capacity_unit = unit.input;
     if (values.default_capacity !== type.default_capacity) changes.default_capacity = values.default_capacity;
     if (values.calendar_id !== type.calendar_id) changes.calendar_id = values.calendar_id;
     if (values.description !== type.description) changes.description = values.description;

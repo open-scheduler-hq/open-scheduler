@@ -50,6 +50,19 @@ function cells(row: HTMLElement): string[] {
   return [...row.querySelectorAll('td')].slice(0, 5).map((cell) => cell.textContent ?? '');
 }
 
+function unit(name = 'Capacity unit') {
+  return within(screen.getByRole('group', { name }));
+}
+
+/** The unit's four texts: English, its singular, German, its singular. */
+function unitValues(name?: string): string[] {
+  return (unit(name).getAllByRole('textbox') as HTMLInputElement[]).map((input) => input.value);
+}
+
+function setUnit(label: string, value: string): void {
+  fireEvent.change(unit().getByLabelText(label), { target: { value } });
+}
+
 async function deleteRow(name: string) {
   fireEvent.click(within(rowOf(name)).getByRole('button', { name: 'Delete' }));
   fireEvent.click(await within(rowOf(name)).findByRole('button', { name: 'Delete this resource type' }));
@@ -70,7 +83,17 @@ describe('the resource types', () => {
     );
   });
 
-  it('creates one and opens it', async () => {
+  it('lists each unit in the reader’s language', async () => {
+    const units = { en: { one: 'seat', other: 'seats' }, de: { one: 'Platz', other: 'Plätze' } };
+    const type = resourceTypeOut({ id: 'rt-room', name: 'Room', capacity_unit: 'seats', capacity_unit_texts: units });
+    const routes = apiRoutes({ 'GET /api/v1/resource-types': () => page([type]) });
+    const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
+    renderApp('/o/a/admin/resource-types', adminApi(routes, { session: german }));
+    await screen.findByRole('table', { name: 'Ressourcentypen' });
+    expect(cells(rowOf('Room'))[1]).toBe('Plätze');
+  });
+
+  it('creates one with its unit in English and German, and opens it', async () => {
     const fake = api({
       'POST /api/v1/resource-types': (request) =>
         json(resourceTypeOut({ id: 'rt-new', ...(request.body as { name: string }) }), 201),
@@ -79,13 +102,16 @@ describe('the resource types', () => {
     });
     const app = renderApp('/o/a/admin/resource-types/new', fake);
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' Microscope ' } });
-    fireEvent.change(screen.getByLabelText('Capacity unit'), { target: { value: 'slots' } });
+    expect(unitValues()).toEqual(['units', 'unit', 'Stück', '']);
+    setUnit('English', 'slots');
+    setUnit('English, for exactly 1', ' slot ');
+    setUnit('German', 'Termine');
     fireEvent.change(screen.getByLabelText('Default capacity'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
     await waitFor(() => expect(app.location()).toBe('/o/a/admin/resource-types/rt-new'));
     expect(sent(fake.requests, 'POST', '/api/v1/resource-types')[0]?.body).toEqual({
       name: 'Microscope',
-      capacity_unit: 'slots',
+      capacity_unit: { en: { one: 'slot', other: 'slots' }, de: 'Termine' },
       default_capacity: 2.5,
       calendar_id: null,
       description: null,
@@ -93,15 +119,81 @@ describe('the resource types', () => {
     });
   });
 
-  it('starts a new one with the unit in the language shown (docs review, I-13)', async () => {
-    renderApp('/o/a/admin/resource-types/new', api());
-    expect(((await screen.findByLabelText('Capacity unit')) as HTMLInputElement).value).toBe('units');
-  });
-
-  it('starts a new one in German with a German unit', async () => {
+  it('starts a new one with the same unit in both languages for a German reader', async () => {
     const german = sessionOut({ user: { ...sessionOut().user, locale: 'de' } });
     renderApp('/o/a/admin/resource-types/new', adminApi(apiRoutes(), { session: german }));
-    expect(((await screen.findByLabelText('Kapazitätseinheit')) as HTMLInputElement).value).toBe('Stück');
+    await screen.findByRole('group', { name: 'Kapazitätseinheit' });
+    expect(unitValues('Kapazitätseinheit')).toEqual(['units', 'unit', 'Stück', '']);
+  });
+
+  it('shows a unit that is one text in the reader’s language, and keeps it unless it’s changed', async () => {
+    const fake = api({
+      'PATCH /api/v1/resource-types/{resource_type_id}': (request) =>
+        json({ ...TYPES[2], ...(request.body as { name?: string }) }),
+    });
+    renderApp('/o/a/admin/resource-types/rt-room', fake);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Hall' } });
+    expect(unitValues()).toEqual(['seats', '', '', '']);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    setUnit('German', 'Plätze');
+    setUnit('German, for exactly 1', 'Platz');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-room')).toHaveLength(2));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-room').map((request) => request.body)).toEqual([
+      { name: 'Hall' },
+      { capacity_unit: { en: 'seats', de: { one: 'Platz', other: 'Plätze' } } },
+    ]);
+  });
+
+  it('keeps a unit’s other languages when English or German changes', async () => {
+    const type = resourceTypeOut({
+      id: 'rt-room',
+      name: 'Room',
+      capacity_unit: 'seats',
+      capacity_unit_texts: { en: { one: 'seat', other: 'seats' }, fr: { one: 'place', other: 'places' } },
+    });
+    const fake = api({
+      'GET /api/v1/resource-types/{resource_type_id}': () => json(type),
+      'PATCH /api/v1/resource-types/{resource_type_id}': () => json(type),
+    });
+    renderApp('/o/a/admin/resource-types/rt-room', fake);
+    await screen.findByLabelText('Name');
+    setUnit('English, for exactly 1', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-room')).toHaveLength(1));
+    expect(sent(fake.requests, 'PATCH', '/api/v1/resource-types/rt-room')[0]?.body).toEqual({
+      capacity_unit: { en: 'seats', fr: { one: 'place', other: 'places' } },
+    });
+  });
+
+  it('puts a refusal of a unit’s text at that text, and of no text at all at the unit', async () => {
+    let path: (string | number)[] = ['capacity_unit', 'de', 'other'];
+    const fake = api({
+      'POST /api/v1/resource-types': () =>
+        json(
+          problem(422, 'validation_failed', {
+            errors: [{ code: 'value.invalid', path, params: { reason: 'string_too_short' } }],
+          }),
+          422,
+        ),
+    });
+    renderApp('/o/a/admin/resource-types/new', fake);
+    await screen.findByLabelText('Name');
+    setUnit('German', '');
+    setUnit('German, for exactly 1', 'Stück');
+    fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
+    await waitFor(() => expect(unit().getByLabelText('German').getAttribute('aria-invalid')).toBe('true'));
+    path = ['capacity_unit'];
+    for (const label of ['English', 'English, for exactly 1', 'German, for exactly 1']) setUnit(label, '');
+    fireEvent.click(screen.getByRole('button', { name: 'Create resource type' }));
+    const group = screen.getByRole('group', { name: 'Capacity unit' });
+    await waitFor(() => expect(group.getAttribute('aria-invalid')).toBe('true'));
+    const bodies = sent(fake.requests, 'POST', '/api/v1/resource-types').map((request) => request.body);
+    expect(bodies.map((body) => (body as { capacity_unit: unknown }).capacity_unit)).toEqual([
+      { en: { one: 'unit', other: 'units' }, de: { one: 'Stück', other: '' } },
+      '',
+    ]);
   });
 
   it('sends only what changed, takes the answer as its start, and says it’s saved', async () => {

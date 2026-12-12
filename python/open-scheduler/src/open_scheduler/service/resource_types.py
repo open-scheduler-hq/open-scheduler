@@ -1,15 +1,16 @@
 """Resource type operations. Reading needs only a user; changes need `tenant.admin` (spec §4.7)."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import partial
 from typing import Final, cast
 
 from sqlalchemy import or_, select
 
 from ..engine.fields import FieldDef, FieldType, Issue, validate_field_defs
+from ..engine.texts import best_tag
 from ..errors import InUse
-from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch
+from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch, UnitText
 from ..storage import OSSession
 from ..storage.models import BookingType, Calendar, Resource, ResourceType
 from . import events
@@ -60,9 +61,11 @@ class ResourceTypes:
                 lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
             raise_issues(issues)
             ensure_external_id_free(s, ResourceType, data.external_id)
+            unit, texts = _unit(data.capacity_unit)
             resource_type = ResourceType(
                 name=data.name,
-                capacity_unit=data.capacity_unit,
+                capacity_unit=unit,
+                capacity_unit_texts=texts,
                 default_capacity=data.default_capacity,
                 field_defs=dump_field_defs(data.field_defs),
                 calendar_id=data.calendar_id,
@@ -98,6 +101,12 @@ class ResourceTypes:
                 raise InUse(detail, code="field.in_use", params={"key": key})
             if "external_id" in changes:
                 ensure_external_id_free(s, ResourceType, changes["external_id"], resource_type.id)
+            if patch.capacity_unit is not None:
+                unit, texts = _unit(patch.capacity_unit)
+                if isinstance(patch.capacity_unit, str) and unit == resource_type.capacity_unit:
+                    # What a client that reads only `capacity_unit` sends back with another change: the languages stay.
+                    texts = resource_type.capacity_unit_texts
+                changes |= {"capacity_unit": unit, "capacity_unit_texts": texts}
             for name, value in changes.items():
                 setattr(resource_type, "meta" if name == "metadata" else name, value)
             s.flush()
@@ -113,6 +122,18 @@ class ResourceTypes:
                 raise InUse("resources still use this resource type", code="resource_type.in_use")
             events.deleted(s, "resource_type", resource_type_out(resource_type), workspace_id=None)
             s.delete(resource_type)
+
+
+def _unit(given: str | Mapping[str, str | UnitText]) -> tuple[str, dict[str, dict[str, str]]]:
+    """A capacity unit as stored: the one string (of texts by language the English one, else the first), and the texts
+    by language, none for a plain string."""
+    if isinstance(given, str):
+        return given, {}
+    texts: dict[str, dict[str, str]] = {}
+    for tag, text in given.items():
+        text = UnitText(other=text) if isinstance(text, str) else text
+        texts[tag] = {"other": text.other, **({} if text.one is None else {"one": text.one})}
+    return texts[best_tag(texts, "en") or next(iter(texts))]["other"], texts
 
 
 def _resources_hold(s: OSSession, type_id: uuid.UUID, keys: Sequence[str]) -> bool:

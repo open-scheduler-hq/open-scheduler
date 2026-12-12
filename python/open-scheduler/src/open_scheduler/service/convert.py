@@ -28,6 +28,7 @@ from ..schemas import (
     RoleOut,
     SeriesOut,
     StatusChangeOut,
+    UnitTextOut,
     WebhookAttemptOut,
     WebhookOut,
     WeekPatternIn,
@@ -99,11 +100,17 @@ def workspace_out(w: Workspace) -> WorkspaceOut:
     )
 
 
+def unit_texts_out(t: ResourceType) -> dict[str, UnitTextOut]:
+    """The type's capacity unit by language."""
+    return {tag: UnitTextOut(other=text["other"], one=text.get("one")) for tag, text in t.capacity_unit_texts.items()}
+
+
 def resource_type_out(t: ResourceType) -> ResourceTypeOut:
     return ResourceTypeOut(
         id=t.id,
         name=t.name,
         capacity_unit=t.capacity_unit,
+        capacity_unit_texts=unit_texts_out(t),
         default_capacity=t.default_capacity,
         field_defs=field_defs(t.field_defs),
         calendar_id=t.calendar_id,

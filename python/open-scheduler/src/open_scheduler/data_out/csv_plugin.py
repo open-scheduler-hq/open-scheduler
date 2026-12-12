@@ -23,8 +23,8 @@ def export_options(
             min_length=2,
             max_length=35,
             pattern=r"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
-            description="The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have "
-            "texts, other languages read English.",
+            description="The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and "
+            "`de` have texts, other languages read English; a unit is in any language its resource type has it in.",
         ),
     ] = "en",
     headers: Annotated[
@@ -52,6 +52,7 @@ def export_options(
     """The options every export takes (spec §11.1)."""
     return ExportOptions(
         texts=texts(locale),
+        locale=locale,
         csv=csv_options(headers=headers, delimiter=delimiter, decimal=decimal, guard=guard),
         time_zone=time_zone,
     )

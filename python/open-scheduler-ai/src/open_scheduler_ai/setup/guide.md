@@ -11,7 +11,7 @@ A template is one JSON object of at most 1,048,576 bytes as compact JSON, with t
 ## Conventions
 
 - `ref`: any item of a section may have one, a name of `[A-Za-z0-9_.-]`, 1 to 100 characters, unique in the template. Other items name it with `$ref`, `{"$ref": "<ref>"}`, wherever the format takes an item.
-- Localized text: at the keys `capacity_unit`, `category`, `description`, `label`, `name`, `private_label`, a string, or an object of strings by locale, such as `{"en": "Room", "de": "Raum"}`.
+- Localized text: at the keys `capacity_unit`, `category`, `description`, `label`, `name`, `private_label`, a string, or an object of strings by locale, such as `{"en": "Room", "de": "Raum"}`. A `capacity_unit` is counted ("3 of 10 seats free", "1 seat"), so one of its languages may also be `{"one": "seat", "other": "seats"}`.
 - `$param`, `{"$param": "<key>"}`: the parameter's value, or its default. With neither, the key it stands at is left out, so give a required value a default or make its key optional.
 - `$relative`, `{"$relative": {…}}`: a time relative to the day the template is applied, in `blocked_periods` and `bookings` only. Its keys: `anchor` (`day`, `month`, `week`, `year`; default `day`, the day itself; `week` is the locale's first day of the week), `years` (±10), `months` (±120), `days` (±3,660), and `time` (`HH:MM`, `24:00` for the next midnight, default `00:00`), in the workspace's time zone.
 - Never write `id` or `external_id`: they would match records the organization already has.
@@ -74,7 +74,7 @@ What kinds of resources there are, with their own fields (`field_defs`).
 A shared record: applying makes a new one for each item.
 
 - `name`: string; required; at least 1 character; at most 200 characters.
-- `capacity_unit`: string; at least 1 character; at most 20 characters; default `"units"`.
+- `capacity_unit`: string or object of string or `UnitText`; at least 1 character; at most 20 characters; default `{"en": {"one": "unit", "other": "units"}, "de": {"one": null, "other": "Stück"}}`. What the capacity counts, as people read it: one text for everyone (`seats`), or a text by language, with a label for exactly one where the language has one: `{"en": {"one": "seat", "other": "seats"}, "de": "Plätze"}`.
 - `default_capacity`: number; > 0; ≤ 99999999.9999; default `1`.
 - `field_defs`: list of `FieldDef`.
 - `calendar`: `{"$ref": …}` or null.
@@ -361,6 +361,13 @@ A subject's own allowance per period, from the period that contains `valid_from`
 - `amount`: number; required; ≥ 0; ≤ 99999999.9999.
 - `valid_from`: a date, `YYYY-MM-DD`; required.
 - `pro_rate`: boolean; default `true`.
+
+### `UnitText`
+
+A capacity unit in one language: `other`, its label ("units"), and optionally `one`, the label for exactly one ("unit").
+
+- `other`: string; required; at least 1 character; at most 20 characters.
+- `one`: string or null; at least 1 character; at most 20 characters.
 
 ### `WeekPatternIn`
 

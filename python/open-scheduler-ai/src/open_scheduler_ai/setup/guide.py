@@ -242,7 +242,8 @@ def _conventions() -> list[str]:
         "- `ref`: any item of a section may have one, a name of `[A-Za-z0-9_.-]`, 1 to 100 characters, unique in the "
         'template. Other items name it with `$ref`, `{"$ref": "<ref>"}`, wherever the format takes an item.',
         f"- Localized text: at the keys {texts}, a string, or an object of strings by locale, such as "
-        '`{"en": "Room", "de": "Raum"}`.',
+        '`{"en": "Room", "de": "Raum"}`. A `capacity_unit` is counted ("3 of 10 seats free", "1 seat"), so one of its '
+        'languages may also be `{"one": "seat", "other": "seats"}`.',
         '- `$param`, `{"$param": "<key>"}`: the parameter\'s value, or its default. With neither, the key it stands '
         "at is left out, so give a required value a default or make its key optional.",
         (

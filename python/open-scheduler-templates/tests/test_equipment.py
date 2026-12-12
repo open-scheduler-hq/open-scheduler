@@ -42,7 +42,11 @@ def test_it_applies_with_no_parameters(db: Database, locale: str) -> None:
         laptops = call(client, "GET", f"/resources/{made['refs']['laptops']}", status=200)
         assert laptops["capacity"] == 5
         instrument = call(client, "GET", f"/resource-types/{made['refs']['instrument']}", status=200)
-        assert instrument["capacity_unit"] == ("Stück" if locale == "de" else "units")  # docs review, I-13
+        # In both languages whatever it was applied in, so each reader gets their own.
+        assert (instrument["capacity_unit"], instrument["capacity_unit_texts"]) == (
+            "units",
+            {"en": {"one": "unit", "other": "units"}, "de": {"one": None, "other": "Stück"}},
+        )
         types = call(client, "GET", "/booking-types", status=200, params={"workspace_id": workspace["id"]})["items"]
         assert len(types) == 3
 

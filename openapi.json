@@ -7831,11 +7831,39 @@
             "title": "Name"
           },
           "capacity_unit": {
-            "type": "string",
-            "maxLength": 20,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 1
+              },
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 20,
+                      "minLength": 1
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnitText"
+                    }
+                  ]
+                },
+                "type": "object"
+              }
+            ],
             "title": "Capacity Unit",
-            "default": "units"
+            "description": "What the capacity counts, as people read it: one text for everyone (`seats`), or a text by language, with a label for exactly one where the language has one: `{\"en\": {\"one\": \"seat\", \"other\": \"seats\"}, \"de\": \"Plätze\"}`.",
+            "default": {
+              "en": {
+                "one": "unit",
+                "other": "units"
+              },
+              "de": {
+                "other": "Stück"
+              }
+            }
           },
           "default_capacity": {
             "type": "number",
@@ -7914,7 +7942,16 @@
           },
           "capacity_unit": {
             "type": "string",
-            "title": "Capacity Unit"
+            "title": "Capacity Unit",
+            "description": "The capacity unit as one string, whatever the reader's language: the text it was given, or of texts by language the English one, else the first."
+          },
+          "capacity_unit_texts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UnitTextOut"
+            },
+            "type": "object",
+            "title": "Capacity Unit Texts",
+            "description": "The capacity unit by language, for a UI to pick from (the reader's language, then English, then `capacity_unit`); empty when it's one text for everyone."
           },
           "default_capacity": {
             "anyOf": [
@@ -7989,6 +8026,7 @@
           "id",
           "name",
           "capacity_unit",
+          "capacity_unit_texts",
           "default_capacity",
           "field_defs",
           "calendar_id",
@@ -8018,9 +8056,29 @@
           "capacity_unit": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 20,
-                "minLength": 1
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 1
+                  },
+                  {
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 20,
+                          "minLength": 1
+                        },
+                        {
+                          "$ref": "#/components/schemas/UnitText"
+                        }
+                      ]
+                    },
+                    "type": "object"
+                  }
+                ],
+                "description": "What the capacity counts, as people read it: one text for everyone (`seats`), or a text by language, with a label for exactly one where the language has one: `{\"en\": {\"one\": \"seat\", \"other\": \"seats\"}, \"de\": \"Plätze\"}`."
               },
               {
                 "type": "null"
@@ -8129,7 +8187,16 @@
           },
           "capacity_unit": {
             "type": "string",
-            "title": "Capacity Unit"
+            "title": "Capacity Unit",
+            "description": "The capacity unit as one string, whatever the reader's language: the text it was given, or of texts by language the English one, else the first."
+          },
+          "capacity_unit_texts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UnitTextOut"
+            },
+            "type": "object",
+            "title": "Capacity Unit Texts",
+            "description": "The capacity unit by language, for a UI to pick from (the reader's language, then English, then `capacity_unit`); empty when it's one text for everyone."
           },
           "values": {
             "items": {
@@ -8144,6 +8211,7 @@
           "resource_id",
           "capacity",
           "capacity_unit",
+          "capacity_unit_texts",
           "values"
         ],
         "title": "ResourceUtilizationOut",
@@ -9833,6 +9901,61 @@
         ],
         "title": "TimelineOut",
         "description": "Everything one view needs (spec §5.3), and what the user may do there (M3 spec §3.8). Each requested or\nconfirmed booking of the window shows once (M3 spec §4.7): in `bookings`, `private_bookings`, `others` or the load\nof `busy`."
+      },
+      "UnitText": {
+        "properties": {
+          "other": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Other"
+          },
+          "one": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "other"
+        ],
+        "title": "UnitText",
+        "description": "A capacity unit in one language: `other`, its label (\"units\"), and optionally `one`, the label for exactly one\n(\"unit\")."
+      },
+      "UnitTextOut": {
+        "properties": {
+          "other": {
+            "type": "string",
+            "title": "Other"
+          },
+          "one": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One"
+          }
+        },
+        "type": "object",
+        "required": [
+          "other"
+        ],
+        "title": "UnitTextOut",
+        "description": "A capacity unit in one language: its label, and the label for exactly one (null: the same)."
       },
       "UsageOut": {
         "properties": {
@@ -24751,11 +24874,11 @@
               "minLength": 2,
               "maxLength": 35,
               "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
-              "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.",
+              "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in.",
               "default": "en",
               "title": "Locale"
             },
-            "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English."
+            "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in."
           },
           {
             "name": "headers",
@@ -24954,11 +25077,11 @@
               "minLength": 2,
               "maxLength": 35,
               "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
-              "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.",
+              "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in.",
               "default": "en",
               "title": "Locale"
             },
-            "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English."
+            "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in."
           },
           {
             "name": "headers",
@@ -25188,11 +25311,11 @@
               "minLength": 2,
               "maxLength": 35,
               "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
-              "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English.",
+              "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in.",
               "default": "en",
               "title": "Locale"
             },
-            "description": "The language of column titles and statuses, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English."
+            "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in."
           },
           {
             "name": "headers",

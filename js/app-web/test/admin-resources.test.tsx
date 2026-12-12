@@ -43,6 +43,7 @@ const TYPES = [
     id: 'rt-person',
     name: 'Person',
     capacity_unit: 'hours',
+    capacity_unit_texts: { en: { one: 'hour', other: 'hours' }, de: { one: 'Stunde', other: 'Stunden' } },
     default_capacity: 8,
     field_defs: [{ key: 'team', label: 'Team', type: 'text' }],
   }),

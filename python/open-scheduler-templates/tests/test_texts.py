@@ -41,14 +41,17 @@ def test_every_text_is_english_and_german(name: str, document: Any) -> None:
             assert text.strip(), path  # people's and things' own names
             continue
         assert isinstance(text, dict) and set(text) == {"en", "de"}, path
-        assert all(isinstance(v, str) and v.strip() for v in text.values()), path
+        for said in text.values():
+            # A capacity unit may have a singular beside its label.
+            words = list(said.values()) if path.endswith(".capacity_unit") and isinstance(said, dict) else [said]
+            assert words and all(isinstance(v, str) and v.strip() for v in words), path
 
 
 @pytest.mark.parametrize(("name", "document"), documents())
 def test_the_german_is_formal(name: str, document: Any) -> None:
     for path, text in texts(document):
         if isinstance(text, dict):
-            assert not INFORMAL.search(text["de"]), (path, text["de"])
+            assert not INFORMAL.search(str(text["de"])), (path, text["de"])
 
 
 def test_the_packs_are_files_of_the_package() -> None:

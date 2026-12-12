@@ -1,6 +1,7 @@
 """A checked template's substitutions, made item by item (M4 spec §13.1): `$param` → the parameter's value (left out
-when it isn't given), localized text at a text key → the pick for the locale, `$relative` → a UTC time, `$ref` → the
-id of the record the item with that ref became. What a parameter gives is kept as it is, never substituted in turn.
+when it isn't given), localized text at a text key → the pick for the locale (a capacity unit keeps every language),
+`$relative` → a UTC time, `$ref` → the id of the record the item with that ref became. What a parameter gives is kept
+as it is, never substituted in turn.
 Inside `metadata` nothing is made: it's copied as it is.
 
 The walk is iterative, as `check_document`'s: depth is bounded there, but nothing here recurses either.
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo
 from ..engine import localtime
 from ..engine.fields import Issue
 from ..errors import ValidationFailed
-from .document import TEXT_KEYS, Path, is_localized, is_substitution, localized
+from .document import TEXT_KEYS, UNIT_KEY, Path, is_localized, is_substitution, is_unit, localized
 from .week_start import first_weekday
 
 __all__ = ["Substitution", "kept_back", "relative_local", "relative_time"]
@@ -125,6 +126,8 @@ class Substitution:
                 mapping = cast(dict[str, object], current)
                 if is_substitution(mapping):
                     result = self._substitute(mapping, (*path, *inner))
+                elif key == UNIT_KEY and not in_values and is_unit(mapping):
+                    result = copy.deepcopy(mapping)  # every language: each reader gets theirs
                 elif isinstance(key, str) and key in TEXT_KEYS and not in_values and is_localized(mapping):
                     result = localized(mapping, self.locale)
                 else:

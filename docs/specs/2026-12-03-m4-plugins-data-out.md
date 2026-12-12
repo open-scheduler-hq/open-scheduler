@@ -684,7 +684,9 @@ A template is a JSON document. Its sections take the shapes of the API's inputs,
 - **Localized text** `{"en": "...", "de": "..."}` may stand for any name, label, description, private label or option
   label. Applying picks the request's locale, then English, then the first one given. (**Amended after the
   whole-project review**, finding I-13:) also for a category and a resource type's `capacity_unit`, which lands in
-  sentences such as "3 of 10 units free".
+  sentences such as "3 of 10 units free". (**Amended 2026-12-12:** a `capacity_unit` isn't picked when applying: the
+  resource type keeps every language, so two people each read it in theirs, and a language may be
+  `{"one": "unit", "other": "units"}`.)
 - **`{"$relative": {"days": n, "time": "HH:MM"}}`** stands for a time in `bookings` and `blocked_periods`: the local
   date `n` days after the day the template is applied, at that time (midnight without one), in the workspace's zone.
 - `format` is 1. The loader refuses formats it doesn't know.

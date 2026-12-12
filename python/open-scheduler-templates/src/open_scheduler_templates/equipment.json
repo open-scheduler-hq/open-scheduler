@@ -144,7 +144,10 @@
         "de": "Gerät"
       },
       "capacity_unit": {
-        "en": "units",
+        "en": {
+          "one": "unit",
+          "other": "units"
+        },
         "de": "Stück"
       },
       "default_capacity": 1,
@@ -210,7 +213,10 @@
         "de": "Verbrauchsmaterial"
       },
       "capacity_unit": {
-        "en": "units",
+        "en": {
+          "one": "unit",
+          "other": "units"
+        },
         "de": "Stück"
       },
       "default_capacity": 1,
