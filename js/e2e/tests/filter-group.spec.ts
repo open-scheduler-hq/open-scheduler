@@ -278,6 +278,23 @@ test('a search opens the collapsed groups that hold what it finds', async ({ pag
   await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
 });
 
+test('a search opens the groups of another grouping too, collapsed there before', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  const groupBy = control(page, 'group-by');
+  await groupBy.selectOption('department');
+  await control(page, 'collapse-all').click();
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Design', 'No Department']);
+  await groupBy.selectOption('tree');
+  await expect(treeRows(page)).toHaveText(PROJECTS_ROWS);
+  await page.locator('os-timeline').evaluate((element) => {
+    (element as HTMLElement & { filter: unknown }).filter = { text: 'Alice' };
+  });
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
+  await groupBy.selectOption('department');
+  await expect(treeRows(page)).toHaveText(['Engineering', 'Alice']);
+});
+
 test('a grouping by a key no field has, set before or after, shows the tree, with one warning', async ({ page }) => {
   const warnings: string[] = [];
   page.on('console', (message) => {

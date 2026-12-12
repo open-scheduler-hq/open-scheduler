@@ -289,7 +289,7 @@ export class OsTimeline extends HTMLElement {
   #groupBy: GroupBy = 'tree';
   /** The rows collapsed in each grouping, for the element's life; the grouping whose rows the stores hold. */
   readonly #collapsed = new Map<GroupBy, Set<string>>();
-  /** The row filter whose matches the timeline last opened the collapsed groups for (review M6), as JSON. */
+  /** The grouping and row filter whose matches the timeline last opened the collapsed groups for (review M6), as JSON. */
   #openedFor = '';
   /** The day the year view was last opened around, by the user, the page or Today (review M7; `afterYear`). */
   #yearAround: Date | undefined;
@@ -1437,11 +1437,12 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A new search, or another row filter, opens the collapsed groups that hold its matches, so they show (review M6);
-   * the same filter applied again (after a load, a live change) leaves alone what the user collapsed since.
+   * A new search, another row filter or another grouping opens the collapsed groups that hold its matches, so they show
+   * (review M6); the same filter applied again (after a load, a live change) leaves alone what the user collapsed since.
    */
   #openMatches(scheduler: Scheduler): void {
-    const key = JSON.stringify({ text: this.#filter.text ?? '', fields: this.#filter.fields ?? {} });
+    const { text = '', fields = {} } = this.#filter;
+    const key = JSON.stringify({ groupBy: this.#groupBy, text, fields });
     if (key === this.#openedFor) return;
     this.#openedFor = key;
     const store = scheduler.resourceStore;
