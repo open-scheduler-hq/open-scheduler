@@ -43,9 +43,11 @@ a {
   padding: 1rem;
 }
 
+/* A name or a webhook's address may have no space to break at: it breaks anywhere rather than widen a phone's page. */
 .page h1 {
   font-size: 1.5rem;
   margin: 0.5rem 0 1rem;
+  overflow-wrap: anywhere;
 }
 
 .form {

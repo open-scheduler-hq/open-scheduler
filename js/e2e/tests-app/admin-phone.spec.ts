@@ -195,7 +195,11 @@ for (const viewport of [
       const webhook = await alice.library<{ id: string; url: string }>(
         'POST',
         '/webhooks',
-        { url: `https://hooks.example/telefon-${run.replace(' ', '-')}`, events: ['booking.*', 'resource.created'] },
+        // An address wider than a phone in any font: the page's heading has to break it.
+        {
+          url: `https://hooks.example/benachrichtigungen/telefon-${run.replace(' ', '-')}`,
+          events: ['booking.*', 'resource.created'],
+        },
         organization,
       );
 
