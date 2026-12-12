@@ -35,7 +35,8 @@ def jpeg(width: int = 4, height: int = 3, sof: int = 0xC0) -> bytes:
     )  # fmt: skip
 
 
-def webp(kind: bytes = b"VP8 ", width: int = 5, height: int = 4) -> bytes:
+def webp(kind: bytes = b"VP8 ", width: int = 5, height: int = 4, *, then: bytes | None = b"VP8L") -> bytes:
+    """A WebP of the `kind` given; a `VP8X` one has a chunk of kind `then` after its header (None: nothing)."""
     if kind == b"VP8 ":
         body = b"\x00\x00\x00" + b"\x9d\x01\x2a" + struct.pack("<HH", width, height) + b"\x00" * 4
     elif kind == b"VP8L":
@@ -44,4 +45,6 @@ def webp(kind: bytes = b"VP8 ", width: int = 5, height: int = 4) -> bytes:
     else:
         body = b"\x00\x00\x00\x00" + (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
     chunk = kind + struct.pack("<I", len(body)) + body + (b"\x00" if len(body) % 2 else b"")
+    if kind == b"VP8X" and then is not None:
+        chunk += webp(then, 1, 1, then=None)[12:] if then in (b"VP8 ", b"VP8L") else then + b"\x00" * 4
     return b"RIFF" + struct.pack("<I", 4 + len(chunk)) + b"WEBP" + chunk

@@ -109,6 +109,27 @@ def test_extending_lets_it_be_announced_again(
     assert announced(db, seq) == [made.id]
 
 
+def test_a_write_answers_overdue_as_a_read_does(users: Users, lab: Lab, clock: Clock) -> None:
+    """Deferred finding 332: after any edit to an overdue loan, the answer said `overdue: false`, and the timeline
+    dropped the mark until the next read."""
+    made = out_until(users, lab, NOW - hours(1))
+    assert users("mia").bookings.update(made.id, BookingPatch(description="Charger missing")).overdue is True
+    assert users("mia").bookings.update(made.id, BookingPatch(end=NOW + hours(1))).overdue is False
+
+
+def test_extending_to_a_time_already_past_isnt_announced_again(
+    scheduler: Scheduler, users: Users, lab: Lab, db: Database, clock: Clock
+) -> None:
+    """Deferred finding 333: the loan is still overdue, so its people and handlers aren't told (and emailed) again."""
+    made = out_until(users, lab, NOW - hours(2))
+    scheduler.run_due_jobs()
+    users("mia").bookings.update(made.id, BookingPatch(end=NOW - hours(1)))
+    seq = last_seq(db)
+    clock.now = NOW + timedelta(minutes=10)
+    scheduler.run_due_jobs()
+    assert announced(db, seq) == []
+
+
 def test_the_schedule_queues_only_tenants_with_a_loan_unannounced(
     scheduler: Scheduler, users: Users, lab: Lab, db: Database
 ) -> None:

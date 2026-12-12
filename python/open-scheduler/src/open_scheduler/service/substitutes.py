@@ -25,7 +25,7 @@ from . import events
 from .context import Context, get_or_404, lookup, paginate, raise_issues
 from .convert import workspace_out
 from .stages import current_substitutions
-from .users import lookup_user
+from .users import lookup_user, name_users
 
 __all__ = [
     "MAX_DAYS",
@@ -191,12 +191,9 @@ class ApprovalSubstitutes:
             if workspace_id is not None:
                 base = base.where(ApprovalSubstitute.workspace_id == workspace_id)
             page = paginate(s, base, ApprovalSubstitute, limit=limit, cursor=cursor, convert=substitute_out, keep=keep)
-        names: dict[str, str] = {}
-        if isinstance(ctx.hooks, UserLookup) or ctx.hooks is None:  # after the read: never inside an operation
-            for id in sorted({x for row in page.items for x in (row.user_id, row.substitute_id)}):
-                found = lookup_user(ctx.hooks, ctx.tenant_id, id)
-                if found is not None:
-                    names[id] = found.display_name or id
+        # After the read, never inside an operation; a failing lookup leaves its user out (logged), as every list does.
+        ids = (x for row in page.items for x in (row.user_id, row.substitute_id))
+        names = {user.id: user.display_name or user.id for user in name_users(ctx.hooks, ctx.tenant_id, ids)}
         return ApprovalSubstitutePage(items=page.items, next_cursor=page.next_cursor, users=names)
 
     def _manages_any(self, s: OSSession, user: str, workspace_id: uuid.UUID | None) -> bool:

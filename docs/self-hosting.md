@@ -212,7 +212,7 @@ probably meant.
 | `OPEN_SCHEDULER_ACCESS_LOG` | `false` | a log line per request |
 | `OPEN_SCHEDULER_PLUGINS` | none | plugins to load besides the installed ones, as `module:attribute`, comma-separated |
 | `OPEN_SCHEDULER_DISABLED_PLUGINS` | none | plugins to switch off, by name |
-| `OPEN_SCHEDULER_EVENT_RETENTION` | `30d` | how long the event log keeps events |
+| `OPEN_SCHEDULER_EVENT_RETENTION` | `30d` | how long the event log keeps events; keep it above the webhooks' retries (about three days), since a delivery whose event was pruned fails without an attempt |
 | `OPEN_SCHEDULER_NOTICE_RETENTION` | `90d` | how long notices stay in the inbox |
 | `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` | `15s` | how long a webhook call may take |
 | `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS` | `false` | whether webhooks may call addresses of private networks |

@@ -95,7 +95,8 @@ class Conflict(SchedulerError):
 
 
 class InUse(SchedulerError):
-    """A delete is blocked: `resource.in_use`, `resource_type.in_use`, `booking_type.in_use` or `node.in_use`."""
+    """A delete is blocked: `resource.in_use`, `resource_type.in_use`, `booking_type.in_use` or `node.in_use`; or a
+    change is: `field.in_use`, a resource type's field that a `concurrent` rule groups by."""
 
     status = 409
 

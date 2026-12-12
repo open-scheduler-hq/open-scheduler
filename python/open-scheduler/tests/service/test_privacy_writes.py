@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from open_scheduler.errors import Forbidden, ValidationFailed
-from open_scheduler.schemas import BookingIn, BookingOut, BookingPatch, SeriesPatch
+from open_scheduler.schemas import BookingIn, BookingOut, BookingPatch, BookingTypePatch, SeriesPatch
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 
@@ -245,6 +245,36 @@ def test_a_type_change_by_a_writer_who_may_not_see_private_fields_keeps_them_pri
     assert setup.bookings.get(meeting.id).fields == {"agenda": "Raise", "room": "6"}
     shown = as_("alice").bookings.update(meeting.id, BookingPatch(booking_type_id=clinic.event.id)).fields
     assert shown == {"agenda": "Raise", "room": "6"}
+
+
+def test_an_empty_required_private_field_doesnt_lock_out_a_writer_who_may_not_see_it(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """Deferred finding 019: the agenda was made required after Chris's meeting was booked without one. Paula may not
+    see it, nor send it, so it isn't held against her: her change of the room saves, and tells her nothing about the
+    agenda. Chris, who may see it, still has to fill it in."""
+    meeting = book(setup, clinic.meeting, at(9), at(10), clinic.chris, fields={"room": "4"})
+    required = AGENDA.model_copy(update={"required": True})
+    setup.booking_types.update(clinic.meeting.id, BookingTypePatch(field_defs=[required, ROOM]))
+    paula = as_("paula")
+    assert paula.bookings.update(meeting.id, BookingPatch(fields={"room": "5"})).fields == {"room": "5"}
+    assert setup.bookings.get(meeting.id).fields == {"room": "5"}
+    write = lambda: as_("chris").bookings.update(meeting.id, BookingPatch(fields={"room": "6"}))  # noqa: E731
+    assert refused_fields(write) == [("field.required", ("fields", "agenda"))]
+
+
+def test_an_empty_required_private_field_doesnt_lock_a_writer_out_of_a_series(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """The same on a series' template change and on a new schedule."""
+    weekly = repeat(setup, clinic.meeting, week(1), week(1, 10), clinic.chris, rule=WEEKLY_3, fields={"room": "4"})
+    required = AGENDA.model_copy(update={"required": True})
+    setup.booking_types.update(clinic.meeting.id, BookingTypePatch(field_defs=[required, ROOM]))
+    paula = as_("paula")
+    answer = paula.series.update(weekly.id, SeriesPatch(fields={"room": "7"}))
+    assert [b.fields for b in answer.bookings] == [{"room": "7"}] * 3
+    answer = paula.series.update(weekly.id, SeriesPatch(rule="FREQ=WEEKLY;COUNT=2", fields={"room": "8"}))
+    assert answer.fields == {"room": "8"}
 
 
 # --- series -----------------------------------------------------------------------------------------------------------

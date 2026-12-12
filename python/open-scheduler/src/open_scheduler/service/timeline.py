@@ -88,6 +88,7 @@ _WORKSPACE_ACTIONS: tuple[tuple[WorkspaceAction, str], ...] = (
     ("admin", "workspace.admin"),
 )
 _BOOKING_ACTIONS: tuple[BookingAction, ...] = ("update", "delete", "cancel", "approve")
+_WHILE_OUT = frozenset({"delete", "cancel"})  # refused while a loan is out: 409 `booking.checked_out` (M8 spec §5.1)
 _BLOCKING = frozenset({Blocks.EVERYWHERE.value, Blocks.SHARED.value})
 
 Place = Literal["bookings", "private_bookings", "others", "busy"]
@@ -126,8 +127,11 @@ def booking_actions(
     derived from the rows (`Visibility.prime` read them); without hooks, everything is allowed and nothing is
     derived. `view_private` is listed when the caller says the booking's type has private fields and the user may see
     them, which the caller has already asked to hide them (M5 spec §3.3)."""
+    out = booking.checked_out_at is not None and booking.returned_at is None  # cancel and delete wait for its return
     names: list[BookingAction] = [
-        name for name in _BOOKING_ACTIONS if ctx.allowed(f"booking.{name}", booking, booking=facts)
+        name
+        for name in _BOOKING_ACTIONS
+        if not (out and name in _WHILE_OUT) and ctx.allowed(f"booking.{name}", booking, booking=facts)
     ]
     handover = _handover_action(booking)
     if handover is not None and ctx.allowed("booking.handover", booking, booking=facts):

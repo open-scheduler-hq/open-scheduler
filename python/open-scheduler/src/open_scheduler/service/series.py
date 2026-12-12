@@ -440,11 +440,11 @@ class Series:
         template = replace(template, override_rules=patch.override_rules)
         # Private fields the user may not see keep their values, the template's and each occurrence's (M3 spec §4.3).
         sent = changes.get("fields")
-        fields, issues = visibility.written_fields(
-            series_out(series, stored.defs), series.fields, stored.defs, stored.defs, sent
-        )
+        shown_series = series_out(series, stored.defs)
+        fields, issues = visibility.written_fields(shown_series, series.fields, stored.defs, stored.defs, sent)
         if fields is not None:
-            template = replace(template, fields=fields)
+            unseen = visibility.unseen_fields(shown_series, stored.defs, stored.defs)
+            template = replace(template, fields=fields, unseen=unseen)
         if template.check_fields:  # fields whose type is unavailable keep their values (M4 spec §7)
             fields, found = kept_values(template.defs, template.types, series.fields, template.fields)
             template = replace(template, fields=fields)
@@ -452,11 +452,10 @@ class Series:
         planned: list[tuple[Booking, steps.Plan]] = []
         for booking in affected:
             plan = _occurrence_plan(booking, template, patch, changes, users)
-            fields, found = visibility.written_fields(
-                booking_out(booking, plan.defs), booking.fields, plan.defs, plan.defs, sent
-            )
+            shown = booking_out(booking, plan.defs)
+            fields, found = visibility.written_fields(shown, booking.fields, plan.defs, plan.defs, sent)
             if fields is not None:
-                plan = replace(plan, fields=fields)
+                plan = replace(plan, fields=fields, unseen=visibility.unseen_fields(shown, plan.defs, plan.defs))
             if plan.check_fields:
                 # Each keeps its own value; one the series has counts as unchanged, as the occurrence may have
                 # another (changed on its own).
@@ -578,11 +577,13 @@ class Series:
         )
         visibility = Visibility(self._ctx, s)
         # Private fields the user may not see keep their values, as on a template change (M3 spec §4.3).
+        shown_series = series_out(series, stored.defs)
         fields, private_issues = visibility.written_fields(
-            series_out(series, stored.defs), series.fields, stored.defs, stored.defs, changes.get("fields")
+            shown_series, series.fields, stored.defs, stored.defs, changes.get("fields")
         )
         if fields is not None:
-            template = replace(template, fields=fields)
+            unseen = visibility.unseen_fields(shown_series, stored.defs, stored.defs)
+            template = replace(template, fields=fields, unseen=unseen)
         if template.check_fields:  # fields whose type is unavailable keep their values (M4 spec §7)
             fields, found = kept_values(template.defs, template.types, series.fields, template.fields)
             template = replace(template, fields=fields)

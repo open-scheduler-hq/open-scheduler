@@ -1,11 +1,14 @@
 """`GET /v1/workspaces/{id}/utilization` (M5 spec §13): what each resource's shared bookings use of what it has, per
 day, week or month, from bookings in any of the tenant's workspaces."""
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+
+from open_scheduler.api import render_openapi
 
 from .build import call, create, error_items, problem
 from .conftest import HeaderHooks
@@ -313,3 +316,11 @@ def test_tentative_load_is_its_own_share_only_in_the_workspace_read(client: Test
     assert (wednesday["booked"], wednesday["tentative"]) == (4, 0)
     _, support_tuesday, *_ = values(read(client, t.other), t.alice)
     assert (support_tuesday["booked"], support_tuesday["tentative"]) == (4, 4)
+
+
+def test_the_step_has_a_name_of_its_own_in_the_openapi_document() -> None:
+    """Deferred finding 160: service-mode hosts generate clients from the document, and a bare `Step` class is likely
+    to collide later; renaming it after the first release would break their code."""
+    schemas = json.loads(render_openapi())["components"]["schemas"]
+    assert "UtilizationStep" in schemas
+    assert "Step" not in schemas

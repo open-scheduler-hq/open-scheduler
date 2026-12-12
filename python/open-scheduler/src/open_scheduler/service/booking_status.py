@@ -105,9 +105,15 @@ def stage_step(booking: Booking, action: StatusAction) -> tuple[BookingStatus, s
     return target, None, None if at is None else at.key
 
 
-def series_stages(s: OSSession, series_ids: Sequence[uuid.UUID], now: datetime) -> dict[uuid.UUID, str | None]:
+def series_stages(
+    s: OSSession,
+    series_ids: Sequence[uuid.UUID],
+    now: datetime,
+    stages: Sequence[ApprovalStage] | None = None,
+) -> dict[uuid.UUID, str | None]:
     """Each series' approval stage (M8 part B plan, decision 5): that of its earliest requested occurrence that hasn't
-    started, the set approving the series acts on; None when it has none. One query for all of them."""
+    started, the set approving the series acts on; None when it has none. One query for all of them. `stages`: the
+    stages to place the occurrences' keys among instead of their type's, such as the type's before a change."""
     found: dict[uuid.UUID, str | None] = dict.fromkeys(series_ids)
     if not series_ids:
         return found
@@ -123,7 +129,7 @@ def series_stages(s: OSSession, series_ids: Sequence[uuid.UUID], now: datetime) 
     for booking in rows:
         assert booking.series_id is not None
         if found[booking.series_id] is None:
-            stage = current_stage(booking)
+            stage = current_stage(booking) if stages is None else stage_at(stages, booking.approval_stage)[1]
             found[booking.series_id] = None if stage is None else stage.key
     return found
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
 
+from .. import i18n
 from ..engine import ACTIVE_STATUSES
 from ..hooks import SYSTEM_USER_ID, User, UserLookup, reserved_user_id
 from ..plugins.declarations import RenderedTexts, notice_text_key
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 __all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "read_notice", "seen", "user_context"]
 
 _USER_VALUES = frozenset({"on_behalf_of"})
+_UNKNOWN_KIND = "notice.unknown"  # the core's texts for a kind whose plugin is gone
 """The core's values that hold a user id (M8 part B plan, decision 14): read out by display name."""
 
 LIBRARY_NAME = "Open Scheduler"
@@ -138,8 +140,10 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
     values.update(actor=actor_name or "", workspace=workspace_name or "", type=type_name or "", comment=comment or "")
     when = (subject.start, subject.end) if subject is not None else None
     plugin = ctx.plugins.notice_kind_plugins.get(notice.kind)
-    messages = ctx.plugins.messages.get(plugin, {}) if plugin is not None else {}
-    key = notice_text_key(plugin, notice.kind) if plugin is not None else notice.kind
+    if plugin is not None:
+        messages, key = ctx.plugins.messages.get(plugin, {}), notice_text_key(plugin, notice.kind)
+    else:  # the kind's plugin was removed: the core's general texts (`notice.unknown.*`), not an empty title
+        messages, key = {locale: i18n.messages(locale) for locale in i18n.LOCALES}, _UNKNOWN_KIND
     texts = partial(render, key, messages, values, when)
     return Seen(level, subject, notice.workspace_id, workspace_name, actor_name, comment, texts)
 

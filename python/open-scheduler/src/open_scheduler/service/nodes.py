@@ -7,7 +7,7 @@ positions stay dense and a resource is added once, on PostgreSQL too.
 import uuid
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, select
+from sqlalchemy import ColumnElement, delete, func, select
 
 from ..engine.fields import Issue
 from ..errors import InUse, NotFound, ValidationFailed
@@ -86,7 +86,6 @@ class Nodes:
             workspace = get_or_404(s, Workspace, workspace_id)
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
             self._lock_tree(s, workspace_id)
-            tree = tree_outs(s, workspace_id)
             if (data.resource_id is None) == (data.label is None):
                 raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
             issues: list[Issue] = []
@@ -100,7 +99,17 @@ class Nodes:
                 )
                 if s.scalar(taken.limit(1)) is not None:
                     raise ValidationFailed([Issue("node.duplicate_resource", ("resource_id",))])
-            position = _insert_at(_children(s, workspace_id, data.parent_id), data.position)
+            # Only its siblings at or after its position move, so only they are read; appended, it moves none, and
+            # a template's tree of a thousand nodes reads no other node for each one it adds.
+            siblings: list[WorkspaceNode] = []
+            before: dict[uuid.UUID, NodeOut] = {}
+            if data.position is None:
+                count = select(func.count()).where(WorkspaceNode.workspace_id == workspace_id, _under(data.parent_id))
+                position = s.scalar(count) or 0
+            else:
+                siblings = _children(s, workspace_id, data.parent_id)
+                before = {sibling.id: node_out(sibling) for sibling in siblings}
+                position = _insert_at(siblings, data.position)
             node = WorkspaceNode(
                 workspace_id=workspace_id,
                 parent_id=data.parent_id,
@@ -112,7 +121,8 @@ class Nodes:
             s.flush()
             out = node_out(node)
             events.created(s, "node", out, workspace_id=workspace_id)
-            record_moves(s, workspace_id, tree, skip={node.id})
+            for sibling in siblings:
+                events.updated(s, "node", before[sibling.id], node_out(sibling), workspace_id=workspace_id)
             return out
 
     def update(self, node_id: uuid.UUID, patch: NodePatch) -> NodeOut:

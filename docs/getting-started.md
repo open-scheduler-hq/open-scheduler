@@ -791,7 +791,7 @@ way (section 10). Others get 403 `forbidden` for the balances read, and `GET /v1
 **Bridge days.** `GET /v1/workspaces/{id}/bridge-days?resource=&from=&to=&max_days=2` suggests short runs of working
 days to take, at most `max_days` (1 to 3): ones that join days off around a holiday or a calendar exception, not only
 a weekend, and give at least twice as many days off in a row as they cost. The window is at most a year (the
-workspace's current year by default); the route needs `workspace.view` and a resource in the workspace's tree, and
+workspace's current year by default, or a year from the one end given); the route needs `workspace.view` and a resource in the workspace's tree, and
 doesn't look at bookings. In Bavaria in May 2027:
 
 ```python
@@ -1455,7 +1455,9 @@ with model.session(tenant_id="default", user=alice) as s:  # the log is for `ten
 `event_retention` (30 days unless you pass another, at least an hour) in every tenant; `open-scheduler events prune
 --retention 30d` runs it once on the database in `--url` or `OPEN_SCHEDULER_DATABASE_URL`, and the worker (section 12)
 runs it daily. A reader whose position was pruned gets 410 `events.expired` and starts again from now; one that had caught up goes
-on. A scheduler whose clock runs a month ahead stands in for the month here; it prunes two tenants, `default` and
+on. Webhook deliveries (section 12) read their event when they're tried, so keep events longer than the retries take:
+about three days, more if receivers answer with a long `Retry-After`. A delivery whose event was pruned fails without
+an attempt. A scheduler whose clock runs a month ahead stands in for the month here; it prunes two tenants, `default` and
 section 5's `imaging`:
 
 ```python
@@ -1485,7 +1487,8 @@ show them: that a block moved, not that a sick leave was approved.
 
 A client starts after the timeline's `last_seq`, which the timeline reads before anything else, and reconnects with
 `Last-Event-ID`. A `ping` comes every 15 seconds. The stream ends with `restart` after 15 minutes
-(`stream_max_age`), when the log no longer reaches back to where the client was, and at an event it can't read (your
+(`stream_max_age`), when the log no longer reaches back to where the client was or the client is more than 1,000 events
+behind, and at an event it can't read (your
 hook raised on it, or an older release wrote it; the server logs which): the client loads the timeline again and
 reconnects after its `last_seq`, so changes to your hooks' rules reach open pages too. `forbidden` (the user
 may no longer view the workspace) and `gone` (it was deleted) end it for good.
@@ -2402,7 +2405,9 @@ what it makes, before anyone applies it.
 item of those sections that names one of the tenant's records by `id` or `external_id` uses that record as it is,
 without changing it or checking the item's other properties against it. Without a match, the record is made with a new
 id, never with the `id` the item gives, and the `external_id` it gives. Matching reads within the tenant only: another
-tenant's ids find nothing. A pack whose people have external ids, applied twice, makes one set of people.
+tenant's ids find nothing. A pack whose people have external ids, applied twice, makes one set of people. A calendar
+used as it is though the item asks for another time zone or other holidays (a second pack applied with another
+country) adds a `template.shared_kept` warning at the item: change that calendar if it should follow.
 
 **Exporting.** `GET /v1/workspaces/{id}/template` gives a workspace's setup as a template, for `workspace.admin`: the
 workspace, its booking types, quotas and blocked periods, the tree's groups, and the resource types and calendars its
@@ -3702,7 +3707,8 @@ raise `Retry` or `GiveUp`, as job kinds do.
 the event and the other events of its write and returns `NoticeDraft`s naming the subject and the audiences
 (`"people"`, `"approvers"`, user ids). Its texts are `<name>.title` and `<name>.line.<n>` in the plugin's `messages()`,
 with `{actor}`, `{workspace}`, `{type}`, `{start}`, `{end}`, `{comment}` and its own `values`; startup refuses a kind
-without an English title.
+without an English title. A draft's `values` show to every recipient who may view the booking, whether or not they may
+see its private fields, so never put a private field's value in them.
 
 **Preferences** are the host's: **`NotificationPreferences`** (`notice_channels(tenant_id, user_id, kind)`) answers
 which channels a person wants, `"inbox"` among them, or `None` for all. Without it, everyone gets every channel.

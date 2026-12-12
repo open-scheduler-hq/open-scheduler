@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TypeAlias
 
 import pytest
-from open_scheduler.engine.utilization import Step
+from open_scheduler.engine.utilization import UtilizationStep
 from open_scheduler.errors import Conflict, Forbidden, ValidationFailed
 from open_scheduler.files import LocalFiles
 from open_scheduler.permissions import PRESETS
@@ -302,7 +302,7 @@ def test_bob_takes_two_days_off_inside_his_apollo_allocation(scheduler: Schedule
     with open_session(scheduler) as s:
         ids = resource_ids(s)
         by_day = s.utilization(projects, start=berlin(day(0)), end=berlin(day(7)))
-        by_week = s.utilization(projects, start=berlin(day(7)), end=berlin(day(14)), step=Step.WEEK)
+        by_week = s.utilization(projects, start=berlin(day(7)), end=berlin(day(14)), step=UtilizationStep.WEEK)
 
     def ratios(answer: UtilizationOut, name: str) -> list[Decimal | None]:
         [entry] = [entry for entry in answer.resources if entry.resource_id == ids[name]]

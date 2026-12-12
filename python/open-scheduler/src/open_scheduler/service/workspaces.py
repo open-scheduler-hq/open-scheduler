@@ -5,6 +5,7 @@ import uuid
 
 from sqlalchemy import delete, select
 
+from ..errors import NotFound
 from ..schemas import WorkspaceIn, WorkspaceOut, WorkspacePage, WorkspacePatch
 from ..storage.models import (
     ApprovalSubstitute,
@@ -113,6 +114,10 @@ class Workspaces:
             workspace = get_or_404(s, Workspace, id)
             before = workspace_out(workspace)
             self._ctx.authorize("workspace.admin", before)
+            # Its lock first, as a booking write with a rule takes it before its rows (the lock order): either waits
+            # for the other, and no deadlock on PostgreSQL.
+            if id not in self._ctx.db.lock_workspaces(s, [id]):
+                raise NotFound(f"Workspace {id} not found")
             # Everything it holds goes with it: only its own event (M3 spec §5.2).
             events.deleted(s, "workspace", before, workspace_id=workspace.id)
             bookings = select(Booking.id).where(Booking.workspace_id == id)

@@ -20,10 +20,16 @@ def bridge_days(
     workspace_id: uuid.UUID,
     resource: Annotated[uuid.UUID, Query(description="The person (a resource in the workspace's tree).")],
     start: Annotated[
-        date | None, Query(alias="from", description="The window's first day (default: 1 January of this year).")
+        date | None,
+        Query(
+            alias="from", description="The window's first day (default: 1 January of this year, or a year before `to`)."
+        ),
     ] = None,
     end: Annotated[
-        date | None, Query(alias="to", description="The window's last day (default: 31 December of this year).")
+        date | None,
+        Query(
+            alias="to", description="The window's last day (default: 31 December of this year, or a year after `from`)."
+        ),
     ] = None,
     max_days: Annotated[int, Query(ge=1, le=3, description="The most days one suggestion takes.")] = 2,
     locale: Locale = "en",

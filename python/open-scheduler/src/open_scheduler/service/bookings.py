@@ -161,6 +161,7 @@ class Bookings:
                 plan.defs,
                 warnings,
                 steps.shown_usage(self._ctx, s, visibility, quotas, usage) if dry_run else None,
+                self._ctx.now(),
             )
             return visibility.redacted(answer, plan.defs)
 
@@ -248,10 +249,11 @@ class Bookings:
                 types=types,
                 override_rules=patch.override_rules,
                 tentative=changes.get("tentative", booking.tentative),
+                unseen=visibility.unseen_fields(as_stored, stored_defs, defs) if check_fields else frozenset(),
             )
             if patch.status is None and _stays_confirmed_while_out(self._ctx, booking, plan, default):
                 plan.status = BookingStatus.CONFIRMED
-            _refuse_while_out(booking, plan, start, end, allocations, stored, type_changed)
+            _refuse_while_out(booking, plan, start, end, allocations, stored, type_changed, self._ctx.now())
             draft = plan.draft().model_copy(update={"workspace_id": booking.workspace_id})
             self._ctx.authorize("booking.update", draft)
             if approve_needed(default, plan.status):
@@ -294,7 +296,7 @@ class Bookings:
                 overridden=steps.overridden(warnings),
             )
             if not dry_run:
-                return visibility.redacted(steps.answer(booking, defs, warnings, None), defs)
+                return visibility.redacted(steps.answer(booking, defs, warnings, None, self._ctx.now()), defs)
             answer = steps.answer(
                 booking,
                 defs,
@@ -302,6 +304,7 @@ class Bookings:
                 steps.shown_usage(
                     self._ctx, s, visibility, quotas, stored_usage(s, booking.id) if usage is None else usage
                 ),
+                self._ctx.now(),
             )
             return visibility.redacted(answer, defs)
 
@@ -390,7 +393,7 @@ class Bookings:
             if target is BookingStatus.CANCELLED:
                 exclude_occurrence(s, booking)  # the series' event follows the booking's
                 s.flush()
-            return visibility.redacted(after, defs)
+            return visibility.redacted(booking_out(booking, defs, now=self._ctx.now()), defs)  # `overdue` as read
 
     def history(
         self, id: uuid.UUID, *, limit: int = 100, cursor: str | None = None, include: Collection[str] = ()
@@ -606,16 +609,17 @@ def _refuse_while_out(
     allocations: Sequence[tuple[uuid.UUID, object]],
     stored: Sequence[tuple[uuid.UUID, object]],
     type_changed: bool,
+    now: datetime,
 ) -> None:
-    """A checked-out booking (M8 spec §5.1, part D plan decision 11) keeps its start, resources and amounts, type,
-    person and status, and its end moves only later: 409 `booking.checked_out`. A change that would make it a request
-    again is refused too (reason `needs_approval`): a loan that's out can't wait for a decision."""
+    """A checked-out booking (M8 spec §5.1, part D plan decision 11) keeps its start, resources and amounts (in any
+    order), type, person and status, and its end moves only later: 409 `booking.checked_out`. A change that would
+    make it a request again is refused too (reason `needs_approval`): a loan that's out can't wait for a decision."""
     if not is_out(booking):
         return
     if (
         start != booking.start_at
         or end < booking.end_at
-        or list(allocations) != list(stored)
+        or sorted(allocations, key=_resource_key) != sorted(stored, key=_resource_key)
         or type_changed
         or plan.booked_for != booking.booked_for
         or plan.status.value not in (booking.status, BookingStatus.REQUESTED.value)
@@ -623,8 +627,14 @@ def _refuse_while_out(
         raise checked_out(booking)
     if plan.status.value != booking.status:
         raise checked_out(booking, "needs_approval")
-    if end > booking.end_at:
-        booking.overdue_at = None  # extended: announced again if it runs late again (part D plan decision 15)
+    if end > booking.end_at and end > now:
+        # Extended into the future: announced again if it runs late again (part D plan decision 15); to a time already
+        # past, it's still the overdue loan its people were told of.
+        booking.overdue_at = None
+
+
+def _resource_key(allocation: tuple[uuid.UUID, object]) -> str:
+    return str(allocation[0])
 
 
 def _booked_for(

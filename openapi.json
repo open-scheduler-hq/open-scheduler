@@ -9325,16 +9325,6 @@
         "title": "StatusChangeOut",
         "description": "One entry of a booking's history. `comment` is None for users who neither made the booking nor may approve\nit (M2 spec §5.3). `stage`: the approval stage the action was at (M8 spec §3.1); an entry with status\n`requested` and a `stage` is that stage's approval, which moved the request on to the next stage.\n`on_behalf_of`: the user a substitute acted for (§3.3)."
       },
-      "Step": {
-        "type": "string",
-        "enum": [
-          "day",
-          "week",
-          "month"
-        ],
-        "title": "Step",
-        "description": "A bucket's length: a day, a week or a month in the workspace's zone."
-      },
       "TemplateAppliedOut": {
         "properties": {
           "workspace": {
@@ -9993,6 +9983,16 @@
         ],
         "title": "UtilizationOut",
         "description": "Each resource of the workspace's tree, once, in tree order, bucket by bucket (M5 spec §13.3). Only loads: no\nbooking, type or reason."
+      },
+      "UtilizationStep": {
+        "type": "string",
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ],
+        "title": "UtilizationStep",
+        "description": "A bucket's length: a day, a week or a month in the workspace's zone."
       },
       "UtilizationValueOut": {
         "properties": {
@@ -17753,7 +17753,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Step",
+              "$ref": "#/components/schemas/UtilizationStep",
               "default": "day"
             }
           },
@@ -23339,10 +23339,10 @@
                   "type": "null"
                 }
               ],
-              "description": "The window's first day (default: 1 January of this year).",
+              "description": "The window's first day (default: 1 January of this year, or a year before `to`).",
               "title": "From"
             },
-            "description": "The window's first day (default: 1 January of this year)."
+            "description": "The window's first day (default: 1 January of this year, or a year before `to`)."
           },
           {
             "name": "to",
@@ -23358,10 +23358,10 @@
                   "type": "null"
                 }
               ],
-              "description": "The window's last day (default: 31 December of this year).",
+              "description": "The window's last day (default: 31 December of this year, or a year after `from`).",
               "title": "To"
             },
-            "description": "The window's last day (default: 31 December of this year)."
+            "description": "The window's last day (default: 31 December of this year, or a year after `from`)."
           },
           {
             "name": "max_days",

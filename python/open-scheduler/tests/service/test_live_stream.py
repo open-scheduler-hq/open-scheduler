@@ -34,6 +34,7 @@ from open_scheduler.schemas import (
     WorkspaceOut,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.service import live as live_module
 from open_scheduler.service import stream as stream_module
 from open_scheduler.service.stream import StreamMessage
 from open_scheduler.storage import Database
@@ -210,6 +211,18 @@ async def test_an_after_outside_the_log_restarts(
     pruner = Scheduler(db, load_entry_points=False, clock=lambda: later, event_retention=timedelta(hours=1))
     assert pruner.prune_events().deleted == last
     assert await watch(0).next() == StreamMessage("restart", reason="expired")  # pruned
+
+
+async def test_a_stream_too_far_behind_restarts_instead_of_catching_up(
+    monkeypatch: pytest.MonkeyPatch, setup: SchedulerSession, world: World, watch: Opener
+) -> None:
+    """Deferred finding 027: a client far behind (a laptop waking after hours) loads the timeline again rather than
+    have the server read and look at every event since. The limit is 1,000 events; here 2."""
+    monkeypatch.setattr(live_module, "MAX_BEHIND", 2)
+    start = now(setup)
+    made = [book(setup, world.meeting, at(9 + hour), at(10 + hour), world.room).id for hour in range(3)]
+    assert await watch(start).next() == StreamMessage("restart", reason="expired")
+    assert booked(await watch(start + 1).next()) == [made[1]]  # 2 behind: it catches up
 
 
 async def test_an_event_the_stream_cannot_look_at_ends_it_with_restart(

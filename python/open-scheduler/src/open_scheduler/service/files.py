@@ -269,12 +269,13 @@ class Files:
 
     def content(self, made: FileOut) -> bytes:
         """The file's bytes: 404 `files.not_found` if they never arrived, 503 `files.store_failed` if the store
-        fails."""
+        fails, however it does (an `OSError`, S3's `IncompleteRead`, a host store's own error)."""
+        store = self._store()
         try:
-            return self._store().open(file_key(self._ctx.tenant_id, made.id))
+            return store.open(file_key(self._ctx.tenant_id, made.id))
         except KeyError:
             raise _not_found(made.id) from None
-        except OSError:
+        except Exception:
             _log.exception("the file store failed to read file %s", made.id)
             raise ServiceUnavailable("the file store failed; try again", code="files.store_failed") from None
 

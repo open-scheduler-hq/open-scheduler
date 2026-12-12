@@ -2,6 +2,7 @@
 resource's added time at which more than `limit` resources are busy and that resource is busy only because of the
 candidate."""
 
+import time
 from datetime import UTC, datetime, timedelta
 
 from hypothesis import given
@@ -115,3 +116,16 @@ def test_agrees_with_a_brute_force(
     resource = sorted(on)[0]
     added = [(min(h(start + added_from), whole[1] - timedelta(hours=1)), whole[1])]
     assert first_excess(others, candidate, resource, added, limit) == brute(others, candidate, resource, added, limit)
+
+
+def test_a_year_against_10000_bookings_is_quick() -> None:
+    """Deferred finding 302: at the read cap, a one-year candidate took about 4.4 s per resource, under the workspace's
+    lock. 10,000 bookings of 8 hours, spread over a year on 500 resources, and a limit none reaches: every moment is
+    looked at."""
+    hours_in_year = 24 * 365
+    starts = {f"r{n}": [(n * 37 + k * 977) % hours_in_year for k in range(20)] for n in range(500)}
+    others = {name: [(h(start), h(start + 8)) for start in found] for name, found in starts.items()}
+    year = [(h(0), h(hours_in_year))]
+    started = time.perf_counter()
+    assert first_excess(others, {"me": year}, "me", year, 1000) is None
+    assert time.perf_counter() - started < 1.0

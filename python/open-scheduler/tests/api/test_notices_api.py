@@ -271,6 +271,23 @@ def test_the_inbox_lists_without_get_user(db: Database, office: Office, host: Sc
         assert item["actor_name"] == "dana"
 
 
+def test_a_notice_whose_kinds_plugin_is_gone_lists_with_a_title_of_the_cores(
+    db: Database, office: Office, host: Scheduler
+) -> None:
+    """Deferred finding 193: after its plugin is removed, a notice still lists, with a general title in the caller's
+    language instead of an empty one, and the subject's times, type and workspace."""
+    booked_for_bob(host, office)
+    bare = create_app(
+        db, ApiHost(), load_entry_points=False, run_jobs=False, clock=lambda: NOW, disabled_plugins=["notices"]
+    )
+    with client(bare, "bob") as bob:
+        (item,) = inbox(bob)["items"]
+        assert item["title"] == "A notification about a booking"
+        assert item["lines"][1:] == ["What: Meeting", "Where: Team"]
+        (item,) = inbox(bob, locale="de")["items"]
+        assert item["title"] == "Eine Benachrichtigung zu einer Buchung"
+
+
 def test_ids_or_all_only(bob: TestClient) -> None:
     assert bob.post("/v1/notices/read", json={"ids": ["nope"]}).status_code == 422
     assert bob.post("/v1/notices/read", json={"every": True}).status_code == 422

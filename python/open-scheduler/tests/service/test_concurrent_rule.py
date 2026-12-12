@@ -17,7 +17,7 @@ from sqlalchemy import update as sa_update
 
 from open_scheduler.engine import Blocks, BookingSpec, OnConflict
 from open_scheduler.engine.fields import FieldDef, FieldOption, FieldType
-from open_scheduler.errors import Conflict, RuleRejected, Stale, ValidationFailed
+from open_scheduler.errors import Conflict, InUse, NotFound, RuleRejected, Stale, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.plugins import BookingCheck
 from open_scheduler.plugins.builtin_rules import TypeRulesCheck
@@ -32,6 +32,7 @@ from open_scheduler.schemas import (
     NodeOut,
     NodePatch,
     ResourceOut,
+    ResourceTypePatch,
     SeriesPatch,
     TemplateApplyIn,
     WorkspaceOut,
@@ -193,6 +194,62 @@ def test_a_scope_field_must_be_a_select_or_text_field(s: SchedulerSession, field
     with pytest.raises(ValidationFailed) as error:
         s.booking_types.update(o.vacation.id, BookingTypePatch(rules=[limit(1, field)]))
     assert problems(error.value) == [("value.invalid", ("rules", 0, "scope", "field"), {"reason": "scope_field_type"})]
+
+
+def test_the_field_a_limit_groups_by_cant_be_removed_or_change_its_kind(s: SchedulerSession) -> None:
+    """Deferred finding 294: removing it would make the rule stop limiting anything, silently. Another resource type
+    with the field as a choice or text field keeps it there, so this one may drop it."""
+    ws = workspace(s, "Shop")
+    room = resource_type(s, "Room", field_defs=[DEPARTMENT])
+    booking_type(s, ws, "Meeting", rules=[limit(1, "department")])
+    for kept in ([], [SEATS.model_copy(update={"key": "department"})]):
+        with pytest.raises(InUse) as error:
+            s.resource_types.update(room.id, ResourceTypePatch(field_defs=kept))
+        assert (error.value.code, error.value.params) == ("field.in_use", {"key": "department"})
+    s.resource_types.update(room.id, ResourceTypePatch(field_defs=[DEPARTMENT, SEATS]))  # kept: fine
+    desk = resource_type(s, "Desk", field_defs=[DEPARTMENT])
+    assert s.resource_types.update(room.id, ResourceTypePatch(field_defs=[])).field_defs == []
+    with pytest.raises(InUse):
+        s.resource_types.update(desk.id, ResourceTypePatch(field_defs=[]))
+
+
+def test_a_limit_whose_field_is_gone_may_be_sent_back_as_stored(s: SchedulerSession) -> None:
+    """The field went with the only resource type that had it (deleted without resources): the rules come back as they
+    are stored, so the booking type can still be edited; a new rule on the field is still refused."""
+    ws = workspace(s, "Shop")
+    room = resource_type(s, "Room", field_defs=[DEPARTMENT])
+    meeting = booking_type(s, ws, "Meeting", rules=[limit(1, "department")])
+    s.resource_types.delete(room.id)
+    sent = BookingTypePatch(name="Talk", rules=meeting.rules)  # pyright: ignore[reportArgumentType]
+    assert s.booking_types.update(meeting.id, sent).name == "Talk"
+    with pytest.raises(ValidationFailed):
+        s.booking_types.update(meeting.id, BookingTypePatch(rules=[limit(2, "department")]))
+
+
+def test_deleting_a_workspace_takes_its_lock_first(s: SchedulerSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deferred finding 295: a ruled booking write locks the workspace before its rows; a delete that didn't could
+    deadlock with it on PostgreSQL. Taking the lock first, it waits for the booking, or the booking for it."""
+    o = office(s)
+    locked: list[list[uuid.UUID]] = []
+    real = Database.lock_workspaces
+
+    def spy(self: Database, session: Any, ids: Any) -> set[uuid.UUID]:
+        locked.append(list(ids))
+        return real(self, session, ids)
+
+    monkeypatch.setattr(Database, "lock_workspaces", spy)
+    s.workspaces.delete(o.ws.id)
+    assert locked == [[o.ws.id]]
+
+
+def test_a_ruled_booking_in_a_workspace_deleted_meanwhile_is_not_found(
+    s: SchedulerSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The booking that waited for the delete's lock finds the workspace gone: 404, not a foreign key's error."""
+    o = office(s)
+    monkeypatch.setattr(Database, "lock_workspaces", lambda self, session, ids: set())  # pyright: ignore[reportUnknownLambdaType]
+    with pytest.raises(NotFound):
+        away(s, o.vacation, o.ann)
 
 
 def test_top_level_resources_are_one_group(s: SchedulerSession) -> None:

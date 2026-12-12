@@ -424,6 +424,22 @@ def test_the_list_names_both_sides_and_filters(
     assert [r.id for r in as_("ed").approval_substitutes.list().items] == [here]  # the substitute sees theirs
 
 
+def test_the_list_shows_ids_when_the_directory_is_down(
+    db: Database, hooks: Hooks, clock: Clock, team: Team, as_: Callable[[str], SchedulerSession]
+) -> None:
+    """Deferred finding 312: names are only shown, so a `get_user` that raises leaves the users out, as every other
+    list does, instead of failing it with a 500."""
+    here = away(as_("carol"), "carol", "ed", team.ws)
+
+    class Down(Hooks):
+        def get_user(self, tenant_id: str, user_id: str) -> User | None:
+            raise RuntimeError("the directory is down")
+
+    with Scheduler(db, Down(), load_entry_points=False, clock=clock).session("acme", User(id="carol")) as carol:
+        page = carol.approval_substitutes.list()
+    assert ([r.id for r in page.items], page.users) == ([here], {})
+
+
 def test_another_tenants_rows_are_not_found(db: Database, team: Team, as_: Callable[[str], SchedulerSession]) -> None:
     id = away(as_("carol"), "carol", "ed", team.ws)
     with Scheduler(db, load_entry_points=False).session("other", User(id="carol")) as stranger:

@@ -18,7 +18,7 @@ from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, v
 from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaSpec
 from ..engine.rules import ConcurrentRule, Granularity, OnViolation
-from ..errors import Conflict, RuleRejected, Stale
+from ..errors import Conflict, NotFound, RuleRejected, Stale
 from ..plugins import BookingCheck, Finding
 from ..plugins.read import WorkspaceRead
 from ..schemas import (
@@ -85,6 +85,9 @@ class Plan:
     types: Mapping[str, CustomFieldType]  # the active plugins' field types (M4 spec §7)
     override_rules: bool = False  # overridable findings don't reject (M3 spec §3.7)
     tentative: bool = False  # M8 spec §7.1
+    # Private fields the writer may not see, which keep their stored values (M3 spec §4.3): one left empty though
+    # required isn't held against them, since they can neither see nor send it.
+    unseen: frozenset[str] = frozenset()
 
     def draft(self) -> BookingDraft:
         return BookingDraft(
@@ -227,7 +230,9 @@ def business_issues(
             issues.append(Issue("booking.resource_not_in_workspace", ("resources", index, "resource_id")))
         seen.add(resource_id)
     if plan.check_fields:
-        issues.extend(validate_values(plan.defs, plan.fields, plan.types))
+        unseen = {("fields", key) for key in plan.unseen}
+        found = validate_values(plan.defs, plan.fields, plan.types)
+        issues.extend(i for i in found if i.code != "field.required" or i.path not in unseen)
     if plan.booking_type.on_conflict == OnConflict.REJECT:
         for index, (resource_id, amount) in enumerate(plan.allocations):
             capacity = resources[resource_id].capacity
@@ -269,10 +274,11 @@ def needs_rule_lock(s: OSSession, type_ids: Iterable[uuid.UUID]) -> bool:
 
 def lock_for_rules(ctx: Context, s: OSSession, workspace_id: uuid.UUID, type_ids: Iterable[uuid.UUID]) -> bool:
     """Lock the workspace when a booking of these types needs it (`needs_rule_lock`), before any series, booking,
-    quota or resource lock (the lock order); say whether it did."""
+    quota or resource lock (the lock order); say whether it did. 404 when the workspace was deleted meanwhile."""
     if not needs_rule_lock(s, type_ids):
         return False
-    ctx.db.lock_workspaces(s, [workspace_id])
+    if workspace_id not in ctx.db.lock_workspaces(s, [workspace_id]):
+        raise NotFound(f"Workspace {workspace_id} not found")
     return True
 
 
@@ -613,7 +619,11 @@ def overridden(warnings: Sequence[WarningOut]) -> list[str]:
 
 
 def answer(
-    booking: Booking, defs: Sequence[FieldDef], warnings: list[WarningOut], usage: list[UsageOut] | None
+    booking: Booking,
+    defs: Sequence[FieldDef],
+    warnings: list[WarningOut],
+    usage: list[UsageOut] | None,
+    now: datetime | None = None,
 ) -> BookingWrite:
-    """`usage` only on dry runs (M2 spec §8.5)."""
-    return BookingWrite(**booking_out(booking, defs).model_dump(), warnings=warnings, usage=usage)
+    """`usage` only on dry runs (M2 spec §8.5). `now`: the write's clock, so that `overdue` is as a read says."""
+    return BookingWrite(**booking_out(booking, defs, now=now).model_dump(), warnings=warnings, usage=usage)

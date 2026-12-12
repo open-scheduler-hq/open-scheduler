@@ -9,6 +9,7 @@ A plugin's handlers use the same session: the services, `authorize`, and `read()
 (M4 spec §3).
 """
 
+import logging
 import threading
 import uuid
 from collections import ChainMap, Counter
@@ -18,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Engine
 
-from ..engine.utilization import Step
+from ..engine.utilization import UtilizationStep
 from ..errors import NotFound
 from ..files import FileStore
 from ..hooks import ACTIONS, SYSTEM_USER_ID, Hooks, User, UserRecords, reserved_user_id
@@ -77,6 +78,8 @@ from .worker import POLL_EVERY, THREADS, Worker
 from .workspaces import Workspaces
 
 __all__ = ["JobsRun", "LiveStream", "OwnerBootstrap", "Principals", "PruneResult", "Scheduler", "SchedulerSession"]
+
+_log = logging.getLogger(__name__)
 
 
 def _ui_address(plugin: str, module: UiModule | None) -> str | None:
@@ -198,7 +201,7 @@ class SchedulerSession:
         *,
         start: datetime | None,
         end: datetime | None,
-        step: Step = Step.DAY,
+        step: UtilizationStep = UtilizationStep.DAY,
         week_start: int = 1,
     ) -> UtilizationOut:
         """What each resource of the workspace's tree uses of its capacity over `[start, end)`, per day, week or
@@ -371,6 +374,7 @@ class Scheduler:
         """What seals stored secrets (M9 spec §2.5): `create_app(secret_key=…)` sets it, or the host does; None: no
         secret can be stored."""
         self._slots: dict[str, datetime] = {}  # each schedule's last slot this process queued
+        self._failed_slots: dict[str, datetime] = {}  # each schedule's last slot it couldn't queue (logged once)
         self._slots_lock = threading.Lock()
 
     @property
@@ -541,7 +545,9 @@ class Scheduler:
     def queue_schedules(self, now: datetime) -> list[str]:
         """Queue, for each schedule whose slot `now` falls in this process hasn't handled yet, its jobs, one per tenant,
         each once whichever worker gets there first (plan decision 2). Returns the keys inserted. Nothing when this
-        scheduler's `schedules` is off. The worker calls it before each claim, `run_due_jobs` at its start."""
+        scheduler's `schedules` is off. The worker calls it before each claim, `run_due_jobs` at its start. A schedule
+        that can't be queued (its plugin's `tenants` raised) is logged once per slot and tried again at each call; the
+        others still queue theirs."""
         if not self.schedules_on:
             return []
         inserted: list[str] = []
@@ -550,7 +556,15 @@ class Scheduler:
             with self._slots_lock:
                 if self._slots.get(name) == slot:
                     continue
-            inserted += queue_slot(self.db, schedule, self.kinds, now)
+            try:
+                inserted += queue_slot(self.db, schedule, self.kinds, now)
+            except Exception:  # a plugin's `tenants`, or the database: the other schedules still queue theirs
+                with self._slots_lock:
+                    first = self._failed_slots.get(name) != slot
+                    self._failed_slots[name] = slot
+                if first:  # once per slot; it's tried again at each check
+                    _log.exception("could not queue the jobs of schedule %r", name)
+                continue
             with self._slots_lock:
                 self._slots[name] = slot
         return inserted

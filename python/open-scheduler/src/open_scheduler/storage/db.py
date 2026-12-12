@@ -23,6 +23,9 @@ __all__ = ["EVENTS_CHANNEL", "Database", "read_notice"]
 EVENTS_CHANNEL: Final = "open_scheduler_events"
 _NOTIFY = text("SELECT pg_notify(:channel, :notice)")
 _SUPPORTED = ("sqlite", "postgresql")
+# How long a SQLite writer waits for the write lock before "database is locked": the driver's own 5 s is too short
+# behind a slow authorize hook, a big template apply or a worker's job.
+_SQLITE_BUSY_TIMEOUT_MS: Final = 30_000
 _log = logging.getLogger(__name__)
 
 
@@ -45,6 +48,7 @@ def read_notice(payload: str) -> tuple[str, int] | None:
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
     cursor.close()
 
 
@@ -61,7 +65,8 @@ class Database:
         else:
             self.engine = create_engine(url_or_engine, hide_parameters=hide_parameters)
             if self.engine.dialect.name == "sqlite":
-                # Our own engine: turn on foreign keys, which back the tenant guard (spec §2.1).
+                # Our own engine: turn on foreign keys, which back the tenant guard (spec §2.1), and let a writer wait
+                # 30 s for the write lock.
                 event.listen(self.engine, "connect", _enable_sqlite_foreign_keys)
         self.dialect_name: str = self.engine.dialect.name
         if self.dialect_name not in _SUPPORTED:

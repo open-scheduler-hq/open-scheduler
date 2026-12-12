@@ -146,3 +146,23 @@ def test_a_calendar_matched_by_id_is_a_new_types_calendar(s: SchedulerSession) -
     assert applied.refs["hours"] == hours.id
     assert s.resource_types.get(applied.refs["room"]).calendar_id == hours.id
     assert s.calendars.get(hours.id) == hours
+
+
+def test_a_shared_calendar_kept_with_another_zone_or_holidays_warns(s: SchedulerSession) -> None:
+    """Deferred finding 365: a second template's country, region or zone stayed inert once the first one's calendar
+    existed, with no word. The calendar is still used as it is; the answer says so, at the calendar's place."""
+    germany = [{"country": "DE"}]
+    first = {"ref": "hours", "name": "Hours", "time_zone": "Europe/Berlin", "external_id": "hours", "holidays": germany}
+    apply(s, team(calendars=[first], resource_types=[], resources=[], tree=[]))
+    same = apply(s, team(workspace={"name": "Again"}, calendars=[first], resource_types=[], resources=[], tree=[]))
+    assert same.warnings == []
+    for changed in ({"holidays": [{"country": "AT"}]}, {"time_zone": "Europe/Vienna"}):
+        other = {**first, **changed}
+        applied = apply(
+            s, team(workspace={"name": "Other"}, calendars=[other], resource_types=[], resources=[], tree=[])
+        )
+        assert [(w.path, w.code, w.params, w.left_out) for w in applied.warnings] == [
+            (["template", "calendars", 0], "template.shared_kept", {"name": "Hours"}, False)
+        ]
+        assert applied.refs["hours"] == same.refs["hours"]
+    assert [h.country for h in s.calendars.get(same.refs["hours"]).holidays] == ["DE"]

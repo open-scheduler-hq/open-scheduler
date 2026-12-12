@@ -3,14 +3,15 @@
 import uuid
 from collections.abc import Sequence
 from functools import partial
+from typing import Final, cast
 
 from sqlalchemy import or_, select
 
-from ..engine.fields import Issue, validate_field_defs
+from ..engine.fields import FieldDef, FieldType, Issue, validate_field_defs
 from ..errors import InUse
 from ..schemas import Page, ResourceTypeIn, ResourceTypeOut, ResourceTypePatch
 from ..storage import OSSession
-from ..storage.models import Calendar, Resource, ResourceType
+from ..storage.models import BookingType, Calendar, Resource, ResourceType
 from . import events
 from .context import (
     Context,
@@ -28,6 +29,8 @@ from .convert import resource_type_out
 from .files import require_store_for
 
 __all__ = ["ResourceTypes"]
+
+_SCOPE_TYPES: Final = (FieldType.SELECT, FieldType.TEXT)  # what a `concurrent` rule's field scope may name
 
 
 class ResourceTypes:
@@ -90,6 +93,9 @@ class ResourceTypes:
             if changes.get("calendar_id") is not None:
                 lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
             raise_issues(issues)
+            if patch.field_defs is not None and (key := _scope_lost(s, resource_type, patch.field_defs)) is not None:
+                detail = f"a concurrent rule groups by the field {key!r}: change that rule first"
+                raise InUse(detail, code="field.in_use", params={"key": key})
             if "external_id" in changes:
                 ensure_external_id_free(s, ResourceType, changes["external_id"], resource_type.id)
             for name, value in changes.items():
@@ -113,3 +119,23 @@ def _resources_hold(s: OSSession, type_id: uuid.UUID, keys: Sequence[str]) -> bo
     """Whether a resource of the type holds a value under one of `keys` (M8 spec §2.2)."""
     held = or_(*(Resource.fields[key].as_string().is_not(None) for key in keys))
     return s.scalar(select(Resource.id).where(Resource.resource_type_id == type_id, held).limit(1)) is not None
+
+
+def _scope_lost(s: OSSession, resource_type: ResourceType, new: Sequence[FieldDef]) -> str | None:
+    """A field key a `concurrent` rule groups by (M8 spec §2.4) that the change takes away: the type drops it, or it
+    stops being a `select` or `text` field, and no other resource type keeps it as one. The rule would silently stop
+    limiting anything."""
+    kept = {d.key for d in new if d.type in _SCOPE_TYPES}
+    lost = {d.key for d in field_defs(resource_type.field_defs) if d.type in _SCOPE_TYPES and d.key not in kept}
+    if not lost:
+        return None
+    for other in s.scalars(select(ResourceType).where(ResourceType.id != resource_type.id)):
+        lost -= {d.key for d in field_defs(other.field_defs) if d.type in _SCOPE_TYPES}
+    for rules in s.scalars(select(BookingType.rules)) if lost else ():
+        for rule in rules:
+            scope = rule.get("scope")
+            if rule.get("kind") == "concurrent" and isinstance(scope, dict):
+                key = cast(dict[str, object], scope).get("field")
+                if isinstance(key, str) and key in lost:
+                    return key
+    return None

@@ -16,7 +16,7 @@ from open_scheduler.engine.utilization import (
     Measure,
     ResourceLoads,
     State,
-    Step,
+    UtilizationStep,
     measure,
     utilization_buckets,
 )
@@ -36,7 +36,7 @@ def day(offset: int, hour: int = 0) -> datetime:
 
 def days(first: int, last: int) -> list[Interval]:
     """Day buckets from MONDAY + first to MONDAY + last, inclusive."""
-    return utilization_buckets(day(first), day(last + 1), Step.DAY, BERLIN)
+    return utilization_buckets(day(first), day(last + 1), UtilizationStep.DAY, BERLIN)
 
 
 def office(holidays: FakeHolidays = NO_HOLIDAYS, calendar: Calendar | None = None) -> list[Interval]:
@@ -73,7 +73,7 @@ def test_the_demos_60_plus_60_is_120_percent() -> None:
 def test_a_week_with_two_days_away_measures_the_three_days_there() -> None:
     [whole] = measure(
         loads(office(), away=[load(day(3), day(5), "100")], booked=[load(day(0), day(5), "50")]),
-        utilization_buckets(day(0), day(7), Step.WEEK, BERLIN),
+        utilization_buckets(day(0), day(7), UtilizationStep.WEEK, BERLIN),
     )
     assert numbers(whole) == (State.WORKING, 24, 24, 12, Fraction(1, 2))
     by_day = measure(
@@ -90,7 +90,8 @@ def test_a_part_time_week_counts_only_its_days() -> None:
     )
     working = working_time(part_time, day(0), day(7), NO_HOLIDAYS)
     [whole] = measure(
-        loads(working, booked=[load(day(0), day(7), "80")]), utilization_buckets(day(0), day(7), Step.WEEK, BERLIN)
+        loads(working, booked=[load(day(0), day(7), "80")]),
+        utilization_buckets(day(0), day(7), UtilizationStep.WEEK, BERLIN),
     )
     assert numbers(whole) == (State.WORKING, 24, 24, Fraction(96, 5), Fraction(4, 5))
     assert measure(loads(working), days(3, 3))[0].state is State.OFF
@@ -101,7 +102,8 @@ def test_a_holiday_is_off_and_leaves_its_week() -> None:
     working = office(holidays)
     assert measure(loads(working), days(2, 2))[0].state is State.OFF
     [whole] = measure(
-        loads(working, booked=[load(day(0), day(7), "50")]), utilization_buckets(day(0), day(7), Step.WEEK, BERLIN)
+        loads(working, booked=[load(day(0), day(7), "50")]),
+        utilization_buckets(day(0), day(7), UtilizationStep.WEEK, BERLIN),
     )
     assert numbers(whole) == (State.WORKING, 32, 32, 16, Fraction(1, 2))
 
@@ -194,19 +196,23 @@ def test_a_year_of_working_pieces_is_measured_in_one_pass() -> None:
 class TestBuckets:
     def test_days_follow_the_zone_across_a_clock_change(self) -> None:
         start, end = at(date(2027, 3, 27), 0, BERLIN), at(date(2027, 3, 30), 0, BERLIN)
-        found = utilization_buckets(start, end, Step.DAY, BERLIN)
+        found = utilization_buckets(start, end, UtilizationStep.DAY, BERLIN)
         assert [(last - first) / timedelta(hours=1) for first, last in found] == [24, 23, 24]
         assert found[-1][1] == end
 
     def test_weeks_start_on_monday_by_default_and_on_sunday_with_7(self) -> None:
         start, end = day(-3), day(14)  # Friday to the Monday two weeks on
-        assert [begin for begin, _ in utilization_buckets(start, end, Step.WEEK, BERLIN)] == [start, day(0), day(7)]
-        sundays = utilization_buckets(start, end, Step.WEEK, BERLIN, week_start=7)
+        assert [begin for begin, _ in utilization_buckets(start, end, UtilizationStep.WEEK, BERLIN)] == [
+            start,
+            day(0),
+            day(7),
+        ]
+        sundays = utilization_buckets(start, end, UtilizationStep.WEEK, BERLIN, week_start=7)
         assert [begin for begin, _ in sundays] == [start, day(-1), day(6), day(13)]
 
     def test_months_start_on_the_first(self) -> None:
         start = at(date(2027, 1, 20), 0, BERLIN)
-        found = utilization_buckets(start, at(date(2027, 4, 10), 0, BERLIN), Step.MONTH, BERLIN)
+        found = utilization_buckets(start, at(date(2027, 4, 10), 0, BERLIN), UtilizationStep.MONTH, BERLIN)
         assert [begin for begin, _ in found] == [
             start,
             at(date(2027, 2, 1), 0, BERLIN),
@@ -215,19 +221,19 @@ class TestBuckets:
         ]
 
     def test_the_window_clips_the_first_and_last_bucket(self) -> None:
-        found = utilization_buckets(day(0, 12), day(2, 6), Step.DAY, BERLIN)
+        found = utilization_buckets(day(0, 12), day(2, 6), UtilizationStep.DAY, BERLIN)
         assert found == [(day(0, 12), day(1)), (day(1), day(2)), (day(2), day(2, 6))]
 
     def test_one_day(self) -> None:
-        assert utilization_buckets(day(0), day(1), Step.DAY, BERLIN) == [(day(0), day(1))]
+        assert utilization_buckets(day(0), day(1), UtilizationStep.DAY, BERLIN) == [(day(0), day(1))]
 
     def test_an_empty_window_has_no_buckets(self) -> None:
-        assert utilization_buckets(day(1), day(1), Step.DAY, BERLIN) == []
-        assert utilization_buckets(day(1), day(0), Step.WEEK, BERLIN) == []
+        assert utilization_buckets(day(1), day(1), UtilizationStep.DAY, BERLIN) == []
+        assert utilization_buckets(day(1), day(0), UtilizationStep.WEEK, BERLIN) == []
 
     def test_week_start_must_be_a_day_of_the_week(self) -> None:
         with pytest.raises(ValueError, match="week_start"):
-            utilization_buckets(day(0), day(7), Step.WEEK, BERLIN, week_start=0)
+            utilization_buckets(day(0), day(7), UtilizationStep.WEEK, BERLIN, week_start=0)
 
 
 # --- peak: the most units in use at once (M8 spec §5.2, part D plan decision 25) -------------------------------------

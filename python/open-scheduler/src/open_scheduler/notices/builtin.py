@@ -9,7 +9,8 @@ Each kind is decided from its event and the other events of the same write:
 - **A schedule change** to a series ends it (updated or deleted) and starts a new one in the same write: that is one
   `series.changed`, about the new series, and nothing about the old one or the occurrences either touches.
 - **A series that becomes a request again,** when a change to it (not one occurrence alone) makes its occurrences
-  requests, is one `series.requested` to the approvers, as a single booking's is.
+  requests, or its type's new stages move its requests to another stage, is one `series.requested` to the approvers,
+  as a single booking's is.
 - **Approval in stages** (M8 spec §3.4): a request goes to its current stage's approvers (the core resolves the
   audience `approvers` per stage), and again when it moves to another stage while requested; a stage approval is a
   `<subject>.stage_approved` to the next stage's approvers and to the people.
@@ -54,9 +55,11 @@ def _occurrences(write: Sequence[EventOut], series_id: uuid.UUID, type_: str) ->
 
 
 def _requests(write: Sequence[EventOut], series_id: uuid.UUID) -> bool:
-    """Whether the write made any of the series' occurrences a request: created as one, or changed back into one."""
+    """Whether the write made any of the series' occurrences a request: created as one, changed back into one, or
+    moved to another stage while one (its type's stages changed)."""
     return any(
-        _status(e) == "requested" and (e.type == "booking.created" or "status" in (e.changes or {}))
+        _status(e) == "requested"
+        and (e.type == "booking.created" or {"status", "approval_stage"} & set(e.changes or {}))
         for e in write
         if e.type in ("booking.created", "booking.updated") and e.data.get("series_id") == str(series_id)
     )

@@ -296,7 +296,10 @@ class NoticeDraft:
     """A notice a kind makes from an event (M7 spec §2.2): about the booking or series `subject_id`, for the
     `audiences` — `"people"`, `"approvers"` and user ids, united — with the event's `comment` where it has one, and
     `values` for its texts beyond the common ones. The library resolves the audiences, leaves out the actor and library
-    ids, and checks each recipient through the host's hooks: a kind can't skip that."""
+    ids, and checks each recipient through the host's hooks: a kind can't skip that.
+
+    `values` show to every recipient who may view the subject (`booking.view`), whether or not they may see its private
+    fields (`booking.view_private`): never put a private field's value, such as a sick leave's reason, in them."""
 
     subject_kind: Literal["booking", "series"]
     subject_id: uuid.UUID

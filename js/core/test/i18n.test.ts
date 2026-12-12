@@ -19,6 +19,7 @@ const CODES = [
   'resource_type.in_use',
   'booking_type.in_use',
   'node.in_use',
+  'field.in_use',
   'external_id.taken',
   'resource.user_id_taken',
   'role.in_use',
@@ -118,6 +119,7 @@ const CODES = [
   'booking.over_capacity',
   'template.time_skipped', // a template's item left out: the clocks skip its time
   'template.image_dropped', // a template's picture left off: no such file here
+  'template.shared_kept', // a shared calendar used as it is, though the template asks for another zone or holidays
   // the client's own
   'network.error',
   'http.error',

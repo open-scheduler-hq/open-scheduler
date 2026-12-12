@@ -13,7 +13,7 @@ from sqlalchemy import select
 from open_scheduler.errors import Forbidden, InvalidState, ValidationFailed
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.permissions import PRESETS, decide
-from open_scheduler.schemas import BookingTypeOut, QuotaIn, ResourceOut, RoleOut, WorkspaceOut
+from open_scheduler.schemas import BookingPatch, BookingTypeOut, QuotaIn, ResourceOut, RoleOut, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event
@@ -459,6 +459,32 @@ def test_the_timeline_offers_the_actions(users: Users, lab: Lab) -> None:
     assert "check_out" not in actions("mia")
     users("hank").handover.check_out(made.id)
     assert "return" in actions("hank") and "check_out" not in actions("hank")
+
+
+def test_a_loan_thats_out_isnt_offered_to_cancel_or_delete(users: Users, lab: Lab) -> None:
+    """Deferred finding 331: the server refuses both with 409 `booking.checked_out` until it's back."""
+    made = loan(users("mia"), lab, NOW + hours(1), NOW + hours(8))
+    window = (NOW - hours(24), NOW + hours(48))
+
+    def actions() -> list[str]:
+        return list(users("alice").timeline(lab.ws.id, start=window[0], end=window[1]).allowed[made.id])
+
+    assert {"cancel", "delete"} <= set(actions())
+    users("hank").handover.check_out(made.id)
+    assert not {"cancel", "delete"} & set(actions())
+    users("hank").handover.return_(made.id)
+    assert {"cancel", "delete"} <= set(actions())
+
+
+def test_a_loan_thats_out_keeps_its_resources_in_any_order(users: Users, lab: Lab) -> None:
+    """Deferred finding 334: a client that sends them in another order (when only extending it) isn't refused."""
+    made = book(users("mia"), lab.staffed, NOW + hours(1), NOW + hours(8), alloc(lab.laptops, 1), alloc(lab.scope, 1))
+    users("hank").handover.check_out(made.id)
+    turned = [alloc(lab.scope, 1), alloc(lab.laptops, 1)]
+    later = users("mia").bookings.update(made.id, BookingPatch(resources=turned, end=NOW + hours(9)))
+    assert later.end == NOW + hours(9)
+    with pytest.raises(InvalidState):
+        users("mia").bookings.update(made.id, BookingPatch(resources=[alloc(lab.laptops, 1)]))
 
 
 def test_check_out_is_offered_ahead_of_the_day_the_route_allows_it(users: Users, lab: Lab) -> None:

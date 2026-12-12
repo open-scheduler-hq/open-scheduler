@@ -144,6 +144,18 @@ class Visibility:
         kept = {key: value for key, value in values.items() if key in hidden}
         return {**{key: value for key, value in sent.items() if key not in private}, **kept}, issues
 
+    def unseen_fields(
+        self, stored: BookingOut | SeriesOut, stored_defs: Sequence[FieldDef], defs: Sequence[FieldDef]
+    ) -> frozenset[str]:
+        """The private fields a write keeps as stored because the user may not see them (`written_fields`): those
+        private in both the stored type and the new one, unless they're allowed `booking.view_private`. An empty one
+        that is required isn't held against them (`Plan.unseen`)."""
+        still = {d.key for d in defs if d.private}
+        kept = frozenset(d.key for d in stored_defs if d.private and d.key in still)
+        if not kept or self.booking_fields(stored, [*stored_defs, *defs]):
+            return frozenset()
+        return kept
+
     def redacted(self, target: Shown, defs: Sequence[FieldDef]) -> Shown:
         """The booking or series as the user may see it: without private fields' values unless they may see them
         (M3 spec §4.6). Nothing else changes."""

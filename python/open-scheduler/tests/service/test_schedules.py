@@ -127,6 +127,36 @@ def test_a_tenants_failure_retries_alone(scheduler: Scheduler, ticker: Ticker, c
     assert sorted(ticker.runs) == ["acme", "globex"]
 
 
+def test_a_schedule_whose_tenants_raise_holds_up_no_other(
+    db: Database, clock: Clock, scheduler: Scheduler, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Deferred finding 326: an installed plugin's broken `tenants` stopped every schedule after it, on every loop
+    (overdue notices, carry-over, cleanup). It's logged with its schedule's name, once per slot, and tried again."""
+
+    def broken(engine: Any) -> list[str]:
+        raise RuntimeError("the plugin's own bug")
+
+    class Broken(Ticker):
+        OPEN_SCHEDULER_NAME = "broken"
+
+        @hookimpl
+        def job_kinds(self) -> list[JobKind]:
+            return [JobKind("broken.tick", self.tick)]
+
+        @hookimpl
+        def schedules(self) -> list[Schedule]:
+            return [Schedule("broken.every", "broken.tick", self.every, self.tenants)]
+
+    ticker = Ticker()
+    both = Scheduler(db, plugins=[Broken(tenants=broken), ticker], load_entry_points=False, clock=clock)
+    assert list(both.schedules).index("broken.every") < list(both.schedules).index("ticker.every")
+    assert both.run_due_jobs() == JobsRun(done=2, retried=0, failed=0)
+    assert sorted(ticker.runs) == ["acme", "globex"]
+    both.run_due_jobs()
+    failures = [r for r in caplog.records if "broken.every" in r.getMessage()]
+    assert len(failures) == 1 and failures[0].exc_info is not None
+
+
 def test_no_job_runs_without_a_tenant(scheduler: Scheduler) -> None:
     scheduler.run_due_jobs()
     assert "" not in {tenant for tenant, _ in keys(scheduler.db)}

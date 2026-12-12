@@ -233,6 +233,22 @@ def test_a_restaged_request_goes_to_its_new_stage(db: Database, scheduler: Sched
     assert ("booking.requested", HR_APPROVERS - {"alice"}) in told(db, scheduler)
 
 
+def test_a_restaged_series_is_one_request_not_one_per_occurrence(
+    db: Database, scheduler: Scheduler, team: Team
+) -> None:
+    """Deferred finding 308: a weekly series' requests moved to the new first stage are one `series.requested` to its
+    approvers, not one notice (and email) per occurrence."""
+    with as_user(scheduler, "bob") as bob:
+        made = bob.series.create(
+            series_in(team.leave, at(9, day=1), at(10, day=1), team.bob, rule="FREQ=WEEKLY;COUNT=10", booked_for="bob")
+        )
+    clear(db, scheduler)
+    with as_user(scheduler, "alice") as alice:
+        alice.booking_types.update(team.leave.id, BookingTypePatch(approval_stages=[HR]))
+        assert alice.series.get(made.id).approval_stage == "hr"
+    assert told(db, scheduler) == [("series.requested", HR_APPROVERS - {"alice"})]
+
+
 def test_cancelling_at_a_later_stage_tells_that_stage(db: Database, scheduler: Scheduler, team: Team) -> None:
     id = request(scheduler, team)
     act(scheduler, "carol", "approve", id)

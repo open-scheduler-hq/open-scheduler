@@ -67,7 +67,8 @@ _STANDALONE = frozenset({0x01, *range(0xD0, 0xD8)})
 
 
 def _jpeg(data: bytes) -> ImageInfo | None:
-    """Segments walked from SOI; a frame header before the first scan; scans read through to EOI."""
+    """Segments walked from SOI; a frame header before the first scan; scans read through to EOI. Of several frame
+    headers, the biggest picture counts, so a later small one can't hide a huge first one from the size cap."""
     at = 2
     size: tuple[int, int] | None = None
     while at < len(data):
@@ -94,7 +95,8 @@ def _jpeg(data: bytes) -> ImageInfo | None:
             height, width = struct.unpack_from(">HH", data, at + 3)
             if width == 0 or height == 0:
                 return None
-            size = (width, height)
+            if size is None or width * height > size[0] * size[1]:
+                size = (width, height)
         at += length
         if marker == 0xDA:  # SOS: entropy-coded data up to the next marker that isn't stuffing or a restart
             if size is None:
@@ -119,7 +121,8 @@ def _after_scan(data: bytes, at: int) -> int:
 
 
 def _webp(data: bytes) -> ImageInfo | None:
-    """The RIFF container whole (its size is the file's), and the first chunk's picture size."""
+    """The RIFF container whole (its size is the file's), and the first chunk's picture size; an extended one
+    (`VP8X`) needs its picture after it."""
     if len(data) < 20 or struct.unpack_from("<I", data, 4)[0] != len(data) - 8:
         return None
     kind = data[12:16]
@@ -136,7 +139,7 @@ def _webp(data: bytes) -> ImageInfo | None:
         (bits,) = struct.unpack_from("<I", data, 21)
         width, height = (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
     elif kind == b"VP8X":
-        if length < 10:
+        if length < 10 or not _has_picture(data, 20 + length + length % 2):
             return None
         width = int.from_bytes(data[24:27], "little") + 1
         height = int.from_bytes(data[27:30], "little") + 1
@@ -145,3 +148,19 @@ def _webp(data: bytes) -> ImageInfo | None:
     if width == 0 or height == 0:
         return None
     return ImageInfo("image/webp", width, height)
+
+
+_PICTURES = frozenset({b"VP8 ", b"VP8L", b"ANMF"})  # a still picture's data, or an animation's frame
+
+
+def _has_picture(data: bytes, at: int) -> bool:
+    """Whether the chunks from `at` on, each whole, hold a picture's data."""
+    while at + 8 <= len(data):
+        kind = data[at : at + 4]
+        (length,) = struct.unpack_from("<I", data, at + 4)
+        if at + 8 + length > len(data):
+            return False
+        if kind in _PICTURES:
+            return True
+        at += 8 + length + length % 2
+    return False

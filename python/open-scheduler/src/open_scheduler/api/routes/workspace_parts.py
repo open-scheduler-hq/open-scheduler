@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import Query, Response
 
-from ...engine.utilization import Step
+from ...engine.utilization import UtilizationStep
 from ...schemas import (
     AllowedResourcesOut,
     BlockedPeriodIn,
@@ -200,7 +200,7 @@ def get_utilization(
     workspace_id: uuid.UUID,
     start: TimeFrom,
     end: TimeTo,
-    step: Step = Step.DAY,
+    step: UtilizationStep = UtilizationStep.DAY,
     week_start: Annotated[int, Query(ge=1, le=7)] = 1,
 ) -> UtilizationOut:
     """What each resource of the workspace's tree uses of its capacity over `[from, to)` (at most 400 days), per

@@ -30,7 +30,7 @@ __all__ = [
     "Measure",
     "ResourceLoads",
     "State",
-    "Step",
+    "UtilizationStep",
     "measure",
     "utilization_buckets",
 ]
@@ -39,7 +39,7 @@ _HOUR = timedelta(hours=1)
 _ZERO = Fraction(0)
 
 
-class Step(StrEnum):
+class UtilizationStep(StrEnum):
     """A bucket's length: a day, a week or a month in the workspace's zone."""
 
     DAY = "day"
@@ -96,7 +96,7 @@ class Measure:
 
 
 def utilization_buckets(
-    start: datetime, end: datetime, step: Step, tz: ZoneInfo, week_start: int = 1
+    start: datetime, end: datetime, step: UtilizationStep, tz: ZoneInfo, week_start: int = 1
 ) -> list[Interval]:
     """The days, weeks (from `week_start`, 1 Monday to 7 Sunday) or months of `tz` that meet `[start, end)`, clipped
     to it, as UTC intervals."""
@@ -155,18 +155,18 @@ def _inside(working: list[Interval], ends: list[datetime], start: datetime, end:
     return found
 
 
-def _bucket_start(day: date, step: Step, week_start: int) -> date:
-    if step is Step.WEEK:
+def _bucket_start(day: date, step: UtilizationStep, week_start: int) -> date:
+    if step is UtilizationStep.WEEK:
         return day - timedelta(days=(day.isoweekday() - week_start) % 7)
-    if step is Step.MONTH:
+    if step is UtilizationStep.MONTH:
         return day.replace(day=1)
     return day
 
 
-def _next(day: date, step: Step) -> date:
-    if step is Step.WEEK:
+def _next(day: date, step: UtilizationStep) -> date:
+    if step is UtilizationStep.WEEK:
         return day + timedelta(days=7)
-    if step is Step.MONTH:
+    if step is UtilizationStep.MONTH:
         return date(day.year + day.month // 12, day.month % 12 + 1, 1)
     return day + timedelta(days=1)
 

@@ -3,11 +3,13 @@
 import uuid
 
 import pytest
+from sqlalchemy import event
 
 from open_scheduler.errors import InUse, NotFound, ValidationFailed
 from open_scheduler.ids import uuid7
 from open_scheduler.schemas import NodeIn, NodeOut, NodePatch
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage.models import WorkspaceNode
 
 from .build import at, book, booking_type, issue_codes, place, resource, workspace
 
@@ -161,3 +163,35 @@ def test_delete_is_refused_while_a_resource_in_the_subtree_has_bookings_here(s: 
     assert error.value.code == "node.in_use"
     s.bookings.delete(booking.id)
     s.nodes.delete(node.id)
+
+
+def test_adding_a_node_reads_its_siblings_at_most_not_the_whole_tree(s: SchedulerSession) -> None:
+    """Deferred finding 107: a template's tree of 1,000 nodes took 32 s to apply, holding the write, since each node
+    added read the whole tree twice. Appended (no position), it reads no other node; placed among its siblings, only
+    them."""
+    ws = workspace(s)
+    group = place(s, ws, "Group")
+    for index in range(20):
+        place(s, ws, f"Root {index}")
+    for index in range(20):
+        place(s, ws, f"Child {index}", parent=group)
+    loaded: list[object] = []
+
+    def listener(node: object, _: object) -> None:
+        loaded.append(node)
+
+    event.listen(WorkspaceNode, "load", listener)
+    try:
+        place(s, ws, "Last child", parent=group)
+        appended = len(loaded)
+        loaded.clear()
+        cursor = s.events.list().last_seq
+        first = place(s, ws, "First child", parent=group, position=0)
+        placed = len(loaded)
+    finally:
+        event.remove(WorkspaceNode, "load", listener)
+    assert appended <= 1  # the parent
+    assert placed <= 1 + 21  # the parent and its children
+    assert layout(s, ws.id)[group.id][0] == first.id
+    shifted = [e for e in s.events.list(after=cursor).items if e.type == "node.updated"]
+    assert len(shifted) == 21  # the children it moved down, each once

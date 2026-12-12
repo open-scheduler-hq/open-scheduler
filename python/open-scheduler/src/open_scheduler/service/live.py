@@ -47,12 +47,16 @@ from .event_facts import asked
 from .timeline import Place, booking_actions, place
 from .visibility import Visibility, private_block, private_block_id
 
-__all__ = ["Change", "Ending", "Live", "LiveBatch", "ViewerState"]
+__all__ = ["MAX_BEHIND", "Change", "Ending", "Live", "LiveBatch", "ViewerState"]
 
 Ending = Literal["restart", "forbidden", "gone"]  # `restart`: an event the stream couldn't look at
 Change = list[LiveOp] | Ending
 
 _log = logging.getLogger(__name__)
+
+# How many events behind the log's end a viewer may catch up from: one further behind (a laptop waking after hours)
+# loads the timeline again, which costs the server less than reading and looking at every event since.
+MAX_BEHIND = 1000
 
 _RELOAD_ANYWHERE = frozenset({"booking_type", "calendar", "resource_type"})  # another workspace's types name `others`
 _ROLES = frozenset({"role", "role_assignment"})
@@ -96,13 +100,19 @@ class Live:
 
     def changes(self, viewer: ViewerState, after: int, *, limit: int = 100) -> LiveBatch:
         """Looks at up to `limit` events after `after`, in order, and returns what each changes for the user, up to the
-        first ending. 410 `events.expired` for an `after` below what pruning kept, or past the log's last seq."""
+        first ending. 410 `events.expired` for an `after` below what pruning kept, past the log's last seq, or more
+        than `MAX_BEHIND` events before it."""
         with self._ctx.read() as s:
             rows = list(s.scalars(select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)))
             last, pruned = events.position(s, self._ctx.tenant_id)  # after the rows, as the log's reader does
             if after < pruned or after > last:
                 raise EventsExpired(
                     f"the log holds the events after {pruned} up to {last}: start again from now",
+                    params={"after": after},
+                )
+            if last - after > MAX_BEHIND:
+                raise EventsExpired(
+                    f"{last - after} events behind, more than {MAX_BEHIND}: start again from now",
                     params={"after": after},
                 )
             return _look(self._ctx, s, viewer, rows, after)

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import or_, select
 
 from ..engine import BookingStatus
-from ..engine.approval import stages_of
+from ..engine.approval import ApprovalStage, stages_of
 from ..engine.durations import Duration, not_longer, parse_duration
 from ..engine.fields import FieldType, Issue, model_issues, validate_field_defs
 from ..engine.localtime import MINUTES_PER_DAY
@@ -50,6 +50,7 @@ from ..schemas import (
 from ..storage.models import Booking, BookingSeries, BookingType, Quota, ResourceType, Workspace
 from ..storage.tenant import OSSession
 from . import events
+from .booking_status import series_stages
 from .context import (
     Context,
     check_filters,
@@ -62,8 +63,8 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import booking_out, booking_type_out, workspace_out
-from .event_facts import of_booking, pair
+from .convert import booking_out, booking_type_out, series_out, workspace_out
+from .event_facts import of_booking, of_series, pair
 from .visibility import Visibility
 
 __all__ = ["BookingTypes", "type_rules"]
@@ -151,6 +152,7 @@ class BookingTypes:
             if _publishes(s, booking_type, patch):
                 self._ctx.authorize("workspace.view_private", workspace_out(workspace))
             before = booking_type_out(booking_type)
+            stages_before = stages_of(booking_type.approval_stages, booking_type.approval)
             changes = patch.changes()
             issues: list[Issue] = []
             if "field_defs" in changes and patch.field_defs is not None:
@@ -180,19 +182,34 @@ class BookingTypes:
             out = booking_type_out(booking_type)
             events.updated(s, "booking_type", before, out, workspace_id=booking_type.workspace_id)
             if changes.keys() & {"approval", "approval_stages"}:
-                self._restage(s, booking_type)
+                self._restage(s, booking_type, stages_before)
             return out
 
-    def _restage(self, s: OSSession, booking_type: BookingType) -> None:
+    def _restage(self, s: OSSession, booking_type: BookingType, stages_before: Sequence[ApprovalStage]) -> None:
         """Move the type's requests whose stage is gone to its first stage (M8 part B plan, decision 7): each locked
-        by id and read again, with a new version and a `booking.updated` event; those whose stage stays don't move."""
+        by id and read again, with a new version and a `booking.updated` event; those whose stage stays don't move.
+        Each series with an occurrence moved gets a new version and a `series.updated` event too, its stage as it was
+        under the type's stages before the change (`stages_before`), so that its approvers hear of it once, not once
+        per occurrence (`series.requested`)."""
         keys = [stage.key for stage in stages_of(booking_type.approval_stages, booking_type.approval)]
         requested = Booking.status == BookingStatus.REQUESTED.value
         gone = or_(Booking.approval_stage.is_(None), Booking.approval_stage.not_in(keys))
-        ids = sorted(s.scalars(select(Booking.id).where(Booking.booking_type_id == booking_type.id, requested, gone)))
-        if not ids:
+        query = select(Booking.id, Booking.series_id).where(Booking.booking_type_id == booking_type.id, requested, gone)
+        found = list(s.execute(query).all())
+        if not found:
             return
+        series_ids = sorted({series_id for _, series_id in found if series_id is not None})
+        for series_id in series_ids:  # the lock order: a series, then bookings
+            self._ctx.db.lock_series(s, series_id)
+        ids = sorted(id for id, _ in found)
         self._ctx.db.lock_bookings(s, ids)
+        now = self._ctx.now()
+        fresh_series = select(BookingSeries).where(BookingSeries.id.in_(series_ids))
+        all_series = list(s.scalars(fresh_series.execution_options(populate_existing=True)))
+        was = series_stages(s, series_ids, now, stages_before)
+        defs = field_defs(booking_type.field_defs)
+        series_before = {x.id: series_out(x, defs, stage=was[x.id]) for x in all_series}
+        moved: set[uuid.UUID] = set()
         fresh = select(Booking).where(Booking.id.in_(ids)).execution_options(populate_existing=True)
         for booking in sorted(s.scalars(fresh), key=lambda b: b.id):
             if booking.status != BookingStatus.REQUESTED.value or booking.approval_stage in keys:
@@ -204,6 +221,17 @@ class BookingTypes:
             known = of_booking(s, booking)
             events.updated(
                 s, "booking", before, booking_out(booking), workspace_id=booking.workspace_id, facts=pair(known, known)
+            )
+            if booking.series_id is not None:
+                moved.add(booking.series_id)
+        stages_after = series_stages(s, sorted(moved), now)
+        for series in sorted((x for x in all_series if x.id in moved), key=lambda x: x.id):
+            series.version += 1
+            s.flush()
+            known = of_series(s, series)
+            after = series_out(series, defs, stage=stages_after[series.id])
+            events.updated(
+                s, "series", series_before[series.id], after, workspace_id=series.workspace_id, facts=pair(known, known)
             )
 
     def delete(self, id: uuid.UUID) -> None:
@@ -337,8 +365,9 @@ def _rule_issues(
     stored: Sequence[Mapping[str, Any]] = (),
 ) -> list[Issue]:
     """Durations and notices need `min` or `max`, `min` not longer than `max`; overlap types are of this workspace;
-    plugin rules are of an active kind, with params its model takes (M4 spec §8). A plugin rule sent back as stored
-    passes as it is, so a type whose plugin is gone can still be edited."""
+    plugin rules are of an active kind, with params its model takes (M4 spec §8). A plugin rule, or a `concurrent`
+    rule's field scope, sent back as stored passes as it is, so a type whose plugin or field is gone can still be
+    edited."""
     issues: list[Issue] = []
     named = {id for rule in rules if isinstance(rule, OverlapRuleIn | ConcurrentRuleIn) for id in rule.booking_type_ids}
     found: set[uuid.UUID] = set()
@@ -358,7 +387,8 @@ def _rule_issues(
                 issues.append(Issue("value.invalid", ("rules", index, "max"), {"reason": "shorter_than_min"}))
         elif isinstance(rule, OverlapRuleIn | ConcurrentRuleIn):
             scope = rule.scope if isinstance(rule, ConcurrentRuleIn) else None
-            if isinstance(scope, FieldScope) and not _scope_field_exists(s, scope.field):
+            sent_back = rule.model_dump(mode="json") in stored
+            if isinstance(scope, FieldScope) and not sent_back and not _scope_field_exists(s, scope.field):
                 path = ("rules", index, "scope", "field")
                 issues.append(Issue("value.invalid", path, {"reason": "scope_field_type"}))
             issues.extend(

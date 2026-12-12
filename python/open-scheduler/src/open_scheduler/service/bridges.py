@@ -6,7 +6,7 @@ suggestions where the person already has something booked.
 
 import uuid
 from datetime import date, timedelta
-from typing import Final
+from typing import Final, cast
 
 from sqlalchemy import select
 
@@ -25,6 +25,16 @@ __all__ = ["MAX_BRIDGE_DAYS", "MAX_WINDOW_DAYS", "Bridges"]
 
 MAX_BRIDGE_DAYS: Final = 3
 MAX_WINDOW_DAYS: Final = 366
+_DAY: Final = timedelta(days=1)
+_FIRST_YEAR, _LAST_YEAR = 2, 9998  # bridge_days reads 14 days on each side of the window
+
+
+def _years_on(day: date, years: int) -> date:
+    """The same day `years` later (earlier when negative); 29 February goes to the 28th."""
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:
+        return day.replace(year=day.year + years, day=28)
 
 
 class Bridges:
@@ -41,19 +51,27 @@ class Bridges:
         max_days: int = 2,
         locale: str = "en",
     ) -> BridgeDaysOut:
-        """The resource's bridge days whose days to take lie in `start`..`end` (default: the workspace's current year),
-        1 to `max_days` (1–3) days each, holiday names in `locale` where the holiday library has them.
-        `workspace.view`. 422 `bridge.window` for a window that ends before it starts or spans more than 366 days;
-        404 for a resource that isn't in the workspace's tree."""
+        """The resource's bridge days whose days to take lie in `start`..`end` (default: the workspace's current year;
+        with one end given, a year from it), 1 to `max_days` (1–3) days each, holiday names in `locale` where the
+        holiday library has them. `workspace.view`. 422 `bridge.window` for a window that ends before it starts or
+        spans more than 366 days, `value.invalid` (`out_of_range`) for a date before year 2 or after year 9998; 404
+        for a resource that isn't in the workspace's tree."""
         with self._ctx.read() as s:
             workspace = get_or_404(s, Workspace, workspace_id)
             self._ctx.authorize("workspace.view", workspace_out(workspace))
             if not 1 <= max_days <= MAX_BRIDGE_DAYS:
                 raise_issues([Issue("value.invalid", ("max_days",), {"reason": "out_of_range"})])
-            year = local_date(self._ctx.now(), zone(workspace.time_zone)).year
-            first = start if start is not None else date(year, 1, 1)
-            last = end if end is not None else date(year, 12, 31)
-            if first > last or last - first > timedelta(days=MAX_WINDOW_DAYS):
+            # The days looked at around the window, and a year from a date given alone, stay inside years 1 to 9999.
+            outside = [(name, day) for name, day in (("from", start), ("to", end)) if day is not None]
+            outside = [(name, day) for name, day in outside if not _FIRST_YEAR <= day.year <= _LAST_YEAR]
+            raise_issues([Issue("value.invalid", (name,), {"reason": "out_of_range"}) for name, _ in outside])
+            if start is None and end is None:
+                year = local_date(self._ctx.now(), zone(workspace.time_zone)).year
+                first, last = date(year, 1, 1), date(year, 12, 31)
+            else:  # a year from the end that is given
+                first = start if start is not None else _years_on(cast(date, end), -1) + _DAY
+                last = end if end is not None else _years_on(first, 1) - _DAY
+            if first > last or (last - first).days >= MAX_WINDOW_DAYS:
                 raise_issues([Issue("bridge.window", ("to",), {"max_days": MAX_WINDOW_DAYS})])
             placed = s.scalar(
                 select(WorkspaceNode.id)

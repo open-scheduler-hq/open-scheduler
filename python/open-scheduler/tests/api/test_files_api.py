@@ -231,6 +231,25 @@ def test_a_store_that_fails_leaves_nothing_behind(db: Database, hooks: HeaderHoo
         assert s.scalars(select(File)).all() == []  # the row went too: no file waits unnamed
 
 
+def test_a_store_whose_read_fails_in_its_own_way_answers_503(
+    db: Database, hooks: HeaderHooks, store: LocalFiles
+) -> None:
+    """Deferred finding 344: a read error that isn't an `OSError` (S3's `IncompleteRead`, a host store's own) was an
+    unhandled 500 with a stack trace."""
+
+    class FailingOpen(FailingPut):
+        def put(self, key: str, data: bytes, content_type: str) -> None:
+            self.inner.put(key, data, content_type)
+
+        def open(self, key: str) -> bytes:
+            raise RuntimeError("the connection broke off")
+
+    with TestClient(_app(db, hooks, FailingOpen(store)), headers={"X-User": "alice"}) as c:
+        made = upload(c, png()).json()
+        refused = c.get(f"/v1/files/{made['id']}")
+        assert (refused.status_code, code_of(refused)) == (503, "files.store_failed")
+
+
 def test_without_a_store_both_routes_say_so(db: Database, hooks: HeaderHooks) -> None:
     with TestClient(_app(db, hooks, None), headers={"X-User": "alice"}) as c:
         assert code_of(upload(c, png())) == "files.unsupported"

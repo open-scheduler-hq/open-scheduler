@@ -13,7 +13,7 @@ from ..engine import ACTIVE_STATUSES, Blocks
 from ..engine.calendars import working_time
 from ..engine.intervals import Interval
 from ..engine.localtime import zone
-from ..engine.utilization import Load, Measure, ResourceLoads, Step, measure, utilization_buckets
+from ..engine.utilization import Load, Measure, ResourceLoads, UtilizationStep, measure, utilization_buckets
 from ..schemas import ResourceUtilizationOut, UtilizationBucketOut, UtilizationOut, UtilizationValueOut
 from ..storage.models import Booking, BookingResource, BookingType, Resource, Workspace, WorkspaceNode
 from .calendars import resolved_calendars, resource_calendar_id
@@ -32,7 +32,7 @@ def build_utilization(
     *,
     start: datetime | None,
     end: datetime | None,
-    step: Step,
+    step: UtilizationStep,
     week_start: int,
 ) -> UtilizationOut:
     """The workspace's utilization over `[start, end)` (at most 400 days) in buckets of `step`; weeks start on

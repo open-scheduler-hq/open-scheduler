@@ -36,6 +36,7 @@ from ..schemas import (
     BookingTypePatch,
     CalendarIn,
     CalendarOut,
+    HolidayRegionIn,
     NodeIn,
     QuotaAllowanceIn,
     QuotaIn,
@@ -161,6 +162,7 @@ def _allocations_back(path: Path_, bare: frozenset[int]) -> Path_:
 
 TIME_SKIPPED = "template.time_skipped"  # a warning: an item wholly in an hour the clocks skip, left out
 IMAGE_DROPPED = "template.image_dropped"  # a warning: a picture the tenant hasn't, left off its resource
+SHARED_KEPT = "template.shared_kept"  # a warning: a shared calendar kept, though it asks for another zone or holidays
 
 
 def _relative_spec(value: object) -> Mapping[str, object] | None:
@@ -238,7 +240,28 @@ class Loader:
         tenant's records by `id` or `external_id` uses it as it is; without a match, it's made with a new id."""
         for path, raw in self._items(section):
             matched = self._match(section, raw, path)
+            if matched is not None and section == "calendars":
+                self._warn_if_kept(raw, path, matched)
             self._remember(raw, matched if matched is not None else self._make_shared(section, raw, path))
+
+    def _warn_if_kept(self, raw: Mapping[str, object], path: Path_, matched: uuid.UUID) -> None:
+        """A `template.shared_kept` warning when the matched calendar, used as it is, has another time zone or other
+        holidays than the item asks for (such as a second pack's country): the template's choice has no effect. An item
+        that doesn't make a calendar of its own is compared with nothing."""
+        try:
+            wanted, _ = self._made(CalendarIn, "calendars", raw, path)
+        except ValidationFailed:
+            return
+        found = self._session.calendars.get(matched)
+
+        def regions(holidays: Sequence[HolidayRegionIn]) -> list[tuple[str, str | None]]:
+            return sorted((h.country.upper(), h.subdivision.upper() if h.subdivision else None) for h in holidays)
+
+        zone_differs = wanted.time_zone is not None and wanted.time_zone != found.time_zone
+        if zone_differs or regions(wanted.holidays) != regions(found.holidays):
+            self._warnings.append(
+                TemplateWarningOut(path=list(path), code=SHARED_KEPT, params={"name": found.name}, left_out=False)
+            )
 
     def _match(self, section: str, item: Mapping[str, object], path: Path_) -> uuid.UUID | None:
         """The tenant's record the item names by `id` or `external_id`, read through the services, so with the tenant

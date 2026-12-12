@@ -63,3 +63,29 @@ def test_the_refusals(client: TestClient, hooks: HeaderHooks) -> None:
     problem(client.get(path, params={"resource": bob}), 404, "not_found")
     hooks.deny = {"workspace.view"}
     assert client.get(path, params={"resource": alice}).status_code in (403, 404)
+
+
+def test_dates_at_the_ends_of_the_calendar_are_out_of_range(client: TestClient) -> None:
+    """Deferred finding 323: the 14 days looked at around the window, or a year from a date given alone, went past
+    year 1 or 9999: a 500."""
+    workspace, alice, _ = team(client)
+    path = f"/v1/workspaces/{workspace}/bridge-days"
+    for params, at in (
+        ({"from": "0001-01-01", "to": "0002-01-31"}, "from"),
+        ({"from": "9998-06-01", "to": "9999-12-31"}, "to"),
+        ({"from": "9999-06-01"}, "from"),
+        ({"to": "0001-06-01"}, "to"),
+    ):
+        refused = client.get(path, params={"resource": alice, **params})
+        assert error_items(refused) == [("value.invalid", [at])], params
+
+
+def test_a_window_given_by_one_end_is_a_year_long_and_at_most_366_days(client: TestClient) -> None:
+    """Deferred finding 325: a window given only by its first day ran to 31 December of this year, and one given only
+    by its last day began on 1 January: refused when that was in another year. And 367 days passed."""
+    workspace, alice, _ = team(client)
+    path = f"/workspaces/{workspace}/bridge-days"
+    for params in ({"from": "2028-03-01"}, {"to": "2026-06-30"}, {"from": "2027-01-01", "to": "2028-01-01"}):
+        call(client, "GET", path, params={"resource": alice, **params}, status=200)
+    too_long = client.get(f"/v1{path}", params={"resource": alice, "from": "2027-01-01", "to": "2028-01-02"})
+    assert error_items(too_long) == [("bridge.window", ["to"])]

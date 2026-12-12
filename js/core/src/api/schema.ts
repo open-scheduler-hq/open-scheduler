@@ -5495,12 +5495,6 @@ export interface components {
             handover?: ("check_out" | "return") | null;
         };
         /**
-         * Step
-         * @description A bucket's length: a day, a week or a month in the workspace's zone.
-         * @enum {string}
-         */
-        Step: "day" | "week" | "month";
-        /**
          * TemplateAppliedOut
          * @description The workspace a template made; `refs`, each ref of the document with the id of the record it became (or
          *     matched); `warnings`, about its sample bookings.
@@ -5765,6 +5759,12 @@ export interface components {
             /** Resources */
             resources: components["schemas"]["ResourceUtilizationOut"][];
         };
+        /**
+         * UtilizationStep
+         * @description A bucket's length: a day, a week or a month in the workspace's zone.
+         * @enum {string}
+         */
+        UtilizationStep: "day" | "week" | "month";
         /**
          * UtilizationValueOut
          * @description One resource in one bucket (M5 spec §13.2), in hours. `present`: the working time it isn't wholly away.
@@ -10625,7 +10625,7 @@ export interface operations {
                 from: string;
                 /** @description Window end (exclusive), at most 400 days after `from`. */
                 to: string;
-                step?: components["schemas"]["Step"];
+                step?: components["schemas"]["UtilizationStep"];
                 week_start?: number;
             };
             header?: never;
@@ -14549,9 +14549,9 @@ export interface operations {
             query: {
                 /** @description The person (a resource in the workspace's tree). */
                 resource: string;
-                /** @description The window's first day (default: 1 January of this year). */
+                /** @description The window's first day (default: 1 January of this year, or a year before `to`). */
                 from?: string | null;
-                /** @description The window's last day (default: 31 December of this year). */
+                /** @description The window's last day (default: 31 December of this year, or a year after `from`). */
                 to?: string | null;
                 /** @description The most days one suggestion takes. */
                 max_days?: number;

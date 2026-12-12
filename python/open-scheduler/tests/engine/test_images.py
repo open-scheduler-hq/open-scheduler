@@ -1,5 +1,7 @@
 """Telling a picture by its bytes (M8 spec §6.1; part E plan decisions 6, 7): PNG, JPEG and WebP, nothing else."""
 
+import struct
+
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -57,6 +59,25 @@ def test_webp_in_its_three_kinds() -> None:
     assert sniff_image(webp(b"VP8 ", 5, 4)) == ImageInfo("image/webp", 5, 4)
     assert sniff_image(webp(b"VP8L", 300, 200)) == ImageInfo("image/webp", 300, 200)
     assert sniff_image(webp(b"VP8X", 70_000, 9)) == ImageInfo("image/webp", 70_000, 9)
+
+
+def test_a_jpeg_is_as_big_as_its_biggest_frame() -> None:
+    """Deferred finding 348: a later frame header said less than the first, which browsers decode, so a huge picture
+    passed the megapixel cap."""
+    small = jpeg(4, 3)
+    at = small.index(b"\xff\xc0")
+    frame = small[at : small.index(b"\xff\xda")]
+    huge = frame.replace(struct.pack(">HH", 3, 4), struct.pack(">HH", 20_000, 30_000))
+    assert sniff_image(small[:at] + huge + small[at:]) == ImageInfo("image/jpeg", 30_000, 20_000)
+    assert sniff_image(small[:at] + frame + huge + small[at + len(frame) :]) == ImageInfo("image/jpeg", 30_000, 20_000)
+
+
+def test_an_extended_webp_needs_its_picture() -> None:
+    """Deferred finding 348: a `VP8X` header with no picture after it is no image (an animation's frames are one)."""
+    assert sniff_image(webp(b"VP8X", 70, 9, then=None)) is None
+    assert sniff_image(webp(b"VP8X", 70, 9, then=b"EXIF")) is None
+    for then in (b"VP8 ", b"VP8L", b"ANMF"):
+        assert sniff_image(webp(b"VP8X", 70, 9, then=then)) == ImageInfo("image/webp", 70, 9), then
 
 
 def test_a_webp_whose_riff_size_is_wrong_is_not_an_image() -> None:

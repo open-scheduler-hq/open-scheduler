@@ -31,3 +31,14 @@ def test_hide_parameters_is_for_the_engine_it_makes(tmp_path: Path) -> None:
             Database(engine, hide_parameters=True)
     finally:
         engine.dispose()
+
+
+def test_a_sqlite_writer_waits_up_to_30_s_for_the_write_lock(tmp_path: Path) -> None:
+    """The driver's own 5 s isn't enough behind a slow authorize hook or a big template apply (deferred finding 011):
+    the writer that waited would answer 500 "database is locked"."""
+    database = Database(f"sqlite:///{tmp_path / 'ours.db'}")
+    try:
+        with database.engine.connect() as connection:
+            assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30000
+    finally:
+        database.engine.dispose()
