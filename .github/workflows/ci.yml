@@ -47,7 +47,7 @@ jobs:
   python:
     name: Python ${{ matrix.python }} · SQLite
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45 # the library alone takes about 18 on a runner
     strategy:
       fail-fast: false
       matrix:
@@ -81,7 +81,7 @@ jobs:
     # What a host with older packages gets: the lowest versions the pyproject.toml files allow (`just test-lowest`).
     name: Python 3.11 · lowest direct versions
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       UV_LOCKED: "0" # this job resolves anew, in its own checkout; the committed uv.lock holds the newest versions
     steps:
@@ -113,7 +113,7 @@ jobs:
   postgres:
     name: Python ${{ matrix.python }} · PostgreSQL ${{ matrix.postgres }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # about 15 minutes since M4 part D: room for a slow runner
+    timeout-minutes: 60 # the library about 18 minutes, the app about 10: room for a slow runner
     strategy:
       fail-fast: false
       matrix:
