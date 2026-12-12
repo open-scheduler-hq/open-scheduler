@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -25,6 +26,7 @@ public class RoomsSetup {
     static final String PREFIX = "spring-example:";
     static final int ROOMS = 3;
     static final String EVENTS = "booking.*";
+    static final String UNREACHABLE = "the engine can't be reached";
 
     /** Where the setup is: the workspace once known, and whether everything is in place. */
     public record State(String workspaceId, boolean ready, String problem) {}
@@ -69,8 +71,11 @@ public class RoomsSetup {
             state.set(new State(workspace, true, null));
             return workspace;
         } catch (RuntimeException e) {
+            // The page shows the problem to signed-in users: an unreachable engine's message names its internal URL
+            // (and often ends in ": null"), so it stays in the log (SetupRunner) only.
+            String problem = e instanceof ResourceAccessException ? UNREACHABLE : e.getMessage();
             State before = state.get();
-            state.set(new State(before.workspaceId(), false, e.getMessage()));
+            state.set(new State(before.workspaceId(), false, problem));
             throw e;
         }
     }

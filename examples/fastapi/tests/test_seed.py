@@ -622,7 +622,7 @@ def test_main_refuses_an_inbox_url_a_webhook_cant_have(tmp_path: Path, capsys: p
 # --- part E: the template pack (M4 spec §13) ---------------------------------------------------------------------
 
 
-def test_meeting_rooms_comes_from_the_template_with_its_samples_after_today(
+def test_meeting_rooms_comes_from_the_template_with_its_samples_next_week(
     scheduler: Scheduler, report: SeedReport
 ) -> None:
     rooms = report.workspaces["Meeting rooms"]
@@ -631,11 +631,24 @@ def test_meeting_rooms_comes_from_the_template_with_its_samples_after_today(
         assert tree(s.nodes.list(rooms.id), names) == [("Building A", ["Room A", "Room B"])]
         seats = {r.name: (r.capacity, r.external_id) for r in s.resources.list().items if r.name.startswith("Room")}
         assert seats == {"Room A": (Decimal(8), "demo.room_a"), "Room B": (Decimal(8), "demo.room_b")}
-        made = s.bookings.list(rooms.id, start=berlin(MONDAY), end=berlin(day(7))).items
+        made = s.bookings.list(rooms.id, start=berlin(MONDAY), end=berlin(day(14))).items
     assert sorted((b.start, b.end, names[b.resources[0].resource_id]) for b in made) == [
-        (berlin(day(3), 10), berlin(day(3), 11), "Room A"),  # tomorrow
-        (berlin(day(4), 14), berlin(day(4), 15) + timedelta(minutes=30), "Room B"),  # the day after
+        # 9 and 10 days after the week's first day, a Sunday in `en`: next week's Tuesday and Wednesday
+        (berlin(day(8), 10), berlin(day(8), 11), "Room A"),
+        (berlin(day(9), 14), berlin(day(9), 15) + timedelta(minutes=30), "Room B"),
     ]
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 18), date(2026, 12, 19)])  # a Friday, a Saturday
+def test_meeting_rooms_makes_both_samples_whatever_the_weekday(scheduler: Scheduler, today: date) -> None:
+    """Review of M4 part E, M6: the samples lie in the next week, so seeding on a Friday or a Saturday still makes
+    both, none left out for not being on a working day."""
+    rooms = seed(scheduler, today=today).meeting_rooms
+    assert rooms is not None
+    assert [w for w in rooms.warnings if w.left_out] == []
+    with open_session(scheduler) as s:
+        made = s.bookings.list(rooms.workspace.id, start=berlin(today), end=berlin(today + timedelta(days=14))).items
+    assert len(made) == 2
 
 
 def test_done_when_12_alice_exports_vacation_and_applies_it(scheduler: Scheduler, report: SeedReport) -> None:

@@ -14,6 +14,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.nimbusds.jwt.SignedJWT;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseActions;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 /** The setup through the engine's REST API (decisions 5 and 6), against a stub of the API. */
@@ -216,6 +218,17 @@ class RoomsSetupTest {
 
         setup.runOnce();
         server.verify();
+    }
+
+    @Test
+    void anEngineThatCantBeReachedIsSaidPlainlyWithoutItsInternalUrl() {
+        // The JDK's client refuses with a ConnectException without a message: Spring's would end in ": null".
+        expect(HttpMethod.GET, "/workspaces").andRespond(withException(new ConnectException()));
+        assertThatThrownBy(setup::runOnce).isInstanceOf(ResourceAccessException.class);
+        assertThat(setup.state().problem())
+                .isEqualTo(RoomsSetup.UNREACHABLE)
+                .doesNotContain("null")
+                .doesNotContain(ENGINE);
     }
 
     @Test

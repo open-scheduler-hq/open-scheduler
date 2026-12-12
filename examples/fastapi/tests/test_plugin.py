@@ -445,7 +445,7 @@ def test_done_when_11_the_meeting_rooms_template(host: TestClient, report: SeedR
     made = applied.json()
     assert made["workspace"]["name"] == "Meeting rooms"
     now = datetime.now(UTC)
-    window = {"from": now.isoformat(), "to": (now + timedelta(days=4)).isoformat()}
+    window = {"from": now.isoformat(), "to": (now + timedelta(days=16)).isoformat()}  # the samples are next week
     shown = alice.get(f"{API}/workspaces/{made['workspace']['id']}/timeline", params=window).json()["bookings"]
     left_out = [w for w in made["warnings"] if w["left_out"]]
     assert len(shown) + len(left_out) == 2

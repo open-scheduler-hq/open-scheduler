@@ -1,5 +1,6 @@
 package com.example.scheduler;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
@@ -9,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,9 +45,23 @@ class PageTest {
                 .andExpect(content().string(containsString("Alice Admin")))
                 .andExpect(content().string(containsString("data-engine=\"http://localhost:8083\"")))
                 .andExpect(content().string(containsString("data-workspace=\"" + WORKSPACE + "\"")))
-                .andExpect(content().string(containsString("/elements/os-elements.js")))
+                .andExpect(content().string(containsString("/elements/os-elements-")))
                 .andExpect(content().string(containsString("name=\"_csrf\""))) // the sign-out form
                 .andExpect(content().string(not(containsString("being set up"))));
+    }
+
+    @Test
+    void theBundlesUrlCarriesItsContentHashSoAnUpgradeIsntCached() throws Exception {
+        when(setup.state()).thenReturn(new RoomsSetup.State(WORKSPACE, true, null));
+        String page = mvc.perform(get("/").with(user("alice").roles(TokenIssuer.ADMINS)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        Matcher script = Pattern.compile("src=\"(/elements/os-elements-[0-9a-f]{32}\\.js)\"").matcher(page);
+        assertThat(script.find()).as(page).isTrue();
+        mvc.perform(get(script.group(1)).with(user("alice").roles(TokenIssuer.ADMINS)))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -75,15 +75,15 @@
       "type": {"$ref": "meeting"},
       "resources": [{"$ref": "room_a"}],
       "description": {"en": "Team meeting", "de": "Teambesprechung"},
-      "start": {"$relative": {"days": 1, "time": "10:00"}},
-      "end": {"$relative": {"days": 1, "time": "11:00"}}
+      "start": {"$relative": {"anchor": "week", "days": 9, "time": "10:00"}},
+      "end": {"$relative": {"anchor": "week", "days": 9, "time": "11:00"}}
     },
     {
       "type": {"$ref": "meeting"},
       "resources": [{"$ref": "room_b"}],
       "description": {"en": "Planning", "de": "Planung"},
-      "start": {"$relative": {"days": 2, "time": "14:00"}},
-      "end": {"$relative": {"days": 2, "time": "15:30"}}
+      "start": {"$relative": {"anchor": "week", "days": 10, "time": "14:00"}},
+      "end": {"$relative": {"anchor": "week", "days": 10, "time": "15:30"}}
     }
   ]
 }

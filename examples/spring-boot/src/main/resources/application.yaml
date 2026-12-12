@@ -23,6 +23,13 @@ spring:
       cache:
         cachecontrol:
           max-age: 1h
+      # The elements' bundle at a URL with its content's hash (th:src gives it), so an upgraded app's page never loads
+      # the old bundle a browser kept.
+      chain:
+        strategy:
+          content:
+            enabled: true
+            paths: /elements/**
 example:
   public-url: http://localhost:8082
   engine-url: http://localhost:8083

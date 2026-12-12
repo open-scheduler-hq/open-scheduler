@@ -37,9 +37,9 @@ tasks.test {
     useJUnitPlatform()
 }
 
-// The elements' standalone bundle (the repository's `just build` makes it), served at /elements/os-elements.js. Tests
-// don't need it; the app does, so bootRun and bootJar stop at once without it. The Dockerfile builds it itself and
-// passes -PelementsDir.
+// The elements' standalone bundle (the repository's `just build` makes it), served at
+// /elements/os-elements-<its content hash>.js. Tests use a stand-in; the app needs it, so bootRun and bootJar stop at
+// once without it. The Dockerfile builds it itself and passes -PelementsDir.
 val elementsDir = layout.projectDirectory.dir(
     providers.gradleProperty("elementsDir").getOrElse("../../js/elements/dist/standalone"),
 )

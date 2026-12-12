@@ -35,7 +35,8 @@ uv run demo-host --db demo.db --port 8000                     # serve it (needs 
 ```
 
 `demo-host --stream-max-age 10` lets each timeline's stream run 10 seconds instead of 15 minutes before the page loads
-the timeline again, to see that happen. Ctrl+C stops the server within 5 seconds, even with timelines open.
+the timeline again, to see that happen. Ctrl+C stops the server within about 10 seconds, even with timelines open: up
+to 5 for the open requests, then up to 5 for the worker's jobs.
 
 Both run the demo's plugin, and `demo-host` runs the worker in its own process. Open Scheduler's own commands load it
 with `--plugin`, as every process of a deployment must run the same plugins; a worker of its own, say, next to the
@@ -88,9 +89,10 @@ Every workspace keeps Berlin time (`Europe/Berlin`).
 The Vacation workspace has a blocked period, the year-end closing (December 28 to 31), which warns about vacations.
 
 Meeting rooms comes from the demo plugin's template `demo.meeting_rooms`, applied with 8 seats a room. Its two sample
-meetings lie on the day after the seed's day (10:00 to 11:00 in Room A) and the one after (14:00 to 15:30 in Room B).
-One that lands on a weekend is left out: the template's rules apply to its samples as to any booking, and the seed
-says so.
+meetings lie in the week after the seed's day, 9 and 10 days after the week's first day: 10:00 to 11:00 in Room A and
+14:00 to 15:30 in Room B, on Tuesday and Wednesday where weeks start on Sunday (`en`, as the seed applies it). So
+they're on working days whatever the weekday of the seed. One that didn't land on a working day would be left out: the
+template's rules apply to its samples as to any booking, and the seed says so.
 
 Who may do what comes from the preset roles (see [the guide's "Permissions"
 section](../../docs/getting-started.md#9-permissions)):

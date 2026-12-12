@@ -41,8 +41,8 @@ booking rules (M2 spec §4):
   laptop loans overlap on the sample's Tuesday afternoon, so 3 of 5 are left. By the clock, not the sample's week:
   a tablet loan that ended yesterday and was never returned (overdue), and one from this hour on, not yet out.
 - Meeting rooms (M4 spec §13): the demo plugin's template `demo.meeting_rooms`, applied with 8 seats a room. Its two
-  sample meetings lie on the day after `--today` and the one after: it's applied as if at noon that day in Berlin. One
-  that doesn't land on a working day is left out, and the seed says so.
+  sample meetings lie in the week after `--today`'s, on its Tuesday and Wednesday (`en` weeks start on Sunday): it's
+  applied as if at noon that day in Berlin. One that doesn't land on a working day is left out, and the seed says so.
 
 The lab's sample bookings need it open on their days. While a public holiday or a half day would close it on one of
 them, the whole sample moves on a week.
