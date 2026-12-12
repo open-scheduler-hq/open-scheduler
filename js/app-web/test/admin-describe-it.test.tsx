@@ -178,6 +178,37 @@ describe('Describe it', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Describe what to schedule')));
   });
 
+  it('leaves the focus where the person has gone when the setup is written or fails meanwhile', async () => {
+    for (const [last, says] of [
+      [DONE, 'What the AI wrote'],
+      [setup('failed', { errors: [] }), 'The AI couldn’t write a valid template.'],
+    ] as const) {
+      const app = await describeIt(
+        api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), last]) }),
+      );
+      await started();
+      await tick();
+      await screen.findByText('The AI is writing the template…');
+      const elsewhere = screen.getByLabelText('Describe it'); // the choice above what it offers
+      elsewhere.focus();
+      await tick();
+      expect(await screen.findByText(says)).toBeTruthy();
+      expect(document.activeElement).toBe(elsewhere);
+      app.unmount();
+      window.sessionStorage.clear();
+    }
+  });
+
+  it('takes the focus back from a button that went with its phase', async () => {
+    await describeIt(api({ 'GET /api/v1/plugins/ai/setup/{setup_id}': polled([setup('writing'), DONE]) }));
+    await started();
+    await tick();
+    (await screen.findByRole('button', { name: 'Cancel' })).focus();
+    await tick();
+    const heading = await screen.findByRole('heading', { name: 'What the AI wrote' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
   it('downloads the document alone, and "Try again" keeps the description', async () => {
     let saved: Blob | null = null;
     let name = '';

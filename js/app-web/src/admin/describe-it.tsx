@@ -9,7 +9,8 @@
  * server no longer has (pruned), or refuses to show, says so. Leaving the page stops the polling. One status line, there
  * from the start, says where the setup is, and each change of phase moves the focus to what replaced the old one: the
  * status line while it runs, the summary's heading when it's done, the failure when it failed, the description when
- * it goes back to the form (review M5).
+ * it goes back to the form (review M5). Someone who has gone elsewhere on the page meanwhile keeps the focus there; the
+ * status line or the failure, live regions, tell them.
  */
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -111,10 +112,14 @@ export function DescribeIt(props: { org: string; template(written: Written, onCr
   const root = useRef<HTMLDivElement>(null);
   const shownKind = useRef(phase.kind);
 
-  // A new phase takes the focus (never when first drawn: a resumed setup leaves it where it is).
+  // A new phase takes the focus (never when first drawn: a resumed setup leaves it where it is), unless the person is in
+  // a control elsewhere on the page. The body, where the focus falls when what had it goes with the old phase, and the
+  // page's heading, which gets it when the page opens, are no controls.
   useEffect(() => {
     if (shownKind.current === phase.kind) return;
     shownKind.current = phase.kind;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.tabIndex >= 0 && !root.current?.contains(focused)) return;
     const target = root.current?.querySelector<HTMLElement>(phase.kind === 'form' ? 'textarea' : '[data-focus-phase]');
     target?.focus();
   }, [phase.kind]);
