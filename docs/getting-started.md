@@ -41,6 +41,12 @@ pip install -e "path/to/open-scheduler/python/open-scheduler[postgres]"   # Post
 
 With uv: `uv add --editable path/to/open-scheduler/python/open-scheduler`.
 
+**With your app's versions.** The library works with SQLAlchemy 2.0 (from 2.0.4) and 2.1, Alembic 1.16 or newer,
+FastAPI 0.138 or newer and Pydantic 2.10 or newer; each package's `pyproject.toml` has the whole list. The Python tests
+run on the lowest versions those lists allow together (`just test-lowest`) as well as on the ones in `uv.lock`. A
+`postgresql://` URL without a driver means psycopg 3 with either SQLAlchemy when the library opens it; your own engine
+on 2.0 has to say `postgresql+psycopg://`, since 2.0 takes it for psycopg2, which isn't tested.
+
 ## Create the tables
 
 All tables are named `os_*`, and the migration history has a table of its own, `os_alembic_version`. So they can live
@@ -4058,6 +4064,7 @@ in [its spec](specs/2026-12-05-m6-service-mode.md), and M7's in [its spec](specs
 | `just lint` | ruff, pyright, Biome and the TypeScript checks |
 | `just test` | the Python tests on SQLite, the demo host's tests and the JS unit tests (the time-zone ones under four process zones) |
 | `just test-pg` | the Python tests on SQLite and on a throwaway PostgreSQL in Docker |
+| `just test-lowest` | the Python tests on SQLite with the lowest versions the packages allow, in a throwaway copy |
 | `just e2e` | the end-to-end tests in Chromium |
 | `just gen-client` | regenerate `openapi.json` and the TypeScript types |
 | `just demo` | the demo on <http://127.0.0.1:8000> |

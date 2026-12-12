@@ -310,7 +310,9 @@ def test_a_failure_while_reading_stores_nothing_and_the_retry_makes_it_all(db: D
     (job,) = nb.notice_jobs(db, MAKE)
     assert (job.status, job.attempts) == ("queued", 1)
     with db.system_session() as s:
-        s.get_one(Job, job.id).run_at = _now()
+        failed = s.get(Job, job.id)
+        assert failed is not None
+        failed.run_at = _now()
         s.commit()
     nb.make_notices(host)
     assert nb.recipients(db) == {"bob": True}

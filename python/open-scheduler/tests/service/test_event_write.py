@@ -87,7 +87,8 @@ def test_a_handler_hears_the_write(db: Database) -> None:
 def test_an_event_without_a_write_reads_with_none(db: Database) -> None:
     _record(db, "one")
     with db.session("a") as s:
-        row = s.get_one(Event, log(db)[0].id)
+        row = s.get(Event, log(db)[0].id)
+        assert row is not None
         row.write_id = None
         s.commit()
     (row,) = log(db)

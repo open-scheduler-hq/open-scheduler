@@ -1,5 +1,5 @@
 # Every push and pull request (spec §9): Python on the oldest and the newest supported versions, on SQLite and on
-# PostgreSQL; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's
+# PostgreSQL, and with the lowest versions of its packages; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium; the engine's
 # image, UI-only mode (M6 spec §4.3) and the Django and Flask examples' pages; service mode (the Spring Boot example and
 # the engine under compose); the app's image, its Compose files and its Helm chart (M7 part I); and the drift checks. Actions are pinned to commit SHAs, with the release they belong to in
 # a comment.
@@ -76,6 +76,39 @@ jobs:
       - name: Demo host
         working-directory: examples/fastapi
         run: uv run pytest
+
+  lowest:
+    # What a host with older packages gets: the lowest versions the pyproject.toml files allow (`just test-lowest`).
+    name: Python 3.11 · lowest direct versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_LOCKED: "0" # this job resolves anew, in its own checkout; the committed uv.lock holds the newest versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.11"
+          enable-cache: true
+      - name: Install the lowest versions
+        working-directory: python
+        run: uv sync --resolution lowest-direct --python 3.11
+      # Without the API reference's check: the reference is generated with the locked versions.
+      - name: Library
+        working-directory: python
+        run: uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py
+      - name: App
+        working-directory: python
+        run: uv run --no-sync pytest open-scheduler-app/tests
+      - name: Template packs
+        working-directory: python
+        run: uv run --no-sync pytest open-scheduler-templates/tests
+      - name: AI plugin
+        working-directory: python
+        run: uv run --no-sync pytest open-scheduler-ai/tests
 
   postgres:
     name: Python ${{ matrix.python }} · PostgreSQL ${{ matrix.postgres }}

@@ -453,7 +453,9 @@ def test_without_a_read_view_the_rule_is_unavailable(s: SchedulerSession) -> Non
     from open_scheduler.storage.models import BookingType
 
     with s._ctx.read() as raw:  # pyright: ignore[reportPrivateUsage]
-        rules = type_rules(raw.get_one(BookingType, stored.id))
+        row = raw.get(BookingType, stored.id)
+        assert row is not None
+        rules = type_rules(row)
     spec = BookingSpec("b", str(o.ws.id), Blocks.EVERYWHERE, OnConflict.REJECT, at(0), at(24), ())
     check = BookingCheck(candidate=spec, stored=None, existing=(), capacities={}, now=at(0), booking_type=rules)
     found = TypeRulesCheck().validate_booking(check)

@@ -138,7 +138,9 @@ def test_a_wrong_shaped_value_counts_as_empty(db: Database) -> None:
     with lab.as_(ALICE) as s, s._ctx.write() as raw:  # pyright: ignore[reportPrivateUsage]
         from open_scheduler.storage.models import Resource
 
-        raw.get_one(Resource, lab.spare.id).fields = {"qualified": "alice"}
+        spare = raw.get(Resource, lab.spare.id)
+        assert spare is not None
+        spare.fields = {"qualified": "alice"}
     with lab.as_(ALICE) as s, pytest.raises(RuleRejected):
         book(s, lab.use, at(9), at(10), lab.spare)
 

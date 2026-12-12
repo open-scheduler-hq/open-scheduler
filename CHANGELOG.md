@@ -11,6 +11,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 
 ### Changed
 
+- **The library works with SQLAlchemy 2.0** as well as 2.1, so it installs beside apps still on 2.0. The Python tests
+  also run on the lowest versions the packages allow (`just test-lowest`, and in CI).
 - **SQLite files use a write-ahead log** (WAL) when the library opens them from a URL: readers and the writer no longer
   wait for each other. While the app runs there are `-wal` and `-shm` files beside the database, so a running database
   must not be copied file by file, and it must be on a local disk ([docs/self-hosting.md](docs/self-hosting.md),

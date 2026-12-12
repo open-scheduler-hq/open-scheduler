@@ -634,10 +634,11 @@ def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
 
 def _upgrade(url: str, plugins: _Plugins) -> int:
     from .plugins import Plugins
+    from .storage.db import engine_url
     from .storage.migrate import migrate_histories, revisions
 
     registry = Plugins(plugins.given, disabled=plugins.disabled)
-    engine = create_engine(url)
+    engine = create_engine(engine_url(url))
     try:
         migrate_histories(engine, registry)
         found = revisions(engine, registry)
@@ -652,13 +653,14 @@ def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, nam
     from alembic.util import CommandError
 
     from .plugins import Plugins
+    from .storage.db import engine_url
     from .storage.migrate import downgrade_plugin, revisions
 
     registry = Plugins(plugins.given, disabled=plugins.disabled)
     if name not in registry.migrations:
         having = ", ".join(sorted(registry.migrations)) or "none"
         parser.error(f"--plugin {name}: no plugin of that name runs with migrations (those that do: {having})")
-    engine = create_engine(url)
+    engine = create_engine(engine_url(url))
     try:
         try:
             downgrade_plugin(engine, registry, name, revision)

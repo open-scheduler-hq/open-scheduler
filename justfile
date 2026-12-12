@@ -67,6 +67,25 @@ test-pg *ARGS:
         uv run pytest {{ARGS}}
     fi
 
+# Run the Python tests on SQLite with the lowest versions each package allows (`uv sync --resolution lowest-direct`), in
+# a throwaway copy of the files as they are, so uv.lock and the working environment stay. On PostgreSQL too when
+# OS_TEST_POSTGRES_URL names a throwaway database. The API reference is left out: it's generated with the locked versions.
+test-lowest:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    copy=$(mktemp -d)
+    trap 'rm -rf "$copy"' EXIT
+    git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' file; do
+        if [ -e "$file" ]; then printf '%s\0' "$file"; fi
+    done | tar --null -T - -cf - | tar -xf - -C "$copy"
+    cd "$copy/python"
+    unset VIRTUAL_ENV UV_LOCKED UV_FROZEN
+    uv sync --resolution lowest-direct --python 3.11
+    uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py
+    uv run --no-sync pytest open-scheduler-app/tests
+    uv run --no-sync pytest open-scheduler-templates/tests
+    uv run --no-sync pytest open-scheduler-ai/tests
+
 # Run the AI smoke cases against the provider in OPEN_SCHEDULER_AI_* (docs/ai.md), for a person to judge:
 # `just ai-smoke setup`, the two setup descriptions; `booking`, the ten texts (`just ai-smoke "setup booking"`: both).
 # It spends the key's tokens; never in CI.

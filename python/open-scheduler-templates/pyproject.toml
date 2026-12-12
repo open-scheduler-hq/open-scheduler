@@ -29,7 +29,7 @@ Changelog = "https://github.com/open-scheduler-hq/open-scheduler/blob/main/CHANG
 templates = "open_scheduler_templates:plugin"
 
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

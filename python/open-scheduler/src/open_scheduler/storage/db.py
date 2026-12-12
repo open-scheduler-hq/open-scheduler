@@ -11,13 +11,13 @@ from contextlib import contextmanager
 from typing import Any, Final, cast
 
 from sqlalchemy import Connection, Engine, create_engine, event, func, select, text
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Booking, BookingSeries, Calendar, Quota, Resource, Workspace
 from .tenant import TENANT_KEY, OSSession
 
-__all__ = ["EVENTS_CHANNEL", "Database", "lowercase", "read_notice"]
+__all__ = ["EVENTS_CHANNEL", "Database", "engine_url", "lowercase", "read_notice"]
 
 # PostgreSQL's channel for new events. Each notice is JSON: {"tenant": <the tenant id>, "seq": <its log's last seq>}.
 EVENTS_CHANNEL: Final = "open_scheduler_events"
@@ -99,6 +99,13 @@ class _WriteAheadLog:
             )
 
 
+def engine_url(url: str | URL) -> URL:
+    """The URL an engine of ours is made from: PostgreSQL without a driver means psycopg, the one the `postgres` extra
+    installs. SQLAlchemy 2.1 reads it so; 2.0 takes psycopg2."""
+    parsed = make_url(url)
+    return parsed.set(drivername="postgresql+psycopg") if parsed.drivername == "postgresql" else parsed
+
+
 class Database:
     """Our handle on a database. Pass a URL (we create and own the engine, and a SQLite file gets a write-ahead log and
     foreign keys) or the host's engine (left untouched: no listener of ours, no `PRAGMA`).
@@ -111,7 +118,7 @@ class Database:
                 raise ValueError("hide_parameters is for an engine Database creates: pass it to your create_engine")
             self.engine = url_or_engine
         else:
-            self.engine = create_engine(url_or_engine, hide_parameters=hide_parameters)
+            self.engine = create_engine(engine_url(url_or_engine), hide_parameters=hide_parameters)
             if self.engine.dialect.name == "sqlite":
                 # Our own engine: a write-ahead log; foreign keys, which back the tenant guard (spec §2.1); and 30 s for
                 # a writer to wait for the write lock.

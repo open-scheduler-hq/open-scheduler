@@ -215,12 +215,13 @@ IMAGE_UID: Final = 10001  # the user the images run as (deploy/engine/Dockerfile
 
 
 def database_problems(url: str) -> list[str]:
-    from sqlalchemy.engine import make_url
     from sqlalchemy.exc import ArgumentError, NoSuchModuleError
+
+    from ..storage.db import engine_url
 
     name = env.DATABASE_URL
     try:
-        parsed = make_url(url)
+        parsed = engine_url(url)
     except (ArgumentError, ValueError):
         return [f"{name}: this isn't a database URL (dialect+driver://user:password@host/db)"]
     backend = parsed.get_backend_name()
@@ -236,7 +237,7 @@ def database_problems(url: str) -> list[str]:
     except NoSuchModuleError:
         return [f"{name}: SQLAlchemy has no driver {parsed.drivername!r}: write postgresql+psycopg://… or sqlite:///…"]
     except ImportError:
-        if parsed.get_driver_name() == "psycopg":  # postgresql://… too: SQLAlchemy 2.1's default driver
+        if parsed.get_driver_name() == "psycopg":  # postgresql://… too
             return [
                 f"{name}: PostgreSQL needs psycopg: pip install 'open-scheduler[postgres]', or build the image with "
                 "it: --build-arg EXTRAS=jwt,server,postgres for the engine's, --build-arg EXTRAS=postgres for the app's"

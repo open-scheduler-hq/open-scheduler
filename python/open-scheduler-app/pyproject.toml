@@ -45,7 +45,7 @@ postgres = ["open-scheduler[postgres]==0.1.0.dev0"]
 app = "open_scheduler_app.cli:extend"
 
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 # The web app (`js/app-web`, part F) is built into the package and shipped though git ignores it: `hatch_build.py` runs

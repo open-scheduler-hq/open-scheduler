@@ -32,11 +32,11 @@ dev = [
     # The recurrence tests check the engine's walk against dateutil.rrule (the library itself doesn't use it).
     "python-dateutil>=2.9",
     # The webhook tests check signatures with the Standard Webhooks reference library, and TLS with trustme's CA.
-    "standardwebhooks>=1.0",
+    "standardwebhooks>=1.3",
     "trustme>=1.2",
     "icalendar>=7",
     # The app's build hook (`open-scheduler-app/hatch_build.py`, M7 part F) is tested against hatchling's interface.
-    "hatchling>=1.26",
+    "hatchling>=1.27",
     # The deployment files' tests read Docker Compose's files and the Helm chart's rendered manifests (M7 part I). MIT.
     "pyyaml>=6.0.2",
     "types-pyyaml>=6.0.12",

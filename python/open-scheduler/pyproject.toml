@@ -15,7 +15,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "sqlalchemy>=2.1,<2.2",
+    # Both lines: a host's app may still be on 2.0 (2.0.4 is the first with `mapped_column(sort_order=...)`). CI runs the
+    # suites on the lowest versions too (`just test-lowest`).
+    "sqlalchemy>=2.0.4,<2.2",
     "alembic>=1.16",
     "fastapi>=0.138",  # plugin routes walk included routers with fastapi.routing.iter_route_contexts
     "pydantic>=2.10,<3",
@@ -49,7 +51,7 @@ secrets = ["cryptography>=44"]
 open-scheduler = "open_scheduler.cli:main"
 
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

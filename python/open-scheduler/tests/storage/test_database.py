@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from open_scheduler.storage import Database
+from open_scheduler.storage.db import engine_url
 
 
 def test_hide_parameters_keeps_a_failed_statements_values_out_of_its_error(tmp_path: Path) -> None:
@@ -110,3 +111,11 @@ def test_a_hosts_own_engine_keeps_its_journal_mode(tmp_path: Path) -> None:
         assert _mode(Database(engine)) == "delete"
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("url", ["postgresql://u:pa%40ss@db/os", "postgresql+psycopg://u:pa%40ss@db/os"])
+def test_a_postgresql_url_without_a_driver_means_psycopg(url: str) -> None:
+    """As SQLAlchemy 2.1 reads it; 2.0 took psycopg2, which nothing here is tested with."""
+    database = Database(url)
+    assert (database.engine.dialect.driver, database.engine.url.password) == ("psycopg", "pa@ss")
+    assert engine_url("postgresql+asyncpg://db/os").drivername == "postgresql+asyncpg"
