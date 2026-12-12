@@ -97,6 +97,33 @@ def test_people_the_model_named_on_resources_are_refused(env: Env) -> None:
     ]
 
 
+def test_people_a_parameters_default_names_on_resources_are_refused(env: Env) -> None:
+    """The same people through a parameter: its default is the model's too, and applying puts it in the field."""
+    bob = {"kind": "user", "id": "bob"}
+    document = lab()
+    document["parameters"] = [
+        *document.get("parameters", []),
+        {"key": "people", "label": "People", "type": "principals", "default": [bob]},
+        {"key": "who", "label": "Who", "type": "text", "default": "bob"},
+    ]
+    document["resources"][0]["fields"] = {"qualified": {"$param": "people"}}
+    document["resources"][1]["fields"] = {"qualified": [{"kind": "user", "id": {"$param": "who"}}]}
+    assert paths(check(env, {"template": document, "summary": "s"})) == [
+        ("value.invalid", ["template", "resources", 0, "fields", "qualified"], "ai_ids"),
+        ("value.invalid", ["template", "resources", 1, "fields", "qualified"], "ai_ids"),
+    ]
+
+
+def test_a_people_parameter_without_a_default_is_the_persons_to_fill_in(env: Env) -> None:
+    document = lab()
+    document["parameters"] = [
+        *document.get("parameters", []),
+        {"key": "people", "label": "People", "type": "principals"},
+    ]
+    document["resources"][0]["fields"] = {"qualified": {"$param": "people"}}
+    assert isinstance(check(env, {"template": document, "summary": "s"}), Checked)
+
+
 def test_a_principals_id_is_not_a_records_id(env: Env) -> None:
     document = lab(assignments=[{"preset": "viewer", "principal": {"kind": "group", "id": "lab-staff"}}])
     assert isinstance(check(env, {"template": document, "summary": "s"}), Checked)
@@ -142,7 +169,10 @@ def test_a_dry_run_as_a_person_without_a_permission_is_final(env: Env) -> None:
 
 
 def test_checks_never_raise(env: Env) -> None:
+    odd: dict[str, object] = {"parameters": [5, {"key": []}, {"default": 1}]}
+    odd["resources"] = [{"fields": {"a": {"$param": []}}}]
     strange: tuple[object, ...] = (None, [], "x", 5, {"template": {"format": 2}, "summary": "s"}, {"template": {}})
+    strange += ({"template": odd, "summary": "s"}, {"template": {**odd, "parameters": 5}, "summary": "s"})
     for data in strange:
         assert isinstance(check(env, data), Failed)
 

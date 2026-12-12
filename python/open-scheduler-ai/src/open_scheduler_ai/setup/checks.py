@@ -4,7 +4,8 @@ first that fails:
 1. one JSON object with `template`, an object, and `summary`, a non-empty string (cut to `MAX_SUMMARY`); other keys
    are ignored, and without samples asked for, `bookings` is removed;
 2. no `id` or `external_id` on an item that would match a record of the organization, and no people named on a
-   resource (`user_id`, a principals field), whom the model can only make up and the preview doesn't show;
+   resource (`user_id`, a principals field, also through a parameter's default), whom the model can only make up and
+   the preview doesn't show;
 3. `describe` in the locale, which checks the document first (`check_document`);
 4. a dry run of applying it, as the person, with the parameters' defaults and the samples as asked.
 
@@ -80,6 +81,7 @@ def _record_ids(template: Mapping[str, Any]) -> list[dict[str, Any]]:
     """`id` and `external_id` where applying would match the organization's records by them (decision 7): on the
     workspace and on any section's item. A principal's `id`, deeper, names a user or group, as it should."""
     found: list[dict[str, Any]] = []
+    defaults = _defaults(template)
     workspace = template.get("workspace")
     if isinstance(workspace, Mapping):
         found += [
@@ -99,20 +101,62 @@ def _record_ids(template: Mapping[str, Any]) -> list[dict[str, Any]]:
                     if key in cast(Mapping[str, object], item)
                 ]
                 if section == "resources":
-                    found += _people(cast(Mapping[str, object], item), ("template", section, index))
+                    found += _people(cast(Mapping[str, object], item), ("template", section, index), defaults)
     return found
 
 
-def _people(resource: Mapping[str, object], at: tuple[str | int, ...]) -> list[dict[str, Any]]:
-    """A resource's `user_id` and the principals fields that name someone (the part B review, M8): ids the model made
-    up, which the preview doesn't show, so the admin would create them unseen."""
+def _defaults(template: Mapping[str, Any]) -> dict[str, object]:
+    """The parameters' defaults by key, in a document not checked yet: what isn't a parameter is passed over."""
+    parameters = template.get("parameters")
+    found: dict[str, object] = {}
+    for item in cast(list[object], parameters) if isinstance(parameters, list) else []:
+        if isinstance(item, Mapping):
+            parameter = cast(Mapping[str, object], item)
+            key = parameter.get("key")
+            if isinstance(key, str):
+                found[key] = parameter.get("default")
+    return found
+
+
+def _given(value: object, defaults: Mapping[str, object]) -> object:
+    """`value`, or for a `$param` its parameter's default, as applying would put it there."""
+    if not isinstance(value, dict):
+        return value
+    mapping = cast(dict[str, object], value)
+    if set(mapping) != {"$param"}:
+        return mapping
+    key = mapping["$param"]
+    return defaults.get(key) if isinstance(key, str) else None
+
+
+def _names_someone(value: object, defaults: Mapping[str, object]) -> bool:
+    """Whether a field's value is a list with a principal in it, the parameters' defaults filled in at any of its
+    levels: the whole list, an entry, an entry's `kind` or `id`."""
+    value = _given(value, defaults)
+    if not isinstance(value, list):
+        return False
+    for item in cast(list[object], value):
+        entry = _given(item, defaults)
+        if isinstance(entry, dict):
+            entry = {key: _given(part, defaults) for key, part in cast(dict[str, object], entry).items()}
+        if is_principal(entry):
+            return True
+    return False
+
+
+def _people(
+    resource: Mapping[str, object], at: tuple[str | int, ...], defaults: Mapping[str, object]
+) -> list[dict[str, Any]]:
+    """A resource's `user_id` and the principals fields that name someone (the part B review, M8), also through a
+    parameter's default: ids the model made up, which the preview doesn't show, so the admin would create them unseen.
+    A parameter without a default is the admin's to fill in."""
     found: list[dict[str, Any]] = []
     if "user_id" in resource:
         found.append(error("value.invalid", (*at, "user_id"), reason="ai_ids"))
     fields = resource.get("fields")
     if isinstance(fields, Mapping):
         for key, value in cast(Mapping[str, object], fields).items():
-            if isinstance(value, list) and any(is_principal(item) for item in cast(list[object], value)):
+            if _names_someone(value, defaults):
                 found.append(error("value.invalid", (*at, "fields", key), reason="ai_ids"))
     return found
 

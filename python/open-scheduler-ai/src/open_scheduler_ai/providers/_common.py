@@ -140,7 +140,7 @@ def parse_answer(text: str, request: Completion, usage: Usage, model: str) -> An
     for candidate in _json_texts(text):
         try:
             data = json.loads(candidate)
-        except ValueError:
+        except (ValueError, RecursionError):  # not JSON, or nested deeper than Python recurses
             continue
         if isinstance(data, dict):
             break

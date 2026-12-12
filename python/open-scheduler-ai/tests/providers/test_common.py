@@ -30,7 +30,10 @@ def test_the_answers_object_is_found_in_a_fence_or_in_prose(text: str) -> None:
     assert parsed(text) == {"a": 1}
 
 
-@pytest.mark.parametrize("text", ["no JSON here", "```json\n[1, 2]\n```", "{not json}"])
+DEEP = '{"a": ' + "[" * 200_000 + "]" * 200_000 + "}"
+
+
+@pytest.mark.parametrize("text", ["no JSON here", "```json\n[1, 2]\n```", "{not json}", DEEP])
 def test_without_an_object_it_is_a_bad_answer(text: str) -> None:
     with pytest.raises(ProviderError) as raised:
         parsed(text)
