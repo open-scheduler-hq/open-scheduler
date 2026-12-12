@@ -235,6 +235,21 @@ class Database:
         statement = select(Quota.id).where(Quota.id.in_(sorted(set(ids)))).order_by(Quota.id)
         s.execute(statement.with_for_update()).all()
 
+    def lock_quota_counting(self, s: OSSession, workspace_id: uuid.UUID, *, exclusive: bool) -> None:
+        """Hold which of the workspace's quotas count which booking types still until the transaction ends (M2 spec
+        §6.4). Booking writes take it shared before they read their quotas (`lock_booking_quotas`); a quota write that
+        makes a quota count a type (creating one, changing its `booking_type_ids`) takes it exclusive before any other
+        lock. So the quota's recount sees every booking written meanwhile, and a booking write that waited sees the
+        quota. Without it, a booking saved during the quota write went uncounted, and a booking deleted during its
+        recount failed the recount's insert (correctness review, finding I1). A PostgreSQL transaction lock of its own;
+        on SQLite, BEGIN IMMEDIATE already serializes writers.
+        """
+        if self.dialect_name != "postgresql":
+            return
+        function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+        key = f"open_scheduler.quota_counting:{workspace_id}"
+        s.execute(text(f"SELECT {function}(hashtext(:key))"), {"key": key})
+
     def lock_workspaces(self, s: OSSession, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
         """Lock the workspaces' rows in id order, so writes to one tree take turns; return the ids still there.
 

@@ -6,7 +6,8 @@ deleting it drops them. A quota's rows are rewritten when its types change, and 
 
 Locks: a booking write locks the quotas it touches after the booking's row and before the resources'
 (`lock_booking_quotas`); quota, grant and allowance writes lock their quota's row. So everything that reads or writes
-a quota's usage takes turns (M2 spec §8.3).
+a quota's usage takes turns (M2 spec §8.3). Which quotas count a type stays put during a booking write: the write holds
+the workspace's quota counting shared, and a quota write that adds a type to a quota holds it exclusive.
 """
 
 import uuid
@@ -87,7 +88,11 @@ def lock_booking_quotas(
     booking_ids: Iterable[uuid.UUID] = (),
 ) -> list[Quota]:
     """Lock, in id order, the quotas a booking write touches: those of `type_ids` (the old and the new type), plus
-    those the bookings `booking_ids` have usage in. Returns them as they are once locked."""
+    those the bookings `booking_ids` have usage in. Returns them as they are once locked.
+
+    First it holds the workspace's quota counting shared (`Database.lock_quota_counting`), so no quota starts
+    counting one of these types until the write ends."""
+    db.lock_quota_counting(s, workspace_id, exclusive=False)
     ids = {quota.id for quota in quotas_of(s, workspace_id, type_ids)}
     if booking_ids := list(booking_ids):
         used = select(QuotaUsage.quota_id).where(QuotaUsage.booking_id.in_(booking_ids)).distinct()

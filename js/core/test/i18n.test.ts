@@ -121,6 +121,7 @@ const CODES = [
   'template.time_skipped', // a template's item left out: the clocks skip its time
   'template.image_dropped', // a template's picture left off: no such file here
   'template.shared_kept', // a shared calendar used as it is, though the template asks for another zone or holidays
+  'template.sample_for_other', // a template's sample left out: its person is someone else's account
   // the client's own
   'network.error',
   'http.error',

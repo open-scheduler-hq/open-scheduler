@@ -5,14 +5,19 @@ On SQLite these pass by construction, because one write transaction runs at a ti
 are tested.
 """
 
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from datetime import date
+from typing import Any
 
 import pytest
+from sqlalchemy import event
 
-from open_scheduler.schemas import QuotaGrantIn, QuotaRecomputeIn
+from open_scheduler.schemas import QuotaGrantIn, QuotaPatch, QuotaRecomputeIn
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import Booking
+from open_scheduler.storage.tenant import OSSession
 
 from .conftest import ALICE
 from .quota_build import annual_leave, balance_of, days_off, make_office
@@ -74,3 +79,101 @@ def test_a_cancel_and_a_recompute_leave_no_usage_behind(scheduler: Scheduler, s:
     )
     assert results == ["ok", "ok"]
     assert balance_of(s, quota, office.alice, JAN_4).used == 0
+
+
+class Paused:
+    """Holds one booking write open right after it flushed a new or deleted booking, until `resume()`, so a quota
+    write can run in the middle of it (correctness review, finding I1)."""
+
+    def __init__(self) -> None:
+        self.flushed = threading.Event()
+        self.go = threading.Event()
+        self.writer: int | None = None
+
+    def __call__(self, session: Any, _context: Any) -> None:
+        if threading.get_ident() != self.writer or self.flushed.is_set():
+            return
+        if any(isinstance(row, Booking) for row in (*session.new, *session.deleted)):
+            self.flushed.set()
+            self.go.wait(10)
+
+    def resume(self) -> None:
+        self.go.set()
+
+
+def write_while_paused(
+    scheduler: Scheduler,
+    booking_write: Callable[[SchedulerSession], object],
+    quota_write: Callable[[SchedulerSession], object],
+) -> list[str]:
+    """Run `booking_write`, hold it open after it flushed its booking, run `quota_write` meanwhile for up to a second,
+    then let the booking write finish. Returns both outcomes: "ok" or the exception's class name."""
+    paused = Paused()
+    outcomes: dict[str, str] = {}
+
+    def run(name: str, write: Callable[[SchedulerSession], object]) -> None:
+        if name == "booking":
+            paused.writer = threading.get_ident()
+        try:
+            with scheduler.session("acme", ALICE) as other:
+                write(other)
+            outcomes[name] = "ok"
+        except Exception as error:
+            outcomes[name] = type(error).__name__
+
+    event.listen(OSSession, "after_flush", paused)
+    try:
+        booking = threading.Thread(target=run, args=("booking", booking_write))
+        booking.start()
+        assert paused.flushed.wait(10)
+        quota = threading.Thread(target=run, args=("quota", quota_write))
+        quota.start()
+        quota.join(1)  # it may wait for the booking write: that's the fix
+        paused.resume()
+        booking.join(10)
+        quota.join(10)
+    finally:
+        paused.resume()
+        event.remove(OSSession, "after_flush", paused)
+    return [outcomes.get("booking", "hung"), outcomes.get("quota", "hung")]
+
+
+def test_a_quota_created_during_a_booking_write_counts_that_booking(scheduler: Scheduler, s: SchedulerSession) -> None:
+    office = make_office(s)
+    made: list[Any] = []
+    results = write_while_paused(
+        scheduler,
+        lambda other: days_off(other, office, office.alice, JAN_4, date(2027, 1, 8)),
+        lambda other: made.append(annual_leave(other, office)),
+    )
+    assert results == ["ok", "ok"]
+    assert balance_of(s, made[0], office.alice, JAN_4).used == 5  # not 0 until a recompute
+
+
+def test_a_quota_that_starts_counting_a_type_during_a_booking_write_counts_that_booking(
+    scheduler: Scheduler, s: SchedulerSession
+) -> None:
+    office = make_office(s)
+    quota = annual_leave(s, office, booking_type_ids=[office.training.id])
+    results = write_while_paused(
+        scheduler,
+        lambda other: days_off(other, office, office.alice, JAN_4, date(2027, 1, 8)),
+        lambda other: other.quotas.update(
+            quota.id, QuotaPatch(booking_type_ids=[office.training.id, office.vacation.id])
+        ),
+    )
+    assert results == ["ok", "ok"]
+    assert balance_of(s, quota, office.alice, JAN_4).used == 5
+
+
+def test_a_quota_created_during_a_booking_delete_finishes(scheduler: Scheduler, s: SchedulerSession) -> None:
+    office = make_office(s)
+    booked = days_off(s, office, office.alice, JAN_4, date(2027, 1, 8))
+    made: list[Any] = []
+    results = write_while_paused(
+        scheduler,
+        lambda other: other.bookings.delete(booked.id),
+        lambda other: made.append(annual_leave(other, office)),
+    )
+    assert results == ["ok", "ok"]  # not an IntegrityError (a 500) for usage of the deleted booking
+    assert balance_of(s, made[0], office.alice, JAN_4).used == 0

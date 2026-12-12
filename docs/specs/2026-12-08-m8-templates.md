@@ -977,6 +977,9 @@ requests waiting, a tentative project and a person over capacity.
 - (**Amended in part G**, plan decision 8:) samples are booked for the person who applies the template; one that the
   host's permission refuses (a confirmed sample needs `booking.self_approve`) is left out with its code, like one a
   rule refuses, instead of failing the apply.
+- (**Amended after the whole-project review**, finding I2:) a sample on a resource that is another user than the
+  applier is left out with `template.sample_for_other`: the packs share their people, and once one is linked to a
+  member, the sample would be that member's booking and use their quota.
 
 ### 8.4 The app
 

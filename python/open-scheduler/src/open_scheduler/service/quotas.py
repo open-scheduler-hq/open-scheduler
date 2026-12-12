@@ -195,11 +195,14 @@ class _QuotaAccess:
         self._ctx.authorize("workspace.view", workspace_out(workspace))
         return quota
 
-    def _writable(self, s: OSSession, quota_id: uuid.UUID) -> Quota:
-        """The quota, authorized for `workspace.admin`, locked and read again."""
+    def _writable(self, s: OSSession, quota_id: uuid.UUID, *, counting: bool = False) -> Quota:
+        """The quota, authorized for `workspace.admin`, locked and read again. `counting`: the write changes which
+        types it counts, so it first holds its workspace's quota counting exclusive (`Database.lock_quota_counting`)."""
         quota = get_or_404(s, Quota, quota_id)
         workspace = get_or_404(s, Workspace, quota.workspace_id)
         self._ctx.authorize("workspace.admin", workspace_out(workspace))
+        if counting:
+            self._ctx.db.lock_quota_counting(s, quota.workspace_id, exclusive=True)
         self._ctx.db.lock_quotas(s, [quota.id])
         s.refresh(quota)
         return quota
@@ -234,6 +237,8 @@ class Quotas(_QuotaAccess):
             raise_issues(issues)
             assert workspace is not None
             self._ctx.authorize("workspace.admin", workspace_out(workspace))
+            # The bookings being written now count too: they finish first, and later ones see the quota.
+            self._ctx.db.lock_quota_counting(s, workspace.id, exclusive=True)
             raise_issues(
                 [
                     *_type_issues(s, workspace.id, data.booking_type_ids),
@@ -273,10 +278,10 @@ class Quotas(_QuotaAccess):
     def update(self, id: uuid.UUID, patch: QuotaPatch) -> QuotaOut:
         """A change of `booking_type_ids` drops the usage of the types that left and counts the active bookings of the
         types that joined, with today's calendars. Nothing is checked again (M2 spec §6.4)."""
+        changes = patch.changes()
         with self._ctx.write() as s:
-            quota = self._writable(s, id)
+            quota = self._writable(s, id, counting="booking_type_ids" in changes)
             before_out = quota_out(quota)
-            changes = patch.changes()
             if "booking_type_ids" in changes:
                 counted = [uuid.UUID(t) for t in quota.booking_type_ids]
                 if Visibility(self._ctx, s).publishes_quota(counted, changes["booking_type_ids"]):

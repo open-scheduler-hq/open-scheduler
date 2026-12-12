@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
-from open_scheduler.schemas import TemplateAppliedOut, TemplateApplyIn
+from open_scheduler.schemas import ResourcePatch, TemplateAppliedOut, TemplateApplyIn
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking, Event
@@ -236,3 +236,28 @@ def test_a_tentative_sample_applies_and_one_of_an_archived_type_fails_the_apply(
         ("template.bookings.0.type", "booking_type.archived")
     ]
     assert bookings_in(db) == before
+
+
+def test_a_sample_on_a_resource_linked_to_another_user_is_left_out(
+    at: Callable[[datetime], SchedulerSession], db: Database
+) -> None:
+    """Packs share their sample people by `external_id`. Once one is linked to a member's account, another pack's
+    samples on it would be booked for that member, use their quota and send them notices (correctness review, I2)."""
+    s = at(FRIDAY_NOON)
+    first = rooms()
+    first["resource_types"][0]["external_id"] = "room"
+    first["resources"][0]["external_id"] = "room-a"
+    applied = apply(s, first)
+    room = applied.refs["a"]
+    s.resources.update(room, ResourcePatch(user_id="bob"))
+    second = rooms(sample("on_bob", "meeting", 3, "09:00", "10:00"))
+    second["workspace"]["name"] = "Rooms again"
+    second["resource_types"][0]["external_id"] = "room"
+    second["resources"][0]["external_id"] = "room-a"
+    again = apply(s, second)
+    assert warnings(again) == [(["template", "bookings", 0], "template.sample_for_other", True)]
+    assert "on_bob" not in again.refs and bookings_in(db) == 0
+    s.resources.update(room, ResourcePatch(user_id="alice"))  # the applier's own row keeps its samples
+    second["workspace"]["name"] = "Rooms, mine"
+    mine = apply(s, second)
+    assert mine.warnings == [] and s.bookings.get(mine.refs["on_bob"]).booked_for == "alice"

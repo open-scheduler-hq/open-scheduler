@@ -215,6 +215,7 @@
   "template.time_skipped": "Diese Uhrzeit gibt es an diesem Tag nicht, weil die Uhren sie überspringen. Deshalb wurde dies ausgelassen.",
   "template.image_dropped": "Das Bild, das diese Vorlage nennt, gibt es hier nicht, deshalb wurde es weggelassen.",
   "template.shared_kept": "„{name}“ gibt es hier schon, daher wurde er unverändert verwendet: Seine Zeitzone oder Feiertage weichen von dem ab, was diese Vorlage vorsieht. Ändern Sie den Kalender, falls nötig.",
+  "template.sample_for_other": "Diese Beispielbuchung liegt auf einer Ressource, die mit dem Konto einer anderen Person verknüpft ist, deshalb wurde sie ausgelassen.",
   "events.expired": "Einige Änderungen sind hier nicht mehr verfügbar. Die Ansicht zeigt jetzt den aktuellen Stand.",
   "webhook.url_invalid": "Geben Sie eine http- oder https-Adresse ohne Benutzernamen und Passwort ein.",
   "series.all_started": "Alle Termine dieser Serie haben schon begonnen. Geben Sie einen neuen Beginn an, um sie erneut zu wiederholen.",

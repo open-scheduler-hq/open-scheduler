@@ -64,6 +64,7 @@ from ..templates import (
 )
 from ..templates.models import IN_WORKSPACE, RENAMES, AssignmentItem, section_models
 from ..validation import body_issues
+from .access import users_of
 from .context import Context
 from .roles import ensure_presets
 
@@ -192,6 +193,7 @@ def _allocations_back(path: Path_, bare: frozenset[int]) -> Path_:
 TIME_SKIPPED = "template.time_skipped"  # a warning: an item wholly in an hour the clocks skip, left out
 IMAGE_DROPPED = "template.image_dropped"  # a warning: a picture the tenant hasn't, left off its resource
 SHARED_KEPT = "template.shared_kept"  # a warning: a shared calendar kept, though it asks for another zone or holidays
+SAMPLE_FOR_OTHER = "template.sample_for_other"  # a warning: a sample on someone else's person, left out
 
 
 def _relative_spec(value: object) -> Mapping[str, object] | None:
@@ -473,12 +475,19 @@ class Loader:
     def _bookings(self) -> None:
         """The sample bookings, best effort (spec §13.3): each in a savepoint, so one that a rule or the capacity check
         rejects is rolled back alone and left out with a warning; the write carries on. A mistake of the template's
-        (a field value its type refuses, an unknown resource) fails the apply as any other item's would."""
+        (a field value its type refuses, an unknown resource) fails the apply as any other item's would.
+
+        A sample on a resource that is another user is left out too: packs share their sample people, and once one is
+        linked to a member's account, the sample would be that member's booking, use their quota and tell them so
+        (correctness review, finding I2). The samples are the applier's (docs/templates.md)."""
         for path, raw in self._items("bookings"):
             if self._skipped(raw):
                 self._left_out(path, [Issue(TIME_SKIPPED, ())])
                 continue
             data, back = self._made(BookingIn, "bookings", raw, path)
+            if self._for_others(data):
+                self._left_out(path, [Issue(SAMPLE_FOR_OTHER, ())])
+                continue
             with self._at(path, back):
                 try:
                     with self._ctx.savepoint():
@@ -497,6 +506,12 @@ class Loader:
                 for w in written.warnings
             ]
             self._remember(raw, written.id)
+
+    def _for_others(self, data: BookingIn) -> bool:
+        """Whether one of the sample's resources is a user other than the applier."""
+        with self._ctx.read() as s:
+            users = users_of(s, [allocation.resource_id for allocation in data.resources])
+        return any(user != self._ctx.user.id for user in users.values())
 
     def _skipped(self, raw: Mapping[str, object]) -> bool:
         """Whether an item's start and end are both `$relative` and in order as the template gives them, yet leave no
