@@ -21,7 +21,15 @@ INDEX: Final = "index.html"
 ASSETS: Final = "assets"
 _IMMUTABLE: Final = "public, max-age=31536000, immutable"  # file names carry their content's hash
 _HOUR: Final = "public, max-age=3600"
-_TYPES: Final = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+# By suffix, or by the whole name of a file without one: `mimetypes` knows some only from the system's own table.
+_TYPES: Final = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".svg": "image/svg+xml",
+    ".md": "text/markdown",
+    "LICENSE": "text/plain",
+}
 _NOT_BUILT: Final = (
     "<!doctype html><html lang='en'><meta charset='utf-8'><title>Open Scheduler</title>"
     "<h1>The web app isn't built</h1>"
@@ -31,7 +39,7 @@ _NOT_BUILT: Final = (
 
 
 def _media_type(path: Path) -> str:
-    return _TYPES.get(path.suffix) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return _TYPES.get(path.suffix or path.name) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
 
 
 class WebApp:

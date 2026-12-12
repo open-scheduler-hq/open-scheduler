@@ -28,6 +28,8 @@ def web_dist(tmp_path: Path) -> Path:
     (folder / "index.html").write_bytes(INDEX)
     (folder / "assets" / "app-1.js").write_bytes(ASSET)
     (folder / "favicon.svg").write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    (folder / "LICENSE").write_bytes(b"MIT License\n")
+    (folder / "THIRD_PARTY_NOTICES.md").write_bytes(b"# Third-party notices\n")
     (tmp_path / "hatch_build.py").write_bytes(b"secret = 1\n")  # beside the folder: must never be served
     return folder
 
@@ -76,6 +78,13 @@ def test_a_top_file_is_served(client: TestClient) -> None:
     assert response.status_code == 200 and response.content.startswith(b"<svg")
     assert response.headers["content-type"].startswith("image/svg+xml")
     assert response.headers["cache-control"] == "public, max-age=3600"
+
+
+@pytest.mark.parametrize(("name", "kind"), [("LICENSE", "text/plain"), ("THIRD_PARTY_NOTICES.md", "text/markdown")])
+def test_the_licenses_are_text_a_browser_shows(client: TestClient, name: str, kind: str) -> None:
+    response = client.get(f"/{name}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == f"{kind}; charset=utf-8"  # not a download
 
 
 def test_head_answers_without_a_body(client: TestClient) -> None:
