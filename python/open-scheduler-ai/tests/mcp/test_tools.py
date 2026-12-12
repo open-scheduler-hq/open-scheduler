@@ -177,6 +177,10 @@ def test_done_when_15_a_read_only_token_reads_and_never_proposes(db: Database) -
             "end": "2026-12-15T12:00",
         }
         assert failed(w, "propose_booking", args, credential="bearer-ro")["code"] == "ai.mcp_read_only"
+        hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}
+        told = rpc(w, "initialize", hello, credential="bearer-ro")["instructions"]
+        assert "read only" in told and "can't propose" in told and NOTE in told
+        assert "read only" not in rpc(w, "initialize", hello)["instructions"]
         w.env.hooks.denied = {"workspace.book"}
         assert failed(w, "propose_booking", args)["code"] == "forbidden"
         w.env.hooks.denied = set()

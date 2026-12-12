@@ -39,6 +39,11 @@ INSTRUCTIONS: Final = (
     "cancellations. Nothing is booked or cancelled here: each proposal is saved by the person in Open Scheduler, "
     "through its link. Times are local to each workspace, with their offset. " + NOTE
 )
+READ_ONLY_INSTRUCTIONS: Final = (
+    "Open Scheduler, read only: read the person's workspaces, bookings, balances and free time. This token can't "
+    "propose bookings or cancellations; the person can make one that may, under Account settings → API tokens. "
+    "Times are local to each workspace, with their offset. " + NOTE
+)
 MAX_ITEMS: Final = 100
 MAX_WINDOW: Final = timedelta(days=62)
 _YEARS: Final = range(1900, 3000)
@@ -839,8 +844,8 @@ def _service_error(error: SchedulerError) -> dict[str, Any]:
 
 
 def tool_caller(session: SchedulerSession, scheduler: Scheduler, *, read_only: bool) -> ToolCaller:
-    """The tools as the token's person: a read-only token lists the eight that read, and a proposal tool answers it
-    `ai.mcp_read_only`."""
+    """The tools as the token's person: a read-only token lists the eight that read, is told so in the instructions,
+    and a proposal tool answers it `ai.mcp_read_only`."""
     offered = [tool for tool in TOOLS if tool.read or not read_only]
     by_name = {tool.name: tool for tool in TOOLS}
 
@@ -863,5 +868,5 @@ def tool_caller(session: SchedulerSession, scheduler: Scheduler, *, read_only: b
         tools=lambda: [tool.descriptor() for tool in offered],
         call=call,
         version=version("open-scheduler-ai"),
-        instructions=INSTRUCTIONS,
+        instructions=READ_ONLY_INSTRUCTIONS if read_only else INSTRUCTIONS,
     )
