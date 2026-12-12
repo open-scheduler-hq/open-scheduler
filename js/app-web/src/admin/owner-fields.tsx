@@ -10,7 +10,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, SelectField } from '../ui/field';
 import { useFormState } from '../ui/form';
-import { PersonPicker } from './person-picker';
+import { type PeopleFound, PersonPicker, PICKER_PAGE } from './person-picker';
 import { formProblem } from './refusal';
 
 export type OwnerKind = 'user' | 'email';
@@ -41,15 +41,18 @@ export function OwnerFields(props: { choice: OwnerChoice }) {
   const { errors } = useFormState();
   const { choice } = props;
   const error = choice.person ? undefined : errors['owner.user_id'];
-  const search = async (query: string, signal: AbortSignal): Promise<PersonOut[]> => {
-    const page = await unwrap(app.GET('/v1/instance/users', { params: { query: { q: query, limit: 20 } }, signal }));
+  const search = async (query: string, signal: AbortSignal): Promise<PeopleFound> => {
+    const page = await unwrap(
+      app.GET('/v1/instance/users', { params: { query: { q: query, limit: PICKER_PAGE } }, signal }),
+    );
     // Each with their email: two users may share a name, and the owner gets the organization (review M4).
-    return page.items
+    const people = page.items
       .filter((user) => !user.disabled)
       .map((user) => ({
         id: user.id,
         display_name: user.display_name ? `${user.display_name} (${user.email})` : user.email,
       }));
+    return { people, more: page.next_cursor !== null };
   };
   return (
     <>

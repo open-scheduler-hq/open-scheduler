@@ -13,6 +13,7 @@
   "app.admin.members": "Members",
   "app.admin.namesCut": "This organization is very large: some names may show as former members.",
   "app.admin.nobodyFound": "No one found.",
+  "app.admin.moreMatch": "More people match. Type more of the name.",
   "app.admin.refineSearch": "Everyone found so far is already here, but there are more matches. Type more of the name.",
   "app.admin.onlyAdmins": "Only the organization's administrators can open this.",
   "app.admin.onlyAnyAdmins": "Only the organization's administrators and a workspace's administrators can open this.",

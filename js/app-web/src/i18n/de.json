@@ -13,6 +13,7 @@
   "app.admin.members": "Mitglieder",
   "app.admin.namesCut": "Diese Organisation ist sehr groß: Manche Namen werden womöglich als ehemalige Mitglieder angezeigt.",
   "app.admin.nobodyFound": "Niemand gefunden.",
+  "app.admin.moreMatch": "Es passen noch mehr Personen. Geben Sie mehr vom Namen ein.",
   "app.admin.refineSearch": "Alle bisher Gefundenen sind schon dabei, es gibt aber weitere Treffer. Geben Sie mehr vom Namen ein.",
   "app.admin.onlyAdmins": "Nur die Administratoren der Organisation können dies öffnen.",
   "app.admin.onlyAnyAdmins": "Nur die Administratoren der Organisation und die eines Arbeitsbereichs können dies öffnen.",

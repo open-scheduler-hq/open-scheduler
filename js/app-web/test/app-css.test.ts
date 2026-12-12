@@ -45,6 +45,17 @@ describe('the AI setup’s summary', () => {
   });
 });
 
+describe('a person picker', () => {
+  it('opens its list below the whole field, so the label, what is typed and the hint stay in sight', () => {
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    document.head.append(style);
+    document.body.innerHTML = '<div class="field person-picker"><input><div class="person-picker-list"></div></div>';
+    const list = getComputedStyle(document.querySelector('.person-picker-list') as Element);
+    expect([list.position, list.top]).toEqual(['absolute', '100%']);
+  });
+});
+
 describe('"Describe a booking"', () => {
   it('lays its field and "Go" out on one line, and keeps an empty status line shown, as a live region must be', () => {
     const style = document.createElement('style');

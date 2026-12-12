@@ -1235,9 +1235,11 @@ a {
   position: relative;
 }
 
+/* Below the whole field: in a grid, `top: auto` would put it over the label and what's typed. */
 .person-picker-list {
   position: absolute;
   z-index: 10;
+  top: 100%;
   left: 0;
   right: 0;
   max-height: 16rem;

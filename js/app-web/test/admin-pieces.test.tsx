@@ -333,6 +333,76 @@ describe('PersonPicker', () => {
     expect(box.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('stays closed when the answer comes after the focus has left, and opens on an arrow key back in it', async () => {
+    const seen: string[] = [];
+    renderTree(
+      '/',
+      pickerApi(seen),
+      <>
+        <PersonPicker label="Add a member" onPick={() => undefined} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const box = await screen.findByRole('combobox', { name: 'Add a member' });
+    box.focus();
+    fireEvent.change(box, { target: { value: 'b' } });
+    screen.getByRole('button', { name: 'Elsewhere' }).focus(); // before the typing has stopped for long enough
+    await waitFor(() => expect(seen).toEqual(['b']));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(box.getAttribute('aria-expanded')).toBe('false');
+    box.focus();
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('keeps the focus, and so the list, on a press on the list itself: its scrollbar or its edge', async () => {
+    renderTree('/', pickerApi([]), <PersonPicker label="Add a member" onPick={() => undefined} />);
+    const box = await screen.findByRole('combobox', { name: 'Add a member' });
+    fireEvent.change(box, { target: { value: 'b' } });
+    // false: the press's default, which takes the focus from the input, is prevented.
+    expect(fireEvent.mouseDown(await screen.findByRole('listbox'))).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByRole('option', { name: 'Bea' }))).toBe(false);
+  });
+
+  it('asks for more of the name whenever more people match than it lists, while it lists them', async () => {
+    renderTree(
+      '/',
+      api({
+        'GET /api/app/v1/organization/people': (request) =>
+          json({
+            items: [{ id: 'u-ben', display_name: 'Ben' }],
+            next_cursor: request.query.get('q') === 'b' ? 'next' : null,
+          }),
+      }),
+      <PersonPicker label="Add a member" onPick={() => undefined} />,
+    );
+    const box = await screen.findByRole('combobox', { name: 'Add a member' });
+    fireEvent.change(box, { target: { value: 'b' } });
+    await screen.findByRole('option', { name: 'Ben' });
+    expect(screen.getByRole('status').textContent).toBe('More people match. Type more of the name.');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByRole('status').textContent).toBe('');
+    fireEvent.change(box, { target: { value: 'ben' } });
+    await screen.findByRole('option', { name: 'Ben' });
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('asks for more of the name with a search of its own too, also when none of its page can be offered', async () => {
+    const search = async (query: string) => ({
+      people: query === 'b' ? [{ id: 'u-ben', display_name: 'Ben' }] : [],
+      more: true,
+    });
+    renderTree('/', api(), <PersonPicker label="Owner" search={search} onPick={() => undefined} />);
+    const box = await screen.findByRole('combobox', { name: 'Owner' });
+    fireEvent.change(box, { target: { value: 'b' } });
+    await screen.findByRole('option', { name: 'Ben' });
+    expect(screen.getByRole('status').textContent).toBe('More people match. Type more of the name.');
+    fireEvent.change(box, { target: { value: 'be' } });
+    await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
+    expect(screen.getByRole('status').textContent).toBe('More people match. Type more of the name.');
+  });
+
   it('says when nobody is found', async () => {
     renderTree(
       '/',
