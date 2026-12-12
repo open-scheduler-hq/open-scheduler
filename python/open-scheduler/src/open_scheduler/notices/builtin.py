@@ -13,7 +13,8 @@ Each kind is decided from its event and the other events of the same write:
   as a single booking's is.
 - **Approval in stages** (M8 spec §3.4): a request goes to its current stage's approvers (the core resolves the
   audience `approvers` per stage), and again when it moves to another stage while requested; a stage approval is a
-  `<subject>.stage_approved` to the next stage's approvers and to the people.
+  `<subject>.requested` to the next stage's approvers, whom it now waits for, and a `<subject>.stage_approved` to the
+  people.
 - The core leaves out the actor, so "by someone else" needs no rule here.
 """
 

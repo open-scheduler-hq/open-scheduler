@@ -58,14 +58,17 @@ class IcsPlugin:
         s.execute(delete(IcsFeed).where(*owned).execution_options(synchronize_session=False))
         return count
 
-    def revoke_addresses(self, s: Session, user_id: str) -> int:
-        """Ends the addresses of every feed `user_id` owns, in every tenant, in the host's own write transaction `s` on
-        the library's database; the feeds stay, and their owner gets new addresses by rotating them. A host calls it
-        where it ends a person's other standing credentials, such as their API tokens on a password reset or when
-        their account is disabled (the whole-project review, A1). The number of addresses ended."""
-        done = s.execute(
-            delete(IcsSecret).where(IcsSecret.owner == user_id).execution_options(synchronize_session=False)
-        )
+    def revoke_addresses(self, s: Session, user_id: str, tenant_id: str | None = None) -> int:
+        """Ends the addresses of every feed `user_id` owns, in the host's own write transaction `s` on the library's
+        database; the feeds stay, and their owner gets new addresses by rotating them. In every tenant, or in
+        `tenant_id` alone: a host whose user ids are unique only within a tenant names it, or it would end another
+        person's. A host calls it where it ends a person's other standing credentials, such as their API tokens on a
+        password reset or when their account is disabled (the whole-project review, A1). The number of addresses
+        ended."""
+        owned = [IcsSecret.owner == user_id]
+        if tenant_id is not None:
+            owned.append(IcsSecret.tenant_id == tenant_id)
+        done = s.execute(delete(IcsSecret).where(*owned).execution_options(synchronize_session=False))
         return cast(CursorResult[Any], done).rowcount
 
     @hookimpl

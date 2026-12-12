@@ -2,10 +2,12 @@
 the server, not to a tenant: every tenant sees the same ones."""
 
 import copy
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
 from ..engine.fields import Issue, validate_values
+from ..engine.texts import TEXT_LOCALE_PATTERN
 from ..errors import NotFound, ValidationFailed
 from ..schemas import (
     TemplateAppliedOut,
@@ -107,5 +109,8 @@ class Templates:
         """The workspace's setup as a template (M4 spec §13.4), for `workspace.admin`: the workspace, its booking types,
         quotas (without people's allowances and grants), blocked periods and the tree's groups, and the resource types
         and calendars its resources use. `resources`: the resources and their nodes too, with the fields the user may
-        see. `locale`: every text as `{locale: text}`. Never bookings."""
+        see. `locale`: every text as `{locale: text}`; 422 at `locale` for one that the template format's localized text
+        doesn't take (`engl`), since applying would refuse the document. Never bookings."""
+        if locale is not None and re.fullmatch(TEXT_LOCALE_PATTERN, locale) is None:
+            raise ValidationFailed([Issue("value.invalid", ("locale",), {"reason": "string_pattern_mismatch"})])
         return Exporter(self._session, self._ctx, workspace_id, resources=resources, locale=locale).run()

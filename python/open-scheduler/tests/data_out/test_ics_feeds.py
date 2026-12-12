@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, select
+from sqlalchemy.orm import Session
 
 from open_scheduler.api import create_app
 from open_scheduler.data_out.ics_feeds import IcsFeed, IcsSecret
@@ -327,6 +328,25 @@ def test_deleting_a_feed_deletes_its_secret(client: TestClient, db: Database) ->
     kept = create(client, FEEDS, {"name": "Kept"})
     call(client, "DELETE", f"{FEEDS}/{feed['id']}", status=204)
     assert [row["feed_id"] for row in stored_secrets(db)] == [uuid.UUID(kept["id"])]
+
+
+@pytest.mark.parametrize(("tenant_id", "ended"), [(None, 3), ("globex", 1), ("initech", 0)])
+def test_a_host_ends_a_person_s_addresses_in_every_tenant_or_in_one(
+    client: TestClient, db: Database, tenant_id: str | None, ended: int
+) -> None:
+    """User ids are the host's: where `alice` of one tenant isn't `alice` of another, it names the tenant."""
+    create(client, FEEDS, {"name": "Mine"})
+    create(client, FEEDS, {"name": "Mine too"})
+    call(client, "POST", FEEDS, {"name": "The other Alice's"}, status=201, headers=GLOBEX)
+    bobs = call(client, "POST", FEEDS, {"name": "Bob's"}, status=201, headers={**GLOBEX, **BOB})
+    with Session(db.engine) as s, s.begin():
+        assert IcsPlugin().revoke_addresses(s, "alice", tenant_id=tenant_id) == ended
+    left = sorted((row["tenant_id"], row["owner"]) for row in stored_secrets(db))
+    mine, others = [("acme", "alice")] * 2, [("globex", "alice")]
+    kept = {None: [], "globex": mine, "initech": mine + others}[tenant_id]
+    assert left == sorted([*kept, ("globex", "bob")])
+    assert len(stored_feeds(db)) == 4  # the feeds stay
+    assert client.get(bobs["path"]).status_code == 200
 
 
 def test_another_tenant_sees_none_of_the_feeds(client: TestClient, lab: str) -> None:

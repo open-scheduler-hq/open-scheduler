@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from open_scheduler.engine.fields import FieldDef
-from open_scheduler.errors import Forbidden, NotFound
+from open_scheduler.errors import Forbidden, NotFound, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
     BlockedPeriodIn,
@@ -279,6 +279,16 @@ def test_with_a_locale_every_text_is_localized(alice: SchedulerSession, office: 
     assert document["booking_types"][0]["rules"][1]["name"] == "kinds.weekdays"  # a rule's kind is no text
     assert document["blocked_periods"][0]["name"] == {"de": "Closing"}
     assert document["quotas"][0]["name"] == {"de": "Hours a month"}
+
+
+@pytest.mark.parametrize("locale", ["engl", "", "d", "de-", "1x", "de\n"])
+def test_a_locale_no_document_can_hold_is_refused(alice: SchedulerSession, office: Office, locale: str) -> None:
+    """Called without HTTP too: a document with such texts is one applying refuses."""
+    with pytest.raises(ValidationFailed) as raised:
+        alice.templates.export(office.workspace.id, locale=locale)
+    assert [(i.code, i.path, i.params) for i in raised.value.issues] == [
+        ("value.invalid", ("locale",), {"reason": "string_pattern_mismatch"})
+    ]
 
 
 def test_a_viewer_may_not_export_and_an_unknown_workspace_is_not_found(
