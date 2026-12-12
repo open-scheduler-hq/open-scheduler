@@ -282,6 +282,18 @@ def test_any_audience_with_required_claims(keys: Keys) -> None:
     assert isinstance(checker.check(bearer(token(keys.rsa, azp=["web", "x"], scope=["scheduler"]))), Checked)
 
 
+def test_entras_scp_is_space_separated_as_scope_is(keys: Keys) -> None:
+    """Microsoft Entra puts delegated scopes in `scp`, separated by spaces like `scope`."""
+    checker = TokenChecker(
+        settings(audience=(), any_audience=True, required_claims={"scp": "access_as_user"}),
+        StaticKeys([pem(keys.rsa)]),
+    )
+    assert isinstance(checker.check(bearer(token(keys.rsa, scp="access_as_user User.Read"))), Checked)
+    assert isinstance(checker.check(bearer(token(keys.rsa, scp="access_as_user"))), Checked)
+    assert checker.check(bearer(token(keys.rsa, scp="User.Read"))) == REQUIRED
+    assert checker.check(bearer(token(keys.rsa, scp="access_as_user_admin"))) == REQUIRED
+
+
 # --- the user ---------------------------------------------------------------------------------------------------------
 
 

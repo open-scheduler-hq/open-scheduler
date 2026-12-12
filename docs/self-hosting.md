@@ -123,6 +123,24 @@ With PostgreSQL, back up the database with `pg_dump` (`docker compose -f compose
 above for the key. A backup without the key can't be restored: the key seals the secrets the app stores (see
 [The secret key](#the-secret-key)).
 
+**Restoring.** With SQLite, put the volume back with the app stopped:
+
+```sh
+docker compose stop app
+docker compose run --rm -T --no-deps --entrypoint sh app \
+  -c 'find /data -mindepth 1 -delete && tar -xzf - -C /data' < open-scheduler-data.tgz
+docker compose start app
+```
+
+With PostgreSQL, restore the volume the same way (it holds the key), then the database, with the app stopped:
+
+```sh
+docker compose -f compose.yaml -f compose.postgres.yaml stop app
+docker compose -f compose.yaml -f compose.postgres.yaml exec -T db \
+  pg_restore -U open_scheduler -d open_scheduler --clean --if-exists --no-owner < open-scheduler.dump
+docker compose -f compose.yaml -f compose.postgres.yaml start app
+```
+
 **Upgrades.** Back up, then `git pull` and `docker compose up -d --build` (or a newer `image:` tag and `docker compose
 up -d`). The app migrates the database as it starts. There's no going back: an older app refuses a database a newer
 one migrated ("the database is newer than this engine"), so restore the backup instead.
@@ -353,6 +371,11 @@ An admin can give a resource type a picture field and upload a PNG, JPEG or WebP
   folder already hold them. `OPEN_SCHEDULER_FILES=s3` keeps them in any S3-compatible bucket instead (AWS S3, MinIO,
   Garage, Ceph, …); `off` keeps none, and adding a picture field to a type is refused. A folder that
   can't be made or written stops the start with a message naming `OPEN_SCHEDULER_FILES_DIR`.
+- **On AWS S3,** set `OPEN_SCHEDULER_S3_REGION` for a bucket outside `us-east-1`: without it the first upload fails,
+  not the start. Use a bucket name without dots, since the bucket's own host name
+  (`<bucket>.s3.<region>.amazonaws.com`) doesn't match AWS's certificate when it has some. The keys are read once,
+  at the start: static access keys (an `AWS_SESSION_TOKEN` too, but it isn't renewed), with no instance or pod roles
+  and no role chaining. A bucket that doesn't exist only shows as pictures that aren't found.
 - **Back them up** with the database: a resource names its picture by id, so a database restored without its
   pictures shows none, and pictures restored without the database are removed within a day.
 - **Cleanup.** A picture no resource shows (an upload whose form was never saved, or one replaced) is removed by the
@@ -372,8 +395,8 @@ printing: with `localhost` the codes open on no phone, and the page warns.
 
 ## Projects
 
-The Projects template is for staffing: people in a tree by team, booked onto projects in hours a day or a share of
-their time, with a utilization strip that turns red above 100 %. In a workspace's admin, under "Booking types":
+The Project staffing template is for staffing: people in a tree by team, booked onto projects in hours a day or a share
+of their time, with a utilization strip that turns red above 100 %. In a workspace's admin, under "Booking types":
 
 - **A type per project.** Each project is a booking type with its own color. "Category" groups projects, for example
   by client: the filter panel lists the types under their categories, and the field offers the categories already used.

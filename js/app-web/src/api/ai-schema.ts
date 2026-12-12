@@ -962,6 +962,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_get_setup: {
@@ -1020,6 +1029,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_delete_setup: {
@@ -1069,6 +1087,15 @@ export interface operations {
       };
       /** @description Unprocessable Content */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -1136,6 +1163,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_get_proposals: {
@@ -1185,6 +1221,15 @@ export interface operations {
       };
       /** @description Unprocessable Content */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -1250,6 +1295,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_delete_proposal: {
@@ -1299,6 +1353,15 @@ export interface operations {
       };
       /** @description Unprocessable Content */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -1390,6 +1453,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_status: {
@@ -1446,6 +1518,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_get_settings: {
@@ -1495,6 +1576,15 @@ export interface operations {
       };
       /** @description Unprocessable Content */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -1562,6 +1652,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_test_settings: {
@@ -1615,6 +1714,15 @@ export interface operations {
       };
       /** @description Unprocessable Content */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -1680,6 +1788,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem'];
         };
       };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   ai_get_models: {
@@ -1729,6 +1846,15 @@ export interface operations {
       };
       /** @description Unprocessable Content */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
         headers: {
           [name: string]: unknown;
         };

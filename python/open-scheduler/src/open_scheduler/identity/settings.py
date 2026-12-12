@@ -57,7 +57,7 @@ class JwtSettings:
 
     - `audience`: the token's `aud` must hold one of them.
     - `required_claims`: claims the token must carry, each equal to its value or, for a list (or a space-separated
-      `scope`), holding it.
+      `scope`, or Microsoft Entra's `scp`), holding it.
     - `jwks_allow_http`: an `http` JWKS (or discovery) URL, for a host that resolves to non-global addresses only.
     - `secret`: at least 32 bytes, as UTF-8 text, or base64 after `base64:`. HS384 needs 48 bytes, HS512 64.
     - `custom_keys`: the keys come from a key ring the host gives `JwtHooks(keys=...)`, with `algorithms`; no other

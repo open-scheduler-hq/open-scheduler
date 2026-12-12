@@ -86,6 +86,7 @@ class SessionRead:
                     calendar_id=_id(row.calendar_id),
                     user_id=row.user_id,
                     fields=dict(row.fields),
+                    name=row.name,
                 )
             for id in wanted:
                 self._resources.setdefault(id, None)

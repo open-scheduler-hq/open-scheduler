@@ -12,6 +12,7 @@ const CODES = [
   'service_unavailable',
   'too_many_requests',
   'unprocessable',
+  'internal_error',
   'identity.keys_unavailable',
   'user.not_found',
   'booking.conflict',

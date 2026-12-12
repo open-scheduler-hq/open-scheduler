@@ -228,38 +228,68 @@ def test_a_symlink_out_of_the_package_is_refused(
         app_with(db, hooks, plugin)
 
 
-def test_a_plugin_in_a_namespace_package_or_a_top_level_module_is_refused(
+SHELF_IN_A_MODULE = textwrap.dedent(
+    """
+    from pathlib import Path
+    from open_scheduler.plugins import hookimpl
+
+    class Shelf:
+        OPEN_SCHEDULER_NAME = "shelf"
+        OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+
+        @hookimpl
+        def ui_module(self):
+            return Path(__file__).parent / "ui.js"
+    """
+)
+
+
+def test_a_plugin_outside_any_regular_package_is_refused(
     db: Database, hooks: HeaderHooks, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A top-level module, or a module right in a namespace package (PEP 420), has no package to check against."""
     monkeypatch.syspath_prepend(str(tmp_path))
-    source = textwrap.dedent(
-        """
-        from pathlib import Path
-        from open_scheduler.plugins import hookimpl
-
-        class Shelf:
-            OPEN_SCHEDULER_NAME = "shelf"
-            OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
-
-            @hookimpl
-            def ui_module(self):
-                return Path(__file__).parent / "ui.js"
-        """
-    )
     single = f"uimod_{uuid.uuid4().hex[:12]}"
-    (tmp_path / f"{single}.py").write_text(source)
+    (tmp_path / f"{single}.py").write_text(SHELF_IN_A_MODULE)
     (tmp_path / "ui.js").write_bytes(MODULE)
     spaced = f"uins_{uuid.uuid4().hex[:12]}"
-    (tmp_path / spaced / "inner").mkdir(parents=True)
-    (tmp_path / spaced / "inner" / "__init__.py").write_text(source)
-    (tmp_path / spaced / "inner" / "ui.js").write_bytes(MODULE)
+    (tmp_path / spaced).mkdir()
+    (tmp_path / spaced / "loose.py").write_text(SHELF_IN_A_MODULE)
+    (tmp_path / spaced / "ui.js").write_bytes(MODULE)
     try:
-        for module in (single, f"{spaced}.inner"):
+        for module in (single, f"{spaced}.loose"):
             plugin = importlib.import_module(module).Shelf()
-            with pytest.raises(PluginError, match="package"):
+            with pytest.raises(PluginError, match="regular package"):
                 app_with(db, hooks, plugin)
     finally:
-        for module in (single, spaced, f"{spaced}.inner"):
+        for module in (single, spaced, f"{spaced}.loose"):
+            sys.modules.pop(module, None)
+
+
+def test_a_plugin_in_a_company_namespace_uses_its_own_regular_package(
+    db: Database, hooks: HeaderHooks, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`acme.shelf` (PEP 420 `acme`, regular `shelf`): the module is checked against `acme.shelf`'s directory."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+    spaced = f"uins_{uuid.uuid4().hex[:12]}"
+    (tmp_path / spaced / "inner").mkdir(parents=True)
+    (tmp_path / spaced / "inner" / "__init__.py").write_text(SHELF_IN_A_MODULE)
+    (tmp_path / spaced / "inner" / "ui.js").write_bytes(MODULE)
+    (tmp_path / spaced / "outside.js").write_bytes(MODULE)  # in the namespace, but not in the plugin's package
+    try:
+        plugin = importlib.import_module(f"{spaced}.inner").Shelf()
+        with TestClient(app_with(db, hooks, plugin)) as anyone:
+            assert anyone.get("/v1/plugins/shelf/ui.js").content == MODULE
+
+        @hookimpl
+        def outside(self: object) -> Path:
+            return tmp_path / spaced / "outside.js"
+
+        type(plugin).ui_module = outside
+        with pytest.raises(PluginError, match=f"outside its package {tmp_path.resolve() / spaced / 'inner'}"):
+            app_with(db, hooks, plugin)
+    finally:
+        for module in (spaced, f"{spaced}.inner"):
             sys.modules.pop(module, None)
 
 

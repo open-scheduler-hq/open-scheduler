@@ -46,7 +46,6 @@ def codes_in(paths: Iterable[Path]) -> set[str]:
                 if "_HTTP_CODES" in names and isinstance(node.value, ast.Dict):
                     for value in node.value.values:
                         codes |= _strings(value)
-    codes.discard("internal_error")  # the base class's placeholder; never sent (500s aren't problems in M1)
     return codes
 
 

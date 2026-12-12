@@ -69,6 +69,8 @@ def test_an_after_past_the_log_is_410(client: TestClient) -> None:
 def test_bad_parameters_are_422(client: TestClient) -> None:
     assert error_items(client.get("/v1/events", params={"after": -1})) == [("value.invalid", ["after"])]
     assert error_items(client.get("/v1/events", params={"after": 0, "limit": 0})) == [("value.invalid", ["limit"])]
+    too_big = 2**63  # past a 64-bit integer: SQLite can't bind it
+    assert error_items(client.get("/v1/events", params={"after": too_big})) == [("value.invalid", ["after"])]
 
 
 def test_reading_takes_tenant_admin(client: TestClient, hooks: HeaderHooks) -> None:

@@ -1938,7 +1938,8 @@ class ApprovalSubstitutePage(Page[ApprovalSubstituteOut]):
 
 class PurgeReport(_Out):
     """What purging a user removed (M7 spec §3.6): their role assignments, their rows among notices' recipients, and
-    each active plugin's count (its `purge_user`)."""
+    each active plugin's count (its `purge_user`). `skipped`: the plugins that purge but don't run (switched off or
+    left out), whose data of the user stays, such as `ics`'s feeds while it's disabled."""
 
     user_id: str
     role_assignments: int
@@ -1946,6 +1947,7 @@ class PurgeReport(_Out):
     resources: int = 0  # resources whose `principals` fields named them (M8 spec §2.1)
     approval_substitutes: int = 0  # substitute rows naming them, on either side (M8 spec §3.3)
     plugins: dict[str, int]
+    skipped: list[str] = Field(default_factory=list[str])
 
 
 class BridgeOffOut(_Out):

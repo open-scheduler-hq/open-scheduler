@@ -9,11 +9,19 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from alembic.config import Config
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
 
 from open_scheduler.plugins import Plugins
-from open_scheduler.server.database import MIGRATION_LOCK, DatabaseNotReady, prepare_database, readiness
+from open_scheduler.server.database import (
+    MIGRATION_LOCK,
+    DatabaseNotReady,
+    Histories,
+    MigrationHistory,
+    prepare_database,
+    readiness,
+)
 from open_scheduler.storage import Database
 from open_scheduler.storage.migrate import CORE_HISTORY, VERSION_TABLE, revisions
 
@@ -204,3 +212,21 @@ def test_readiness_of_a_database_that_doesnt_answer_is_a_reason_not_an_exception
 def test_the_lock_key_is_a_64_bit_constant() -> None:
     assert -(2**63) <= MIGRATION_LOCK < 2**63
     assert CORE_HISTORY == "open-scheduler"
+
+
+def _unused_config(connection: object) -> Config:
+    raise AssertionError("a refused history's config is never read")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        [MigrationHistory("app", VERSION_TABLE, _unused_config)],  # the core's
+        [MigrationHistory("app", "xa_version", _unused_config), MigrationHistory("app", "xb_version", _unused_config)],
+        [MigrationHistory("a", "x_version", _unused_config), MigrationHistory("b", "x_version", _unused_config)],
+    ],
+    ids=["core-table", "same-name", "same-table"],
+)
+def test_a_history_that_shares_a_name_or_version_table_is_refused(extra: list[MigrationHistory]) -> None:
+    with pytest.raises(ValueError, match="version table"):
+        Histories(Plugins(load_entry_points=False), extra)

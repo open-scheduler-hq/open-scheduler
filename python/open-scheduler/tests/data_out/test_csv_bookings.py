@@ -221,6 +221,31 @@ def test_status_type_and_resource_filter_the_rows(client: TestClient) -> None:
     assert len(ids(resource_id=[w.camera, w.lab.resource])) == 4
 
 
+def test_rows_are_in_order_of_start_whatever_order_the_bookings_were_made_in(client: TestClient) -> None:
+    w = week(client)
+    made = [
+        create(
+            client,
+            "/bookings",
+            {
+                "booking_type_id": w.lab.booking_type,
+                "start": at(hour, day=day),
+                "end": at(hour + 1, day=day),
+                "resources": [{"resource_id": w.camera}],
+            },
+        )["id"]
+        for day, hour in ((16, 10), (14, 7))  # the later one first
+    ]
+    rows = [(row["booking_id"], row["resource"]) for row in records(export(client, w, headers="keys"))]
+    assert rows == [
+        (made[1], "Camera"),  # Dec 14, 07:00
+        (w.early["id"], "Microscope"),  # 09:00
+        (w.allocation["id"], "Microscope"),  # 13:00, its rows in the booking's order
+        (w.allocation["id"], "Camera"),
+        (made[0], "Camera"),  # Dec 16
+    ]
+
+
 def test_the_window_follows_the_list_rules(client: TestClient) -> None:
     w = week(client)
     path = "/v1/plugins/csv/bookings"

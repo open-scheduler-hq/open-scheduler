@@ -330,17 +330,23 @@ def _checked_messages(plugin: str, value: object) -> dict[str, dict[str, str]]:
 
 
 def _package_directory(plugin: object) -> Path | None:
-    """The directory of the regular top-level package the plugin comes from (a module plugin's own, else that of the
-    module defining its class), symlinks resolved; None for a namespace package or a plugin in a top-level module."""
+    """The directory of the outermost regular package the plugin comes from (a module plugin's own, else that of the
+    module defining its class), symlinks resolved: its top-level package, or below namespace packages (PEP 420, such
+    as `acme` of `acme.shelf`) the first one with an `__init__.py`. None for a plugin in a top-level module or right
+    in a namespace package."""
     if isinstance(plugin, ModuleType):
         module_name = plugin.__name__
     else:
         module_name = (plugin if isinstance(plugin, type) else type(plugin)).__module__
-    top = sys.modules.get(module_name.split(".")[0])
-    file = getattr(top, "__file__", None)
-    if top is None or not isinstance(file, str) or not hasattr(top, "__path__"):
-        return None
-    return Path(file).resolve().parent
+    parts = module_name.split(".")
+    for end in range(1, len(parts) + 1):
+        package = sys.modules.get(".".join(parts[:end]))
+        if package is None or not hasattr(package, "__path__"):
+            return None  # a module, not a package: nothing regular above it
+        file = getattr(package, "__file__", None)
+        if isinstance(file, str):
+            return Path(file).resolve().parent
+    return None
 
 
 def _checked_ui_module(name: str, plugin: object, value: object) -> UiModule | None:
@@ -356,7 +362,8 @@ def _checked_ui_module(name: str, plugin: object, value: object) -> UiModule | N
     if package is None:
         raise PluginError(
             f"plugin {name!r}: ui_module() needs the plugin to come from a regular package (one with an __init__.py), "
-            "so that its module can be checked to be inside it"
+            "so that its module can be checked to be inside it; a top-level module, or one right in a namespace "
+            "package, has none"
         )
     if not value.is_file():
         raise PluginError(f"plugin {name!r}: ui_module() names {value}, which isn't a file")
@@ -486,13 +493,24 @@ class Plugins:
     def _find(self, extra: Sequence[object], load_entry_points: bool, switched_off: frozenset[str]) -> list[_Found]:
         given = [(_name(plugin, repr(_label(plugin))), plugin) for plugin in extra]
         replaced = {name for name, _ in given}
+        installed = list(entry_points(group=ENTRY_POINT_GROUP))
         found: list[_Found] = []
+        known = set(replaced) | {entry_point.name for entry_point in installed}
+        self._purging_off: set[str] = set()  # switched off, though they purge a user's data (`purge_skipped`)
         for cls in builtin.BUILTIN_PLUGINS:
             name = _name(cls, repr(cls.__name__))
+            known.add(name)
+            if name in switched_off and name not in replaced and hasattr(cls, "purge_user"):
+                self._purging_off.add(name)
             if name not in switched_off and name not in replaced:
                 found.append(_Found(name, cls(), __version__, True, f"the built-in plugin {name!r}"))
+        for name in sorted(switched_off - known):  # a typo (`icss`) would leave the plugin it meant on
+            _log.warning(
+                "--disable / disabled_plugins names %r, but no plugin has that name: nothing is switched off by it",
+                name,
+            )
         if load_entry_points:
-            for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+            for entry_point in installed:
                 if entry_point.name in switched_off:
                     continue  # never imported, so a broken one can't stop startup
                 plugin = entry_point.load()
@@ -507,6 +525,8 @@ class Plugins:
                 found.append(_Found(name, plugin, version, False, f"the entry point {entry_point.name!r}"))
         for name, plugin in given:
             if name in switched_off:
+                if hasattr(plugin, "purge_user"):
+                    self._purging_off.add(name)
                 continue
             is_builtin = type(plugin) in builtin.BUILTIN_PLUGINS  # the built-in's own class, not a subclass of it
             version = _own_version(plugin, name) or (__version__ if is_builtin else None)
@@ -754,6 +774,15 @@ class Plugins:
                 self.ui_modules[plugin] = module
 
     # --- reading ----------------------------------------------------------------------------------------------------
+
+    @property
+    def purge_skipped(self) -> list[str]:
+        """The plugins that implement `purge_user` but don't run, by name: switched off (`disabled`), or left out
+        (`unavailable`). A purge leaves what they keep, such as `ics`'s feeds. An installed plugin that is switched off
+        is never imported, so it isn't known here."""
+        active = {plugin.name for plugin in self.active}
+        left_out = {impl.plugin_name for impl in self._caller("purge_user").get_hookimpls()} - active
+        return sorted(self._purging_off | left_out)
 
     def purge_user(self, context: PurgeContext, user_id: str) -> dict[str, int]:
         """Each active plugin's `purge_user`, in name order, inside the purge's write (M7 spec §3.6): how many rows each

@@ -97,8 +97,8 @@ def series_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, tu
         return {"series.deleted": PEOPLE}
     if event.type in ("series.approved", "series.declined"):
         return {event.type: PEOPLE}
-    if event.type == "series.stage_approved":
-        return {event.type: (*PEOPLE, *APPROVERS)}
+    if event.type == "series.stage_approved":  # it now waits for the next stage's approvers: a request to them
+        return {event.type: PEOPLE, "series.requested": APPROVERS}
     if event.type == "series.cancelled":
         cancelled = _occurrences(write, event.subject_id, "booking.cancelled")
         requested = any(_was(e, "status") == "requested" for e in cancelled)
@@ -133,8 +133,9 @@ def booking_audiences(event: EventOut, write: Sequence[EventOut]) -> dict[str, t
             made["booking.changed"] = PEOPLE
     elif event.type in ("booking.approved", "booking.declined", "booking.deleted"):
         made[event.type] = PEOPLE
-    elif event.type == "booking.stage_approved":
-        made[event.type] = (*PEOPLE, *APPROVERS)
+    elif event.type == "booking.stage_approved":  # it now waits for the next stage's approvers: a request to them
+        made[event.type] = PEOPLE
+        made["booking.requested"] = APPROVERS
     elif event.type == "booking.cancelled":
         made[event.type] = (*PEOPLE, *APPROVERS) if _was(event, "status") == "requested" else PEOPLE
     return made
@@ -198,8 +199,8 @@ def _kinds() -> list[NoticeKind]:
 
 
 class NoticesPlugin:
-    """The built-in notice kinds: requests to the approvers, stage approvals to the next stage's approvers and the
-    people, and approvals, declines, cancellations, bookings made for someone, changes and deletions to the booking's
+    """The built-in notice kinds: requests to the approvers (after a stage approval, to the next stage's), and stage
+    approvals, approvals, declines, cancellations, bookings made for someone, changes and deletions to the booking's
     people (M7 spec §2.2, M8 spec §3.4); loans out past their end to their people and handlers (§5.1). Checking out
     and returning tell no one: they're the handler's own acts."""
 

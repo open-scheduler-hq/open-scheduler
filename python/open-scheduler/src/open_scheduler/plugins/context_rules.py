@@ -59,6 +59,15 @@ def _label(definition: FieldDef, value: str) -> str | None:
     return value
 
 
+def _node_name(read: WorkspaceRead, node: ReadNode) -> str | None:
+    """A group's name: its label, or for a resource node holding others (a lab with its instruments) the resource's
+    name."""
+    if node.resource_id is None:
+        return node.label
+    parent = read.resources([node.resource_id]).get(node.resource_id)
+    return None if parent is None else parent.name
+
+
 Scope = tuple[set[str], str | None]  # the resources of a scope, and its name (None: unnamed)
 
 
@@ -74,7 +83,7 @@ def _scopes(read: WorkspaceRead, rule: ConcurrentRule, resource: str) -> list[Sc
         return [(set(placed), None)]
     if rule.scope == "group":
         parent = next((n for n in nodes if n.id == node.parent_id), None)
-        return [(_subtree(nodes, node.parent_id), None if parent is None else parent.label)]
+        return [(_subtree(nodes, node.parent_id), None if parent is None else _node_name(read, parent))]
     key = rule.field or ""
     resources = read.resources(list(placed))
     kinds = read.resource_types()

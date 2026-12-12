@@ -67,6 +67,7 @@ MAX_TEXT: Final = 255  # a user id, a name, a group
 MAX_TENANT: Final = 64
 MAX_GROUPS: Final = 1000
 LOG_PER_MINUTE: Final = 10
+SPACE_SEPARATED: Final = frozenset({"scope", "scp"})  # OAuth's scopes, and Microsoft Entra's delegated ones
 _LATEST: Final = 253402300799  # 9999-12-31T23:59:59Z: what a datetime holds
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
@@ -207,7 +208,7 @@ class TokenChecker:
         if issued is not None and issued > time.time() + settings.leeway.total_seconds():
             raise _Refused(NOT_YET)  # PyJWT checks it too, though not on every version the floor allows
         for name, wanted in settings.required_claims.items():
-            if not _holds(claim_value(claims, name), wanted, split=name == "scope"):
+            if not _holds(claim_value(claims, name), wanted, split=name in SPACE_SEPARATED):
                 raise _Refused(REQUIRED)
         user = self._user(claims)
         tenant = self._tenant(claims)
@@ -306,7 +307,7 @@ def _time(claims: dict[str, object], name: str, *, required: bool = False) -> fl
 
 
 def _holds(value: object, wanted: str, *, split: bool) -> bool:
-    """Whether a claim equals `wanted` or, as a list (or a space-separated `scope`), holds it."""
+    """Whether a claim equals `wanted` or, as a list (or a space-separated `scope` or `scp`), holds it."""
     if isinstance(value, str):
         return wanted in value.split() if split else value == wanted
     if isinstance(value, list):

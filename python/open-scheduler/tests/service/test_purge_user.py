@@ -141,6 +141,16 @@ def test_the_library_purges_assignments_notices_and_feeds(db: Database, tenant: 
         assert [e.actor for e in deleted] == [SYSTEM_USER_ID, SYSTEM_USER_ID]
 
 
+def test_a_switched_off_plugin_that_purges_is_reported_as_skipped(db: Database, tenant: Tenant) -> None:
+    """With `ics` disabled, its feeds stay: the report says so rather than nothing (an erasure request must know)."""
+    feed(db, "bob")
+    off = Scheduler(db, nb.Host(), disabled_plugins=["ics"], load_entry_points=False, clock=lambda: NOW)
+    report = off.purge_user(TENANT, "bob")
+    assert (report.plugins, report.skipped) == ({}, ["ics"])
+    assert feeds(db) == ["bob"]
+    assert scheduler(db).purge_user(TENANT, "bob").skipped == []
+
+
 def test_purging_twice_reports_nothing_the_second_time(db: Database, tenant: Tenant) -> None:
     feed(db, "bob")
     scheduler(db).purge_user(TENANT, "bob")

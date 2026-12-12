@@ -14,10 +14,16 @@ OFF = "notices are off"
 GROUPS = "UserDirectory"
 
 
-def said(db: Database, hooks: object, caplog: pytest.LogCaptureFixture) -> str:
+def said(db: Database, hooks: object, caplog: pytest.LogCaptureFixture, *, disabled: tuple[str, ...] = ()) -> str:
     caplog.clear()
     with caplog.at_level(logging.WARNING):
-        create_app(db, hooks, load_entry_points=False, run_jobs=False)  # pyright: ignore[reportArgumentType]
+        create_app(
+            db,
+            hooks,  # pyright: ignore[reportArgumentType]
+            load_entry_points=False,
+            run_jobs=False,
+            disabled_plugins=disabled,
+        )
     return "\n".join(r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING)
 
 
@@ -33,3 +39,12 @@ def test_hooks_without_a_directory_say_groups_reach_nobody(db: Database, caplog:
 
 def test_a_directory_says_nothing(db: Database, caplog: pytest.LogCaptureFixture) -> None:
     assert said(db, DirectoryHost(), caplog) == ""
+
+
+@pytest.mark.parametrize("hooks", [NoGetUser(), Host()], ids=["no-get-user", "no-directory"])
+def test_with_the_notices_plugin_off_nothing_is_said(
+    db: Database, hooks: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warnings hold while the notices plugin runs (spec §2.4); switched off, they would mislead."""
+    warned = said(db, hooks, caplog, disabled=("notices",))
+    assert OFF not in warned and GROUPS not in warned

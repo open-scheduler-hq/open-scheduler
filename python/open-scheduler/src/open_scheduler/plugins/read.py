@@ -16,7 +16,8 @@ __all__ = ["ReadLimitExceeded", "ReadNode", "ReadResource", "ReadResourceType", 
 
 @dataclass(frozen=True, slots=True)
 class ReadResource:
-    """A resource of the workspace's tree: its type, capacity, calendar, the user it is, and every field value."""
+    """A resource of the workspace's tree: its type, capacity, calendar, the user it is, every field value, and its
+    name."""
 
     id: str
     resource_type_id: str
@@ -24,6 +25,7 @@ class ReadResource:
     calendar_id: str | None
     user_id: str | None
     fields: Mapping[str, object] = field(default_factory=dict[str, object])
+    name: str = ""
 
 
 @dataclass(frozen=True, slots=True)

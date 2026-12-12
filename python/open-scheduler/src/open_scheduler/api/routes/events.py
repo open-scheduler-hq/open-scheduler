@@ -22,9 +22,14 @@ __all__ = ["events"]
 
 events = make_router("events")
 
+MAX_SEQ = 2**63 - 1
+"""The largest seq a client may send: a 64-bit integer, which every database binds (SQLite refuses a larger one)."""
+
 After = Annotated[
     int | None,
-    Query(ge=0, description="`last_seq` of the previous call. Left out: no events, and the log's `last_seq`."),
+    Query(
+        ge=0, le=MAX_SEQ, description="`last_seq` of the previous call. Left out: no events, and the log's `last_seq`."
+    ),
 ]
 
 
@@ -49,8 +54,8 @@ def list_events(s: Session, after: After = None, limit: Limit = 100) -> EventPag
 
 STREAM_AFTER = "The seq to go on after: the timeline's `last_seq`, or the last message's `id`. Left out: from now."
 LAST_EVENT_ID = "The last message's `id`, which a reconnecting client sends: it goes before `after`."
-StreamAfter = Annotated[int | None, Query(ge=0, description=STREAM_AFTER)]
-LastEventId = Annotated[int | None, Header(alias="Last-Event-ID", ge=0, description=LAST_EVENT_ID)]
+StreamAfter = Annotated[int | None, Query(ge=0, le=MAX_SEQ, description=STREAM_AFTER)]
+LastEventId = Annotated[int | None, Header(alias="Last-Event-ID", ge=0, le=MAX_SEQ, description=LAST_EVENT_ID)]
 
 
 class EventStream(StreamingResponse):

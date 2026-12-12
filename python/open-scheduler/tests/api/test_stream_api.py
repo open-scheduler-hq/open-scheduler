@@ -96,6 +96,9 @@ def test_errors_come_before_the_stream_starts(client: TestClient, hooks: HeaderH
     path = f"/v1/workspaces/{room.workspace}/stream"
     problem(client.get(path, params={"after": -1}), 422, "validation_failed")
     problem(client.get(path, headers={"Last-Event-ID": "seven"}), 422, "validation_failed")
+    too_big = str(2**63)  # past a 64-bit integer: SQLite can't bind it
+    problem(client.get(path, params={"after": too_big}), 422, "validation_failed")
+    problem(client.get(path, headers={"Last-Event-ID": too_big}), 422, "validation_failed")
     hooks.deny = {"workspace.view"}
     problem(client.get(f"/v1/workspaces/{room.workspace}/stream"), 403, "forbidden")
     assert hub.tenants == frozenset()

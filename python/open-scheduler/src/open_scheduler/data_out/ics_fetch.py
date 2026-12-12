@@ -4,6 +4,7 @@ as its owner, as the host knows them now. Its events are each workspace's bookin
 server lets it out and the owner may see it in that workspace."""
 
 import hashlib
+import logging
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -13,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from ..errors import Forbidden, NotFound
 from ..hooks import User
@@ -31,6 +33,7 @@ CACHE_CONTROL = "private, max-age=300"
 RECORD_EVERY = timedelta(hours=1)  # how often a fetch writes `last_fetched_at`
 WHOLE_DAYS = ("day", "half_day")  # granularities whose bookings from midnight to midnight are whole days
 _NOT_FOUND = "Feed not found"
+_log = logging.getLogger(__name__)
 _TEXT = CsvOptions(guard=False)  # a field's value as text: labels, no formula guard
 _CALENDAR: dict[int | str, dict[str, Any]] = {
     200: {
@@ -65,12 +68,7 @@ def fetch_routes(settings: IcsSettings) -> APIRouter:
             feed = _feed(session, feed_id)
             body = calendar(feed.name, feed_events(session, feed, settings, now))
             if feed.last_fetched_at is None or now - feed.last_fetched_at >= RECORD_EVERY:
-                with session.write() as s:  # not a change of the feed: `updated_at` stays
-                    s.execute(
-                        update(IcsFeed)
-                        .where(IcsFeed.id == feed.id)
-                        .values(last_fetched_at=now, updated_at=IcsFeed.updated_at)
-                    )
+                _record_fetch(session, feed.id, now)
         etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
         headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL}
         if _matches(request.headers.getlist("if-none-match"), etag):
@@ -78,6 +76,18 @@ def fetch_routes(settings: IcsSettings) -> APIRouter:
         return Response(body, media_type=MEDIA_TYPE, headers=headers)  # to `HEAD` too: the server sends no body
 
     return public
+
+
+def _record_fetch(session: Session, feed_id: uuid.UUID, now: datetime) -> None:
+    """Writes the feed's `last_fetched_at`. It's bookkeeping: when the database won't take it (SQLite locked, a
+    read-only replica), the fetch is logged and the feed still served."""
+    try:
+        with session.write() as s:  # not a change of the feed: `updated_at` stays
+            s.execute(
+                update(IcsFeed).where(IcsFeed.id == feed_id).values(last_fetched_at=now, updated_at=IcsFeed.updated_at)
+            )
+    except SQLAlchemyError as error:
+        _log.warning("the last_fetched_at of feed %s isn't recorded: %s", feed_id, error)
 
 
 def _owner(scheduler: Public, secret: str) -> tuple[str, uuid.UUID, User]:

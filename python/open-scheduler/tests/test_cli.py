@@ -181,6 +181,28 @@ def test_roles_bootstrap_says_what_stops_it(tmp_path: Path, capsys: pytest.Captu
     assert (captured.out, captured.err) == ("", "error: another role is already named “Owner”: rename it first\n")
 
 
+@pytest.mark.parametrize("user", ["plugin:notes", "a\x00b"])
+def test_roles_bootstrap_refuses_a_user_id_it_cant_use_in_one_line(
+    user: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = upgraded(tmp_path, capsys)
+    assert main(["roles", "bootstrap", "--url", url, "--tenant", "acme", "--user", user]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ") and captured.err.count("\n") == 1, captured.err
+
+
+@pytest.mark.parametrize("command", [["db", "upgrade"], ["roles", "bootstrap", "--tenant", "acme", "--user", "alice"]])
+def test_a_database_that_cant_be_opened_is_one_line(
+    command: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = f"sqlite:///{tmp_path / 'missing' / 'dir' / 'x.db'}"
+    assert main([*command, "--url", url]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: the database can't be used: unable to open database file\n"
+
+
 @pytest.mark.parametrize(
     ("args", "complaint"),
     [

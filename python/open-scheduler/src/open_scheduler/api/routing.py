@@ -244,12 +244,22 @@ def no_content() -> Response:
 # --- OpenAPI ----------------------------------------------------------------------------------------------------------
 
 PROBLEM_REF = {"$ref": "#/components/schemas/Problem"}
-_ALWAYS = (401, 403, 404, 422)
+_ALWAYS = (401, 403, 404, 422, 503)
+_DESCRIPTIONS = {
+    503: (
+        "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys "
+        "can't be fetched to check the caller's token (service mode)"
+    )
+}
 
 
 def problems(*statuses: int) -> dict[int | str, dict[str, Any]]:
-    """OpenAPI `responses` for the problem statuses a route can return, besides 401/403/404/422."""
+    """OpenAPI `responses` for the problem statuses a route can return, besides 401/403/404/422/503. Any route that
+    reads the caller can answer 503: `JwtHooks` answer `identity.keys_unavailable` while the keys can't be fetched."""
     return {
-        status: {"description": status_phrase(status), "content": {PROBLEM_JSON: {"schema": PROBLEM_REF}}}
+        status: {
+            "description": _DESCRIPTIONS.get(status, status_phrase(status)),
+            "content": {PROBLEM_JSON: {"schema": PROBLEM_REF}},
+        }
         for status in sorted({*_ALWAYS, *statuses})
     }

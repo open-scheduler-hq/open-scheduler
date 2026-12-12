@@ -36,4 +36,18 @@ describe('the describe-it recipe', () => {
       text: "I'm off Dec 23 – Jan 2",
     });
   });
+
+  it("shows the server's sentence when the text can't become a booking", async () => {
+    const [markup = '', script = ''] = BLOCK.split(/<script type="module">|<\/script>/);
+    document.body.innerHTML = markup;
+    const said = 'The AI couldn’t tell when; give the dates, for example 23 December to 2 January.';
+    const problem = { status: 422, title: 'Unprocessable Content', code: 'ai.booking_unclear', params: { text: said } };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(problem), { status: 422 })),
+    );
+    new Function(script)();
+    document.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(document.querySelector('#asked')?.textContent).toBe(said));
+  });
 });

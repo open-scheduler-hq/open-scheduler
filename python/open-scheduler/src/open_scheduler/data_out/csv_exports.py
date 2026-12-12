@@ -60,6 +60,7 @@ BOOKING_KEYS = (
     "updated_at",
     "tentative",  # M8 spec §7.1: last, so the earlier columns keep their places
 )
+_START = BOOKING_KEYS.index("start")  # the column the rows are sorted by
 RESOURCE_KEYS = (
     "resource_id",
     "name",
@@ -291,7 +292,7 @@ def bookings_export(
     max_rows: int,
 ) -> Export:
     """One row per booking and resource, so that a pivot table can sum amounts per person; the bookings a list read
-    gives the user."""
+    gives the user, in order of start (a booking's rows in the order of its resources)."""
     records = Records(session)
     workspace = records.workspace(workspace_id)
     types = list(_pages(lambda cursor: session.booking_types.list(workspace_id, limit=PAGE, cursor=cursor)))
@@ -344,6 +345,7 @@ def bookings_export(
         ]
 
     built = list(_counted(rows(), max_rows))
+    built.sort(key=lambda row: cast(datetime, row[_START]))  # stable: a list read gives them in the order made
     first = start.astimezone(zone).date()
     last = (end - timedelta(microseconds=1)).astimezone(zone).date()  # `end` is exclusive
     name = options.text("file.bookings", workspace=workspace.name, first=first.isoformat(), last=last.isoformat())

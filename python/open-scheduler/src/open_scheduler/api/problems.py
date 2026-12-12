@@ -4,7 +4,8 @@
 errors from FastAPI and Pydantic become 422 `validation_failed`, one item per problem: our own codes
 (`time.missing_offset`, `time.unknown_zone`, `value.invalid`) stay, every other Pydantic error becomes `value.invalid`
 with the Pydantic type as `params.reason`. An item's `path` points into the JSON that was sent: parts Pydantic adds
-that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out (`rules/0/min`).
+that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out (`rules/0/min`). Any other error
+becomes 500 `internal_error`.
 """
 
 from collections.abc import Mapping, Sequence
@@ -156,7 +157,14 @@ async def _http_error(request: Request, error: Exception) -> JSONResponse:
     return problem_response(status, code, str(error.detail), headers=error.headers)
 
 
+async def _unexpected_error(request: Request, error: Exception) -> JSONResponse:
+    """Any other error: a 500 problem without the exception's text, which may hold anything. Starlette still raises
+    it after this answer, so the server logs it with its traceback."""
+    return problem_response(500, "internal_error", "internal error")
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SchedulerError, _scheduler_error)
     app.add_exception_handler(RequestValidationError, _request_validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(Exception, _unexpected_error)

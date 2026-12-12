@@ -1,5 +1,6 @@
 """The plugin system: pluggy hooks, entry-point discovery and core-version checks (spec §4.8)."""
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
@@ -9,7 +10,9 @@ from types import SimpleNamespace
 import pytest
 from pluggy import PluginValidationError
 
+import open_scheduler.plugins.builtin as builtin
 import open_scheduler.plugins.manager as manager
+from open_scheduler.data_out.ics_plugin import IcsPlugin
 from open_scheduler.engine import BookingSpec, OnConflict
 from open_scheduler.engine.quotas import Bucket, QuotaCheck, SubjectUsage
 from open_scheduler.plugins import BookingCheck, Finding, IncompatiblePluginError, Plugins, hookimpl
@@ -191,3 +194,20 @@ def test_discovery_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
     plugins = Plugins(load_entry_points=False)
     assert not entry_point.loaded
     assert plugins.names == []  # the core's rule checks aren't plugins a host lists
+
+
+def test_a_disabled_name_no_plugin_has_is_warned_about(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A typo in `disabled` (`icss`) would otherwise leave the plugin it meant on without a word."""
+    caplog.set_level(logging.WARNING, logger="open_scheduler.plugins.manager")
+    monkeypatch.setattr(builtin, "BUILTIN_PLUGINS", (IcsPlugin,))
+    monkeypatch.setattr(manager, "entry_points", serving(FakeEntryPoint("futurerule", FutureRule())))
+    Plugins(disabled=["icss", "ics", "futurerule"])
+    assert [r.getMessage() for r in caplog.records] == [
+        "--disable / disabled_plugins names 'icss', but no plugin has that name: nothing is switched off by it"
+    ]
+    caplog.clear()
+    Plugins(load_entry_points=False, disabled=["futurerule", "ics"])  # installed, though not loaded: not a typo
+    Plugins(load_entry_points=False, extra=[CustomRule()], disabled=["customrule"])  # given in code
+    assert caplog.records == []

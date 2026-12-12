@@ -142,7 +142,8 @@ def create_app(
     scheduler.max_file_bytes = max_file_bytes
     if secret_key is not None:
         scheduler.secrets = SecretBox(secret_key, secret_key_old)
-    _say_about_notices(hooks)
+    if scheduler.plugins.notice_kind_plugins:  # while a plugin makes notices: the notices plugin, or another
+        _say_about_notices(hooks)
     if isinstance(hooks, BindScheduler):  # M6 spec §2.7: once the plugins are known, before serving
         hooks.bind_scheduler(scheduler)
     # No /docs, /redoc or /openapi.json: the pages load scripts from a CDN, and the host decides what it serves.

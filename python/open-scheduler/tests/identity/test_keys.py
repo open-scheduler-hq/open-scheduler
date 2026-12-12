@@ -220,6 +220,17 @@ def test_a_fetch_reads_at_most_its_limit(server: Server) -> None:
         default_fetch(server.base + "/big", limit=100)
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [{"Authorization": "Bearer s3cret\r\nX-Injected: 1"}, {"Authorization": "Bearer s3cret\x00"}, {"X\nY": "s3cret"}],
+)
+def test_a_header_with_a_line_break_or_nul_is_refused_without_its_value(headers: dict[str, str]) -> None:
+    """Refused before anything is sent, and the error (which may be logged) never quotes the secret."""
+    with pytest.raises(ValueError, match="line break or NUL") as refused:
+        default_fetch("https://keys.invalid/token", headers=headers)
+    assert "s3cret" not in str(refused.value)
+
+
 def test_only_http_and_https_are_fetched(tmp_path: Any) -> None:
     secret = tmp_path / "keys.json"
     secret.write_text('{"keys": []}')

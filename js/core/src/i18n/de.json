@@ -6,6 +6,7 @@
   "service_unavailable": "Der Dienst ist gerade nicht verfügbar. Versuchen Sie es gleich noch einmal.",
   "too_many_requests": "Zu viele Anfragen. Warten Sie kurz und versuchen Sie es noch einmal.",
   "unprocessable": "Der Server kann das Gesendete nicht verwenden.",
+  "internal_error": "Auf dem Server ist ein Fehler aufgetreten. Versuchen Sie es später noch einmal.",
   "identity.keys_unavailable": "Die Anmeldung kann gerade nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
   "user.not_found": "Kein Benutzer mit dieser Kennung ist bekannt.",
   "schedule.not_found": "Einen regelmäßigen Ablauf „{name}“ gibt es nicht.",

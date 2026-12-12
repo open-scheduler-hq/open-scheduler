@@ -114,4 +114,5 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
         resources=resources,
         approval_substitutes=substitutes,
         plugins=plugins,
+        skipped=ctx.plugins.purge_skipped,
     )

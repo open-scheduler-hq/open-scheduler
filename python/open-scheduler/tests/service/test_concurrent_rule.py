@@ -265,6 +265,21 @@ def test_top_level_resources_are_one_group(s: SchedulerSession) -> None:
     assert problems(error.value)[0][2]["scope"] is None
 
 
+def test_a_group_under_a_resource_is_named_after_that_resource(s: SchedulerSession) -> None:
+    """A resource node can hold others (a lab with its instruments): their group is named by the lab's name."""
+    ws = workspace(s, "Labs")
+    lab = resource(s, "Wet lab")
+    parent = place(s, ws, lab)
+    tools = [resource(s, name) for name in ("Pipette", "Scale")]
+    for tool in tools:
+        place(s, ws, tool, parent=parent)
+    kind = booking_type(s, ws, "Use", rules=[limit(1)])
+    book(s, kind, at(9), at(10), tools[0])
+    with pytest.raises(RuleRejected) as error:
+        book(s, kind, at(9), at(10), tools[1])
+    assert problems(error.value)[0][2]["scope"] == "Wet lab"
+
+
 def test_requested_counts_declined_and_cancelled_dont(s: SchedulerSession) -> None:
     o = office(s)
     away(s, o.vacation, o.ann, status="requested")

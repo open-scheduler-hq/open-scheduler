@@ -73,13 +73,21 @@ async def timed(stream: Watch) -> tuple[StreamMessage, float]:
     return message, time.monotonic() - began
 
 
+async def ends_at_until(watch: Opener, until: datetime) -> None:
+    """The stream ends with `max_age` at `until`: not before it, nor long after. What's left is measured once the
+    stream is open, since opening it takes its time on a loaded machine."""
+    stream = watch(until)
+    left = (until - datetime.now(UTC)).total_seconds()
+    message, took = await timed(stream)
+    assert message == MAX_AGE  # the client loads the timeline again and reconnects, as after 15 minutes
+    assert left - 0.05 < took < left + 2.0, (left, took)
+
+
 # --- until ------------------------------------------------------------------------------------------------------------
 
 
 async def test_a_stream_ends_at_until_when_that_comes_before_its_max_age(watch: Opener) -> None:
-    message, took = await timed(watch(datetime.now(UTC) + timedelta(seconds=1)))
-    assert message == MAX_AGE  # the client loads the timeline again and reconnects, as after 15 minutes
-    assert 0.8 < took < 3.0
+    await ends_at_until(watch, datetime.now(UTC) + timedelta(seconds=1))
 
 
 async def test_an_until_in_the_past_ends_the_stream_at_its_first_pass(watch: Opener) -> None:
@@ -96,10 +104,7 @@ async def test_an_until_after_the_max_age_changes_nothing(scheduler: Scheduler, 
 
 
 async def test_until_in_another_zone_is_the_same_moment(watch: Opener) -> None:
-    berlin = datetime.now(UTC).astimezone() + timedelta(seconds=1)
-    message, took = await timed(watch(berlin))
-    assert message == MAX_AGE
-    assert 0.8 < took < 3.0
+    await ends_at_until(watch, datetime.now(UTC).astimezone() + timedelta(seconds=1))
 
 
 def test_a_naive_until_is_refused(scheduler: Scheduler, spaces: dict[str, WorkspaceOut]) -> None:

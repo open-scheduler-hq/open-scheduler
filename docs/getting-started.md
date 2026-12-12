@@ -364,13 +364,14 @@ is, and the rules and the filter treat it as no value.
 ### Rules that look across resources
 
 Two rules look beyond the booking itself. `concurrent` allows at most `max` resources busy at once with bookings of the
-counted types (`booking_type_ids`; none means this type), among the resources of a `scope`: `"group"` (the default:
-the resource's group in the workspace's tree), `"workspace"`, or `{"field": key}`, the resources sharing a value of a
+counted types (`booking_type_ids`; none means this type), among the resources of a `scope`: `"group"` (the default: the
+resource's group in the workspace's tree), `"workspace"`, or `{"field": key}`, the resources sharing a value of a
 `select` or `text` field. Its finding, `booking.concurrent_limit`, gives the limit, the first moment it's exceeded and
-the scope's name, never who else is busy. `allowed_users` lets only the people a resource's `principals` field names
-book it, as users or through one of their groups; `if_empty` says whether an empty field lets `anyone` (the default) or
-`no_one` book. Its finding is `booking.not_allowed_user`. Both are rule findings, so `override_rules` lifts them.
-Continuing the example, in a tenant of its own:
+the scope's name (a group's label, or the name of the resource the group sits under), never who else is busy.
+`allowed_users` lets only the people a resource's `principals` field names book it, as users or through one of their
+groups; `if_empty` says whether an empty field lets `anyone` (the default) or `no_one` book. Its finding is
+`booking.not_allowed_user`. Both are rule findings, so `override_rules` lifts them. Continuing the example, in a tenant
+of its own:
 
 ```python
 from open_scheduler.engine.fields import FieldDef, FieldOption
@@ -476,7 +477,9 @@ A booking type with `approval: "required"` takes new bookings as `requested`. A 
 quotas while it waits, and someone allowed `booking.approve` confirms or declines it. Who that is, is your `authorize`
 hook's call: its target carries `created_by`, so a host can refuse self-approval, as here. The ready-made model of
 section 9 does so too, unless the user's role allows it. Each status change goes into the booking's history, with an
-optional comment. Continuing the example:
+optional comment. Approvers must see the request: on a private type (section 10), such as sick leave, that takes
+`booking.view_private`, which the ready-made `approver` preset doesn't have, so its holders neither see those requests
+nor can approve them. Give that type's approvers a role with both, such as "HR". Continuing the example:
 
 ```python
 from open_scheduler.errors import Forbidden
@@ -595,8 +598,10 @@ counts it too: 34 days in total against 28 available. Amounts are Decimals in Py
 
 Usage is stored when a booking is written, by the calendars of that moment. After someone's calendar or the
 workspace's zone changes, recompute their usage from a date on: `s.quotas.recompute(...)`, or
-`POST /v1/quotas/{id}/recompute` with `{"subject", "from"}`. Recompute too after creating a quota, or adding a type to
-one, while people are booking: a booking saved at that very moment can miss it.
+`POST /v1/quotas/{id}/recompute` with `{"subject", "from"}`; so too after a resource's capacity changes, for quotas
+counted by share (`weight: "share"`, below), whose usage is the booking's amount over the capacity it had then.
+Recompute too after creating a quota, or adding a type to one, while people are booking: a booking saved at that very
+moment can miss it.
 
 ### Approval in stages
 
@@ -678,13 +683,14 @@ with staged_scheduler.session(tenant_id="default", user=alice) as s:
 print(first.approval_stage, at_hr.approval_stage, done.status)  # lead hr confirmed
 ```
 
-Over HTTP the stages are the booking type's `approval_stages`, and `POST /v1/bookings/{id}/approve` approves the
-current one. Each step is a row of the history, with its `stage` and, for a substitute's, `on_behalf_of`;
-`GET /v1/bookings/{id}/history?include=users` names their people. The `approvable=true` filter of
-`GET /v1/bookings` lists the requests whose current stage the user may act on, and the notices of `booking.requested`
-and of the new `booking.stage_approved` go to the stage's approvers. A series waits at the stage of its earliest
-pending date. A field stage on a **private** type waits for someone who may see its bookings: the people the field
-names can't, without `booking.view_private`, so give them a role with it, or use a permission stage.
+Over HTTP the stages are the booking type's `approval_stages`, and `POST /v1/bookings/{id}/approve` approves the current
+one. Each step is a row of the history, with its `stage` and, for a substitute's, `on_behalf_of`; `GET
+/v1/bookings/{id}/history?include=users` names their people. The `approvable=true` filter of `GET /v1/bookings` lists
+the requests whose current stage the user may act on. The notice `booking.requested` goes to the current stage's
+approvers: when the request is made, and again after each stage approval, to the next stage's, since it now waits for
+them; the new `booking.stage_approved` tells the booking's people. A series waits at the stage of its earliest pending
+date. A field stage on a **private** type waits for someone who may see its bookings: the people the field names can't,
+without `booking.view_private`, so give them a role with it, or use a permission stage.
 
 ### Substitutes
 
@@ -709,7 +715,10 @@ print(step.status, step.stage, step.user_id, step.on_behalf_of)  # requested lea
 ```
 
 People manage their own rows; someone allowed `booking.approve` and `workspace.admin` in a row's workspace, or
-`tenant.admin` for a row without one, manages others'. A row naming oneself (`substitute.self`), longer than a year
+`tenant.admin` for a row without one, manages others'. Your `authorize` hook is asked `substitute.manage` for this,
+with the row (an `ApprovalSubstituteOut`) as `target` and its workspace as `workspace_id`, when a row is created and
+when someone else's rows are listed or deleted; `decide()` answers as just said, so a host with its own hook must answer
+it too. A row naming oneself (`substitute.self`), longer than a year
 (`substitute.too_long`), or a substitute who can't view the workspace (`substitute.no_view`) is refused. Standing in
 for someone through a permission stage needs your `get_user` hook (section 9): without it, substitutes act on field
 stages only.
@@ -1313,6 +1322,7 @@ those tenant-wide:
 | `booking.override` | when a write sets `override_rules` | `booking.override_rules` |
 | `role.write` | to create, change or delete a role, with the role as stored and as it would be saved | `tenant.admin` and every permission of the role |
 | `role.assign` | to create or delete an assignment | `workspace.admin` in its workspace (`tenant.admin` for a tenant-wide one), and every permission of the role |
+| `substitute.manage` | to create an approval substitute row, and to list or delete another user's (section 6), with the row as `target` | the row is the user's own, or `workspace.admin` and `booking.approve` in its workspace (`tenant.admin` for a row without one) |
 | `<plugin>.<action>` | by a plugin, about what it names (section 13) | the plugin's own rule |
 
 `check.booking` holds `own` and `involved` on every `booking.*` action. If your hook refuses actions it doesn't know,
@@ -1414,7 +1424,8 @@ The actions your hook is asked for privacy, and what `decide()` needs for each:
 | `quota.view_private` | for one subject's numbers, in a quota that counts a private type | the subject is the user, or `workspace.view` and `booking.view_private` |
 | `workspace.view_private` | to make private data public: a type or a field, a quota's types, a row's user (tenant-wide) | `workspace.view` and `booking.view_private` |
 
-No preset short of `owner` has `booking.view_private`; give it with a role of your own, such as "HR".
+No preset short of `owner` has `booking.view_private`; give it with a role of your own, such as "HR". That includes
+approving: the `approver` preset alone neither sees a private type's requests nor approves them.
 Plugins receive everything, since they run inside your app.
 
 `<os-timeline>` draws a private block as a read-only grey bar with its label, and another workspace's booking as a
@@ -1756,6 +1767,8 @@ roll back with them, and their reads and checks see your changes. A service call
 of what it did, so you can catch the error and carry on; to undo several calls and your own rows together when one
 fails, run them in `session.savepoint()`, which rolls them back with their events.
 Another session's calls inside yours raise `RuntimeError` at once, and so does a write inside `session.read()`.
+`session.read()`, `session.write()` and the services block while the database works, so write routes that use them
+as plain `def`: FastAPI runs those in its thread pool, while an `async def` route would hold up every other request.
 Raise the errors in `open_scheduler.errors` (`NotFound`, `Forbidden`, `ValidationFailed`, `Conflict`, …) with codes
 in your namespace. `public_router()` makes
 routes without a user, a tenant or any of your hooks, for what a request proves by itself, such as a secret in its
@@ -1818,7 +1831,12 @@ and is read only through `system_read()`; startup stops for an `osp_<name>_` mod
 the plugin's Alembic revisions. The library supplies the environment, and each plugin has its own history, in
 `osp_<name>_alembic_version`. `migrate(engine)` and `open-scheduler db upgrade` bring the core's tables up to date, then
 each active plugin's. `migrate()` takes `plugins=` as `create_app()` does, and `schema_diff(engine, plugin=name)` checks
-a plugin's models against its revisions in your tests. The demo host's plugin keeps comments on bookings:
+a plugin's models against its revisions in your tests. To write a revision, import the plugin's models, bring a
+scratch database up to date with `migrate(engine, plugins=[your_plugin])`, and let Alembic compare the two in the
+plugin's environment: inside `with migration_connection(engine) as connection:` (both from
+`open_scheduler.storage.migrate`), call `alembic.command.revision(plugin_config(connection, name, directory),
+message=..., autogenerate=True, rev_id="0002")`, where `directory` is what `migrations()` returns. Read the file it
+writes and tidy it, as with any autogenerated revision. The demo host's plugin keeps comments on bookings:
 [`plugin.py`](../examples/fastapi/src/demo_host/plugin.py) and its first revision,
 [`plugin_migrations/0001_comments.py`](../examples/fastapi/src/demo_host/plugin_migrations/0001_comments.py).
 
@@ -2110,7 +2128,10 @@ of one ES module file inside its package, and the API serves that file at `GET /
 `import()` can't send an `Authorization` header. So the module is world-readable, and holds no data and no secrets. It
 is one self-contained file: a browser has no bare specifiers such as `@open-scheduler/core` without an import map, so
 it imports nothing and gets what it needs. `GET /v1/plugins` gives each plugin's module in `ui`, a path under the API's
-base, tagged with its digest (`/v1/plugins/notes/ui.js?v=…`), or null.
+base, tagged with its digest (`/v1/plugins/notes/ui.js?v=…`), or null. The file must be a `.js` or `.mjs` file of at
+most 1 MiB inside the plugin's regular package (one with an `__init__.py`; under a namespace package such as `acme`,
+the first regular one, `acme.notes`), or startup stops with a `PluginError`. It is read once, at startup: restart the
+server after editing it.
 
 A page loads them after sign-in, since listing the plugins needs a user, with
 `loadPluginUi({ client, registry, locale })` from `@open-scheduler/core` or `@open-scheduler/elements`. It imports
@@ -2625,7 +2646,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
     });
     const answer = await response.json();
     if (answer.draft) form.draft = answer.draft;
-    else document.querySelector('#asked').textContent = answer.question ?? answer.code;
+    else document.querySelector('#asked').textContent = answer.question ?? answer.params?.text ?? answer.title;
   });
 </script>
 ```
@@ -3189,9 +3210,9 @@ print(refused.status_code, refused.headers["WWW-Authenticate"].split(", ")[1])  
 `none`), its `iss` must equal `issuer` character for character, its `aud` must hold one of `audience`, and `exp`, `nbf`
 and `iat` are checked with a leeway of 30 seconds (`leeway`, at most 5 minutes). The issuer and the audience are both
 required: a provider whose access tokens carry no usable `aud` is set up with `any_audience=True` and `required_claims`,
-such as `{"azp": "scheduler-web"}` or `{"scope": "scheduler"}`. A token stays valid until its `exp`: the engine keeps no
-list of revoked tokens, so a stolen token works until then. Keep access tokens short-lived (5 to 60 minutes, as
-providers do by default).
+such as `{"azp": "scheduler-web"}` or `{"scope": "scheduler"}`; `scope` and Microsoft Entra's `scp` are read as
+space-separated lists. A token stays valid until its `exp`: the engine keeps no list of revoked tokens, so
+a stolen token works until then. Keep access tokens short-lived (5 to 60 minutes, as providers do by default).
 
 **Keys** come from one place: the issuer's discovery document (the default), `jwks_url`, `public_keys` (PEM, one or
 more keys to a text) or `secret` (at least 32 bytes for HS256, 48 for HS384 and 64 for HS512; `base64:` before the
@@ -3856,7 +3877,9 @@ deletes their calendar feeds. It leaves their bookings, since others' history an
 log, quotas and resources; each assignment goes with its ordinary `role_assignment.deleted` event. It refuses with
 `LastAdmin` (409 `role_assignment.last_admin`) when no tenant-wide admin assignment would be left, and removes
 nothing. It answers a `PurgeReport`: how many `role_assignments` and `notices` went, and each plugin's count in
-`plugins`.
+`plugins`. Only running plugins purge: `skipped` names those that would but are switched off or left out, so with the
+`ics` plugin disabled the user's feeds and their secrets stay until it runs again and the purge is repeated. An
+installed plugin that is switched off is never imported, so it can't be named there.
 
 ```python
 from open_scheduler.errors import LastAdmin

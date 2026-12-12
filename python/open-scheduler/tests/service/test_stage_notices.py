@@ -154,7 +154,10 @@ def test_a_stage_approval_goes_to_the_next_stage_and_the_people(db: Database, sc
     id = request(scheduler, team)
     clear(db, scheduler)
     act(scheduler, "carol", "approve", id)
-    assert told(db, scheduler) == [("booking.stage_approved", {"bob", *HR_APPROVERS})]  # never Carol, the actor
+    assert told(db, scheduler) == [  # never Carol, the actor
+        ("booking.requested", HR_APPROVERS),  # it now waits for them: "awaits your approval"
+        ("booking.stage_approved", {"bob"}),
+    ]
     act(scheduler, "dana", "approve", id)
     assert told(db, scheduler) == [("booking.approved", {"bob"})]
 
@@ -183,7 +186,7 @@ def test_a_permission_stage_reaches_its_holders_substitutes(db: Database, schedu
     away(scheduler, "dana", "ed")
     clear(db, scheduler)
     act(scheduler, "carol", "approve", id)
-    assert told(db, scheduler) == [("booking.stage_approved", {"bob", "ed", *HR_APPROVERS})]
+    assert told(db, scheduler) == [("booking.requested", {"ed", *HR_APPROVERS}), ("booking.stage_approved", {"bob"})]
 
 
 def test_a_substitutes_approval_says_for_whom(db: Database, scheduler: Scheduler, team: Team) -> None:
@@ -192,15 +195,15 @@ def test_a_substitutes_approval_says_for_whom(db: Database, scheduler: Scheduler
     clear(db, scheduler)
     act(scheduler, "ed", "approve", id)
     nb.make_notices(scheduler)
-    (notice,) = nb.notices(db)
-    assert (notice.kind, notice.values) == ("booking.stage_approved", {"on_behalf_of": "carol"})
+    notice = next(notice for notice in nb.notices(db) if notice.kind == "booking.stage_approved")
+    assert notice.values == {"on_behalf_of": "carol"}
     for locale, said in (("en", "Acting for: Carol Example"), ("de", "In Vertretung für: Carol Example")):
         with as_user(scheduler, "bob") as bob:
             (item,) = bob.notices.list(locale=locale).items
         assert said in item.lines, (locale, item.lines)
     with as_user(scheduler, "dana") as dana:
         (item,) = dana.notices.list().items
-    assert "Acting for: Carol Example" in item.lines
+    assert item.kind == "booking.requested"  # the next stage's approver is asked to act
 
 
 def test_a_series_stage_approval_is_one_notice(db: Database, scheduler: Scheduler, team: Team) -> None:
@@ -211,7 +214,7 @@ def test_a_series_stage_approval_is_one_notice(db: Database, scheduler: Schedule
     assert told(db, scheduler) == [("series.requested", {"carol"})]
     with as_user(scheduler, "carol") as carol:
         carol.series.approve(made.id)
-    assert told(db, scheduler) == [("series.stage_approved", {"bob", *HR_APPROVERS})]
+    assert told(db, scheduler) == [("series.requested", HR_APPROVERS), ("series.stage_approved", {"bob"})]
 
 
 def test_a_moved_request_goes_back_to_the_lead(db: Database, scheduler: Scheduler, team: Team) -> None:

@@ -1,10 +1,14 @@
 """A workspace's `views` and a booking type's `handover` as settings (M8 spec §5.1, §5.2; part D plan decisions 20,
 24; Review Focus 5's API half)."""
 
+import uuid
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Workspace
 
 from .build import call, create, error_items
 
@@ -42,6 +46,19 @@ def test_views_round_trip_and_reach_the_timeline_read(client: TestClient) -> Non
 def test_absent_keys_read_as_null(client: TestClient) -> None:
     created = workspace(client, views={"range": "week"})
     assert created["views"] == full(range="week")
+
+
+def test_a_key_a_newer_engine_stored_is_left_out_of_reads(client: TestClient, db: Database) -> None:
+    """During a rolling upgrade or a rollback, an older engine reads views a newer one stored with a new key: it
+    leaves the key out rather than failing every read of the workspace. Writes still refuse unknown keys."""
+    created = workspace(client, views={"range": "week"})
+    with db.session("acme") as s:
+        row = s.get(Workspace, uuid.UUID(created["id"]))
+        assert row is not None
+        row.views = {"range": "week", "future_key": 1}
+        s.commit()
+    assert call(client, "GET", f"/workspaces/{created['id']}", status=200)["views"] == full(range="week")
+    assert call(client, "GET", "/workspaces", status=200)["items"][0]["views"] == full(range="week")
 
 
 def test_a_patch_replaces_the_whole_object(client: TestClient) -> None:

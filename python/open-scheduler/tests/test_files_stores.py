@@ -122,6 +122,19 @@ def test_local_files_write_through_a_file_beside_the_target(tmp_path: Path) -> N
     assert [path.name for path in directory.iterdir()] == [KEY.split("/")[1]]
 
 
+def test_a_write_that_fails_leaves_no_partial_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A full disk: the half-written `.upload-*` file goes too, rather than making the disk fuller."""
+    files = LocalFiles(tmp_path)
+
+    def full(fd: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="No space"):
+        files.put(KEY, b"half", "image/png")
+    assert list((tmp_path / KEY.split("/")[0]).iterdir()) == []
+
+
 def test_local_files_say_when_the_directory_isnt_writable(tmp_path: Path) -> None:
     locked = tmp_path / "locked"
     locked.mkdir()

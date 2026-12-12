@@ -14,8 +14,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from icalendar import Calendar, Event
+from sqlalchemy.exc import OperationalError
 
 from open_scheduler.api import create_app
+from open_scheduler.data_out import ics_fetch
 from open_scheduler.data_out.ics_plugin import IcsPlugin
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.plugins import private_block_id
@@ -509,6 +511,22 @@ def test_head_answers_the_headers_without_the_body(client: TestClient) -> None:
     for name in ("etag", "cache-control", "content-type"):
         assert head.headers[name] == got.headers[name]
     assert head.headers["content-length"] == str(len(got.content))
+
+
+def test_a_fetch_whose_record_cant_be_written_still_serves_the_feed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Recording the fetch is bookkeeping: a locked SQLite database or a read-only replica mustn't fail the feed."""
+    week(client)
+    feed = create(client, FEEDS, {"name": "Lab"})
+
+    def locked(*args: object) -> object:
+        raise OperationalError("UPDATE os_ics_feed", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(ics_fetch, "update", locked)
+    assert len(events(fetch(client, feed["path"]))) > 0
+    assert "last_fetched_at" in caplog.text and "database is locked" in caplog.text
+    assert call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is None
 
 
 def test_the_last_fetch_is_recorded_at_most_once_an_hour(client: TestClient, clock: Clock) -> None:

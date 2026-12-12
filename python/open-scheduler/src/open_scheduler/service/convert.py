@@ -78,13 +78,20 @@ __all__ = [
 ]
 
 
+def _stored_views(views: Mapping[str, Any] | None) -> WorkspaceViews:
+    """A workspace's stored views, without the keys this engine doesn't know: a newer one may have stored them, and
+    during a rolling upgrade or a rollback this one still reads the workspace (writes refuse unknown keys)."""
+    known = WorkspaceViews.model_fields
+    return WorkspaceViews.model_validate({key: value for key, value in (views or {}).items() if key in known})
+
+
 def workspace_out(w: Workspace) -> WorkspaceOut:
     return WorkspaceOut(
         id=w.id,
         name=w.name,
         time_zone=w.time_zone,
         description=w.description,
-        views=WorkspaceViews.model_validate(w.views or {}),
+        views=_stored_views(w.views),
         metadata=w.meta,
         external_id=w.external_id,
         created_at=w.created_at,

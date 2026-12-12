@@ -39,7 +39,9 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar
 
+from pydantic import ValidationError
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from . import __version__, env
 from .env import Retention as _Retention
@@ -845,6 +847,9 @@ def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: 
             return 1
         try:
             done = scheduler.bootstrap_owner(tenant, user, reset_role=reset_role)
+        except ValueError as error:  # a reserved user id, or one a principal can't hold (a NUL character)
+            print(f"error: --user {user!r} can't be used: {_first_line(error)}", file=sys.stderr)
+            return 1
         except SchedulerError as error:
             taken = error.params.get("name") if error.code == "role.name_taken" else None
             reason = f"another role is already named “{taken}”: rename it first" if taken else str(error)
@@ -865,6 +870,21 @@ def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: 
             "run again with --reset-owner-role to give it every permission"
         )
     return 0
+
+
+def _first_line(error: Exception) -> str:
+    """An error's first line; for Pydantic's, its first error's message (`text can't contain NUL characters`)."""
+    if isinstance(error, ValidationError) and error.errors():
+        return error.errors()[0]["msg"]
+    text = str(error).strip()
+    return text.splitlines()[0] if text else type(error).__name__
+
+
+def _database_error(error: SQLAlchemyError) -> str:
+    """One line for a database that can't be used: the driver's own words (`unable to open database file`), without
+    SQLAlchemy's statement and link."""
+    cause = error.orig if isinstance(error, DBAPIError) and error.orig is not None else error
+    return f"error: the database can't be used: {_first_line(cause)}"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -924,6 +944,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _worker(url, plugins, settings)
     except PluginError as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except SQLAlchemyError as error:
+        if named == "worker":
+            raise  # a long run's failure keeps its traceback for the log
+        print(_database_error(error), file=sys.stderr)
         return 1
 
 

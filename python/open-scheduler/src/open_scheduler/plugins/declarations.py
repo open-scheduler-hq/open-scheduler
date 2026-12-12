@@ -87,6 +87,7 @@ RESERVED: Final = frozenset(
         "holidays",
         "http",
         "identity",
+        "internal_error",
         "method_not_allowed",
         "network",
         "node",
@@ -249,7 +250,7 @@ class Action:
 
 @dataclass(frozen=True)
 class RuleKind:
-    """A plugin's kind of booking-type rule (M4 spec §8). A type's `rules` use it as `{"kind": "plugin", "type":
+    """A plugin's kind of booking-type rule (M4 spec §8). A type's `rules` use it as `{"kind": "plugin", "name":
     <name>, "params": {...}, "on_violation": "reject" | "warn"}`; `params` is the Pydantic model a rule's params are
     checked against. `check` gets a `RuleCheck` for each booking of the type that's checked, and returns what the
     booking breaks (nothing: it passes). What it finds rejects or warns as the rule's `on_violation` says, and is

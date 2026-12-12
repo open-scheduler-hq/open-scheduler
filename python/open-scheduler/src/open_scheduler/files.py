@@ -73,9 +73,13 @@ class LocalFiles:
         path.parent.mkdir(exist_ok=True)
         # Beside the target, not in /tmp: a read-only root with a tmpfs /tmp can't rename across filesystems.
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".upload-", delete=False) as temporary:
-            temporary.write(data)
-            temporary.flush()
-            os.fsync(temporary.fileno())
+            try:
+                temporary.write(data)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+            except BaseException:  # a full disk: the partial file mustn't stay
+                Path(temporary.name).unlink(missing_ok=True)
+                raise
         try:
             os.replace(temporary.name, path)
         except OSError:

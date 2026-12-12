@@ -6,6 +6,7 @@
   "service_unavailable": "The service is unavailable right now. Try again in a moment.",
   "too_many_requests": "Too many requests. Wait a little and try again.",
   "unprocessable": "The server can’t use what was sent.",
+  "internal_error": "Something went wrong on the server. Try again later.",
   "identity.keys_unavailable": "Sign-in can’t be checked right now. Try again in a moment.",
   "user.not_found": "No user with this id is known.",
   "schedule.not_found": "No periodic schedule “{name}” exists.",

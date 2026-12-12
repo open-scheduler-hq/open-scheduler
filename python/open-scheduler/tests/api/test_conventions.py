@@ -121,6 +121,16 @@ def test_errors_are_documented_as_problems_in_openapi(client: TestClient) -> Non
     assert "HTTPValidationError" not in spec["components"]["schemas"]
 
 
+def test_every_signed_in_route_documents_the_503_of_keys_that_cant_be_fetched(client: TestClient) -> None:
+    """With `JwtHooks` (service mode), any route that reads the caller can answer 503 `identity.keys_unavailable`."""
+    app = client.app
+    assert isinstance(app, FastAPI)
+    operations = [op for item in app.openapi()["paths"].values() for op in item.values() if "401" in op["responses"]]
+    assert operations
+    assert [op["operationId"] for op in operations if "503" not in op["responses"]] == []
+    assert "identity.keys_unavailable" in operations[0]["responses"]["503"]["description"]
+
+
 def test_status_phrases_are_rfc_9110s_on_every_python(client: TestClient) -> None:
     """Python 3.13 renamed the phrases of 413, 414, 416 and 422. Titles and openapi.json use RFC 9110's names on every
     Python, so they don't change with the Python version the server runs on."""
@@ -161,3 +171,19 @@ def test_the_utilization_step_has_a_name_of_its_own(client: TestClient) -> None:
     schemas = app.openapi()["components"]["schemas"]
     assert "UtilizationStep" in schemas
     assert "Step" not in schemas
+
+
+def test_an_unexpected_error_is_a_500_problem(db: Database, hooks: HeaderHooks) -> None:
+    """Service-mode clients (Java, .NET) parse `application/problem+json`; an unhandled error must not answer
+    Starlette's plain-text "Internal Server Error"."""
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False)
+
+    @app.get("/v1/broken")
+    def broken() -> None:  # pyright: ignore[reportUnusedFunction]
+        raise RuntimeError("a bug")
+
+    with TestClient(app, headers={"X-User": "alice"}, raise_server_exceptions=False) as c:
+        response = c.get("/v1/broken")
+    body = problem(response, 500, "internal_error")
+    assert body["title"] == "Internal Server Error"
+    assert "a bug" not in response.text  # the exception's text may hold anything; it goes to the log only
