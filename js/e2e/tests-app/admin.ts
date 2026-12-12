@@ -10,7 +10,13 @@ type Texts = ReturnType<typeof textsOf>;
 /** Opens the user menu's `link` (`app.shell.administration` or `app.shell.instanceAdministration`). */
 export async function openFromMenu(page: Page, who: Person, link: string, t: Texts): Promise<void> {
   const nav = await navigation(page, t);
-  await nav.getByRole('button', { name: who.name, exact: true }).click();
+  // The approvals link joins the header once the workspaces are read, and moves this button: a press it moves under is
+  // no click, so press again, as a person would.
+  const menu = nav.getByRole('button', { name: who.name, exact: true });
+  await expect(async () => {
+    if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'true', { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
   await nav.getByRole('link', { name: t(link), exact: true }).click();
 }
 
