@@ -35,17 +35,20 @@ def checked_by_provider(
 ) -> bool:
     """Whether a provider checks the second factor of `user`, asked with `session`, or with an API token (None). The
     account is exempt, however it asks, when it has no password, at least one identity, and every identity at an
-    enabled provider that checks one. Otherwise only a session is, that such a provider began and while it still
-    checks. A password's session never is: its account has a password. At most two reads, none for a password's
-    session or for the token of an account with a password."""
+    enabled provider that checks one. Otherwise only a session is, that such a provider began, while it still checks
+    and the account's identity there is at the issuer it names now: an admin may move a provider to another issuer. A
+    password's session never is: its account has a password. At most two reads, none for a password's session or for
+    the token of an account with a password."""
     began = session is not None and session.second_factor_by_provider and session.how.startswith(_HOW)
     if user.password_hash is not None and not began:
         return False
     checking = _checking(s, environment)
-    if session is not None and began and session.how.removeprefix(_HOW) in {slug for slug, _ in checking}:
-        return True
-    if user.password_hash is not None or not checking:
+    if not checking:
         return False
     rows = s.execute(select(IdentityRow.provider, IdentityRow.issuer).where(IdentityRow.user_id == user.id))
     identities = {(provider, issuer) for provider, issuer in rows}
-    return bool(identities) and identities <= checking
+    if session is not None and began:
+        slug = session.how.removeprefix(_HOW)
+        if any(provider == slug for provider, _ in identities & checking):
+            return True
+    return user.password_hash is None and bool(identities) and identities <= checking

@@ -193,8 +193,9 @@ def test_private_fields_stay_out_of_every_tool_even_for_the_admin(db: Database) 
             asked = {**here, "query": "anna schmidt", "value": value}
             by_home = ok(w, "find_resources", {**asked, "field": "home"}, user=ADMIN)
             assert by_home == ok(w, "find_resources", {**asked, "field": "no_such_field"}, user=ADMIN), value
-        by_home = ok(w, "find_resources", {**here, "field": "home", "value": "SECRET-FIELD"}, user=ADMIN)
-        assert by_home["resources"] == []
+        for value in ("SECRET-FIELD", "None"):  # "None" is no value either
+            by_home = ok(w, "find_resources", {**here, "field": "home", "value": value}, user=ADMIN)
+            assert by_home["resources"] == [], value
 
         propose = {**here, "booking_type": leave, "resources": [{"id": anna}], "start": "2026-12-16"}
         calls: list[tuple[str, dict[str, Any]]] = [

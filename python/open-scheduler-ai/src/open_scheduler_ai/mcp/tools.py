@@ -380,7 +380,7 @@ def find_resources(session: SchedulerSession, scheduler: Scheduler, args: FindRe
             continue
         kind = kinds.get(resource.resource_type_id)
         fields = _open_fields(resource, kind)
-        if args.field is not None and str(fields.get(args.field)) != (args.value or ""):
+        if args.field is not None and (fields.get(args.field) is None or str(fields[args.field]) != (args.value or "")):
             continue
         found.append(
             {

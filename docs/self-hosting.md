@@ -133,7 +133,8 @@ docker compose cp app:/data/backup.db open-scheduler-backup.db
 docker compose exec -T app rm /data/backup.db
 ```
 
-(Without Docker: `sqlite3 data/open-scheduler.db ".backup 'open-scheduler-backup.db'"`.) That is the database alone.
+(Without Docker: `(umask 077; sqlite3 data/open-scheduler.db ".backup 'open-scheduler-backup.db'")`; the `umask` keeps
+the copy readable by you alone.) That is the database alone.
 Copy the key (`docker compose cp app:/data/secret-key .`) and the pictures (`docker compose cp app:/data/files .`)
 too.
 
@@ -526,7 +527,8 @@ another:
   password, at least one sign-in at a provider, and every one of them is at an enabled provider with
   `checks_second_factor`.
 - An account with another way in (a password, or a sign-in at any other provider) is exempt only in a session such a
-  provider began, or that began by proving a link to it. Its API tokens need a second factor of its own, and so does a
+  provider began, or that began by proving a link to it, while that sign-in stays linked and the provider's issuer stays
+  the same. Its API tokens need a second factor of its own, and so does a
   session that began with the password.
 - Both are checked on every request, so they end at once when an instance admin turns `checks_second_factor` or the
   provider off. The account's exemption also ends when it gets a password (a reset gives one) or a sign-in at another

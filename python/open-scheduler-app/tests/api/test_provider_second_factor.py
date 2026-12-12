@@ -18,7 +18,15 @@ from open_scheduler_ai.testing import FakeProvider
 from open_scheduler_app.accounts import new_password
 from open_scheduler_app.org_settings import OrganizationSettings, store_settings
 from open_scheduler_app.sessions import SessionStarted
-from open_scheduler_app.storage import ApiTokenRow, IdentityRow, OrganizationRow, UserRow, reading, writing
+from open_scheduler_app.storage import (
+    ApiTokenRow,
+    IdentityRow,
+    OidcProviderRow,
+    OrganizationRow,
+    UserRow,
+    reading,
+    writing,
+)
 
 from ..conftest import FakeClock, Secrets
 from ..helpers import LOCAL, PASSWORD
@@ -281,13 +289,34 @@ def test_a_password_account_is_exempt_only_in_the_providers_session(exempt: Exem
 
 
 def test_a_password_account_whose_other_provider_checks_loses_it_with_the_sessions_own(exempt: Exempt) -> None:
-    """Corp's session on an account with a password, whose one identity left is at partner, which still checks."""
+    """Corp's session on an account with a password and an identity at partner too, which still checks."""
     exempt.password()
     through = exempt.through()
-    exempt.forget_identities()
     exempt.identity("partner", OTHER)
     exempt.passes(through)
     exempt.set("corp", checks_second_factor=False)
+    exempt.refused(through)
+
+
+@pytest.mark.parametrize("password", [False, True])
+def test_a_session_ends_it_when_its_provider_moves_to_another_issuer(exempt: Exempt, password: bool) -> None:
+    """The slug is the same, but nobody has signed in at the issuer it names now, which checks as well."""
+    if password:
+        exempt.password()
+    through = exempt.through()
+    exempt.passes(through)
+    exempt.set("partner", enabled=False)
+    with writing(exempt.world.database) as s:
+        for row in s.scalars(select(OidcProviderRow).where(OidcProviderRow.slug == "corp")):
+            row.issuer = OTHER
+    exempt.refused(through)
+
+
+def test_a_session_ends_it_when_its_sign_in_is_unlinked(exempt: Exempt) -> None:
+    exempt.password()
+    through = exempt.through()
+    exempt.passes(through)
+    exempt.forget_identities()
     exempt.refused(through)
 
 
