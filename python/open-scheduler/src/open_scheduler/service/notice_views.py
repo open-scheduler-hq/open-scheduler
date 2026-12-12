@@ -4,7 +4,12 @@ A notice stores ids. Each reading takes the subject as the recipient, at one of 
 series as its `GET` gives it to them, redacted; `private`, its private block, when they may view the workspace but not
 it; `ids`, when it's gone or they may no longer view the workspace. Everything else is cut to the level: the type's
 name and the kind's own values only at `full`, the comment only where the API shows comments (`Visibility.comments`),
-and the workspace's and the actor's names only to those who may view the workspace."""
+and the workspace's and the actor's names only to those who may view the workspace.
+
+**A deletion's notice** can't read its subject, and nobody can be asked about it any more. So what it may say is kept
+per recipient when it's made (`Deleted`), for recipients who could see the booking as it was deleted: its type and its
+times, or of a private type its private label and its times. Its level is `ids` all the same, and its texts say them
+only to a recipient who may still view the workspace."""
 
 import logging
 import uuid
@@ -21,7 +26,7 @@ from ..engine import ACTIVE_STATUSES
 from ..hooks import SYSTEM_USER_ID, User, UserLookup, reserved_user_id
 from ..plugins.declarations import RenderedTexts, notice_text_key
 from ..schemas import BookingOut, PrivateBookingOut, SeriesOut
-from ..storage.models import Booking, BookingSeries, Notice, Workspace
+from ..storage.models import Booking, BookingSeries, BookingType, Notice, NoticeRecipient, Workspace
 from ..storage.tenant import OSSession
 from .context import Context, field_defs
 from .convert import booking_out, series_out, workspace_out
@@ -34,7 +39,17 @@ _ACTIVE = tuple(sorted(status.value for status in ACTIVE_STATUSES))
 if TYPE_CHECKING:
     from . import Scheduler
 
-__all__ = ["LIBRARY_NAME", "NoticeRef", "Seen", "notice_ref", "read_notice", "seen", "user_context"]
+__all__ = [
+    "LIBRARY_NAME",
+    "Deleted",
+    "NoticeRef",
+    "Seen",
+    "deleted_subject",
+    "notice_ref",
+    "read_notice",
+    "seen",
+    "user_context",
+]
 
 _USER_VALUES = frozenset({"on_behalf_of"})
 """The core's values that hold a user id (M8 part B plan, decision 14): read out by display name."""
@@ -48,8 +63,53 @@ Level = Literal["full", "private", "ids"]
 
 
 @dataclass(frozen=True)
+class Deleted:
+    """What a deletion's notice tells a recipient of what was deleted, as their row keeps it: its type's id and name (a
+    private type's private label, which may be empty, never its name), its times, and whether they're written as
+    days."""
+
+    type_id: uuid.UUID
+    type: str
+    start: datetime
+    end: datetime
+    whole_days: bool
+
+    def stored(self) -> dict[str, object]:
+        return {
+            "type_id": str(self.type_id),
+            "type": self.type,
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "whole_days": self.whole_days,
+        }
+
+    @classmethod
+    def read(cls, kept: Mapping[str, Any]) -> "Deleted":
+        return cls(
+            type_id=uuid.UUID(kept["type_id"]),
+            type=kept["type"],
+            start=datetime.fromisoformat(kept["start"]),
+            end=datetime.fromisoformat(kept["end"]),
+            whole_days=kept["whole_days"],
+        )
+
+
+def deleted_subject(s: OSSession, target: BookingOut | SeriesOut, known: Mapping[str, Any]) -> Deleted:
+    """What the notice of `target`'s deletion keeps for those who could see it, from its event's facts then (`known`).
+    Nothing else of it: no description, field, resource or person."""
+    kind = s.get(BookingType, target.booking_type_id)
+    return Deleted(
+        type_id=target.booking_type_id,
+        type=known["label"] if known["privacy"] == "private" else known["type_name"],
+        start=target.start,
+        end=target.end,
+        whole_days=kind is not None and kind.granularity in _WHOLE_DAYS,
+    )
+
+
+@dataclass(frozen=True)
 class NoticeRef:
-    """A stored notice, read out of its session."""
+    """A stored notice, read out of its session, with what its recipient's row keeps of a deleted subject."""
 
     id: uuid.UUID
     kind: str
@@ -60,9 +120,11 @@ class NoticeRef:
     comment: str | None
     values: Mapping[str, str]
     created_at: datetime
+    deleted: Deleted | None = None
 
 
-def notice_ref(row: Notice) -> NoticeRef:
+def notice_ref(row: Notice, deleted: Mapping[str, Any] | None = None) -> NoticeRef:
+    """The notice, with `deleted` as its recipient's row keeps it."""
     return NoticeRef(
         id=row.id,
         kind=row.kind,
@@ -73,12 +135,17 @@ def notice_ref(row: Notice) -> NoticeRef:
         comment=row.comment,
         values={str(k): str(v) for k, v in (row.values or {}).items()},
         created_at=row.created_at,
+        deleted=Deleted.read(deleted) if deleted else None,
     )
 
 
-def read_notice(s: OSSession, id: uuid.UUID) -> NoticeRef | None:
+def read_notice(s: OSSession, id: uuid.UUID, user_id: str) -> NoticeRef | None:
+    """The notice as `user_id`'s; None when it's gone, or they aren't among its recipients (any more)."""
     row = s.scalar(select(Notice).where(Notice.id == id))
-    return notice_ref(row) if row is not None else None
+    theirs = s.scalar(
+        select(NoticeRecipient).where(NoticeRecipient.notice_id == id, NoticeRecipient.user_id == user_id)
+    )
+    return notice_ref(row, theirs.deleted) if row is not None and theirs is not None else None
 
 
 @dataclass(frozen=True)
@@ -126,6 +193,12 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
                     comment = notice.comment
             elif (block := _private_block(s, row, defs)) is not None:
                 level, subject = "private", block
+        when = (subject.start, subject.end) if subject is not None else None
+        if row is None and sees_workspace and notice.deleted is not None:
+            gone = notice.deleted
+            when, whole_days = (gone.start, gone.end), gone.whole_days
+            kind = s.get(BookingType, gone.type_id)  # made private since: its name is hidden from now on
+            type_name = kind.private_label if kind is not None and kind.privacy == "private" else gone.type
     actor_name = None
     if sees_workspace:
         found = names if names is not None else {}
@@ -141,7 +214,6 @@ def seen(ctx: Context, notice: NoticeRef, names: dict[str, str] | None = None) -
             found[values[key]] = _actor_name(ctx.hooks, ctx.tenant_id, values[key])
         values[key] = found[values[key]]
     values.update(actor=actor_name or "", workspace=workspace_name or "", type=type_name or "", comment=comment or "")
-    when = (subject.start, subject.end) if subject is not None else None
     plugin = ctx.plugins.notice_kind_plugins.get(notice.kind)
     if plugin is not None:
         messages, key = ctx.plugins.messages.get(plugin, {}), notice_text_key(plugin, notice.kind)

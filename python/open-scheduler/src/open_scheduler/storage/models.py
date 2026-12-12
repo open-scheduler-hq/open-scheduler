@@ -714,7 +714,9 @@ class Notice(Record, Base):
 
 class NoticeRecipient(Record, Base):
     """One recipient of a notice (M7 spec §2.6): `inbox`, whether it's in their inbox (their preferences may leave it
-    out); `read_at`, when they marked it read. Deleted with its notice."""
+    out); `read_at`, when they marked it read. `deleted`, on the notice of a deletion: what it may tell them of what was
+    deleted (`service.notice_views.Deleted`), decided when it was made and never more than they could see. Deleted with
+    its notice."""
 
     __tablename__ = "os_notice_recipient"
     __table_args__ = (
@@ -728,6 +730,7 @@ class NoticeRecipient(Record, Base):
     user_id: Mapped[str] = mapped_column(String(255))
     inbox: Mapped[bool] = mapped_column(Boolean, default=True)
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    deleted: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
 
 
 class WebhookAttempt(Record, Base):

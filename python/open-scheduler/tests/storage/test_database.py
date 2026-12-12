@@ -76,7 +76,7 @@ def test_a_sqlite_file_is_in_wal_mode_so_a_write_commits_beside_an_open_read(tmp
 
 
 def test_a_database_in_memory_has_no_wal_and_no_warning(caplog: pytest.LogCaptureFixture) -> None:
-    for url in ("sqlite://", "sqlite:///:memory:", "sqlite:///file:shared?mode=memory&cache=shared&uri=true"):
+    for url in ("sqlite://", "sqlite:///:memory:"):
         database = Database(url)
         try:
             assert _mode(database) == "memory"

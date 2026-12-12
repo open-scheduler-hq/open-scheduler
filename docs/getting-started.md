@@ -3740,6 +3740,13 @@ them, its private block when they may view the workspace but not the booking, as
 stays "Busy" in an email; a series shows its first active occurrence), or ids only when it's gone or no longer active. The comment goes only to those the API shows comments to, the type's name
 only with the booking itself.
 
+**A deletion's notice** still says what was deleted: its type and its dates (a series' first), though the booking is
+gone and the level is `ids`. Since nobody can be asked about it later, that is decided when the notice is made: only
+people who could see the booking as it was deleted are told, and each one's row in the inbox keeps the type's name and
+the dates, nothing else. Of a private type it keeps the private label instead of the name, and a type made private
+afterwards shows its label too. Who may no longer view the workspace reads only that a booking was deleted. What was
+kept goes with the notice, after `notice_retention`, and when the person is purged (section 21).
+
 **Channels** are plugins: `notification_channels()` returns `NotificationChannel(name, deliver, retries)`, named
 `<plugin>.<channel>`. `deliver` gets a `Delivery` per notice and recipient, as a job of its own (`notices.<channel>`),
 so one slow channel holds up no other: the notice's `tenant_id` (to link into it, and to read your own data for that

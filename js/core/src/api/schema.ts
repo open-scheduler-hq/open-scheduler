@@ -3785,7 +3785,8 @@ export interface components {
          * @description A notice in the caller's inbox, as they may see it now (M7 spec §2.5): `level` `full`, `subject` is the booking
          *     or series as its `GET` gives it to them; `private`, its private block; `ids`, no subject (it's gone, or they may
          *     no longer see even that). `title` and `lines` are its texts in the asked locale and time zone, cut to the level, as
-         *     are `actor_name` and `comment`. `read_at`: when they marked it read.
+         *     are `actor_name` and `comment`; a deletion's still say the type and the dates of what was deleted, to who could see
+         *     it. `read_at`: when they marked it read.
          */
         NoticeItem: {
             /**

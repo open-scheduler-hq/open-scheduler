@@ -30,7 +30,7 @@ from .context import Context
 from .event_facts import asked
 from .event_reads import event_out
 from .holders import Principals, expand, may_as
-from .notice_views import read_notice, seen, user_context
+from .notice_views import Deleted, deleted_subject, read_notice, seen, user_context
 from .stages import substitutes_of
 from .users import lookup_user
 
@@ -127,6 +127,7 @@ class _Planned:
     event: EventOut
     draft: NoticeDraft
     recipients: tuple[_Recipient, ...]
+    deleted: Deleted | None = None  # what the recipients, who could all see it, are told of a deleted subject
 
 
 def _make(running: jobs.Running) -> None:
@@ -203,7 +204,24 @@ def _plan_one(
     if isinstance(acted_for, str) and "on_behalf_of" in kind.values and "on_behalf_of" not in draft.values:
         draft = replace(draft, values={**draft.values, "on_behalf_of": acted_for})  # whom a substitute acted for
     recipients = _recipients(running, name, event, draft, write, facts)
-    return _Planned(name, event, draft, tuple(recipients)) if recipients else None
+    if not recipients:
+        return None
+    return _Planned(name, event, draft, tuple(recipients), _deleted(running, draft, write, facts))
+
+
+def _deleted(
+    running: jobs.Running,
+    draft: NoticeDraft,
+    write: Sequence[EventOut],
+    facts: Mapping[uuid.UUID, Mapping[str, Any]],
+) -> Deleted | None:
+    """What to keep of the draft's subject when the write deleted it, for its recipients: `_recipients` asked, with the
+    facts of the deletion, whether each may see it (an approver too, `Visibility.may`). None while it's there."""
+    found = _subject(draft, write, facts)
+    if found is None or not found[0].type.endswith(".deleted"):
+        return None
+    with running.ctx.read() as s:
+        return deleted_subject(s, found[1], found[2])
 
 
 def _plugin_session(running: jobs.Running, plugin: str) -> "Any":
@@ -404,7 +422,12 @@ def _store(s: Session, scheduler: "Scheduler", plan: _Planned, now: datetime) ->
     for recipient in plan.recipients:
         s.add(
             NoticeRecipient(
-                notice_id=notice.id, user_id=recipient.user_id, inbox=recipient.inbox, created_at=now, updated_at=now
+                notice_id=notice.id,
+                user_id=recipient.user_id,
+                inbox=recipient.inbox,
+                deleted=plan.deleted.stored() if plan.deleted is not None else None,
+                created_at=now,
+                updated_at=now,
             )
         )
         for channel in recipient.channels:
@@ -456,13 +479,8 @@ def _deliverer(channel: str) -> Callable[[jobs.Running], None]:
         tenant, payload = running.job.tenant_id, running.job.payload
         notice_id, user_id = uuid.UUID(str(payload["notice_id"])), str(payload["user_id"])
         with running.ctx.read() as s:
-            notice = read_notice(s, notice_id)
-            kept = s.scalar(
-                select(NoticeRecipient.id).where(
-                    NoticeRecipient.notice_id == notice_id, NoticeRecipient.user_id == user_id
-                )
-            )
-        if notice is None or kept is None:
+            notice = read_notice(s, notice_id, user_id)
+        if notice is None:
             raise jobs.GiveUp(f"the notice {notice_id} or its recipient {user_id!r} is gone")
         found = scheduler.plugins.channels.get(channel)
         if found is None:

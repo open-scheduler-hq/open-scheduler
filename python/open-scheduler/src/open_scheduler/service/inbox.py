@@ -51,7 +51,7 @@ class Inbox:
         check_limit(limit)
         position = _after(after)
         with self._ctx.read() as s:
-            query = select(Notice, NoticeRecipient.read_at).join(
+            query = select(Notice, NoticeRecipient.read_at, NoticeRecipient.deleted).join(
                 NoticeRecipient,
                 and_(NoticeRecipient.notice_id == Notice.id, NoticeRecipient.tenant_id == Notice.tenant_id),
             )
@@ -65,8 +65,8 @@ class Inbox:
             more = len(rows) > limit
             names: dict[str, str] = {}
             items: list[NoticeItem] = []
-            for row, read_at in rows[:limit]:
-                ref = notice_ref(row)
+            for row, read_at, deleted in rows[:limit]:
+                ref = notice_ref(row, deleted)
                 view = seen(self._ctx, ref, names)
                 texts = view.texts(locale, time_zone)
                 items.append(
