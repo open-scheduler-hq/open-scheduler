@@ -136,7 +136,8 @@ def prove_link(
     `.invalid`). Each try takes one of the link's five slots; no link, a spent or ended one, a disabled account or a
     provider changed since is 401 `oidc.expired`; the identity linked meanwhile to another account is 409
     `identity.taken`, an account with an identity there already 409 `identity.exists`. Then it links, tells the
-    account by email and signs in with that proof."""
+    account by email and signs in with that proof, as the provider's sign-in it was (its second factor counts when
+    the provider checks one)."""
     expired = AppError(401, "oidc.expired")
     if not code:
         raise expired
@@ -184,6 +185,7 @@ def prove_link(
             settings=state.settings,
             clock=state.clock,
             proof=second[0] if second is not None else None,
+            provider_checked=provider.checks_second_factor,
         )
     if second is not None:
         state.throttle.succeeded(second[1], second[2])

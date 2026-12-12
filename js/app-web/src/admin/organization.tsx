@@ -119,6 +119,7 @@ export function OrganizationPage() {
             <SelectField
               name="require_2fa"
               label={t('app.organization.secondFactor')}
+              hint={t('app.organization.secondFactorHint')}
               defaultValue={stored.require_2fa}
               onChange={(event) => setRequired(event.currentTarget.value)}
               options={[

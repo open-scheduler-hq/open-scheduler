@@ -514,6 +514,23 @@ An organization's admins can ask for a second factor with `require_2fa` (`PATCH 
 `admins` or `everyone`. Someone it asks keeps signing in, but until they set one up the organization's data answers
 403 `second_factor.setup_required`, and `GET /api/app/v1/session` says so.
 
+**Who signs in through a provider that checks a second factor itself** (`checks_second_factor`, below) isn't asked for
+another:
+
+- An account is exempt, with its sessions, its API tokens and the assistants that use them (MCP), while it has no
+  password, at least one sign-in at a provider, and every one of them is at an enabled provider with
+  `checks_second_factor`.
+- An account with another way in (a password, or a sign-in at any other provider) is exempt only in a session such a
+  provider began, or that began by proving a link to it. Its API tokens need a second factor of its own, and so does a
+  session that began with the password.
+- Both are checked on every request, so they end at once when an instance admin turns `checks_second_factor` or the
+  provider off. The account's exemption also ends when it gets a password (a reset gives one) or a sign-in at another
+  provider that doesn't check. Its tokens then answer 403 `second_factor.setup_required` until a second factor is set
+  up; they aren't deleted (a password reset itself still revokes them all).
+
+Making an API token needs a recent confirmation, which an account without a password gives at its provider. Where the
+provider can't confirm (Google; see "Confirming at a provider" below), it takes a password, and so a second factor too.
+
 Someone who lost their authenticator app and their recovery codes asks an instance admin, who switches the second
 factor off (`DELETE /api/app/v1/instance/users/{id}/second-factor`, which emails the account), or someone with shell
 access to the server: `open-scheduler admin disable-2fa --email E`. Either ends the account's sessions.
@@ -779,7 +796,7 @@ Register the app at the provider with this redirect URI, where `<slug>` is the p
 | `email_verified_claim` | `email_verified` | the claim that says the email is verified |
 | `allow_sign_up` | `false` | whether someone without an account or an invitation gets one |
 | `link_by_email` | `false` | whether a verified email at the provider signs in to the account with that email |
-| `checks_second_factor` | `false` | the provider asks for a second factor itself, so the app doesn't, and `require_2fa` passes |
+| `checks_second_factor` | `false` | the provider asks for a second factor itself, so the app doesn't, and `require_2fa` passes (see [Second factor](#second-factor)) |
 | `enabled` | `true` | whether the button shows and sign-ins work |
 | `organization_id`, `default_groups` | none | the organization new accounts from this provider join, and its groups they join (else that organization's default groups) |
 | `groups_claim`, `sync_groups` | none, `false` | the claim with the person's groups (a path such as `realm_access.roles` works), and whether a sign-in sets their membership of the organization's groups from it |

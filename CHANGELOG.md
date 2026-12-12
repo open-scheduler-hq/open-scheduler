@@ -50,7 +50,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
 - **Service mode:** `open-scheduler serve` and the engine's container image, for a backend in any language, with
   JWT/JWKS sign-in and role mapping. Examples: FastAPI, Django, Flask, Spring Boot, plain HTML and React.
 - **The app** (`open-scheduler-app`): first-run setup, organizations, local accounts, any OIDC provider, a second
-  factor (TOTP), invitations, API tokens, email over SMTP, notifications, admin screens for people, roles, workspaces,
+  factor (TOTP; an organization may require it, and who can sign in only through providers that check one themselves
+  is exempt, API tokens included), invitations, API tokens, email over SMTP, notifications, admin screens for people, roles, workspaces,
   resource and booking types, calendars and quotas, and the web app. One container image, Docker Compose files and a
   Helm chart; an admin recovery command.
 - **Templates** (`open-scheduler-templates`): vacation and absence planning, equipment booking and project staffing,

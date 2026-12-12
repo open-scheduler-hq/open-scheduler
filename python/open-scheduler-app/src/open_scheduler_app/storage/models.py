@@ -181,7 +181,8 @@ class SessionRow(Base):
     # When the user last proved it's them: the sign-in, a confirmation, or the provider's `auth_time` (None when a
     # provider didn't say: review I2).
     reauthenticated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
-    # A sign-in through a provider that checks the second factor itself (part E): it passes `require_2fa`.
+    # A sign-in through a provider that checks the second factor itself (part E): it passes `require_2fa` while the
+    # provider still does (`oidc/exempt.py`).
     second_factor_by_provider: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     def __repr__(self) -> str:

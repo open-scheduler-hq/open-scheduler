@@ -141,9 +141,11 @@ describe("the organization's settings", () => {
   it('warn an admin without a second factor that requiring one will ask them too', async () => {
     renderApp('/o/a/admin/organization', api({ totp: false }));
     await form();
-    expect(screen.queryByText("You'll be asked to set up a second factor.")).toBeNull();
+    expect(screen.queryByText("You'll be asked to set up a second factor, unless your provider's counts.")).toBeNull();
     fireEvent.change(screen.getByLabelText('Second factor'), { target: { value: 'admins' } });
-    expect(await screen.findByText("You'll be asked to set up a second factor.")).toBeTruthy();
+    expect(
+      await screen.findByText("You'll be asked to set up a second factor, unless your provider's counts."),
+    ).toBeTruthy();
   });
 
   it('name the organization anew in the header after a save', async () => {

@@ -13,7 +13,8 @@ in which organization, before any route runs, and enforces what no route may for
   uses the session's current organization;
 - a caller whose organization asks them to set up a second factor first (`require_2fa`, decision 14) is refused the
   library's API (403 `second_factor.setup_required`); the app's organization routes refuse them in their
-  dependencies, and `/session` says so.
+  dependencies, and `/session` says so. Someone whose provider checks the second factor isn't asked
+  (`oidc/exempt.py`).
 
 It reads the database only for requests under `/api/` and for writes, in a worker thread."""
 
@@ -39,6 +40,7 @@ from open_scheduler.storage import Database
 
 from ..clock import Clock
 from ..errors import CODES
+from ..oidc.exempt import checked_by_provider
 from ..org_settings import organization_settings
 from ..organizations import group_ids, memberships
 from ..second_factor import has_second_factor
@@ -263,8 +265,8 @@ class Identify:
             asked = None
             if user is not None and user.disabled_at is None and not ended(row, self.settings, now):
                 found = self._caller(s, row, user, named, address)
-                if found.caller.organization_id is not None and not row.second_factor_by_provider:
-                    asked = self._asked(s, found.caller.organization_id, user)
+                if found.caller.organization_id is not None:
+                    asked = self._asked(s, found.caller.organization_id, user, row)
         if found is None:
             with writing(self.database) as s:
                 end_session(s, row.id)
@@ -273,16 +275,20 @@ class Identify:
         caller = self._marked(found.caller, asked)
         return dataclasses.replace(found, caller=caller) if caller is not found.caller else found
 
-    def _asked(self, s: Session, organization_id: uuid.UUID, user: UserRow) -> str | None:
+    def _asked(
+        self, s: Session, organization_id: uuid.UUID, user: UserRow, session: SessionRow | None = None
+    ) -> str | None:
         """Whom the organization asks to set up a second factor first, if `user` has none: `everyone`, `admins`, or
-        None (it asks nobody, or the user has one)."""
+        None (it asks nobody, the user has one, or their provider checks one: `session`, None for an API token)."""
         if has_second_factor(user):
             return None
         organization = s.get(OrganizationRow, organization_id)
         if organization is None:
             return None
         asked = organization_settings(organization).require_2fa
-        return None if asked == "off" else asked
+        if asked == "off" or checked_by_provider(s, self.settings.oidc_providers, user, session):
+            return None
+        return asked
 
     def _marked(self, caller: Caller, asked: str | None) -> Caller:
         """The caller, marked when their organization asks them to set up a second factor first: it asks everyone,

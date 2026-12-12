@@ -62,6 +62,8 @@ PART_D = {
         "recovery code",
         "`require_2fa`",
         "second_factor.setup_required",
+        "`checks_second_factor`",
+        "they aren't deleted",
         "`open-scheduler admin disable-2fa --email E`",
     ),
     "## API tokens": (

@@ -122,6 +122,8 @@ link, and the person opens it in Open Scheduler and saves it themselves.
    It's off by default; while it's off, the route answers 403 `ai.mcp_off`.
 2. **The person makes an API token** (Account settings → API tokens) in that organization. A **read-only token** reads: the
    assistant sees the eight reading tools, and a proposal answers `ai.mcp_read_only`. A full token may also propose.
+   In an organization that requires a second factor, the person needs one for the token to work, unless they can sign in
+   only through providers that check one themselves (the self-hosting guide, "Second factor").
 3. **The person adds a remote MCP server to their assistant:** the address `https://<your server>/api/v1/plugins/ai/mcp`
    (Streamable HTTP; the engine's is `/v1/plugins/ai/mcp`) and the header `Authorization: Bearer <token>`. For Claude
    Code:
