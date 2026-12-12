@@ -696,7 +696,8 @@ factor), then is sent again; cancelling leaves the form as it was.
 
 - **Settings**: the instance's name, sign-up and who creates organizations.
 - **Email**: the environment's SMTP settings shown read-only, else the form (the password is never shown: leave it
-  empty to keep it, unless you change the host or the username) and "Remove"; "Send a test email" sends one to you.
+  empty to keep it, unless you change the host, the port or the username) and "Remove"; "Send a test email" sends one
+  to you.
 - **AI**: the provider, key, model and limits (see [AI](#ai)); the environment's values read-only; "Test"; the use per
   organization.
 - **Sign-in**: each provider with its redirect URI to copy into the provider's settings. The environment's providers
@@ -719,9 +720,10 @@ Give the SMTP server in the environment (`OPEN_SCHEDULER_SMTP_HOST` and the othe
 it: `GET`/`PUT`/`DELETE /api/app/v1/instance/smtp` (`host`, `port`, `security`, `username`, `password`, `from`). The
 environment's settings win as a whole, and saving answers 409 `smtp.environment` while they're set. The password is
 sealed with the secret key and never answered: only whether there is one. A `PUT` without `password` keeps the saved
-one only while the host and the username stay the same; with another, it's 422 with `value.required` at `password`, so
-the saved password never goes to another server. A username with `security: none` is refused unless the host is this
-machine, since the password would cross the network in clear.
+one only while the host, the port and the username stay the same; with another, it's 422 with `value.required` at
+`password`, so the saved password never goes to another server. That includes a `security` whose usual port, taken when
+`port` is left out, is another one. A username with `security: none` is refused unless the host is this machine, since
+the password would cross the network in clear.
 
 `POST /api/app/v1/instance/smtp/test` sends a test email to the calling admin, and only to them, at once: 200 once the
 server took it, 409 `smtp.off` without SMTP, or 502 `smtp.failed` with the server's reply.

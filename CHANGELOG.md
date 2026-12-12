@@ -21,6 +21,20 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   one per organization. Plugins can limit their own job kinds the same way (`JobKind(max_running=...)`).
 - **A deletion's notice says what was deleted**, in the inbox and by email: the type and the dates, to the people who
   could see the booking or series when it was deleted. Of a private type it names the private label only.
+- **The saved SMTP password is bound to the port too**, besides the host and the username: changing any of them, or the
+  security when that moves the port, asks for the password again.
+- **`migrate()` says when the engine gives only one PostgreSQL connection:** it needs two, one for the lock, and raises
+  a `RuntimeError` within 10 seconds instead of waiting for the pool.
+- **The instance's AI key stays unshared** once organization creation was closed again, also when the AI plugin was
+  switched off then; and a save over the API that leaves `share` out keeps the saved choice (`null` gives it up).
+- **`IcsPlugin.revoke_addresses` takes an optional `tenant_id`**, for hosts whose user ids are unique only within a
+  tenant.
+
+### Fixed
+
+- An AI setup whose parameter's default names people on a resource is refused, as one that names them directly is.
+- An AI answer nested too deeply to read is a bad answer (`ai.bad_answer`), not an internal error.
+- Exporting a workspace as a template from Python refuses a locale the template format doesn't take, as the API does.
 
 ### Added
 

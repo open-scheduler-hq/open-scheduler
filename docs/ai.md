@@ -39,7 +39,9 @@ There are three levels, and the most specific wins, field by field:
 `none`. Left unset, it follows who may create organizations: shared where only instance admins create them, not shared
 where anyone may, so a stranger can't open an organization and spend your key. The change applies at once. Closing
 organization creation to instance admins again saves `none` as the choice, since strangers may have opened
-organizations meanwhile; choose `all` on the instance screen to share it again.
+organizations meanwhile; choose `all` on the instance screen to share it again. From then on the default is `none` too,
+so this holds when the plugin was switched off at that moment, and after the settings are removed. Over the API,
+`PUT /api/app/v1/instance/ai` without `share` keeps the saved choice, and `"share": null` gives it up for the default.
 
 **A key goes only where it was set for.** A key from the environment goes to the environment's provider and base
 URL alone. A saved key goes to the provider and base URL it was saved with: changing either needs the key again, and a

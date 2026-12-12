@@ -68,7 +68,10 @@ migrate(create_engine("sqlite:///scheduler.db"))
 ```
 
 It's safe at every start of every worker: on PostgreSQL, both hold an advisory lock (`MIGRATION_LOCK`), so processes
-that start together migrate one after another and the later ones find nothing to do.
+that start together migrate one after another and the later ones find nothing to do. The lock stands on a connection of
+its own, so there the engine you pass to `migrate()` must give two connections at once. With a pool of one (`pool_size=1,
+max_overflow=0`, or a `StaticPool`) it raises a `RuntimeError` that says so, within 10 seconds, and migrates nothing:
+migrate with an engine of its own then, as above.
 
 ## 1. Mount the API in your app
 
@@ -2297,7 +2300,9 @@ API. Signed in:
   address. The old address answers 404 at once. A tenant admin may delete anyone's feed, to revoke it.
 - a host ends a person's addresses where it ends their other credentials, in its own write transaction:
   `IcsPlugin.revoke_addresses(session, user_id)` ends every feed address the user owns, in every tenant, and keeps
-  the feeds (the app calls it on a password reset and when it disables an account)
+  the feeds (the app calls it on a password reset and when it disables an account). Where your user ids are unique only
+  within a tenant, name it, `revoke_addresses(session, user_id, tenant_id="acme")`, or another tenant's user of the same
+  id loses theirs too
 
 A feed is busy/free by default: every booking is "Busy" and nothing else. With `details`, an event says its type and
 resources, its description and the custom fields the owner may see, and a booking the owner may not view in detail is
@@ -4021,7 +4026,8 @@ purge back, and the error reaches the caller.
 When your app deletes a group, `Scheduler.purge_group(tenant_id, group_id)` takes it out of every resource's
 `principals` fields, as the library, and answers how many resources changed. A field it alone filled keeps the entry
 that matches no one, as a purged user's does. Without it, a field stage would wait for a group nobody is in instead of
-falling back to the holders of `booking.approve`.
+falling back to the holders of `booking.approve`. It's for embedded hosts only for now: the REST API has no route for
+it, so in service mode a group your directory deletes stays in those fields until someone edits the resources.
 
 **Who is given a permission.** `Scheduler.principals(tenant_id, permission, workspace_id=None)` answers the
 principals (`users`, `groups`, and whether `everyone`) of the assignments of roles holding `permission`: tenant-wide
