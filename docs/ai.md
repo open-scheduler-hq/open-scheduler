@@ -161,7 +161,9 @@ proposals are at `GET /v1/plugins/ai/proposals`.
 **What the assistant sees** is what the person may see, minus private types' details: a booking of a private type
 (sick leave) comes as its label ("Away") with when and on what, whoever asks, the organization's admins included;
 other workspaces' bookings come only as the load they put on a row; a quota counting a private type is left out; and
-a private type can't be proposed. **Who receives it:** the person's assistant and the assistant's provider. Turning
+a private type can't be proposed. **Private fields** stay out too, for everyone, the organization's admins included: a
+resource comes without the values of its fields marked private, `find_resources` finds nothing by one, and a booking
+comes without its fields. **Who receives it:** the person's assistant and the assistant's provider. Turning
 the switch on is the organization admin's decision to allow that.
 
 **Limits:** 60 tool calls a minute per person, then a tool error `ai.throttled`; a request body of at most 1 MiB.
@@ -202,7 +204,8 @@ instance admin turns it on, since the answer may then come from a model nobody c
   includes them, since their names can be health data (sick leave) and the person's text about them goes to the
   provider. Never other people's bookings, never anyone's email.
 - **MCP** sends nothing to a model from our side: the person's assistant reads through the tools what the API would
-  show them, without private types' details, and their assistant's provider receives it. The organization admin's
+  show them, without private types' details and without private fields, and their assistant's provider receives it.
+  The organization admin's
   switch is the decision to allow that.
 - **Kept:** a setup's description, turns and result, deleted an hour after it ends; a proposal until it's saved,
   discarded or seven days old; and the counts below. No prompt or answer is kept for counting.

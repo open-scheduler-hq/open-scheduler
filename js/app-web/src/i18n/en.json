@@ -1525,7 +1525,7 @@
   "app.ai.privateTypes": "Include private booking types in booking from a sentence",
   "app.ai.privateTypesHint": "Their names, such as sick leave, and what people write about them then go to the provider.",
   "app.ai.mcp": "Let members connect their assistants (MCP server)",
-  "app.ai.mcpHint": "Their assistants then read what the person may see, without private types' details, and the assistant's provider receives it.",
+  "app.ai.mcpHint": "Their assistants then read what the person may see, without private types' details or private fields, and the assistant's provider receives it.",
   "app.adminWorkspaces.from.describe": "Describe it",
   "app.describeIt.description": "Describe what to schedule",
   "app.describeIt.descriptionHint": "What you book, who books it, and the rules, in a few sentences. It goes to the AI provider set up for this organization; nothing else of the organization does.",

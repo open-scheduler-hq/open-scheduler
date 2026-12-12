@@ -57,8 +57,8 @@ Everything below will be the first release, 0.1.0: the v1 roadmap ([docs/roadmap
   offered at setup with sample data. A vacation needs a working day in it: a weekend or a holiday alone is refused.
 - **AI with your own key** (`open-scheduler-ai`), off until an admin adds one: Anthropic, OpenAI or any
   OpenAI-compatible endpoint; setting a workspace up from a description; booking from a sentence; an MCP server
-  through which a person's assistant reads their schedule and proposes bookings. The AI only suggests; a person
-  confirms.
+  through which a person's assistant reads their schedule and proposes bookings, never given the values of private
+  fields. The AI only suggests; a person confirms.
 - English and German throughout. A resource type's capacity unit can have a text per language with a singular
   ("1 seat", "10 Plätze"): `capacity_unit` takes a string or texts by language, and reads give the string and
   `capacity_unit_texts`.

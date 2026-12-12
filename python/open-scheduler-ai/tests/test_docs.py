@@ -108,6 +108,7 @@ def test_the_page_says_how_to_connect_an_assistant() -> None:
         "OAuth",
         "can't connect yet",
         "private",
+        "**Private fields** stay out too",
         "assistant's provider",
         f"{PER_MINUTE} tool calls a minute",
         f"{KEPT.days} days",

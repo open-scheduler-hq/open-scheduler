@@ -1525,7 +1525,7 @@
   "app.ai.privateTypes": "Private Buchungsarten beim Buchen mit einem Satz einschließen",
   "app.ai.privateTypesHint": "Ihre Namen, etwa Krankheit, und was Personen dazu schreiben, gehen dann an den Anbieter.",
   "app.ai.mcp": "Mitglieder dürfen ihre Assistenten verbinden (MCP-Server)",
-  "app.ai.mcpHint": "Ihre Assistenten lesen dann, was die Person sehen darf, ohne die Details privater Arten, und der Anbieter des Assistenten erhält es.",
+  "app.ai.mcpHint": "Ihre Assistenten lesen dann, was die Person sehen darf, ohne die Details privater Arten und ohne private Felder, und der Anbieter des Assistenten erhält es.",
   "app.adminWorkspaces.from.describe": "Einer Beschreibung",
   "app.describeIt.description": "Beschreiben Sie, was geplant wird",
   "app.describeIt.descriptionHint": "Was gebucht wird, wer bucht und welche Regeln gelten, in ein paar Sätzen. Der Text geht an den KI-Anbieter dieser Organisation; sonst nichts aus der Organisation.",

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from open_scheduler.storage import Database
+from open_scheduler_ai.mcp.tools import TOOLS
 
 from ..booking.world import World
 from ..helpers import ADMIN
@@ -153,3 +154,65 @@ def test_a_quota_that_counts_a_private_type_stays_out_of_a_proposals_check(db: D
         }
         check = ok(w, "propose_booking", args, user=ADMIN)["check"]
         assert made not in json.dumps(check) and "Absence days" not in json.dumps(check), check
+
+
+def test_private_fields_stay_out_of_every_tool_even_for_the_admin(db: Database) -> None:
+    """Values of fields marked private, a resource's or a booking's, reach no assistant, whoever asks: the admin, who
+    sees them in the app, gets them from no tool, and can't find a resource by one."""
+    with mcp_world(db) as w:
+        vacation = w.workspaces["vacation"]["id"]
+        leave = w.types["vacation"]["Vacation"]
+        anna = w.resources["vacation"]["Anna Schmidt"]
+        person = api(w, "GET", f"/v1/resources/{anna}")
+        kind = api(w, "GET", f"/v1/resource-types/{person['resource_type_id']}")
+        home = {"key": "home", "label": "Home address", "type": "text", "private": True}
+        desk = {"key": "desk", "label": "Desk", "type": "text"}
+        defs = [*kind["field_defs"], home, desk]
+        api(w, "PATCH", f"/v1/resource-types/{kind['id']}", {"field_defs": defs})
+        values = {**person["fields"], "home": "SECRET-FIELD", "desk": "D 12"}
+        api(w, "PATCH", f"/v1/resources/{anna}", {"fields": values})
+        assert api(w, "GET", f"/v1/resources/{anna}")["fields"]["home"] == "SECRET-FIELD"  # the admin sees it there
+        note = {"key": "note", "label": "Note", "type": "text", "private": True}
+        api(w, "PATCH", f"/v1/booking-types/{leave}", {"field_defs": [note]})
+        body = {
+            "booking_type_id": leave,
+            "start": "2026-12-16T00:00:00+01:00",
+            "end": "2026-12-17T00:00:00+01:00",
+            "resources": [{"resource_id": anna}],
+            "fields": {"note": "SECRET-FIELD"},
+        }
+        booking = api(w, "POST", "/v1/bookings", body, status=201)["id"]
+        assert api(w, "GET", f"/v1/bookings/{booking}")["fields"] == {"note": "SECRET-FIELD"}
+
+        here, week = {"workspace_id": vacation}, {"from": "2026-12-14", "to": "2026-12-21"}
+        [found] = ok(w, "find_resources", {**here, "query": "anna schmidt"}, user=ADMIN)["resources"]
+        assert "home" not in found["fields"] and found["fields"]["desk"] == "D 12"
+        by_desk = ok(w, "find_resources", {**here, "field": "desk", "value": "D 12"}, user=ADMIN)
+        assert [r["id"] for r in by_desk["resources"]] == [anna]
+        for value in ("SECRET-FIELD", "None", "", None):  # a private field answers as one that isn't there
+            asked = {**here, "query": "anna schmidt", "value": value}
+            by_home = ok(w, "find_resources", {**asked, "field": "home"}, user=ADMIN)
+            assert by_home == ok(w, "find_resources", {**asked, "field": "no_such_field"}, user=ADMIN), value
+        by_home = ok(w, "find_resources", {**here, "field": "home", "value": "SECRET-FIELD"}, user=ADMIN)
+        assert by_home["resources"] == []
+
+        propose = {**here, "booking_type": leave, "resources": [{"id": anna}], "start": "2026-12-16"}
+        calls: list[tuple[str, dict[str, Any]]] = [
+            ("list_workspaces", {}),
+            ("describe_workspace", here),
+            ("find_resources", here),
+            ("get_schedule", {**here, **week}),
+            ("find_free_time", {**here, **week, "resource_ids": [anna], "length": "P1D", "booking_type_id": leave}),
+            ("my_bookings", {"from": "2026-12-01T00:00:00Z", "to": "2027-01-31T00:00:00Z"}),
+            ("my_balances", here),
+            ("approvals_waiting", {}),
+            ("propose_booking", propose),  # on the booking itself: its check names the conflict
+            ("propose_cancellation", {"booking_id": booking}),
+        ]
+        assert {name for name, _ in calls} == {tool.name for tool in TOOLS}
+        answers = {name: ok(w, name, args, user=ADMIN) for name, args in calls}
+        assert booking in {b["id"] for b in answers["get_schedule"]["bookings"]}
+        assert booking in {b["id"] for b in answers["my_bookings"]["bookings"]}
+        assert answers["propose_booking"]["check"]["ok"] is False
+        for answer in answers.values():
+            clean(answer)

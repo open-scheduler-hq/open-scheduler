@@ -4,7 +4,9 @@ which the person opens, saves or discards in the app.
 
 Privacy (spec §2.8): a booking of a private type always comes in the private shape (`shapes.py`), whoever asks;
 other workspaces' bookings come as load only; a quota that counts a private type is left out; a check naming a
-private type's booking keeps only its code."""
+private type's booking keeps only its code. A value of a field marked private, a resource's or a booking's, is never
+given, to anyone, the organization's admins included: a resource's fields come through `_open_fields`, a booking's
+aren't shown at all."""
 
 import re
 import uuid
@@ -20,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from open_scheduler.engine.fields import Issue
 from open_scheduler.engine.localtime import to_utc
 from open_scheduler.errors import Forbidden, InvalidState, NotFound, SchedulerError, ValidationFailed
-from open_scheduler.schemas import BookingOut, BookingTypeOut, ResourceOut, RuleIn, WorkspaceOut
+from open_scheduler.schemas import BookingOut, BookingTypeOut, ResourceOut, ResourceTypeOut, RuleIn, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 
 from ..booking.check import CheckOut, check_draft
@@ -352,11 +354,18 @@ class FindResourcesArgs(WorkspaceArgs):
         default=None, description="Part of the name, any case."
     )
     field: Annotated[str, StringConstraints(max_length=100)] | None = Field(
-        default=None, description="A field's key, from describe_workspace's types' resources."
+        default=None, description="A field's key, as the resources' fields have it; a private field finds nothing."
     )
     value: Annotated[str, StringConstraints(max_length=500)] | None = Field(
         default=None, description="With field: the value it must have, as text."
     )
+
+
+def _open_fields(resource: ResourceOut, kind: ResourceTypeOut | None) -> dict[str, Any]:
+    """The resource's values without its type's private fields', as if they weren't set, whoever asks; none when its
+    type isn't known."""
+    open_keys = {d.key for d in kind.field_defs if not d.private} if kind is not None else frozenset[str]()
+    return {key: value for key, value in resource.fields.items() if key in open_keys}
 
 
 def find_resources(session: SchedulerSession, scheduler: Scheduler, args: FindResourcesArgs) -> dict[str, Any]:
@@ -369,9 +378,10 @@ def find_resources(session: SchedulerSession, scheduler: Scheduler, args: FindRe
     for resource in read.resources:
         if resource.id not in placed or wanted not in resource.name.casefold():
             continue
-        if args.field is not None and str(resource.fields.get(args.field)) != (args.value or ""):
-            continue
         kind = kinds.get(resource.resource_type_id)
+        fields = _open_fields(resource, kind)
+        if args.field is not None and str(fields.get(args.field)) != (args.value or ""):
+            continue
         found.append(
             {
                 "id": str(resource.id),
@@ -379,7 +389,7 @@ def find_resources(session: SchedulerSession, scheduler: Scheduler, args: FindRe
                 "type": kind.name if kind else "",
                 "capacity": float(resource.capacity),
                 "unit": kind.capacity_unit if kind else None,
-                "fields": resource.fields,
+                "fields": fields,
             }
         )
     return {"resources": found[:MAX_ITEMS], "cut": len(found) > MAX_ITEMS, "note": NOTE}
@@ -763,7 +773,7 @@ TOOLS: Final = (
     Tool(
         "find_resources",
         "Resources in a workspace's tree whose name holds the query (any case), and, with field and value, whose field "
-        "has that value. At most 100.",
+        "has that value. Private fields are never given or searched. At most 100.",
         FindResourcesArgs,
         True,
         find_resources,
