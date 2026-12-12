@@ -36,14 +36,31 @@ export async function dayCell(page: Page, date: string): Promise<{ x: number; wi
   throw new Error(`no day ${date} on screen`);
 }
 
+/**
+ * Where drawing from the day `from` to the day `to` on `resource`'s row starts and ends, once the timeline stands still:
+ * the same place three times in a row. Bookings that arrive after the rows move and grow them, and a press on a place
+ * measured before that draws on another row, or nothing.
+ */
+async function drawnAt(page: Page, resource: string, from: string, to: string): Promise<[number, number, number]> {
+  let last = '';
+  let same = 0;
+  let at: [number, number, number] = [0, 0, 0];
+  await expect(async () => {
+    const box = await (await row(page, resource)).boundingBox();
+    if (!box) throw new Error(`no row ${resource} on screen`);
+    const [start, end] = [await dayCell(page, from), await dayCell(page, to)];
+    at = [start.x + start.width * 0.2, end.x + end.width * 0.8, box.y + box.height / 2];
+    const now = at.map(Math.round).join();
+    same = now === last ? same + 1 : 1;
+    last = now;
+    expect(same, 'the timeline still moves').toBeGreaterThanOrEqual(3);
+  }).toPass({ intervals: [100], timeout: 10_000 });
+  return at;
+}
+
 /** Draws a booking on `resource`'s row from the day `from` to the day `to` (`YYYY-MM-DD`, both included). */
 export async function drawDays(page: Page, resource: string, from: string, to: string): Promise<void> {
-  const target = await row(page, resource);
-  const box = await target.boundingBox();
-  if (!box) throw new Error(`no row ${resource} on screen`);
-  const y = box.y + box.height / 2;
-  const [start, end] = [await dayCell(page, from), await dayCell(page, to)];
-  const [x1, x2] = [start.x + start.width * 0.2, end.x + end.width * 0.8];
+  const [x1, x2, y] = await drawnAt(page, resource, from, to);
   await page.mouse.move(x1, y);
   await page.mouse.down();
   await page.mouse.move((x1 + x2) / 2, y, { steps: 8 });
